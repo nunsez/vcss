@@ -271,6 +271,8 @@ fn (mut p Parser) parse_at() []Node {
 	name := p.advance().text
 	match name {
 		'load' { return [Node(p.parse_load(at))] }
+		'use' { return [Node(p.parse_use(at))] }
+		'forward' { return [Node(p.parse_forward(at))] }
 		'with' { return [Node(p.parse_with(at))] }
 		'if' { return p.parse_if(at) }
 		'else' { return p.parse_dangling_else(at) }
@@ -310,6 +312,220 @@ fn (mut p Parser) parse_load(at Token) Node {
 		path:      t.inner
 		path_span: t.span
 	}
+}
+
+fn (mut p Parser) parse_use(at Token) Node {
+	p.skip_comments()
+	t := p.peek()
+	if t.kind != .str_lit {
+		p.error(t.span, 'expected string path after @use')
+		p.consume_semicolon()
+		return UseDir{
+			span:      at.span
+			path_span: t.span
+		}
+	}
+	p.advance()
+	if has_unescaped_interp(t.inner) {
+		p.error(t.span, '@use path must be a whole string without interpolation')
+	}
+	mut namespace := ''
+	mut config := []ConfigEntry{}
+	for {
+		p.skip_comments()
+		nt := p.peek()
+		if nt.kind == .ident && nt.text == 'as' {
+			p.advance()
+			p.skip_comments()
+			ns := p.peek()
+			if ns.kind == .punct && ns.text == '*' {
+				p.error(ns.span, '@use ... as * is not supported; use a namespace')
+				p.advance()
+				continue
+			}
+			if ns.kind != .ident {
+				p.error(ns.span, 'expected namespace after @use ... as')
+				break
+			}
+			namespace = p.advance().text
+			continue
+		}
+		if nt.kind == .ident && nt.text == 'with' {
+			p.advance()
+			p.skip_comments()
+			config = p.parse_config_entries()
+			continue
+		}
+		break
+	}
+	p.consume_semicolon()
+	return UseDir{
+		span:      at.span
+		path:      t.inner
+		path_span: t.span
+		namespace: namespace
+		config:    config
+	}
+}
+
+fn (mut p Parser) parse_forward(at Token) Node {
+	p.skip_comments()
+	t := p.peek()
+	if t.kind != .str_lit {
+		p.error(t.span, 'expected string path after @forward')
+		p.consume_semicolon()
+		return ForwardDir{
+			span:      at.span
+			path_span: t.span
+		}
+	}
+	p.advance()
+	if has_unescaped_interp(t.inner) {
+		p.error(t.span, '@forward path must be a whole string without interpolation')
+	}
+	mut show := []ForwardName{}
+	mut hide := []ForwardName{}
+	mut prefix := ''
+	mut config := []ConfigEntry{}
+	for {
+		p.skip_comments()
+		nt := p.peek()
+		if nt.kind == .ident && (nt.text == 'show' || nt.text == 'hide') {
+			is_show := nt.text == 'show'
+			p.advance()
+			names := p.parse_forward_names()
+			if is_show {
+				show = names.clone()
+			} else {
+				hide = names.clone()
+			}
+			continue
+		}
+		if nt.kind == .ident && nt.text == 'as' {
+			p.advance()
+			p.skip_comments()
+			pt := p.peek()
+			if pt.kind != .ident {
+				p.error(pt.span, 'expected prefix before "*" in @forward ... as')
+				break
+			}
+			prefix = p.advance().text
+			p.skip_comments()
+			if !(p.peek().kind == .punct && p.peek().text == '*') {
+				p.error(p.peek().span, 'expected "*" after @forward prefix')
+				break
+			}
+			p.advance()
+			if !prefix.ends_with('-') {
+				prefix += '-'
+			}
+			continue
+		}
+		if nt.kind == .ident && nt.text == 'with' {
+			p.advance()
+			p.skip_comments()
+			config = p.parse_config_entries()
+			continue
+		}
+		break
+	}
+	p.consume_semicolon()
+	return ForwardDir{
+		span:      at.span
+		path:      t.inner
+		path_span: t.span
+		show:      show
+		hide:      hide
+		prefix:    prefix
+		config:    config
+	}
+}
+
+fn (mut p Parser) parse_forward_names() []ForwardName {
+	mut out := []ForwardName{}
+	for {
+		p.skip_comments()
+		t := p.peek()
+		if t.kind == .eof || (t.kind == .punct && t.text == ';') {
+			break
+		}
+		if t.kind == .ident && (t.text == 'as' || t.text == 'with' || t.text == 'show' || t.text == 'hide') {
+			break
+		}
+		mut name := ''
+		mut is_var := false
+		if t.kind == .punct && t.text == '$' {
+			p.advance()
+			p.skip_comments()
+			name = p.expect_ident()
+			is_var = true
+		} else if t.kind == .ident {
+			name = p.advance().text
+		} else {
+			p.error(t.span, 'expected member name in @forward show/hide')
+			break
+		}
+		out << ForwardName{
+			name:   name
+			is_var: is_var
+			span:   t.span
+		}
+		p.skip_comments()
+		if p.peek().kind == .punct && p.peek().text == ',' {
+			p.advance()
+			continue
+		}
+		break
+	}
+	return out
+}
+
+fn (mut p Parser) parse_config_entries() []ConfigEntry {
+	mut out := []ConfigEntry{}
+	p.expect_punct('(')
+	for {
+		p.skip_comments()
+		t := p.peek()
+		if t.kind == .punct && t.text == ')' {
+			p.advance()
+			break
+		}
+		p.expect_punct('$')
+		name := p.expect_ident()
+		p.skip_comments()
+		p.expect_punct(':')
+		value := p.parse_expr()
+		p.skip_comments()
+		mut is_default := false
+		if p.peek().kind == .punct && p.peek().text == '!' {
+			bang := p.advance()
+			nt := p.peek()
+			if nt.kind == .ident && nt.text == 'default' {
+				p.advance()
+				is_default = true
+			} else {
+				p.error(bang.span, 'expected "default" after "!" in configuration')
+			}
+		}
+		out << ConfigEntry{
+			name:    name
+			value:   value
+			default: is_default
+			span:    t.span
+		}
+		p.skip_comments()
+		if p.peek().kind == .punct && p.peek().text == ',' {
+			p.advance()
+			continue
+		}
+		if p.peek().kind == .punct && p.peek().text == ')' {
+			p.advance()
+			break
+		}
+		p.error(p.peek().span, 'expected "," or ")" in configuration')
+		break
+	}
+	return out
 }
 
 fn (mut p Parser) parse_with(at Token) Node {
@@ -523,8 +739,16 @@ fn (mut p Parser) parse_mixin(at Token) Node {
 
 fn (mut p Parser) parse_include(at Token) Node {
 	p.skip_comments()
-	name := p.expect_ident()
+	mut name := p.expect_ident()
+	mut namespace := ''
 	p.skip_comments()
+	if p.peek().kind == .punct && p.peek().text == '.' {
+		p.advance()
+		p.skip_comments()
+		namespace = name
+		name = p.expect_ident()
+		p.skip_comments()
+	}
 	args := p.parse_call_args('@include arguments')
 	p.skip_comments()
 	mut using := []string{}
@@ -547,6 +771,7 @@ fn (mut p Parser) parse_include(at Token) Node {
 	}
 	return IncludeDir{
 		span:        at.span
+		namespace:   namespace
 		name:        name
 		args:        args
 		content:     content
@@ -925,6 +1150,12 @@ fn (mut p Parser) parse_primary() Expr {
 			}
 		}
 		.ident {
+			if p.peek_ahead(1).kind == .punct && p.peek_ahead(1).text == '.'
+				&& p.peek_ahead(2).kind == .punct && p.peek_ahead(2).text == '$' {
+				ns := p.advance().text
+				p.advance() // '.'
+				return p.parse_ref_ns(ns)
+			}
 			p.advance()
 			return TextVal{
 				text: t.text
@@ -976,6 +1207,10 @@ fn (mut p Parser) parse_primary() Expr {
 }
 
 fn (mut p Parser) parse_ref() Expr {
+	return p.parse_ref_ns('')
+}
+
+fn (mut p Parser) parse_ref_ns(ns string) Expr {
 	dollar := p.advance() // '$'
 	p.skip_comments()
 	nt := p.peek()
@@ -1009,11 +1244,12 @@ fn (mut p Parser) parse_ref() Expr {
 		}
 	}
 	return RefExpr{
-		name:     name
-		index:    index
-		slice:    slice
-		is_slice: is_slice
-		span:     dollar.span
+		namespace: ns
+		name:      name
+		index:     index
+		slice:     slice
+		is_slice:  is_slice
+		span:      dollar.span
 	}
 }
 
@@ -1212,6 +1448,12 @@ fn (mut p Parser) parse_map_key() Expr {
 	t := p.peek()
 	match t.kind {
 		.ident {
+			if p.peek_ahead(1).kind == .punct && p.peek_ahead(1).text == '.'
+				&& p.peek_ahead(2).kind == .punct && p.peek_ahead(2).text == '$' {
+				ns := p.advance().text
+				p.advance() // '.'
+				return p.parse_ref_ns(ns)
+			}
 			p.advance()
 			return TextVal{
 				text: t.text

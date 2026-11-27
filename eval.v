@@ -80,35 +80,83 @@ struct EvalOpts {
 	container  string // root | rule | group | keyframes | other
 }
 
+pub type ModuleExport = ExportVar | ExportMixin
+
+pub struct ExportVar {
+pub:
+	name  string
+	value Value
+}
+
+pub struct ExportMixin {
+pub:
+	name string
+	def  MixinDir
+}
+
+pub struct Module {
+pub mut:
+	key        string
+	path       string
+	root       map[string]Value
+	mixins     map[string]MixinDir
+	uses       map[string]string
+	exports    map[string]ModuleExport
+	deps       []string
+	own_css    string
+	config_sig string
+}
+
+struct ModuleRegistry {
+mut:
+	modules      map[string]Module
+	loading      []string
+	emitted      map[string]bool
+	loaded_bytes int
+}
+
 struct ContentFrame {
 	body        []Node
 	scopes      []map[string]Value
 	filename    string
 	lines       []string
+	mixins      map[string]MixinDir
+	uses        map[string]string
+	module_key  string
 	has_content bool
 	using       []string
 }
 
 struct EvalCtx {
 mut:
-	filename      string
-	lines         []string
-	scopes        []map[string]Value
-	scope_pool    []map[string]Value
-	load_stack    []string
-	root          string
-	no_io         bool
-	flatten       bool
-	loaded_bytes  int
-	mixins        map[string]MixinDir
-	segment_cache map[string]CachedSegments
-	expr_cache    map[string]CachedExpr
-	mixin_depth   int
-	content_stack []ContentFrame
-	content_depth int
-	deps          []string
-	deps_seen     map[string]bool
-	steps         int
+	filename          string
+	lines             []string
+	scopes            []map[string]Value
+	scope_pool        []map[string]Value
+	load_stack        []string
+	root              string
+	no_io             bool
+	flatten           bool
+	indent_unit       string
+	loaded_bytes      int
+	mixins            map[string]MixinDir
+	segment_cache     map[string]CachedSegments
+	expr_cache        map[string]CachedExpr
+	mixin_depth       int
+	content_stack     []ContentFrame
+	content_depth     int
+	registry          &ModuleRegistry = unsafe { nil }
+	module_key        string
+	uses              map[string]string
+	forwarded_exports map[string]ModuleExport
+	module_deps       []string
+	incoming_config   map[string]Value
+	consumed_config   map[string]bool
+	emit_module_css   bool
+	uses_closed       bool
+	deps              []string
+	deps_seen         map[string]bool
+	steps             int
 }
 
 fn (mut ctx EvalCtx) add_dep(path string) {
@@ -364,8 +412,12 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 			})
 		}
 		RefExpr {
-			v := ctx.lookup(e.name) or {
-				return ctx.err(e.span, .name, 'variable $${e.name} is not defined')
+			v := if e.namespace != '' {
+				ctx.lookup_module_var(e.namespace, e.name, e.span)!
+			} else {
+				ctx.lookup(e.name) or {
+					return ctx.err(e.span, .name, 'variable $${e.name} is not defined')
+				}
 			}
 			mut cur := v
 			for idx in e.index {
@@ -1047,6 +1099,8 @@ fn node_span(n Node) Span {
 		AtRule { return n.span }
 		IncludeDir { return n.span }
 		ContentDir { return n.span }
+		UseDir { return n.span }
+		ForwardDir { return n.span }
 		RawNode { return n.span }
 		else { return Span{} }
 	}

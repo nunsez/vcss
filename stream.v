@@ -533,7 +533,7 @@ fn (mut ctx EvalCtx) eval_mixin_args(n IncludeDir, def MixinDir) ![]Value {
 }
 
 fn (mut ctx EvalCtx) bind_mixin_params(def MixinDir, values []Value) ! {
-	ctx.scopes = [ctx.scopes[0], map[string]Value{}]
+	ctx.scopes = [def.root, map[string]Value{}]
 	for i, param in def.params {
 		if i < values.len {
 			ctx.scopes[1][param.name] = values[i]
@@ -544,27 +544,43 @@ fn (mut ctx EvalCtx) bind_mixin_params(def MixinDir, values []Value) ! {
 }
 
 fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad string) ! {
-	if n.name !in ctx.mixins {
-		return ctx.err(n.span, .name, 'unknown mixin "${n.name}"')
+	mut def := MixinDir{}
+	if n.namespace != '' {
+		def = ctx.module_export_mixin(n.namespace, n.name, n.span)!
+	} else {
+		def = ctx.mixins[n.name] or {
+			return ctx.err(n.span, .name, 'unknown mixin "${n.name}"')
+		}
 	}
-	def := ctx.mixins[n.name]
 	if n.has_content && !mixin_uses_content(def.body) {
 		return ctx.err(n.span, .structure,
 			'mixin "${n.name}" does not accept a content block')
 	}
 	// Arguments are evaluated at the call site, before switching to the
-	// mixin's definition file.
+	// mixin's definition module and file.
 	values := ctx.eval_mixin_args(n, def) or { return err }
 	old_scopes := ctx.scopes
 	old_filename := ctx.filename
 	old_lines := ctx.lines
+	old_mixins := ctx.mixins
+	old_uses := ctx.uses
+	old_module_key := ctx.module_key
 	ctx.content_stack << ContentFrame{
 		body:        n.content
 		scopes:      old_scopes
 		filename:    old_filename
 		lines:       old_lines
+		mixins:      old_mixins
+		uses:        old_uses
+		module_key:  old_module_key
 		has_content: n.has_content
 		using:       n.using
+	}
+	if def.module_key != '' {
+		mod := ctx.registry.modules[def.module_key]
+		ctx.mixins = mod.mixins
+		ctx.uses = mod.uses
+		ctx.module_key = def.module_key
 	}
 	if def.source != '' {
 		ctx.filename = def.source
@@ -575,6 +591,9 @@ fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad 
 		ctx.scopes = old_scopes
 		ctx.filename = old_filename
 		ctx.lines = old_lines
+		ctx.mixins = old_mixins
+		ctx.uses = old_uses
+		ctx.module_key = old_module_key
 		return err
 	}
 	ctx.mixin_depth++
@@ -584,6 +603,9 @@ fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad 
 		ctx.scopes = old_scopes
 		ctx.filename = old_filename
 		ctx.lines = old_lines
+		ctx.mixins = old_mixins
+		ctx.uses = old_uses
+		ctx.module_key = old_module_key
 		return ctx.err(n.span, .structure, 'mixin nesting is too deep (max 32)')
 	}
 	e.emit_items(mut ctx, def.body, opts, pad) or {
@@ -592,6 +614,9 @@ fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad 
 		ctx.scopes = old_scopes
 		ctx.filename = old_filename
 		ctx.lines = old_lines
+		ctx.mixins = old_mixins
+		ctx.uses = old_uses
+		ctx.module_key = old_module_key
 		return add_include(err, IncludeFrame{
 			path: old_filename
 			line: n.span.line
@@ -603,11 +628,20 @@ fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad 
 	ctx.scopes = old_scopes
 	ctx.filename = old_filename
 	ctx.lines = old_lines
+	ctx.mixins = old_mixins
+	ctx.uses = old_uses
+	ctx.module_key = old_module_key
 }
 
 fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad string) ! {
 	for n in items {
 		ctx.steps++
+		if opts.container == 'root' && ctx.scopes.len == 1 {
+			match n {
+				UseDir, ForwardDir, CommentNode, VarDecl {}
+				else { ctx.uses_closed = true }
+			}
+		}
 		if ctx.steps > max_eval_steps {
 			return ctx.err(node_span(n), .type_, 'evaluation step limit exceeded (max ${max_eval_steps})')
 		}
@@ -669,6 +703,51 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 			AtRule {
 				e.ensure_block()
 				e.emit_atrule(mut ctx, n, opts, pad)!
+			}
+			UseDir {
+				if opts.container != 'root' || ctx.scopes.len != 1 {
+					return ctx.err(n.span, .structure, '@use is only allowed at the top level')
+				}
+				if ctx.uses_closed {
+					return ctx.err(n.span, .structure, '@use must come before other rules')
+				}
+				ns := if n.namespace != '' { n.namespace } else { default_namespace(n.path) }
+				if !is_valid_ident(ns) {
+					return ctx.err(n.span, .name, 'invalid module namespace "${ns}"; use @use ... as <name>')
+				}
+				config := ctx.eval_config_map(n.config)!
+				mod := ctx.load_module(n.span, n.path, config, '@use')!
+				old := ctx.uses[ns] or { '' }
+				if old != '' && old != mod.key {
+					return ctx.err(n.span, .name, 'module namespace "${ns}" is already used')
+				}
+				ctx.uses[ns] = mod.key
+				if mod.key !in ctx.module_deps {
+					ctx.module_deps << mod.key
+				}
+				if ctx.emit_module_css {
+					e.emit_module_css(mut ctx, mod.key)!
+				}
+			}
+			ForwardDir {
+				if opts.container != 'root' || ctx.scopes.len != 1 {
+					return ctx.err(n.span, .structure, '@forward is only allowed at the top level')
+				}
+				if ctx.uses_closed {
+					return ctx.err(n.span, .structure, '@forward must come before other rules')
+				}
+				eff, passed := ctx.forward_config(n.config)!
+				mod := ctx.load_module(n.span, n.path, eff, '@forward')!
+				for name in passed {
+					ctx.consumed_config[name] = true
+				}
+				if mod.key !in ctx.module_deps {
+					ctx.module_deps << mod.key
+				}
+				if ctx.emit_module_css {
+					e.emit_module_css(mut ctx, mod.key)!
+				}
+				ctx.forward_exports(n, mod)!
 			}
 			LoadDir {
 				ctx.emit_load(mut e, n, opts, pad) or {
@@ -745,7 +824,11 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				if n.name in ctx.mixins {
 					return ctx.err(n.span, .name, 'mixin "${n.name}" is already defined')
 				}
-				ctx.mixins[n.name] = n
+				mut def := n
+				def.module_key = ctx.module_key
+				def.root = ctx.scopes[0]
+				def.uses = ctx.uses
+				ctx.mixins[n.name] = def
 			}
 			IncludeDir {
 				e.emit_mixin(mut ctx, n, opts, pad)!
@@ -772,7 +855,13 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 					old_scopes := ctx.scopes
 					old_filename := ctx.filename
 					old_lines := ctx.lines
+					old_mixins := ctx.mixins
+					old_uses := ctx.uses
+					old_module_key := ctx.module_key
 					ctx.scopes = frame.scopes
+					ctx.mixins = frame.mixins
+					ctx.uses = frame.uses
+					ctx.module_key = frame.module_key
 					ctx.push_scope()
 					for i, name in frame.using {
 						ctx.assign(name, values[i])
@@ -784,6 +873,9 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 						ctx.scopes = old_scopes
 						ctx.filename = old_filename
 						ctx.lines = old_lines
+						ctx.mixins = old_mixins
+						ctx.uses = old_uses
+						ctx.module_key = old_module_key
 						ctx.content_depth--
 						return err
 					}
@@ -791,6 +883,9 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 					ctx.scopes = old_scopes
 					ctx.filename = old_filename
 					ctx.lines = old_lines
+					ctx.mixins = old_mixins
+					ctx.uses = old_uses
+					ctx.module_key = old_module_key
 					ctx.content_depth--
 				}
 			}

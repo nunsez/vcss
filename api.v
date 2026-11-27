@@ -76,23 +76,34 @@ pub fn compile_result(src string, filename string, opts CompileOptions) !Compile
 	}
 	lines := norm.split_into_lines()
 	mut ctx := EvalCtx{
-		filename:      filename
-		lines:         lines
-		scopes:        [map[string]Value{}]
-		root:          root
-		no_io:         opts.no_io
-		flatten:       opts.flatten
-		loaded_bytes:  norm.len
-		mixins:        map[string]MixinDir{}
-		segment_cache: map[string]CachedSegments{}
-		expr_cache:    map[string]CachedExpr{}
-		deps_seen:     map[string]bool{}
+		filename:          filename
+		lines:             lines
+		scopes:            [map[string]Value{}]
+		root:              root
+		no_io:             opts.no_io
+		flatten:           opts.flatten
+		loaded_bytes:      norm.len
+		mixins:            map[string]MixinDir{}
+		segment_cache:     map[string]CachedSegments{}
+		expr_cache:        map[string]CachedExpr{}
+		deps_seen:         map[string]bool{}
+		registry:          &ModuleRegistry{
+			modules: map[string]Module{}
+			emitted: map[string]bool{}
+		}
+		uses:              map[string]string{}
+		forwarded_exports: map[string]ModuleExport{}
+		module_deps:       []string{}
+		incoming_config:   map[string]Value{}
+		consumed_config:   map[string]bool{}
+		emit_module_css:   true
 	}
 	ctx.add_dep(filename)
 	if filename != '<stdin>' && os.exists(filename) {
 		ctx.load_stack << os.real_path(filename)
 	}
 	indent_unit := if !opts.indent_set && opts.indent == '' { '  ' } else { opts.indent }
+	ctx.indent_unit = indent_unit
 	mut emitter := Emitter{
 		indent_unit: indent_unit
 		flatten:     opts.flatten

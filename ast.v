@@ -110,11 +110,12 @@ pub:
 
 pub struct RefExpr {
 pub:
-	name     string
-	index    []Expr
-	slice    []Expr
-	is_slice bool
-	span     Span
+	namespace string
+	name      string
+	index     []Expr
+	slice     []Expr
+	is_slice  bool
+	span      Span
 }
 
 // Range bounds are numbers or variable references (§6).
@@ -179,6 +180,8 @@ pub type Node = Rule
 	| CommentNode
 	| AtRule
 	| LoadDir
+	| UseDir
+	| ForwardDir
 	| WithDir
 	| IfDir
 	| EachDir
@@ -248,6 +251,41 @@ pub:
 	path_span Span
 }
 
+pub struct ConfigEntry {
+pub:
+	name    string
+	value   Expr
+	default bool
+	span    Span
+}
+
+pub struct ForwardName {
+pub:
+	name   string
+	is_var bool
+	span   Span
+}
+
+pub struct UseDir {
+pub:
+	span      Span
+	path      string
+	path_span Span
+	namespace string
+	config    []ConfigEntry
+}
+
+pub struct ForwardDir {
+pub:
+	span      Span
+	path      string
+	path_span Span
+	show      []ForwardName
+	hide      []ForwardName
+	prefix    string
+	config    []ConfigEntry
+}
+
 pub struct WithDir {
 pub:
 	span Span
@@ -291,18 +329,22 @@ pub:
 }
 
 pub struct MixinDir {
-pub:
-	span   Span
-	source string
-	lines  []string
-	name   string
-	params []MixinParam
-	body   []Node
+pub mut:
+	span       Span
+	source     string
+	lines      []string
+	name       string
+	params     []MixinParam
+	body       []Node
+	module_key string
+	root       map[string]Value
+	uses       map[string]string
 }
 
 pub struct IncludeDir {
 pub:
 	span        Span
+	namespace   string
 	name        string
 	args        []Expr
 	content     []Node

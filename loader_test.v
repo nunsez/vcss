@@ -234,3 +234,228 @@ fn test_content_load_is_relative_to_caller() {
 	assert out.contains('.i {')
 	assert out.contains('color: red;')
 }
+
+fn test_use_namespace_var_and_mixin() {
+	dir := temp_root('use-ns')
+	write(os.join_path(dir, 'tokens.vcss'), '$brand: #06c !default;\n@mixin button($bg: $brand) { .btn { color: #{$bg}; } }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "tokens.vcss";\n.a { color: #{tokens.$brand}; }\n@include tokens.button;\n')
+	out := compile_file(main) or { panic(err.msg()) }
+	assert out.contains('color: #06c;')
+	assert out.contains('.btn {')
+}
+
+fn test_use_with_config() {
+	dir := temp_root('use-with')
+	write(os.join_path(dir, 'tokens.vcss'), '$brand: #06c !default;\n.a { color: #{$brand}; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "tokens.vcss" with ($brand: red);\n.b { c: #{tokens.$brand}; }\n')
+	out := compile_file(main) or { panic(err.msg()) }
+	assert out.contains('color: red;')
+	assert out.contains('c: red;')
+}
+
+fn test_use_css_once() {
+	dir := temp_root('use-once')
+	write(os.join_path(dir, 'base.vcss'), '.base { color: red; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "base.vcss";\n@use "base.vcss" as b;\n.a { x: y; }\n')
+	out := compile_file(main) or { panic(err.msg()) }
+	assert out.count('.base {') == 1
+	assert out.contains('.a {')
+}
+
+fn test_use_private_members() {
+	dir := temp_root('use-private')
+	write(os.join_path(dir, 'part.vcss'), '$_x: 1;\n$y: 2;\n@mixin _m { .m { x: y; } }\n@mixin m { .m { x: y; } }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "part.vcss";\n.a { y: #{part.$y}; }\n@include part.m;\n')
+	out := compile_file(main) or { panic(err.msg()) }
+	assert out.contains('y: 2;')
+	assert out.contains('.m {')
+	if _ := compile_file_with_options(os.join_path(dir, 'bad.vcss'), CompileOptions{}) {
+		assert false
+	} else {
+	}
+}
+
+fn test_use_raw_css_once() {
+	dir := temp_root('use-raw')
+	write(os.join_path(dir, 'reset.css'), '.x { color: red; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "reset.css";\n@use "reset.css" as r;\n.a { x: y; }\n')
+	out := compile_file(main) or { panic(err.msg()) }
+	assert out.count('.x {') == 1
+	assert out.contains('.a {')
+}
+
+fn test_forward_show_and_prefix() {
+	dir := temp_root('forward-show')
+	write(os.join_path(dir, 'theme.vcss'), '$brand: #06c !default;\n$radius: 4px !default;\n@mixin button { .btn { color: #{$brand}; } }\n')
+	write(os.join_path(dir, 'index.vcss'), '@forward "theme.vcss" show $brand, button as th-*;\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "index.vcss";\n.a { color: #{index.$th-brand}; }\n@include index.th-button;\n')
+	out := compile_file(main) or { panic(err.msg()) }
+	assert out.contains('color: #06c;')
+	assert out.contains('.btn {')
+}
+
+fn test_forward_transitive_and_config() {
+	dir := temp_root('forward-config')
+	write(os.join_path(dir, 'theme.vcss'), '$brand: #06c !default;\n.a { color: #{$brand}; }\n')
+	write(os.join_path(dir, 'index.vcss'), '@forward "theme.vcss" with ($brand: #333 !default);\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "index.vcss" with ($brand: red);\n.b { color: #{index.$brand}; }\n')
+	out := compile_file(main) or { panic(err.msg()) }
+	assert out.contains('color: red;')
+	assert out.contains('.a {')
+}
+
+fn test_forward_transitive_exports() {
+	dir := temp_root('forward-transitive')
+	write(os.join_path(dir, 'a.vcss'), '$x: 1;\n')
+	write(os.join_path(dir, 'b.vcss'), '@forward "a.vcss";\n$y: 2;\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "b.vcss";\n.a { x: #{b.$x}; y: #{b.$y}; }\n')
+	out := compile_file(main) or { panic(err.msg()) }
+	assert out.contains('x: 1;')
+	assert out.contains('y: 2;')
+}
+
+fn test_use_cycle() {
+	dir := temp_root('use-cycle')
+	write(os.join_path(dir, 'a.vcss'), '@use "b.vcss";\n')
+	write(os.join_path(dir, 'b.vcss'), '@use "a.vcss";\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "a.vcss";\n')
+	if _ := compile_file(main) {
+		assert false, 'expected a cycle error'
+	} else {
+		assert err.msg().contains('cycle')
+	}
+}
+
+fn test_module_mixin_uses_module_scope() {
+	dir := temp_root('use-mixin-scope')
+	write(os.join_path(dir, 'part.vcss'), '$c: red;\n@mixin inner { color: #{$c}; }\n@mixin outer { @include inner; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "part.vcss";\n.a { @include part.outer; }\n')
+	out := compile_file(main) or { panic(err.msg()) }
+	assert out.contains('color: red;')
+}
+
+fn use_err(path string) string {
+	compile_file(path) or { return err.msg() }
+	return ''
+}
+
+fn test_use_private_access_errors() {
+	dir := temp_root('use-private-err')
+	write(os.join_path(dir, 'part.vcss'), '$_x: 1;\n@mixin _m { .m { x: y; } }\n')
+	bad_var := os.join_path(dir, 'bad_var.vcss')
+	write(bad_var, '@use "part.vcss";\n.a { x: #{part.$_x}; }\n')
+	assert use_err(bad_var).contains('not exported')
+	bad_mixin := os.join_path(dir, 'bad_mixin.vcss')
+	write(bad_mixin, '@use "part.vcss";\n@include part._m;\n')
+	assert use_err(bad_mixin).contains('not exported')
+}
+
+fn test_forward_show_hides_other_members() {
+	dir := temp_root('forward-show-hide')
+	write(os.join_path(dir, 'theme.vcss'), '$brand: #06c;\n$radius: 4px;\n')
+	write(os.join_path(dir, 'index.vcss'), '@forward "theme.vcss" show $brand;\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "index.vcss";\n.a { x: #{index.$radius}; }\n')
+	assert use_err(main).contains('not exported')
+}
+
+fn test_use_unknown_config() {
+	dir := temp_root('use-unknown-config')
+	write(os.join_path(dir, 'tokens.vcss'), '$brand: #06c !default;\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "tokens.vcss" with ($nope: 1);\n')
+	assert use_err(main).contains('no configurable variable')
+}
+
+fn test_use_non_default_config() {
+	dir := temp_root('use-non-default')
+	write(os.join_path(dir, 'tokens.vcss'), '$x: 1;\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "tokens.vcss" with ($x: 2);\n')
+	assert use_err(main).contains('not configurable')
+}
+
+fn test_use_after_rule_errors() {
+	dir := temp_root('use-after-rule')
+	write(os.join_path(dir, 'tokens.vcss'), '$x: 1;\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '.a { x: y; }\n@use "tokens.vcss";\n')
+	assert use_err(main).contains('before other rules')
+}
+
+fn test_use_as_star_rejected() {
+	dir := temp_root('use-as-star')
+	write(os.join_path(dir, 'tokens.vcss'), '$x: 1;\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "tokens.vcss" as *;\n')
+	assert use_err(main).contains('as * is not supported')
+}
+
+fn test_forward_show_and_hide_rejected() {
+	dir := temp_root('forward-show-hide-both')
+	write(os.join_path(dir, 'theme.vcss'), '$brand: #06c;\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@forward "theme.vcss" show $brand hide $brand;\n')
+	assert use_err(main).contains('both show and hide')
+}
+
+fn test_use_different_config_errors() {
+	dir := temp_root('use-diff-config')
+	write(os.join_path(dir, 'tokens.vcss'), '$brand: #06c !default;\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "tokens.vcss" with ($brand: red);\n@use "tokens.vcss" with ($brand: blue);\n')
+	assert use_err(main).contains('different configuration')
+}
+
+fn test_module_content_uses_caller_scope() {
+	dir := temp_root('use-content-caller')
+	write(os.join_path(dir, 'part.vcss'), '@mixin wrap { .w { @content; } }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "part.vcss";\n.a { $c: red; @include part.wrap { color: #{$c}; } }\n')
+	out := compile_file(main) or { panic(err.msg()) }
+	assert out.contains('.w {')
+	assert out.contains('color: red;')
+}
+
+fn test_forward_default_without_override() {
+	dir := temp_root('forward-default')
+	write(os.join_path(dir, 'theme.vcss'), '$brand: #06c !default;\n.a { color: #{$brand}; }\n')
+	write(os.join_path(dir, 'index.vcss'), '@forward "theme.vcss" with ($brand: #333 !default);\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "index.vcss";\n.b { color: #{index.$brand}; }\n')
+	out := compile_file(main) or { panic(err.msg()) }
+	assert out.contains('color: #333;')
+}
+
+fn test_use_config_from_caller_var() {
+	dir := temp_root('use-config-var')
+	write(os.join_path(dir, 'tokens.vcss'), '$brand: #06c !default;\n.a { color: #{$brand}; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '$b: red;\n@use "tokens.vcss" with ($brand: $b);\n.b { color: #{tokens.$brand}; }\n')
+	out := compile_file(main) or { panic(err.msg()) }
+	assert out.contains('color: red;')
+}
+
+fn test_module_css_order() {
+	dir := temp_root('module-css-order')
+	write(os.join_path(dir, 'dep.vcss'), '.dep { x: 1; }\n')
+	write(os.join_path(dir, 'theme.vcss'), '.theme { x: 2; }\n')
+	write(os.join_path(dir, 'index.vcss'), '@use "dep.vcss";\n@forward "theme.vcss";\n.index { x: 3; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "index.vcss";\n')
+	out := compile_file(main) or { panic(err.msg()) }
+	di := out.index('.dep {') or { -1 }
+	ti := out.index('.theme {') or { -1 }
+	ii := out.index('.index {') or { -1 }
+	assert di >= 0 && ti > di && ii > ti
+}
