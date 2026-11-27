@@ -58,6 +58,7 @@ mut:
 	debug      bool
 	watch      bool
 	source_map bool
+	cache      ?&vcss.ModuleCache
 	help       bool
 	version    bool
 }
@@ -347,7 +348,9 @@ fn main() {
 		}
 	}
 	if opts.watch {
-		run_watch(opts)
+		mut watch_opts := opts
+		watch_opts.cache = vcss.new_module_cache()
+		run_watch(watch_opts)
 	}
 	run_once(opts) or {
 		eprintln(err.msg())
@@ -377,6 +380,7 @@ fn compile_input(opts Options) !vcss.CompileResult {
 		no_io:      opts.no_io
 		flatten:    opts.flatten
 		source_map: opts.source_map
+		cache:      opts.cache
 	})
 }
 

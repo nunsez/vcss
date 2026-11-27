@@ -17,6 +17,9 @@
   including `ns.$var` / `ns.mixin` from actual module exports.
 - Public `vcss.inspect_module()` for tooling.
 - `--watch` watches missing module paths and picks up newly created modules.
+- In-memory `ModuleCache` reuses evaluated modules across watch rebuilds;
+  invalidated by mtime+size, config, emitter options and transitive deps.
+- LSP export cache invalidated by mtime of all module dependencies.
 
 ## 0.1.0
 

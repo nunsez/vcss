@@ -249,6 +249,50 @@ fn collect_namespaces(text string) []LspNamespace {
 	return out
 }
 
+struct LspExportEntry {
+	sig     string
+	exports vcss.ModuleExports
+}
+
+fn lsp_sig(paths []string) string {
+	mut parts := []string{}
+	for path in paths {
+		st := os.stat(path) or {
+			parts << '${path}:missing'
+			continue
+		}
+		parts << '${path}:${st.mtime}:${st.size}'
+	}
+	return parts.join('|')
+}
+
+fn cached_exports(path string, mut cache map[string]LspExportEntry) ?vcss.ModuleExports {
+	if path.starts_with('vcss:') {
+		key := 'builtin:${path}'
+		if entry := cache[key] {
+			return entry.exports
+		}
+		exports := vcss.inspect_module(path) or { return none }
+		cache[key] = LspExportEntry{
+			sig:     ''
+			exports: exports
+		}
+		return exports
+	}
+	if entry := cache[path] {
+		if lsp_sig(entry.exports.deps) == entry.sig {
+			return entry.exports
+		}
+		cache.delete(path)
+	}
+	exports := vcss.inspect_module(path) or { return none }
+	cache[path] = LspExportEntry{
+		sig:     lsp_sig(exports.deps)
+		exports: exports
+	}
+	return exports
+}
+
 fn collect_mixins(text string) []string {
 	mut seen := map[string]bool{}
 	mut out := []string{}
@@ -301,6 +345,7 @@ fn whole_document(text string) map[string]json2.Any {
 
 fn run_lsp() {
 	mut docs := map[string]string{}
+	mut export_cache := map[string]LspExportEntry{}
 	for {
 		body := read_message() or { break }
 		msg := json2.decode[RpcIn](body) or { continue }
@@ -442,7 +487,7 @@ fn run_lsp() {
 							base := os.dir(uri_path(uri))
 							if base == '' { entry.path } else { os.join_path(base, entry.path) }
 						}
-						if exports := vcss.inspect_module(resolved) {
+						if exports := cached_exports(resolved, mut export_cache) {
 							for name in exports.variables {
 								items << json2.Any(map[string]json2.Any{
 									'label':  '${ns}.\$${name}'

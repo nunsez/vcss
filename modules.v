@@ -106,6 +106,195 @@ fn (ctx &EvalCtx) module_export_mixin(ns string, name string, span Span) !MixinD
 	}
 }
 
+fn cache_file_sig(path string) string {
+	st := os.stat(path) or { return 'missing' }
+	return '${st.mtime}:${st.size}'
+}
+
+fn module_cache_key(ctx &EvalCtx, key string, config_sig string) string {
+	return '${key}|${config_sig}|${ctx.root}|${ctx.no_io}|${ctx.flatten}|${ctx.indent_unit}|${ctx.track_source_map}'
+}
+
+fn module_dep_sigs(paths []string) map[string]string {
+	mut out := map[string]string{}
+	for path in paths {
+		out[path] = cache_file_sig(path)
+	}
+	return out
+}
+
+fn clone_mixin(d MixinDir) MixinDir {
+	mut root := map[string]Value{}
+	for k, v in d.root {
+		root[k] = v
+	}
+	mut uses := map[string]string{}
+	for k, v in d.uses {
+		uses[k] = v
+	}
+	return MixinDir{
+		span:       d.span
+		source:     d.source
+		lines:      d.lines.clone()
+		name:       d.name
+		params:     d.params.clone()
+		body:       d.body.clone()
+		module_key: d.module_key
+		root:       root
+		uses:       uses
+	}
+}
+
+fn clone_module(mod Module) Module {
+	mut root := map[string]Value{}
+	for k, v in mod.root {
+		root[k] = v
+	}
+	mut mixins := map[string]MixinDir{}
+	for k, v in mod.mixins {
+		mixins[k] = clone_mixin(v)
+	}
+	mut uses := map[string]string{}
+	for k, v in mod.uses {
+		uses[k] = v
+	}
+	mut exports := map[string]ModuleExport{}
+	for k, v in mod.exports {
+		exports[k] = match v {
+			ExportVar {
+				ModuleExport(ExportVar{
+					name:        v.name
+					value:       v.value
+					module_key:  v.module_key
+					source_name: v.source_name
+				})
+			}
+			ExportMixin {
+				ModuleExport(ExportMixin{
+					name: v.name
+					def:  clone_mixin(v.def)
+				})
+			}
+			ExportFunction {
+				ModuleExport(ExportFunction{
+					name:         v.name
+					module_key:   v.module_key
+					builtin_name: v.builtin_name
+				})
+			}
+		}
+	}
+	mut dep_sigs := map[string]string{}
+	for k, v in mod.dep_sigs {
+		dep_sigs[k] = v
+	}
+	return Module{
+		key:            mod.key
+		path:           mod.path
+		root:           root
+		mixins:         mixins
+		uses:           uses
+		exports:        exports
+		deps:           mod.deps.clone()
+		own_css:        mod.own_css
+		config_sig:     mod.config_sig
+		cache_key:      mod.cache_key
+		dep_cache_keys: mod.dep_cache_keys.clone()
+		map_entries:    mod.map_entries.clone()
+		warnings:       mod.warnings.clone()
+		dep_sigs:       dep_sigs
+		cacheable:      mod.cacheable
+	}
+}
+
+fn (mut c ModuleCache) get(key string) ?Module {
+	entry := c.entries[key] or { return none }
+	for path, sig in entry.mod.dep_sigs {
+		if cache_file_sig(path) != sig {
+			c.entries.delete(key)
+			return none
+		}
+	}
+	return clone_module(entry.mod)
+}
+
+fn (mut ctx EvalCtx) register_cached(mod Module) ! {
+	if mod.key in ctx.registry.modules {
+		return
+	}
+	ctx.registry.modules[mod.key] = mod
+	ctx.warnings << mod.warnings
+	for dep_key in mod.deps {
+		if dep_key.starts_with('vcss:') && dep_key !in ctx.registry.modules {
+			if builtin := builtin_module(dep_key) {
+				ctx.registry.modules[dep_key] = builtin
+			}
+		}
+	}
+	for dep_key, cache_key in mod.dep_cache_keys {
+		if dep_key in ctx.registry.modules {
+			continue
+		}
+		if cache := ctx.cache {
+			if dep_mod := cache.get(cache_key) {
+				ctx.register_cached(dep_mod)!
+			}
+		}
+	}
+}
+
+fn (mut c ModuleCache) put(key string, mod Module) {
+	c.entries[key] = ModuleCacheEntry{
+		mod: clone_module(mod)
+	}
+}
+
+fn nodes_have_global(items []Node) bool {
+	for n in items {
+		match n {
+			VarDecl {
+				if n.is_global {
+					return true
+				}
+			}
+			Rule {
+				if nodes_have_global(n.body) {
+					return true
+				}
+			}
+			AtRule {
+				if nodes_have_global(n.body) {
+					return true
+				}
+			}
+			IfDir {
+				for branch in n.branches {
+					if nodes_have_global(branch.body) {
+						return true
+					}
+				}
+			}
+			EachDir {
+				if nodes_have_global(n.body) {
+					return true
+				}
+			}
+			MixinDir {
+				if nodes_have_global(n.body) {
+					return true
+				}
+			}
+			IncludeDir {
+				if nodes_have_global(n.content) {
+					return true
+				}
+			}
+			else {}
+		}
+	}
+	return false
+}
+
 fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value, what string) !Module {
 	if path.starts_with('vcss:') {
 		if config.len > 0 {
@@ -129,10 +318,10 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		return ctx.err(span, .io, 'path "${resolved}" is outside --root')
 	}
 	key := if os.exists(resolved) { os.real_path(resolved) } else { resolved }
+	config_sig := config_signature(config)
 	if key in ctx.registry.modules {
 		mod := ctx.registry.modules[key]
-		sig := config_signature(config)
-		if mod.config_sig != sig {
+		if mod.config_sig != config_sig {
 			return ctx.err(span, .structure,
 				'module "${resolved}" was already loaded with a different configuration')
 		}
@@ -140,6 +329,16 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 	}
 	if key in ctx.registry.loading {
 		return ctx.err(span, .io, 'module cycle detected: "${resolved}"')
+	}
+	cache_key := module_cache_key(ctx, key, config_sig)
+	if cache := ctx.cache {
+		if cached := cache.get(cache_key) {
+			for dep in cached.dep_sigs.keys() {
+				ctx.add_dep(dep)
+			}
+			ctx.register_cached(cached)!
+			return cached
+		}
 	}
 	src := os.read_file(resolved) or {
 		return ctx.err(span, .io, 'cannot read file "${resolved}": ${err.msg()}')
@@ -159,15 +358,24 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 			return ctx.err(span, .structure, 'raw CSS module "${resolved}" cannot be configured')
 		}
 		mod := Module{
-			key:     key
-			path:    resolved
-			root:    map[string]Value{}
-			mixins:  map[string]MixinDir{}
-			uses:    map[string]string{}
-			exports: map[string]ModuleExport{}
-			own_css: norm
+			key:        key
+			path:       resolved
+			root:       map[string]Value{}
+			mixins:     map[string]MixinDir{}
+			uses:       map[string]string{}
+			exports:    map[string]ModuleExport{}
+			own_css:    norm
+			config_sig: config_sig
+			cache_key:  cache_key
+			dep_sigs:   {
+				resolved: cache_file_sig(resolved)
+			}
+			cacheable:  true
 		}
 		ctx.registry.modules[key] = mod
+		if cache := ctx.cache {
+			cache.put(cache_key, mod)
+		}
 		return mod
 	}
 	lines := norm.split_into_lines()
@@ -185,6 +393,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		}
 		items << parsed
 	}
+	mut cacheable := !nodes_have_global(items)
 	mut defaults := map[string]bool{}
 	mut nondefaults := map[string]bool{}
 	for item in items {
@@ -230,6 +439,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		consumed_config:   consumed
 		emit_module_css:   false
 		track_source_map:  ctx.track_source_map
+		cache:             ctx.cache
 		deps_seen:         map[string]bool{}
 	}
 	mut emitter := Emitter{
@@ -292,19 +502,46 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 			source_name: name
 		}
 	}
+	for dep in child.module_deps {
+		if dep_mod := ctx.registry.modules[dep] {
+			if !dep_mod.cacheable {
+				cacheable = false
+			}
+		} else {
+			cacheable = false
+		}
+	}
+	mut cache_deps := child.deps.clone()
+	cache_deps << resolved
+	mut dep_cache_keys := map[string]string{}
+	for dep in child.module_deps {
+		if dep_mod := ctx.registry.modules[dep] {
+			dep_cache_keys[dep] = dep_mod.cache_key
+		}
+	}
 	mod := Module{
-		key:         key
-		path:        resolved
-		root:        child.scopes[0]
-		mixins:      child.mixins
-		uses:        child.uses
-		exports:     exports
-		deps:        child.module_deps
-		own_css:     emitter.b.str()
-		config_sig:  config_signature(config)
-		map_entries: emitter.entries
+		key:            key
+		path:           resolved
+		root:           child.scopes[0]
+		mixins:         child.mixins
+		uses:           child.uses
+		exports:        exports
+		deps:           child.module_deps
+		own_css:        emitter.b.str()
+		config_sig:     config_sig
+		cache_key:      cache_key
+		dep_cache_keys: dep_cache_keys
+		map_entries:    emitter.entries
+		warnings:       child.warnings.clone()
+		dep_sigs:       module_dep_sigs(cache_deps)
+		cacheable:      cacheable
 	}
 	ctx.registry.modules[key] = mod
+	if cache := ctx.cache {
+		if mod.cacheable {
+			cache.put(cache_key, mod)
+		}
+	}
 	ctx.registry.loading.pop()
 	return mod
 }
@@ -441,6 +678,7 @@ pub:
 	variables []string
 	mixins    []string
 	functions []string
+	deps      []string
 }
 
 // inspect_module loads a module and returns its public exports. It is intended
@@ -468,6 +706,13 @@ pub fn inspect_module(path string) !ModuleExports {
 	mut variables := []string{}
 	mut mixins := []string{}
 	mut functions := []string{}
+	mut deps := []string{}
+	for _, loaded in ctx.registry.modules {
+		if !loaded.path.starts_with('vcss:') {
+			deps << loaded.path
+		}
+	}
+	deps.sort()
 	for name, exp in mod.exports {
 		match exp {
 			ExportVar { variables << name }
@@ -482,5 +727,6 @@ pub fn inspect_module(path string) !ModuleExports {
 		variables: variables
 		mixins:    mixins
 		functions: functions
+		deps:      deps
 	}
 }

@@ -18,6 +18,8 @@ pub:
 	indent_set bool
 	// source_map requests a minimal standard source map.
 	source_map bool
+	// cache, when set, reuses evaluated modules across compilations.
+	cache ?&ModuleCache
 }
 
 fn compile_error(filename string, cat ErrCategory, msg string) IError {
@@ -98,6 +100,7 @@ pub fn compile_result(src string, filename string, opts CompileOptions) !Compile
 		consumed_config:   map[string]bool{}
 		emit_module_css:   true
 		track_source_map:  opts.source_map
+		cache:             opts.cache
 	}
 	ctx.add_dep(filename)
 	if filename != '<stdin>' && os.exists(filename) {

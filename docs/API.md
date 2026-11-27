@@ -33,6 +33,7 @@ css := vcss.compile_with_options(src, 'app.vcss', vcss.CompileOptions{
 | `flatten` | flatten nesting and resolve `&` |
 | `indent` | CSS indentation unit; empty = two spaces |
 | `source_map` | generate a minimal source map |
+| `cache` | optional `ModuleCache` for incremental module reuse |
 
 ## Results and dependencies
 
@@ -55,6 +56,23 @@ File helpers:
 css := vcss.compile_file('app.vcss')!
 res := vcss.compile_file_result('app.vcss', vcss.CompileOptions{})!
 ```
+
+## Incremental module cache
+
+```v
+cache := vcss.new_module_cache()
+opts := vcss.CompileOptions{cache: cache}
+first := vcss.compile_file_result('app.vcss', opts)!
+second := vcss.compile_file_result('app.vcss', opts)!
+println(cache.hits())
+println(cache.misses())
+```
+
+`ModuleCache` reuses evaluated modules across compilations. Entries are
+invalidated by `mtime + size` of the module and all of its dependencies, by
+configuration (`with`), and by emitter options (`flatten`, `indent`,
+`source_map`, `root`, `no_io`). Modules that use `!global` are not cached,
+because their root is mutable.
 
 ## Module exports (tooling)
 

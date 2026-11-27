@@ -1,6 +1,7 @@
 module vcss
 
 import os
+import time
 
 fn temp_root(name string) string {
 	dir := os.join_path(os.temp_dir(), 'vcss-test-${os.getpid()}-${name}')
@@ -393,4 +394,92 @@ fn test_inspect_module_exports() {
 	builtin := inspect_module('vcss:list') or { panic(err.msg()) }
 	assert 'to-text' in builtin.functions
 	assert 'length' in builtin.functions
+}
+
+fn test_module_cache_reuses_and_invalidates_by_mtime() {
+	dir := temp_root('cache-mtime')
+	part := os.join_path(dir, 'part.vcss')
+	write(part, '$x: 1;\n.p { v: #{$x}; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "part.vcss";\n.a { v: #{part.$x}; }\n')
+	cache := new_module_cache()
+	opts := CompileOptions{
+		cache: cache
+	}
+	first := compile_file_result(main, opts) or { panic(err.msg()) }
+	assert first.css.contains('v: 1;')
+	second := compile_file_result(main, opts) or { panic(err.msg()) }
+	assert second.css == first.css
+	time.sleep(1100 * time.millisecond)
+	write(part, '$x: 2;\n.p { v: #{$x}; }\n')
+	third := compile_file_result(main, opts) or { panic(err.msg()) }
+	assert third.css.contains('v: 2;')
+}
+
+fn test_module_cache_keeps_different_configs_separate() {
+	dir := temp_root('cache-config')
+	write(os.join_path(dir, 'part.vcss'), '$x: red !default;\n.p { v: #{$x}; }\n')
+	main_red := os.join_path(dir, 'red.vcss')
+	write(main_red, '@use "part.vcss" with ($x: red);\n')
+	main_blue := os.join_path(dir, 'blue.vcss')
+	write(main_blue, '@use "part.vcss" with ($x: blue);\n')
+	cache := new_module_cache()
+	red := compile_file_result(main_red, CompileOptions{
+		cache: cache
+	}) or { panic(err.msg()) }
+	blue := compile_file_result(main_blue, CompileOptions{
+		cache: cache
+	}) or { panic(err.msg()) }
+	assert red.css.contains('v: red;')
+	assert blue.css.contains('v: blue;')
+}
+
+fn test_module_cache_skips_mutable_global_modules() {
+	dir := temp_root('cache-global')
+	write(os.join_path(dir, 'part.vcss'), '@use "vcss:list";\n$acc: [];\n@mixin add($v) { $acc: list.append($acc, $v) !global; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "part.vcss";\n@use "vcss:list";\n@include part.add(a);\n.a { v: #{list.to-text(part.$acc, "-")}; }\n')
+	cache := new_module_cache()
+	first := compile_file_result(main, CompileOptions{
+		cache: cache
+	}) or { panic(err.msg()) }
+	second := compile_file_result(main, CompileOptions{
+		cache: cache
+	}) or { panic(err.msg()) }
+	assert first.css.contains('v: a;')
+	assert second.css == first.css
+}
+
+fn test_module_cache_keeps_transitive_css() {
+	dir := temp_root('cache-transitive')
+	write(os.join_path(dir, 'dep.vcss'), '.dep { x: 1; }\n')
+	write(os.join_path(dir, 'part.vcss'), '@use "dep.vcss";\n.part { x: 2; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "part.vcss";\n')
+	cache := new_module_cache()
+	first := compile_file_result(main, CompileOptions{
+		cache: cache
+	}) or { panic(err.msg()) }
+	second := compile_file_result(main, CompileOptions{
+		cache: cache
+	}) or { panic(err.msg()) }
+	assert first.css.contains('.dep {')
+	assert first.css.contains('.part {')
+	assert second.css == first.css
+}
+
+fn test_module_cache_keeps_builtin_dependencies() {
+	dir := temp_root('cache-builtin')
+	write(os.join_path(dir, 'part.vcss'), '@use "vcss:list";\n@mixin show($l) { .x { v: #{list.length($l)}; } }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "part.vcss";\n@include part.show([a, b]);\n')
+	cache := new_module_cache()
+	first := compile_file_result(main, CompileOptions{
+		cache: cache
+	}) or { panic(err.msg()) }
+	second := compile_file_result(main, CompileOptions{
+		cache: cache
+	}) or { panic(err.msg()) }
+	assert first.css.contains('v: 2;')
+	assert second.css == first.css
 }

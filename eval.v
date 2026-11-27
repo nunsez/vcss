@@ -105,16 +105,37 @@ pub:
 
 pub struct Module {
 pub mut:
-	key         string
-	path        string
-	root        map[string]Value
-	mixins      map[string]MixinDir
-	uses        map[string]string
-	exports     map[string]ModuleExport
-	deps        []string
-	own_css     string
-	config_sig  string
-	map_entries []SourceMapEntry
+	key            string
+	path           string
+	root           map[string]Value
+	mixins         map[string]MixinDir
+	uses           map[string]string
+	exports        map[string]ModuleExport
+	deps           []string
+	own_css        string
+	config_sig     string
+	cache_key      string
+	dep_cache_keys map[string]string
+	map_entries    []SourceMapEntry
+	warnings       []string
+	dep_sigs       map[string]string
+	cacheable      bool
+}
+
+pub struct ModuleCache {
+mut:
+	entries map[string]ModuleCacheEntry
+}
+
+struct ModuleCacheEntry {
+	mod Module
+}
+
+// new_module_cache creates an in-memory module cache for watch/tooling.
+pub fn new_module_cache() &ModuleCache {
+	return &ModuleCache{
+		entries: map[string]ModuleCacheEntry{}
+	}
 }
 
 struct ModuleRegistry {
@@ -155,6 +176,7 @@ mut:
 	content_depth     int
 	warnings          []string
 	track_source_map  bool
+	cache             ?&ModuleCache
 	registry          &ModuleRegistry = unsafe { nil }
 	module_key        string
 	uses              map[string]string

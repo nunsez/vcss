@@ -155,3 +155,27 @@ fn test_watch_picks_up_new_module_and_rebuilds() {
 	time.sleep(1200 * time.millisecond)
 	assert (os.read_file(out) or { '' }).contains('color: blue;')
 }
+
+fn test_lsp_exports_cache_invalidates_by_mtime() {
+	dir := os.join_path(os.temp_dir(), 'vcss-lsp-cache-${os.getpid()}')
+	os.rmdir_all(dir) or {}
+	os.mkdir_all(dir, os.MkdirParams{}) or { panic(err.msg()) }
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	dep := os.join_path(dir, 'dep.vcss')
+	part := os.join_path(dir, 'part.vcss')
+	os.write_file(dep, '$x: 1;\n') or { panic(err.msg()) }
+	os.write_file(part, '@forward "dep.vcss";\n') or { panic(err.msg()) }
+	mut cache := map[string]LspExportEntry{}
+	first := cached_exports(part, mut cache) or { panic('inspect failed') }
+	assert first.variables == ['x']
+	second := cached_exports(part, mut cache) or { panic('inspect failed') }
+	assert second.variables == ['x']
+	time.sleep(1100 * time.millisecond)
+	os.write_file(dep, '$y: 2;\n') or { panic(err.msg()) }
+	third := cached_exports(part, mut cache) or { panic('inspect failed') }
+	assert third.variables == ['y']
+	builtin := cached_exports('vcss:list', mut cache) or { panic('inspect failed') }
+	assert 'length' in builtin.functions
+}
