@@ -6,3 +6,12 @@
 *.vsh linguist-language=V
 v.mod linguist-language=V
 .vdocignore linguist-language=ignore
+
+# Tree-sitter generated sources: keep them out of language stats and diffs.
+editors/zed/grammar/src/parser.c linguist-vendored -diff
+editors/zed/grammar/src/grammar.json linguist-vendored -diff
+editors/zed/grammar/src/node-types.json linguist-vendored -diff
+editors/zed/grammar/src/tree_sitter/*.h linguist-vendored -diff
+
+# Vendored external scanner; keep diffs visible because it is hand-modified.
+editors/zed/grammar/src/scanner.c linguist-vendored
