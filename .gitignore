@@ -1,6 +1,6 @@
 # Binaries for programs and plugins
-main
-vcss
+/main
+/vcss
 *.exe
 *.exe~
 *.so
@@ -10,7 +10,7 @@ vcss
 /.imp/
 
 # Ignore binary output folders
-bin/
+/bin/
 
 # Ignore common editor/system specific metadata
 .DS_Store
@@ -31,3 +31,6 @@ bin/
 # Local tool cache
 .imp/
 ci
+
+# Editor grammar sources
+!editors/**/*.js

@@ -1,0 +1,32 @@
+# vcss Tree-sitter grammar
+
+This grammar is derived from
+[`tree-sitter-scss`](https://github.com/tree-sitter-grammars/tree-sitter-scss)
+(MIT, Copyright (c) 2024 Amaan Qureshi) and adapted for vcss:
+
+- vcss lists use `[...]`;
+- vcss maps use `{...}`;
+- `@use ... as` / `with`, `@forward`, `@include ns.mixin`,
+  `@content(...)` and `@include ... using (...)` are supported;
+- unsupported SCSS directives are still parsed so editors can highlight them.
+
+Only the files needed by Zed are kept here:
+
+```text
+grammar.js
+tree-sitter.json
+LICENSE
+src/parser.c
+src/scanner.c
+src/tree_sitter/
+```
+
+To regenerate the parser, install `tree-sitter-cli` and `tree-sitter-css`,
+then run:
+
+```sh
+npm install --no-save tree-sitter-cli tree-sitter-css
+npx tree-sitter generate
+```
+
+`tree-sitter-css` must be resolvable by `grammar.js`.
