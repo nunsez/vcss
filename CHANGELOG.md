@@ -41,6 +41,7 @@
 - CLI moved to the root `vcsscli` module; `cmd/cli` is now only a launcher.
 - LSP moved to the separate `langserver` module, enabled with `-d langserver`.
 - Added `bench/modules.vsh` for 120-module time and RSS measurements.
+- Benchmarks are now V scripts (`bench/*.vsh`); removed the Python and shell helpers.
 
 ### Editors
 
