@@ -36,12 +36,6 @@ fn test_range() {
 	assert out.contains('width: 3px;')
 }
 
-fn test_default_and_with() {
-	src := '$color: red;\n@with {\n  $color: blue;\n  .a { color: #{$color}; }\n}\n.b { color: #{$color}; }\n'
-	out := cc(src)
-	assert out == '.a { color: blue; }\n.b { color: red; }\n'
-}
-
 fn test_idempotent() {
 	src := '$c: #06c;\n.a { color: #{$c}; margin: 1px  solid   red; }\n'
 	once := cc(src)

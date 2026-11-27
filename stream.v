@@ -488,11 +488,6 @@ fn mixin_uses_content(items []Node) bool {
 					return true
 				}
 			}
-			WithDir {
-				if mixin_uses_content(n.body) {
-					return true
-				}
-			}
 			else {}
 		}
 	}
@@ -748,23 +743,6 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 					e.emit_module_css(mut ctx, mod.key)!
 				}
 				ctx.forward_exports(n, mod)!
-			}
-			LoadDir {
-				ctx.emit_load(mut e, n, opts, pad) or {
-					return add_include(err, IncludeFrame{
-						path: ctx.filename
-						line: n.span.line
-						col:  n.span.col
-					})
-				}
-			}
-			WithDir {
-				ctx.push_scope()
-				e.emit_items(mut ctx, n.body, opts, pad) or {
-					ctx.pop_scope()
-					return err
-				}
-				ctx.pop_scope()
 			}
 			IfDir {
 				for br in n.branches {

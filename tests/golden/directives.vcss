@@ -7,11 +7,6 @@ $gap: 8px;
   $gap: 4px;
 }
 
-@with {
-  $gap: 32px;
-  .isolated { gap: #{$gap}; }
-}
-
 .card {
   gap: #{$gap};
   @if $gap > 8px {

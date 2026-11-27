@@ -52,7 +52,7 @@ fn json_escape(s string) string {
 }
 
 // build_source_map creates a minimal standard source map for rule and
-// declaration starts. Literal @load inserts are intentionally unmapped.
+// declaration starts. Raw CSS modules are intentionally unmapped.
 fn build_source_map(entries []SourceMapEntry, line_count int) string {
 	mut sources := []string{}
 	mut source_index := map[string]int{}

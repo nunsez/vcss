@@ -133,12 +133,10 @@ mut:
 	lines             []string
 	scopes            []map[string]Value
 	scope_pool        []map[string]Value
-	load_stack        []string
 	root              string
 	no_io             bool
 	flatten           bool
 	indent_unit       string
-	loaded_bytes      int
 	mixins            map[string]MixinDir
 	segment_cache     map[string]CachedSegments
 	expr_cache        map[string]CachedExpr

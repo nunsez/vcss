@@ -179,10 +179,8 @@ pub type Node = Rule
 	| VarDecl
 	| CommentNode
 	| AtRule
-	| LoadDir
 	| UseDir
 	| ForwardDir
-	| WithDir
 	| IfDir
 	| EachDir
 	| ErrorDir
@@ -244,13 +242,6 @@ pub:
 	body     []Node
 }
 
-pub struct LoadDir {
-pub:
-	span      Span
-	path      string
-	path_span Span
-}
-
 pub struct ConfigEntry {
 pub:
 	name    string
@@ -284,12 +275,6 @@ pub:
 	hide      []ForwardName
 	prefix    string
 	config    []ConfigEntry
-}
-
-pub struct WithDir {
-pub:
-	span Span
-	body []Node
 }
 
 pub struct IfBranch {

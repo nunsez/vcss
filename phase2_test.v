@@ -133,7 +133,7 @@ fn test_compile_result_deps() {
 	part := os.join_path(dir, 'part.vcss')
 	main := os.join_path(dir, 'main.vcss')
 	os.write_file(part, '.p { x: y; }\n') or { panic(err.msg()) }
-	os.write_file(main, '@load "part.vcss";\n') or { panic(err.msg()) }
+	os.write_file(main, '@use "part.vcss";\n') or { panic(err.msg()) }
 	res := compile_file_result(main, CompileOptions{})!
 	assert res.deps.len == 2
 	assert res.deps[0].ends_with('main.vcss')

@@ -18,16 +18,16 @@ arguments:
 
 options:
   -o, --out <path>     write output to <path>; - means stdout (default)
-  --root <dir>         restrict @load to <dir>
-  --no-io              disable @load entirely
+  --root <dir>         restrict @use/@forward to <dir>
+  --no-io              disable file I/O for @use/@forward
   --flatten            output flat CSS with `&` support
   --check              compile only; exit 1 on error
   --deps               print a Make/Ninja depfile instead of CSS
   --deps=json          print the dependency graph as JSON
-  --debug              print the @load graph to stderr
+  --debug              print the module graph to stderr
   --watch              recompile when a dependency changes
   --source-map         write <out>.map (requires -o <path>)
-  --filename <path>    virtual filename for stdin diagnostics/@load base
+  --filename <path>    virtual filename for stdin diagnostics/@use base
   -h, --help           show this help
   -V, --version        show version
   --                   end of options; everything after is <input>
@@ -37,7 +37,7 @@ subcommands:
 
 notes:
   @import is CSS passthrough (it never reads the disk).
-  To include a file use @load: a .vcss file is parsed, any other file is
+  To include a module use @use: a .vcss file is parsed, any other file is
   inserted verbatim.
 '
 
@@ -330,7 +330,7 @@ fn main() {
 	}
 	if opts.input != '-'
 		&& os.file_ext(opts.input).to_lower() != '.vcss' {
-		fail_usage('input must be a .vcss file (or - for stdin); .css files are inserted via @load, not compiled')
+		fail_usage('input must be a .vcss file (or - for stdin); .css files are included via @use, not compiled')
 	}
 	if opts.has_out && opts.out == '' {
 		fail_usage('option -o requires a non-empty path')

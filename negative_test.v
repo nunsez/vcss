@@ -176,11 +176,6 @@ fn test_deep_block_limit() {
 	expect_err(src, 'block nesting is too deep')
 }
 
-fn test_deep_with_limit() {
-	src := '@with{'.repeat(100) + '.a{x:y;}' + '}'.repeat(100)
-	expect_err(src, 'block nesting is too deep')
-}
-
 fn test_max_allowed_depth_serializes() {
 	mut src := ''
 	for _ in 0 .. 32 {
@@ -216,4 +211,12 @@ fn test_using_requires_content_block() {
 
 fn test_duplicate_using_param() {
 	expect_err('@mixin m { @content; }\n.a { @include m using ($x, $x) { color: red; } }\n', 'duplicate content parameter')
+}
+
+fn test_load_removed() {
+	expect_err('@load "x.vcss";\n', '@load was removed')
+}
+
+fn test_with_removed() {
+	expect_err('@with { .a { x: y; } }\n', '@with was removed')
 }

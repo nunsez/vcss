@@ -186,7 +186,6 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		no_io:             ctx.no_io
 		flatten:           ctx.flatten
 		indent_unit:       ctx.indent_unit
-		loaded_bytes:      norm.len
 		mixins:            map[string]MixinDir{}
 		segment_cache:     map[string]CachedSegments{}
 		expr_cache:        map[string]CachedExpr{}

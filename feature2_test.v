@@ -33,14 +33,6 @@ fn test_parallel_lists() {
 	assert out.contains('margin: 8px;')
 }
 
-fn test_nested_with() {
-	src := '$x: 1;\n@with { $x: 2; @with { $x: 3; .a { v: #{$x}; } } .b { v: #{$x}; } }\n.c { v: #{$x}; }\n'
-	out := c2(src)
-	assert out.contains('.a { v: 3;')
-	assert out.contains('.b { v: 2;')
-	assert out.contains('.c { v: 1;')
-}
-
 fn test_url_interp() {
 	src := '$cdn: "https://x";\n.a { background: url(#{$cdn}/img.png); }\n'
 	assert c2(src).contains('url(https://x/img.png)')

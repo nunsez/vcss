@@ -260,6 +260,24 @@ fn (mut p Parser) parse_var_decl() Node {
 	}
 }
 
+fn (mut p Parser) skip_removed_directive() {
+	for p.peek().kind != .eof {
+		t := p.peek()
+		if t.kind == .punct && t.text == ';' {
+			p.advance()
+			return
+		}
+		if t.kind == .punct && t.text == '{' {
+			p.parse_block()
+			return
+		}
+		if t.kind == .punct && t.text == '}' {
+			return
+		}
+		p.advance()
+	}
+}
+
 fn (mut p Parser) parse_at() []Node {
 	at := p.advance() // '@'
 	nt := p.peek()
@@ -270,10 +288,18 @@ fn (mut p Parser) parse_at() []Node {
 	}
 	name := p.advance().text
 	match name {
-		'load' { return [Node(p.parse_load(at))] }
+		'load' {
+			p.error_cat(at.span, .unsupported, '@load was removed; use @use')
+			p.skip_removed_directive()
+			return []Node{}
+		}
 		'use' { return [Node(p.parse_use(at))] }
 		'forward' { return [Node(p.parse_forward(at))] }
-		'with' { return [Node(p.parse_with(at))] }
+		'with' {
+			p.error_cat(at.span, .unsupported, '@with was removed; use @use ... with or @mixin')
+			p.skip_removed_directive()
+			return []Node{}
+		}
 		'if' { return p.parse_if(at) }
 		'else' { return p.parse_dangling_else(at) }
 		'each' { return [Node(p.parse_each(at))] }
@@ -287,30 +313,6 @@ fn (mut p Parser) parse_at() []Node {
 			return []Node{}
 		}
 		else { return [Node(p.parse_generic_at(at, name))] }
-	}
-}
-
-fn (mut p Parser) parse_load(at Token) Node {
-	p.skip_comments()
-	t := p.peek()
-	if t.kind != .str_lit {
-		p.error(t.span, 'expected string path after @load')
-		p.consume_semicolon()
-		return LoadDir{
-			span:      at.span
-			path:      ''
-			path_span: t.span
-		}
-	}
-	p.advance()
-	if has_unescaped_interp(t.inner) {
-		p.error(t.span, '@load path must be a whole string without interpolation')
-	}
-	p.consume_semicolon()
-	return LoadDir{
-		span:      at.span
-		path:      t.inner
-		path_span: t.span
 	}
 }
 
@@ -526,14 +528,6 @@ fn (mut p Parser) parse_config_entries() []ConfigEntry {
 		break
 	}
 	return out
-}
-
-fn (mut p Parser) parse_with(at Token) Node {
-	body := p.parse_block()
-	return WithDir{
-		span: at.span
-		body: body
-	}
 }
 
 fn (mut p Parser) parse_error_dir(at Token) Node {

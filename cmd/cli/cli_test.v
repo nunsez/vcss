@@ -99,7 +99,7 @@ fn test_cli() {
 
 	// --no-io and --root are enforced by the CLI
 	loaded := os.join_path(dir, 'loaded.vcss')
-	os.write_file(loaded, '@load "a.vcss";\n') or { panic(err.msg()) }
+	os.write_file(loaded, '@use "a.vcss";\n') or { panic(err.msg()) }
 	r17 := sh('"${bin}" --no-io "${loaded}"')
 	assert r17.exit_code == 1
 	r18 := sh('"${bin}" --root "${dir}" "${loaded}"')

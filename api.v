@@ -6,9 +6,9 @@ import os
 // CompileOptions controls compile-time I/O and limits.
 pub struct CompileOptions {
 pub:
-	// root, when set, restricts @load to this directory (including subdirs).
+	// root, when set, restricts @use/@forward to this directory (including subdirs).
 	root string
-	// no_io disables @load entirely; only the in-memory source is compiled.
+	// no_io disables file modules; only the in-memory source is compiled.
 	no_io bool
 	// flatten converts nested rules and `&` into flat CSS.
 	flatten bool
@@ -31,7 +31,7 @@ fn compile_error(filename string, cat ErrCategory, msg string) IError {
 	})
 }
 
-// CompileResult is the compiled CSS plus every file read through @load.
+// CompileResult is the compiled CSS plus every file read through @use/@forward.
 pub struct CompileResult {
 pub:
 	css        string
@@ -40,7 +40,7 @@ pub:
 }
 
 // compile compiles vcss source. `filename` is used for diagnostics and for
-// resolving relative @load paths.
+// resolving relative @use/@forward paths.
 pub fn compile(src string, filename string) !string {
 	return compile_with_options(src, filename, CompileOptions{})
 }
@@ -82,7 +82,6 @@ pub fn compile_result(src string, filename string, opts CompileOptions) !Compile
 		root:              root
 		no_io:             opts.no_io
 		flatten:           opts.flatten
-		loaded_bytes:      norm.len
 		mixins:            map[string]MixinDir{}
 		segment_cache:     map[string]CachedSegments{}
 		expr_cache:        map[string]CachedExpr{}
@@ -100,7 +99,6 @@ pub fn compile_result(src string, filename string, opts CompileOptions) !Compile
 	}
 	ctx.add_dep(filename)
 	if filename != '<stdin>' && os.exists(filename) {
-		ctx.load_stack << os.real_path(filename)
 	}
 	indent_unit := if !opts.indent_set && opts.indent == '' { '  ' } else { opts.indent }
 	ctx.indent_unit = indent_unit
