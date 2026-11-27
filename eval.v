@@ -75,12 +75,6 @@ fn simple_ref_name(inner string) string {
 	return name
 }
 
-enum TokenContext {
-	selector
-	property
-	value
-}
-
 struct EvalOpts {
 	rule_depth int
 	container  string // root | rule | group | keyframes | other
@@ -907,7 +901,7 @@ fn tokens_need_resolve(tokens []Token) bool {
 	return false
 }
 
-fn (mut ctx EvalCtx) resolve_tokens(tokens []Token, kind TokenContext) ![]Token {
+fn (mut ctx EvalCtx) resolve_tokens(tokens []Token, check_value bool) ![]Token {
 	if !tokens_need_resolve(tokens) {
 		return tokens
 	}
@@ -923,7 +917,7 @@ fn (mut ctx EvalCtx) resolve_tokens(tokens []Token, kind TokenContext) ![]Token 
 			.interp {
 				v := ctx.eval_interp_token(t)!
 				text := ctx.value_to_text(v, t.span)!
-				if kind == .value {
+				if check_value {
 					ctx.check_structure(text, t.span)!
 				}
 				tok = Token{
@@ -972,10 +966,6 @@ fn tokens_have_interp(tokens []Token) bool {
 		}
 	}
 	return false
-}
-
-fn (ctx &EvalCtx) check_selector(tokens []Token, span Span) ! {
-	ctx.check_selector_text(tokens_text_strip_first(tokens), span)!
 }
 
 fn (ctx &EvalCtx) check_selector_text(text string, span Span) ! {
@@ -1035,243 +1025,6 @@ fn (ctx &EvalCtx) check_selector_text(text string, span Span) ! {
 		}
 		i++
 	}
-}
-
-fn (mut ctx EvalCtx) eval_items(items []Node, opts EvalOpts) ![]Node {
-	mut out := []Node{}
-	for n in items {
-		ctx.steps++
-		if ctx.steps > max_eval_steps {
-			return ctx.err(node_span(n), .type_, 'evaluation step limit exceeded (max ${max_eval_steps})')
-		}
-		match n {
-			VarDecl {
-				if n.is_default {
-					if _ := ctx.lookup(n.name) {
-						continue
-					}
-				}
-				v := ctx.eval_expr(n.expr)!
-				ctx.assign(n.name, v)
-			}
-			Rule {
-				prelude := ctx.resolve_tokens(n.prelude, .selector)!
-				ctx.check_selector(prelude, n.span)!
-				ctx.push_scope()
-				body := ctx.eval_items(n.body, EvalOpts{
-					rule_depth: opts.rule_depth + 1
-					container:  'rule'
-				}) or {
-					ctx.pop_scope()
-					return err
-				}
-				ctx.pop_scope()
-				out << Node(Rule{
-					span:    n.span
-					source:  ctx.filename
-					layout:  n.layout
-					prelude: prelude
-					body:    body
-				})
-			}
-			Declaration {
-				out << Node(ctx.resolve_declaration(n, opts)!)
-			}
-			CommentNode {
-				out << Node(n)
-			}
-			AtRule {
-				prelude := ctx.resolve_tokens(n.prelude, .value)!
-				mut body := []Node{}
-				if n.has_body {
-					name_lower := n.name.to_lower()
-					container := if is_group_atrule(name_lower) {
-						'group'
-					} else if name_lower == 'keyframes' {
-						'keyframes'
-					} else {
-						'other'
-					}
-					child := EvalOpts{
-						rule_depth: opts.rule_depth
-						container:  container
-					}
-					ctx.push_scope()
-					body = ctx.eval_items(n.body, child) or {
-						ctx.pop_scope()
-						return err
-					}
-					ctx.pop_scope()
-				}
-				out << Node(AtRule{
-					span:     n.span
-					source:   ctx.filename
-					name:     n.name
-					prelude:  prelude
-					has_body: n.has_body
-					body:     body
-				})
-			}
-			LoadDir {
-				res := ctx.handle_load(n, opts) or {
-					return add_include(err, IncludeFrame{
-						path: ctx.filename
-						line: n.span.line
-						col:  n.span.col
-					})
-				}
-				out << res
-			}
-			WithDir {
-				ctx.push_scope()
-				body := ctx.eval_items(n.body, opts) or {
-					ctx.pop_scope()
-					return err
-				}
-				ctx.pop_scope()
-				out << body
-			}
-			IfDir {
-				for br in n.branches {
-					mut take := true
-					if cond := br.cond {
-						take = ctx.eval_condition(cond)!
-					}
-					if take {
-						body := ctx.eval_items(br.body, opts)!
-						out << body
-						break
-					}
-				}
-			}
-			EachDir {
-				src := ctx.eval_expr(n.source)!
-				match src {
-					VList {
-						for i, item in src.items {
-							ctx.push_scope()
-							if n.names.len >= 2 {
-								ctx.assign(n.names[0], Value(VNumber{
-									text:  '${i + 1}'
-									value: f64(i + 1)
-									unit:  ''
-								}))
-								ctx.assign(n.names[1], item)
-							} else if n.names.len == 1 {
-								ctx.assign(n.names[0], item)
-							}
-							body := ctx.eval_items(n.body, opts) or {
-								ctx.pop_scope()
-								return err
-							}
-							ctx.pop_scope()
-							out << body
-						}
-					}
-					VMap {
-						for ent in src.entries {
-							ctx.push_scope()
-							if n.names.len >= 2 {
-								ctx.assign(n.names[0], ent.key)
-								ctx.assign(n.names[1], ent.value)
-							} else if n.names.len == 1 {
-								ctx.assign(n.names[0], ent.key)
-							}
-							body := ctx.eval_items(n.body, opts) or {
-								ctx.pop_scope()
-								return err
-							}
-							ctx.pop_scope()
-							out << body
-						}
-					}
-					else {
-						return ctx.err(n.span, .type_, '@each source must be a list or a map')
-					}
-				}
-			}
-			MixinDir {
-				if opts.container != 'root' || ctx.scopes.len != 1 {
-					return ctx.err(n.span, .structure,
-						'mixin definitions are only allowed at the top level')
-				}
-				if n.name in ctx.mixins {
-					return ctx.err(n.span, .name, 'mixin "${n.name}" is already defined')
-				}
-				ctx.mixins[n.name] = n
-			}
-			IncludeDir {
-				if n.name !in ctx.mixins {
-					return ctx.err(n.span, .name, 'unknown mixin "${n.name}"')
-				}
-				def := ctx.mixins[n.name]
-				mut required := 0
-				for param in def.params {
-					if !param.has_default {
-						required++
-					}
-				}
-				if n.args.len < required {
-					return ctx.err(n.span, .type_,
-						'mixin "${n.name}" expects at least ${required} argument(s), got ${n.args.len}')
-				}
-				if n.args.len > def.params.len {
-					return ctx.err(n.span, .type_,
-						'mixin "${n.name}" expects at most ${def.params.len} argument(s), got ${n.args.len}')
-				}
-				mut values := []Value{}
-				for arg in n.args {
-					values << ctx.eval_expr(arg)!
-				}
-				old_scopes := ctx.scopes
-				ctx.scopes = [old_scopes[0], map[string]Value{}]
-				for i, param in def.params {
-					if i < values.len {
-						ctx.scopes[1][param.name] = values[i]
-					} else {
-						v := ctx.eval_expr(param.default) or {
-							ctx.scopes = old_scopes
-							return err
-						}
-						ctx.scopes[1][param.name] = v
-					}
-				}
-				ctx.mixin_depth++
-				if ctx.mixin_depth > 32 {
-					ctx.mixin_depth--
-					ctx.scopes = old_scopes
-					return ctx.err(n.span, .structure, 'mixin nesting is too deep (max 32)')
-				}
-				body := ctx.eval_items(def.body, opts) or {
-					ctx.mixin_depth--
-					ctx.scopes = old_scopes
-					return err
-				}
-				ctx.mixin_depth--
-				ctx.scopes = old_scopes
-				out << body
-			}
-			ErrorDir {
-				mut msg := ''
-				for seg in n.segments {
-					match seg {
-						StrText {
-							msg += seg.text
-						}
-						StrExpr {
-							v := ctx.eval_expr(seg.expr)!
-							msg += ctx.value_to_text(v, expr_span(seg.expr))!
-						}
-					}
-				}
-				return ctx.err(n.span, .user, msg)
-			}
-			RawNode {
-				out << Node(n)
-			}
-		}
-	}
-	return out
 }
 
 fn node_span(n Node) Span {

@@ -46,6 +46,11 @@ mut:
 	entries   []FlatEntry
 }
 
+struct BufferedDecl {
+	decl Declaration
+	pad  string
+}
+
 struct Emitter {
 mut:
 	b           strings.Builder
@@ -57,6 +62,12 @@ mut:
 	selectors   []string
 	frames      []FlatFrame
 	root_direct []FlatEntry
+	// inline_buffer defers declarations while an inline-layout rule body is
+	// being resolved. If only declarations are produced, they are written on
+	// one line; otherwise they are flushed as a normal block.
+	inline_buffer  bool
+	buffered_decls []BufferedDecl
+	non_decl       bool
 }
 
 fn (mut e Emitter) write(text string) {
@@ -83,6 +94,23 @@ fn (mut e Emitter) write_declaration(decl Declaration) {
 		e.write_tokens(decl.value, true)
 	}
 	e.write(';')
+}
+
+// ensure_block flushes deferred inline declarations before a non-declaration
+// node is written. After the first non-declaration the body is a normal block.
+fn (mut e Emitter) ensure_block() {
+	if !e.inline_buffer {
+		return
+	}
+	e.non_decl = true
+	e.inline_buffer = false
+	for bd in e.buffered_decls {
+		e.mark(bd.decl.span, bd.decl.source)
+		e.write(bd.pad)
+		e.write_declaration(bd.decl)
+		e.write('\n')
+	}
+	e.buffered_decls.clear()
 }
 
 fn (mut e Emitter) mark(span Span, source string) {
@@ -183,7 +211,7 @@ fn (mut ctx EvalCtx) resolve_declaration(n Declaration, opts EvalOpts) !Declarat
 		return ctx.err(n.span, .structure,
 			'declaration is not allowed directly inside a group at-rule without a rule ancestor')
 	}
-	prelude := ctx.resolve_tokens(n.prelude, .property)!
+	prelude := ctx.resolve_tokens(n.prelude, false)!
 	if tokens_have_interp(n.prelude) {
 		prop := tokens_text_strip_first(prelude).trim_space()
 		if !is_valid_ident(prop) {
@@ -191,7 +219,7 @@ fn (mut ctx EvalCtx) resolve_declaration(n Declaration, opts EvalOpts) !Declarat
 				'interpolated property name is not a valid identifier')
 		}
 	}
-	value := ctx.resolve_tokens(n.value, .value)!
+	value := ctx.resolve_tokens(n.value, true)!
 	return Declaration{
 		span:    n.span
 		source:  ctx.filename
@@ -200,29 +228,8 @@ fn (mut ctx EvalCtx) resolve_declaration(n Declaration, opts EvalOpts) !Declarat
 	}
 }
 
-fn (mut e Emitter) emit_inline_decls(span Span, source string, prelude []Token, body []Node,
-	pad string) {
-	e.mark(span, source)
-	e.write(pad)
-	e.write_tokens(prelude, true)
-	e.write(' { ')
-	for i, child in body {
-		match child {
-			Declaration {
-				if i > 0 {
-					e.write(' ')
-				}
-				e.mark(child.span, child.source)
-				e.write_declaration(child)
-			}
-			else {}
-		}
-	}
-	e.write(' }\n')
-}
-
 fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string) ! {
-	prelude := ctx.resolve_tokens(n.prelude, .selector)!
+	prelude := ctx.resolve_tokens(n.prelude, false)!
 	selector := tokens_text_strip_first(prelude)
 	ctx.check_selector_text(selector, n.span)!
 	child := EvalOpts{
@@ -280,22 +287,11 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 		return
 	}
 	if n.layout.mode == .inline {
-		body := ctx.eval_items(n.body, child) or {
+		e.emit_inline_body(mut ctx, n, child, pad, selector, source) or {
 			ctx.pop_scope()
 			return err
 		}
 		ctx.pop_scope()
-		if body_is_declarations(body) {
-			e.emit_inline_decls(n.span, source, prelude, body, pad)
-		} else {
-			e.mark(n.span, source)
-			e.write(pad)
-			e.write(selector)
-			e.write(' {\n')
-			e.emit_items(mut ctx, body, child, pad + e.indent_unit)!
-			e.write(pad)
-			e.write('}\n')
-		}
 		return
 	}
 	e.mark(n.span, source)
@@ -311,6 +307,50 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 	e.write('}\n')
 }
 
+// emit_inline_body resolves an inline-layout rule body whose nodes are not
+// statically all declarations. Declarations are buffered until the body is
+// known to be declaration-only (then written on one line) or a real block node
+// appears (then flushed as a normal block). This replaces the old second
+// evaluator: directives are executed exactly once by emit_items.
+fn (mut e Emitter) emit_inline_body(mut ctx EvalCtx, n Rule, child EvalOpts, pad string,
+	selector string, source string) ! {
+	mut temp := Emitter{
+		indent_unit:   e.indent_unit
+		track_map:     e.track_map
+		pos:           e.pos
+		inline_buffer: true
+	}
+	temp.mark(n.span, source)
+	temp.write(pad)
+	temp.write(selector)
+	temp.write(' {\n')
+	temp.emit_items(mut ctx, n.body, child, pad + e.indent_unit)!
+	if !temp.non_decl && temp.buffered_decls.len > 0 {
+		e.mark(n.span, source)
+		e.write(pad)
+		e.write(selector)
+		e.write(' { ')
+		for i, bd in temp.buffered_decls {
+			if i > 0 {
+				e.write(' ')
+			}
+			e.mark(bd.decl.span, bd.decl.source)
+			e.write_declaration(bd.decl)
+		}
+		e.write(' }\n')
+		return
+	}
+	e.b.write_string(temp.b.str())
+	if e.track_map {
+		for ent in temp.entries {
+			e.entries << ent
+		}
+	}
+	e.pos = temp.pos
+	e.write(pad)
+	e.write('}\n')
+}
+
 fn (mut e Emitter) render_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad string) !string {
 	mut temp := Emitter{
 		indent_unit: e.indent_unit
@@ -320,7 +360,7 @@ fn (mut e Emitter) render_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad s
 }
 
 fn (mut e Emitter) emit_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad string) ! {
-	prelude := ctx.resolve_tokens(n.prelude, .value)!
+	prelude := ctx.resolve_tokens(n.prelude, true)!
 	source := if n.source == '' { ctx.filename } else { n.source }
 	mut text := '@' + n.name
 	if prelude.len > 0 {
@@ -412,11 +452,7 @@ fn (mut e Emitter) emit_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad str
 	}
 }
 
-fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad string) ! {
-	if n.name !in ctx.mixins {
-		return ctx.err(n.span, .name, 'unknown mixin "${n.name}"')
-	}
-	def := ctx.mixins[n.name]
+fn (mut ctx EvalCtx) bind_mixin_params(n IncludeDir, def MixinDir) ! {
 	mut required := 0
 	for param in def.params {
 		if !param.has_default {
@@ -435,18 +471,36 @@ fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad 
 	for arg in n.args {
 		values << ctx.eval_expr(arg)!
 	}
-	old_scopes := ctx.scopes
-	ctx.scopes = [old_scopes[0], map[string]Value{}]
+	ctx.scopes = [ctx.scopes[0], map[string]Value{}]
 	for i, param in def.params {
 		if i < values.len {
 			ctx.scopes[1][param.name] = values[i]
 		} else {
-			v := ctx.eval_expr(param.default) or {
-				ctx.scopes = old_scopes
-				return err
-			}
-			ctx.scopes[1][param.name] = v
+			ctx.scopes[1][param.name] = ctx.eval_expr(param.default)!
 		}
+	}
+}
+
+fn (mut ctx EvalCtx) each_bind(names []string, first Value, second ?Value) {
+	if names.len >= 2 {
+		ctx.assign(names[0], first)
+		if v := second {
+			ctx.assign(names[1], v)
+		}
+	} else if names.len == 1 {
+		ctx.assign(names[0], first)
+	}
+}
+
+fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad string) ! {
+	if n.name !in ctx.mixins {
+		return ctx.err(n.span, .name, 'unknown mixin "${n.name}"')
+	}
+	def := ctx.mixins[n.name]
+	old_scopes := ctx.scopes
+	ctx.bind_mixin_params(n, def) or {
+		ctx.scopes = old_scopes
+		return err
 	}
 	ctx.mixin_depth++
 	if ctx.mixin_depth > 32 {
@@ -480,11 +534,17 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				ctx.assign(n.name, v)
 			}
 			Rule {
+				e.ensure_block()
 				e.emit_rule(mut ctx, n, opts, pad)!
 			}
 			Declaration {
 				decl := ctx.resolve_declaration(n, opts)!
-				if e.flatten {
+				if e.inline_buffer {
+					e.buffered_decls << BufferedDecl{
+						decl: decl
+						pad:  pad
+					}
+				} else if e.flatten {
 					if e.frames.len > 0 {
 						e.add_flat_entry(FlatEntry{
 							text:   pad + inline_declaration_text(decl) + '\n'
@@ -501,6 +561,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				}
 			}
 			CommentNode {
+				e.ensure_block()
 				if e.flatten && e.frames.len > 0 {
 					e.add_flat_entry(FlatEntry{
 						text: pad + n.text + '\n'
@@ -518,6 +579,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				}
 			}
 			AtRule {
+				e.ensure_block()
 				e.emit_atrule(mut ctx, n, opts, pad)!
 			}
 			LoadDir {
@@ -556,14 +618,13 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 						for i, item in src.items {
 							ctx.push_scope()
 							if n.names.len >= 2 {
-								ctx.assign(n.names[0], Value(VNumber{
+								ctx.each_bind(n.names, Value(VNumber{
 									text:  '${i + 1}'
 									value: f64(i + 1)
 									unit:  ''
-								}))
-								ctx.assign(n.names[1], item)
-							} else if n.names.len == 1 {
-								ctx.assign(n.names[0], item)
+								}), item)
+							} else {
+								ctx.each_bind(n.names, item, none)
 							}
 							e.emit_items(mut ctx, n.body, opts, pad) or {
 								ctx.pop_scope()
@@ -575,12 +636,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 					VMap {
 						for ent in src.entries {
 							ctx.push_scope()
-							if n.names.len >= 2 {
-								ctx.assign(n.names[0], ent.key)
-								ctx.assign(n.names[1], ent.value)
-							} else if n.names.len == 1 {
-								ctx.assign(n.names[0], ent.key)
-							}
+							ctx.each_bind(n.names, ent.key, ent.value)
 							e.emit_items(mut ctx, n.body, opts, pad) or {
 								ctx.pop_scope()
 								return err
@@ -622,6 +678,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				return ctx.err(n.span, .user, msg)
 			}
 			RawNode {
+				e.ensure_block()
 				if e.flatten && e.frames.len > 0 {
 					e.add_flat_entry(FlatEntry{
 						text: n.text

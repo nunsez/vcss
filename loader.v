@@ -106,40 +106,8 @@ fn (mut ctx EvalCtx) leave_load(old_filename string, old_lines []string) {
 	ctx.lines = old_lines
 }
 
-fn (mut ctx EvalCtx) handle_load(n LoadDir, opts EvalOpts) ![]Node {
-	lf := ctx.prepare_load(n)!
-	if lf.raw {
-		return [Node(RawNode{
-			span: n.span
-			text: lf.norm
-		})]
-	}
-	mut lx := new_lexer(lf.norm, lf.path, 0, 1, 1, lf.lines)
-	toks := lx.tokenize()
-	mut errs := lx.errors.clone()
-	mut p := Parser{
-		tokens:   toks
-		filename: lf.path
-		lines:    lf.lines
-	}
-	items := p.parse_items(false)
-	errs << p.errors
-	if errs.len > 0 {
-		sort_errors(mut errs)
-		return IError(CompileErrors{
-			errors: errs
-		})
-	}
-	old_filename, old_lines := ctx.enter_load(lf)
-	res := ctx.eval_items(items, opts) or {
-		ctx.leave_load(old_filename, old_lines)
-		return err
-	}
-	ctx.leave_load(old_filename, old_lines)
-	return res
-}
-
 fn (mut ctx EvalCtx) emit_load(mut e Emitter, n LoadDir, opts EvalOpts, pad string) ! {
+	e.ensure_block()
 	lf := ctx.prepare_load(n)!
 	if lf.raw {
 		if e.flatten && e.frames.len > 0 {

@@ -558,101 +558,20 @@ fn (mut p Parser) parse_include(at Token) Node {
 	}
 }
 
-fn (mut p Parser) parse_generic_at(at Token, name string) Node {
-	start_idx := p.i
-	mut depth_paren := 0
-	mut depth_brack := 0
-	mut ended := ''
-	for {
-		if p.aborted {
-			break
-		}
-		t := p.peek()
-		if t.kind == .eof {
-			p.error(t.span, 'unexpected end of file in at-rule')
-			ended = 'eof'
-			break
-		}
-		if t.kind == .punct {
-			match t.text {
-				'(' {
-					depth_paren++
-					p.advance()
-				}
-				')' {
-					if depth_paren > 0 {
-						depth_paren--
-					}
-					p.advance()
-				}
-				'[' {
-					depth_brack++
-					p.advance()
-				}
-				']' {
-					if depth_brack > 0 {
-						depth_brack--
-					}
-					p.advance()
-				}
-				'{' {
-					if depth_paren == 0 && depth_brack == 0 {
-						p.advance()
-						ended = 'block'
-						break
-					}
-					p.advance()
-				}
-				';' {
-					if depth_paren == 0 && depth_brack == 0 {
-						p.advance()
-						ended = 'semi'
-						break
-					}
-					p.advance()
-				}
-				'}' {
-					if depth_paren == 0 && depth_brack == 0 {
-						ended = 'rbrace'
-						break
-					}
-					p.advance()
-				}
-				else {
-					p.advance()
-				}
-			}
-		} else {
-			p.advance()
-		}
-	}
-	end_idx := if ended == 'block' || ended == 'semi' { p.i - 1 } else { p.i }
-	prelude := unsafe { p.tokens[start_idx..end_idx] }
-	if ended == 'block' {
-		body := p.parse_block_items()
-		return AtRule{
-			span:     at.span
-			name:     name
-			prelude:  prelude
-			has_body: true
-			body:     body
-		}
-	}
-	return AtRule{
-		span:     at.span
-		name:     name
-		prelude:  prelude
-		has_body: false
-	}
+struct PreludeScan {
+	end_idx   int
+	ended     string
+	has_colon bool
 }
 
-fn (mut p Parser) parse_prelude_item() Node {
+// scan_prelude consumes a statement prelude up to a top-level block, semicolon
+// or closing brace. custom_props enables CSS custom-property brace tracking.
+fn (mut p Parser) scan_prelude(custom_props bool, eof_msg string) PreludeScan {
 	first := p.peek()
-	start_idx := p.i
 	mut depth_paren := 0
 	mut depth_brack := 0
 	mut depth_brace := 0
-	mut is_custom := first.kind == .ident && first.text.starts_with('--')
+	mut is_custom := custom_props && first.kind == .ident && first.text.starts_with('--')
 	mut has_colon := false
 	mut ended := ''
 	for {
@@ -661,6 +580,9 @@ fn (mut p Parser) parse_prelude_item() Node {
 		}
 		t := p.peek()
 		if t.kind == .eof {
+			if eof_msg != '' {
+				p.error(t.span, eof_msg)
+			}
 			ended = 'eof'
 			break
 		}
@@ -732,8 +654,41 @@ fn (mut p Parser) parse_prelude_item() Node {
 		}
 	}
 	end_idx := if ended == 'block' || ended == 'semi' { p.i - 1 } else { p.i }
-	prelude := unsafe { p.tokens[start_idx..end_idx] }
-	if ended == 'block' {
+	return PreludeScan{
+		end_idx:   end_idx
+		ended:     ended
+		has_colon: has_colon
+	}
+}
+
+fn (mut p Parser) parse_generic_at(at Token, name string) Node {
+	start_idx := p.i
+	scan := p.scan_prelude(false, 'unexpected end of file in at-rule')
+	prelude := unsafe { p.tokens[start_idx..scan.end_idx] }
+	if scan.ended == 'block' {
+		body := p.parse_block_items()
+		return AtRule{
+			span:     at.span
+			name:     name
+			prelude:  prelude
+			has_body: true
+			body:     body
+		}
+	}
+	return AtRule{
+		span:     at.span
+		name:     name
+		prelude:  prelude
+		has_body: false
+	}
+}
+
+fn (mut p Parser) parse_prelude_item() Node {
+	first := p.peek()
+	start_idx := p.i
+	scan := p.scan_prelude(true, '')
+	prelude := unsafe { p.tokens[start_idx..scan.end_idx] }
+	if scan.ended == 'block' {
 		if prelude.len == 0 {
 			p.error(first.span, 'expected selector before "{"')
 		}
@@ -748,7 +703,7 @@ fn (mut p Parser) parse_prelude_item() Node {
 			body:    body
 		}
 	}
-	if ended == 'rbrace' && !has_colon {
+	if scan.ended == 'rbrace' && !scan.has_colon {
 		p.error(first.span, 'rule without body')
 		return Rule{
 			span:    first.span

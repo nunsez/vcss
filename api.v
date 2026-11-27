@@ -105,16 +105,7 @@ pub fn compile_result(src string, filename string, opts CompileOptions) !Compile
 		if chunk.text.trim_space() == '' {
 			continue
 		}
-		mut lx := new_lexer(chunk.text, filename, chunk.offset, chunk.line, chunk.col, lines)
-		toks := lx.tokenize()
-		mut errs := lx.errors.clone()
-		mut p := Parser{
-			tokens:   toks
-			filename: filename
-			lines:    lines
-		}
-		items := p.parse_items(false)
-		errs << p.errors
+		items, mut errs := parse_chunk(chunk, filename, lines)
 		if errs.len > 0 {
 			sort_errors(mut errs)
 			return IError(CompileErrors{

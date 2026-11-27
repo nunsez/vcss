@@ -162,46 +162,39 @@ fn sort_errors(mut errs []CompileError) {
 
 // add_include appends an include frame to every diagnostic in the error.
 fn add_include(err IError, frame IncludeFrame) IError {
+	mut list := []CompileError{}
+	mut multi := false
 	if err is CompileErrors {
-		mut out := []CompileError{}
-		for e in err.errors {
-			if e.path == frame.path {
-				out << e
-				continue
-			}
-			mut inc := e.includes.clone()
-			mut truncated := e.includes_truncated
-			if inc.len < 5 {
-				inc << frame
-			} else {
-				truncated = true
-			}
-			out << CompileError{
-				...e
-				includes:           inc
-				includes_truncated: truncated
-			}
-		}
-		return CompileErrors{
-			errors: out
-		}
+		multi = true
+		list = err.errors.clone()
+	} else if err is CompileError {
+		list = [err]
+	} else {
+		return err
 	}
-	if err is CompileError {
-		if err.path == frame.path {
-			return err
+	mut out := []CompileError{cap: list.len}
+	for e in list {
+		if e.path == frame.path {
+			out << e
+			continue
 		}
-		mut inc := err.includes.clone()
-		mut truncated := err.includes_truncated
+		mut inc := e.includes.clone()
+		mut truncated := e.includes_truncated
 		if inc.len < 5 {
 			inc << frame
 		} else {
 			truncated = true
 		}
-		return CompileError{
-			...err
+		out << CompileError{
+			...e
 			includes:           inc
 			includes_truncated: truncated
 		}
 	}
-	return err
+	if multi {
+		return CompileErrors{
+			errors: out
+		}
+	}
+	return out[0]
 }
