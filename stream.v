@@ -66,6 +66,25 @@ fn (mut e Emitter) write(text string) {
 	}
 }
 
+fn (mut e Emitter) write_tokens(tokens []Token, strip_first bool) {
+	for i, t in tokens {
+		if !(strip_first && i == 0) {
+			e.write(t.pre_ws)
+		}
+		e.write(t.text)
+	}
+}
+
+fn (mut e Emitter) write_declaration(decl Declaration) {
+	e.write_tokens(decl.prelude, true)
+	e.write(':')
+	if decl.value.len > 0 {
+		e.write(' ')
+		e.write_tokens(decl.value, true)
+	}
+	e.write(';')
+}
+
 fn (mut e Emitter) mark(span Span, source string) {
 	if !e.track_map {
 		return
@@ -185,7 +204,7 @@ fn (mut e Emitter) emit_inline_decls(span Span, source string, prelude []Token, 
 	pad string) {
 	e.mark(span, source)
 	e.write(pad)
-	e.write(tokens_text_strip_first(prelude))
+	e.write_tokens(prelude, true)
 	e.write(' { ')
 	for i, child in body {
 		match child {
@@ -194,7 +213,7 @@ fn (mut e Emitter) emit_inline_decls(span Span, source string, prelude []Token, 
 					e.write(' ')
 				}
 				e.mark(child.span, child.source)
-				e.write(inline_declaration_text(child))
+				e.write_declaration(child)
 			}
 			else {}
 		}
@@ -204,7 +223,8 @@ fn (mut e Emitter) emit_inline_decls(span Span, source string, prelude []Token, 
 
 fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string) ! {
 	prelude := ctx.resolve_tokens(n.prelude, .selector)!
-	ctx.check_selector(prelude, n.span)!
+	selector := tokens_text_strip_first(prelude)
+	ctx.check_selector_text(selector, n.span)!
 	child := EvalOpts{
 		rule_depth: opts.rule_depth + 1
 		container:  'rule'
@@ -244,13 +264,13 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 					if i == 0 {
 						e.mark(n.span, source)
 						e.write(pad)
-						e.write(tokens_text_strip_first(prelude))
+						e.write(selector)
 						e.write(' { ')
 					} else {
 						e.write(' ')
 					}
 					e.mark(decl.span, decl.source)
-					e.write(inline_declaration_text(decl))
+					e.write_declaration(decl)
 				}
 				else {}
 			}
@@ -270,7 +290,7 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 		} else {
 			e.mark(n.span, source)
 			e.write(pad)
-			e.write(tokens_text_strip_first(prelude))
+			e.write(selector)
 			e.write(' {\n')
 			e.emit_items(mut ctx, body, child, pad + e.indent_unit)!
 			e.write(pad)
@@ -280,7 +300,7 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 	}
 	e.mark(n.span, source)
 	e.write(pad)
-	e.write(tokens_text_strip_first(prelude))
+	e.write(selector)
 	e.write(' {\n')
 	e.emit_items(mut ctx, n.body, child, pad + e.indent_unit) or {
 		ctx.pop_scope()
@@ -476,7 +496,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				} else {
 					e.mark(decl.span, decl.source)
 					e.write(pad)
-					e.write(inline_declaration_text(decl))
+					e.write_declaration(decl)
 					e.write('\n')
 				}
 			}

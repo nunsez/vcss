@@ -944,7 +944,10 @@ fn tokens_have_interp(tokens []Token) bool {
 }
 
 fn (ctx &EvalCtx) check_selector(tokens []Token, span Span) ! {
-	text := tokens_text_strip_first(tokens)
+	ctx.check_selector_text(tokens_text_strip_first(tokens), span)!
+}
+
+fn (ctx &EvalCtx) check_selector_text(text string, span Span) ! {
 	mut i := 0
 	mut in_q := u8(0)
 	mut in_bracket := 0
