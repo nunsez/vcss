@@ -203,6 +203,31 @@ fn test_forward_transitive_exports() {
 	assert out.contains('y: 2;')
 }
 
+fn test_forward_collision_names_both_modules() {
+	dir := temp_root('forward-collision')
+	write(os.join_path(dir, 'a.vcss'), '$x: 1;\n')
+	write(os.join_path(dir, 'b.vcss'), '$x: 2;\n')
+	write(os.join_path(dir, 'index.vcss'), '@forward "a.vcss";\n@forward "b.vcss";\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "index.vcss";\n')
+	msg := use_err(main)
+	assert msg.contains('duplicate forwarded export "x"')
+	assert msg.contains('a.vcss')
+	assert msg.contains('b.vcss')
+}
+
+fn test_local_export_collision_names_both_modules() {
+	dir := temp_root('local-export-collision')
+	write(os.join_path(dir, 'a.vcss'), '$x: 1;\n')
+	write(os.join_path(dir, 'index.vcss'), '@forward "a.vcss";\n$x: 2;\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "index.vcss";\n')
+	msg := use_err(main)
+	assert msg.contains('duplicate export "x"')
+	assert msg.contains('a.vcss')
+	assert msg.contains('index.vcss')
+}
+
 fn test_use_cycle() {
 	dir := temp_root('use-cycle')
 	write(os.join_path(dir, 'a.vcss'), '@use "b.vcss";\n')
@@ -381,6 +406,25 @@ fn test_module_css_source_map_uses_module_file() {
 	}) or { panic(err.msg()) }
 	assert res.source_map.contains('part.vcss')
 	assert res.source_map.contains('main.vcss')
+}
+
+fn test_source_map_multiple_modules_and_raw_css() {
+	dir := temp_root('source-map-multi')
+	write(os.join_path(dir, 'raw.css'), '.raw { color: red; }\n')
+	write(os.join_path(dir, 'dep.vcss'), '.dep { color: blue; }\n')
+	write(os.join_path(dir, 'index.vcss'), '@use "dep.vcss";\n@forward "raw.css";\n.index { color: green; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "index.vcss";\n.main { color: black; }\n')
+	res := compile_file_result(main, CompileOptions{
+		source_map: true
+	}) or { panic(err.msg()) }
+	assert res.css.count('.raw {') == 1
+	assert res.css.contains('.dep {')
+	assert res.source_map.contains('dep.vcss')
+	assert res.source_map.contains('index.vcss')
+	assert res.source_map.contains('main.vcss')
+	// Raw CSS is inserted verbatim and is intentionally not mapped.
+	assert !res.source_map.contains('raw.css')
 }
 
 fn test_inspect_module_exports() {

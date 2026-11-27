@@ -350,6 +350,106 @@ fn variable_at(text string, line int, character int) string {
 	return ''
 }
 
+struct LspQualified {
+	ns     string
+	member string
+}
+
+fn qualified_at(text string, line int, character int) LspQualified {
+	lines := text.split_into_lines()
+	if line < 0 || line >= lines.len {
+		return LspQualified{}
+	}
+	runes := lines[line].runes()
+	if character < 0 || character > runes.len {
+		return LspQualified{}
+	}
+	mut start := character
+	for start > 0 && lsp_is_ident_char(runes[start - 1]) {
+		start--
+	}
+	mut end := character
+	for end < runes.len && lsp_is_ident_char(runes[end]) {
+		end++
+	}
+	if start > 0 && runes[start - 1] == `.` {
+		mut ns_end := start - 1
+		mut ns_start := ns_end
+		for ns_start > 0 && lsp_is_ident_char(runes[ns_start - 1]) {
+			ns_start--
+		}
+		return LspQualified{
+			ns:     runes[ns_start..ns_end].string()
+			member: runes[start..end].string()
+		}
+	}
+	if end < runes.len && runes[end] == `.` {
+		mut member_start := end + 1
+		mut member_end := member_start
+		for member_end < runes.len && lsp_is_ident_char(runes[member_end]) {
+			member_end++
+		}
+		return LspQualified{
+			ns:     runes[start..end].string()
+			member: runes[member_start..member_end].string()
+		}
+	}
+	return LspQualified{}
+}
+
+fn builtin_signature(ns string, name string) string {
+	match ns {
+		'list' {
+			match name {
+				'length' { return 'length($list)' }
+				'get' { return 'get($list, $index, $default)' }
+				'join' { return 'join($a, $b)' }
+				'append' { return 'append($list, $value)' }
+				'to-text' { return 'to-text($list, $sep)' }
+				else {}
+			}
+		}
+		'map' {
+			if name == 'get' {
+				return 'get($map, $key, $default)'
+			}
+		}
+		'math' {
+			match name {
+				'round' { return 'round($n)' }
+				'floor' { return 'floor($n)' }
+				'ceil' { return 'ceil($n)' }
+				'abs' { return 'abs($n)' }
+				else {}
+			}
+		}
+		else {}
+	}
+	return ''
+}
+
+fn module_hover(text string, line int, character int) string {
+	word := word_at(text, line, character)
+	qualified := qualified_at(text, line, character)
+	for entry in collect_namespaces(text) {
+		if entry.ns == word {
+			return 'vcss module `${entry.ns}`\n\npath: `${entry.path}`'
+		}
+		if entry.ns == qualified.ns {
+			if entry.path.starts_with('vcss:') {
+				builtin := entry.path[5..]
+				sig := builtin_signature(builtin, qualified.member)
+				if sig != '' {
+					return 'vcss builtin `${builtin}.${qualified.member}`\n\n`${sig}`'
+				}
+			} else {
+				return 'vcss module `${entry.ns}`\n\npath: `${entry.path}`\n\nmember: `${qualified.member}`'
+			}
+		}
+	}
+	return ''
+}
+
 fn collect_variables(text string) []string {
 	mut seen := map[string]bool{}
 	mut out := []string{}
@@ -585,16 +685,28 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
 				text := docs[uri] or { '' }
-				name := variable_at(text, any_int(any_mget(pos, 'line')), any_int(any_mget(pos, 'character')))
-				if name == '' {
-					send_response(id, json2.Any(json2.Null{}))
-				} else {
+				line := any_int(any_mget(pos, 'line'))
+				character := any_int(any_mget(pos, 'character'))
+				name := variable_at(text, line, character)
+				if name != '' {
 					send_response(id, map[string]json2.Any{
 						'contents': map[string]json2.Any{
 							'kind':  'markdown'
 							'value': 'vcss variable `\$${name}`'
 						}
 					})
+				} else {
+					hover := module_hover(text, line, character)
+					if hover != '' {
+						send_response(id, map[string]json2.Any{
+							'contents': map[string]json2.Any{
+								'kind':  'markdown'
+								'value': hover
+							}
+						})
+					} else {
+						send_response(id, json2.Any(json2.Null{}))
+					}
 				}
 			}
 		}

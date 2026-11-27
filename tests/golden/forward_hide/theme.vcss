@@ -1,0 +1,8 @@
+$brand: #06c;
+$internal: red;
+@mixin button {
+  .btn { color: #{$brand}; }
+}
+@mixin internal-mixin {
+  .i { color: #{$internal}; }
+}

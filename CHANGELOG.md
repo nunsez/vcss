@@ -2,36 +2,52 @@
 
 ## Unreleased
 
-- Modules: `@use` with namespaces, `as`, `with`, exact paths, load-once CSS and
-  raw `.css` modules.
+### Modules
+
+- `@use` with namespaces, `as`, `with`, exact paths, load-once CSS and raw
+  `.css` modules.
 - Full `@forward`: `show`/`hide`, `as prefix-*`, `with`, transitive forwards.
+- `@forward` collision errors now name both modules involved.
+- Removed `@load` and `@with`; use `@use`/`@forward` and `@use ... with`.
+- Source maps for module CSS; formatter/docs/tests updated for modules.
+- `--watch` watches missing module paths and picks up newly created modules.
+- In-memory `ModuleCache` reuses evaluated modules across watch rebuilds;
+  invalidated by mtime+size, config, emitter options and transitive deps.
+- Module nesting is capped at 128 to fail fast instead of overflowing the stack.
+- Added `vcss.Workspace` for shared in-process compilation/cache sessions.
+- Public `vcss.inspect_module()` for tooling.
+
+### Language and builtins
+
 - `@content(args)` + `@include ... using (...)`.
 - Builtin modules: `vcss:list`, `vcss:map`, `vcss:math`.
 - `!global` writes to the current module root.
 - `@warn` and `CompileResult.warnings`.
 - Explicit errors for unsupported `@extend`, `@at-root`, `@debug`, `@function`,
   `@while`, `@for`, `@use ... as *`, `vcss:color`, `vcss:string`.
-- Removed `@load` and `@with`; use `@use`/`@forward` and `@use ... with`.
-- Source maps for module CSS; formatter/docs/tests updated for modules.
-- LSP completion for module namespaces, builtin functions, mixins and directives,
-  including `ns.$var` / `ns.mixin` from actual module exports.
-- Public `vcss.inspect_module()` for tooling.
-- `--watch` watches missing module paths and picks up newly created modules.
-- In-memory `ModuleCache` reuses evaluated modules across watch rebuilds;
-  invalidated by mtime+size, config, emitter options and transitive deps.
+
+### Tooling
+
+- LSP completion for module namespaces, builtin functions, mixins and
+  directives, including `ns.$var` / `ns.mixin` from actual module exports.
+- LSP hover for modules and builtin functions.
 - LSP export cache invalidated by mtime of all module dependencies.
 - LSP diagnostics reuse the same `ModuleCache`; warm didChange is now
   proportional to root-document parsing, not module re-evaluation.
-- `file_signature` uses nanosecond mtime on macOS/Linux; `--watch` polls at 50 ms.
-- Module nesting is capped at 128 to fail fast instead of overflowing the stack.
-- Added `vcss.Workspace` for shared in-process compilation/cache sessions.
 - LSP runs diagnostics/completion in a background worker with debounce and
   stale-result suppression; the main loop stays responsive.
+- `file_signature` uses nanosecond mtime on macOS/Linux; `--watch` polls at 50 ms.
 - `--watch` uses adaptive polling: 50 ms while active, 200 ms when idle.
-- Dedicated vcss syntax highlighting for VS Code, Vim/Neovim and Zed;
-  unsupported SCSS directives are marked invalid.
 - CLI moved to the root `vcsscli` module; `cmd/cli` is now only a launcher.
 - LSP moved to the separate `langserver` module, enabled with `-d langserver`.
+- Added `bench/modules.vsh` for 120-module time and RSS measurements.
+
+### Editors
+
+- Dedicated vcss syntax highlighting for VS Code, Vim/Neovim and Zed;
+  unsupported SCSS directives are marked invalid.
+- Zed grammar scanner now skips `#{...}` interpolation when distinguishing
+  pseudo-class selectors from declarations.
 
 ## 0.1.0
 

@@ -32,3 +32,14 @@ npx tree-sitter generate
 ```
 
 `tree-sitter-css` must be resolvable by `grammar.js`.
+
+`src/scanner.c` is based on the upstream scanner, but the pseudo-class and
+descendant-operator lookahead skips `#{...}` interpolation. Without this,
+`background: #{$bg};` is mistaken for a pseudo-class selector because the
+interpolation brace looks like a block opener.
+
+Quick check against the examples:
+
+```sh
+tree-sitter parse -p . ../../../examples/*.vcss
+```

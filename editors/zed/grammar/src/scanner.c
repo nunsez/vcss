@@ -13,6 +13,26 @@ static inline void advance(TSLexer *lexer) { lexer->advance(lexer, false); }
 
 static inline void skip(TSLexer *lexer) { lexer->advance(lexer, true); }
 
+// Skip an interpolation (#{...}) so its braces are not mistaken for a block.
+// If the current character is not '#', this function does nothing.
+static inline bool skip_interpolation(TSLexer *lexer) {
+    if (lexer->lookahead != '#') {
+        return false;
+    }
+    advance(lexer);
+    if (lexer->lookahead != '{') {
+        return false;
+    }
+    advance(lexer);
+    while (lexer->lookahead != '}' && !lexer->eof(lexer)) {
+        advance(lexer);
+    }
+    if (lexer->lookahead == '}') {
+        advance(lexer);
+    }
+    return true;
+}
+
 void *tree_sitter_vcss_external_scanner_create() { return NULL; }
 
 void tree_sitter_vcss_external_scanner_destroy(void *payload) {}
@@ -63,6 +83,10 @@ bool tree_sitter_vcss_external_scanner_scan(void *payload, TSLexer *lexer, const
                 if (lexer->lookahead == ';' || lexer->lookahead == '}' || lexer->eof(lexer)) {
                     return false;
                 }
+                if (lexer->lookahead == '#') {
+                    skip_interpolation(lexer);
+                    continue;
+                }
                 if (lexer->lookahead == '{') {
                     return true;
                 }
@@ -81,13 +105,18 @@ bool tree_sitter_vcss_external_scanner_scan(void *payload, TSLexer *lexer, const
                 return false;
             }
             lexer->mark_end(lexer);
-            // We need a { to be a pseudo class selector, a ; indicates a property
+            // We need a { to be a pseudo class selector, a ; indicates a property.
+            // Interpolation braces (#{...}) do not start a block.
             while (lexer->lookahead != ';' && lexer->lookahead != '}' && !lexer->eof(lexer)) {
-                advance(lexer);
+                if (lexer->lookahead == '#') {
+                    skip_interpolation(lexer);
+                    continue;
+                }
                 if (lexer->lookahead == '{') {
                     lexer->result_symbol = PSEUDO_CLASS_SELECTOR_COLON;
                     return true;
                 }
+                advance(lexer);
             }
             return false;
         }

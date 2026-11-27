@@ -299,6 +299,14 @@ fn nodes_have_global(items []Node) bool {
 	return false
 }
 
+fn export_module_key(exp ModuleExport) string {
+	match exp {
+		ExportVar { return exp.module_key }
+		ExportMixin { return exp.def.module_key }
+		ExportFunction { return exp.module_key }
+	}
+}
+
 fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value, what string) !Module {
 	if path.starts_with('vcss:') {
 		if config.len > 0 {
@@ -485,9 +493,11 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		if is_private_name(name) {
 			continue
 		}
-		if name in exports {
+		if exp := exports[name] {
+			prev := export_module_key(exp)
 			ctx.registry.loading.pop()
-			return ctx.err(span, .name, 'duplicate export "${name}" in module "${resolved}"')
+			return ctx.err(span, .name,
+				'duplicate export "${name}": already exported by module "${prev}", also defined by module "${key}"')
 		}
 		exports[name] = ExportMixin{
 			name: name
@@ -498,9 +508,11 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		if is_private_name(name) {
 			continue
 		}
-		if name in exports {
+		if exp := exports[name] {
+			prev := export_module_key(exp)
 			ctx.registry.loading.pop()
-			return ctx.err(span, .name, 'duplicate export "${name}" in module "${resolved}"')
+			return ctx.err(span, .name,
+				'duplicate export "${name}": already exported by module "${prev}", also defined by module "${key}"')
 		}
 		exports[name] = ExportVar{
 			name:        name
@@ -613,8 +625,10 @@ fn (mut ctx EvalCtx) forward_exports(n ForwardDir, mod Module) ! {
 			continue
 		}
 		out_name := n.prefix + name
-		if out_name in ctx.forwarded_exports {
-			return ctx.err(n.span, .name, 'duplicate forwarded export "${out_name}"')
+		if prev_exp := ctx.forwarded_exports[out_name] {
+			prev := export_module_key(prev_exp)
+			return ctx.err(n.span, .name,
+				'duplicate forwarded export "${out_name}": already exported by module "${prev}", also exported by module "${mod.key}"')
 		}
 		match exp {
 			ExportVar {

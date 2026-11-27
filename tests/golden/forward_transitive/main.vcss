@@ -1,0 +1,2 @@
+@use "mid.vcss";
+.a { x: #{mid.$b-x}; }

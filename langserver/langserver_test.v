@@ -27,6 +27,17 @@ fn test_lsp_module_completions() {
 	assert 'button' in collect_mixins('@mixin button($bg: #333) { color: red; }\n')
 }
 
+fn test_lsp_hover_for_modules_and_builtins() {
+	text := '@use "tokens.vcss";\n.a { color: #{tokens.$brand}; }'
+	assert module_hover(text, 1, 15).contains('tokens.vcss')
+	builtin := '@use "vcss:list";\n.a { v: #{list.length($l)}; }'
+	assert module_hover(builtin, 1, 11).contains('vcss module `list`')
+	assert module_hover(builtin, 1, 16).contains('length($list)')
+	q := qualified_at(builtin, 1, 16)
+	assert q.ns == 'list'
+	assert q.member == 'length'
+}
+
 fn test_lsp_exports_cache_invalidates_by_mtime() {
 	dir := os.join_path(os.temp_dir(), 'vcss-lsp-cache-${os.getpid()}')
 	os.rmdir_all(dir) or {}
