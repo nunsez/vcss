@@ -35,10 +35,10 @@
 
 ## 0.1.0
 
-- Первый v1: лексер, парсер, evaluator, `@load`, `@with`, `@if`/`@else`,
-  `@each`, `@error`, коллекции, range, интерполяция, pretty-вывод.
-- Публичный API: `vcss.compile()`, `vcss.compile_file()`.
-- CLI `vcss` с `-o`, stdin/stdout, кодами возврата 0/1/2.
+- First v1: lexer, parser, evaluator, `@load`, `@with`, `@if`/`@else`,
+  `@each`, `@error`, collections, ranges, interpolation, pretty output.
+- Public API: `vcss.compile()`, `vcss.compile_file()`.
+- `vcss` CLI with `-o`, stdin/stdout, and exit codes 0/1/2.
 
 ## 0.2.0
 

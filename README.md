@@ -1,40 +1,41 @@
 # vcss
 
-CSS-препроцессор на V: переменные, условия, циклы, шаблоны, интерполяция.
-Один бинарник, ноль зависимостей, без Node.
+A CSS preprocessor written in V: variables, conditionals, loops, mixins, and
+interpolation. One binary, zero dependencies, no Node.
 
-Спецификация языка: [SPEC.md](SPEC.md).
+Language specification: [SPEC.md](SPEC.md).
 
-## Сборка
+## Build
 
 ```sh
 v build -prod -o vcss ./cmd/cli
 
-# с LSP:
+# with LSP:
 v -d langserver build -prod -o vcss ./cmd/cli
 ```
 
-## Использование
+## Usage
 
 ```
 vcss [options] <input>
 
-  <input>              путь к .vcss, или - для stdin
-  -o, --out <path>     записать в файл; - = stdout (по умолчанию)
-  -h, --help           справка
-  -V, --version        версия
-  --                   конец флагов
+  <input>              path to a .vcss file, or - for stdin
+  -o, --out <path>     write to a file; - = stdout (default)
+  -h, --help           help
+  -V, --version        version
+  --                   end of flags
 ```
 
 ```sh
 vcss app.vcss                 # stdout
-vcss app.vcss -o app.css      # атомарная запись в файл
-vcss - -o app.css             # stdin -> файл
+vcss app.vcss -o app.css      # atomic write to a file
+vcss - -o app.css             # stdin -> file
 ```
 
-`-o` создаёт родительские каталоги. При ошибке компиляции файл не трогается.
+`-o` creates parent directories. On a compile error, the output file is left
+untouched.
 
-## Пример
+## Example
 
 ```vcss
 $brand: #06c;
@@ -77,20 +78,20 @@ vcss example.vcss
 }
 ```
 
-Вывод сохраняет вложенность: v1 не сплющивает селекторы и не обрабатывает `&`.
-Он рассчитан на нативный CSS Nesting.
+The output preserves nesting: v1 does not flatten selectors and does not
+process `&`. It is designed for native CSS Nesting.
 
-## `@use`, `@forward` и `@import`
+## `@use`, `@forward`, and `@import`
 
-- `@use "x.vcss"` — подключает модуль один раз. Переменные и миксины доступны
-  через namespace: `x.$brand`, `@include x.button`.
-- `@use "x.vcss" as t` — явный namespace.
-- `@use "x.vcss" with ($brand: #06c)` — конфигурация top-level `!default`.
-- `@use "reset.css"` — raw CSS-модуль, вставляется один раз без разбора.
-- `@forward "x.vcss"` — реэкспорт модуля для barrel-файлов.
-  Поддерживаются `show`, `hide`, `as prefix-*`, `with (...)`.
-- `@import` — обычный CSS passthrough. vcss **не читает диск** и не проверяет
-  позицию `@import`.
+- `@use "x.vcss"` loads a module once. Variables and mixins are available
+  through a namespace: `x.$brand`, `@include x.button`.
+- `@use "x.vcss" as t` sets an explicit namespace.
+- `@use "x.vcss" with ($brand: #06c)` configures top-level `!default` variables.
+- `@use "reset.css"` is a raw CSS module, inserted once without parsing.
+- `@forward "x.vcss"` re-exports a module for barrel files.
+  `show`, `hide`, `as prefix-*`, and `with (...)` are supported.
+- `@import` is plain CSS passthrough. vcss **does not read the disk** and does
+  not check the position of `@import`.
 
 ```vcss
 /* tokens.vcss */
@@ -102,10 +103,10 @@ $brand: #06c !default;
 .btn { @include tokens.button; }
 ```
 
-Модуль подключается один раз на компиляцию: его CSS не дублируется. Для
-повторной вставки CSS используйте `@mixin` + `@include`.
+A module is loaded once per compilation: its CSS is not duplicated. To insert
+CSS again, use `@mixin` + `@include`.
 
-Встроенные модули:
+Built-in modules:
 
 ```vcss
 @use "vcss:list"; /* list.length/get/join/append/to-text */
@@ -113,40 +114,41 @@ $brand: #06c !default;
 @use "vcss:math"; /* math.round/floor/ceil/abs */
 ```
 
-## Целевые браузеры
+## Target browsers
 
-Вывод v1 рассчитан на браузеры с нативным CSS Nesting и объявлениями после
-вложенных правил:
+v1 output targets browsers with native CSS Nesting and declarations after
+nested rules:
 
 - Chrome 120+
 - Safari 17.2+
 - Firefox 117+
 
-Если используется `@scope`, нужны Chrome 118+, Safari 17.4+, Firefox 128+.
-Точные версии стоит сверить по caniuse для вашего проекта.
+If `@scope` is used, Chrome 118+, Safari 17.4+, and Firefox 128+ are required.
+Check exact versions on caniuse for your project.
 
-## Тесты
+## Tests
 
 ```sh
 v test .
 ```
 
-Тесты включают golden-набор (`tests/golden/`), идемпотентность, negative-кейсы
-по категориям ошибок, loader и CLI.
+The tests include a golden suite (`tests/golden/`), idempotence checks,
+negative cases by error category, loader tests, and CLI tests.
 
-## Возможности v1.x
+## v1.x features
 
-- `--flatten` — плоский CSS и поддержка `&` (BEM, `&:hover`, `& + &`).
-- Арифметика `+ - * / %` в выражениях с проверкой единиц.
-- `@mixin` / `@include` с позиционными аргументами и значениями по умолчанию.
-- Срезы списков и отрицательные индексы: `$list[2..4]`, `$list[-1]`.
-- `vcss fmt` — идемпотентное форматирование, `--verify` для CI.
+- `--flatten` — flat CSS and `&` support (BEM, `&:hover`, `& + &`).
+- Arithmetic `+ - * / %` in expressions with unit checks.
+- `@mixin` / `@include` with positional arguments and default values.
+- List slices and negative indexes: `$list[2..4]`, `$list[-1]`.
+- `vcss fmt` — idempotent formatting, `--verify` for CI.
 - `--deps`, `--deps=json`, `--debug`, `--watch`, `--check`.
 - `--source-map` (sidecar `<out>.map`).
-- `--root` и `--no-io` для безопасной компиляции.
-- `vcss lsp` — диагностика, hover, definition, completion, formatting
-  (сборка с `-d langserver`).
-- npm-обёртка в `npm/`, подсветка для VS Code/Neovim в `editors/`.
+- `--root` and `--no-io` for safe compilation.
+- `vcss lsp` — diagnostics, hover, definition, completion, formatting
+  (built with `-d langserver`).
+- npm wrapper in `npm/`; syntax highlighting for VS Code, Neovim, and Zed in
+  `editors/`.
 
 ```sh
 vcss --flatten app.vcss -o app.css
@@ -155,4 +157,4 @@ vcss --check app.vcss
 vcss fmt --verify app.vcss
 ```
 
-Подробности: [docs/](docs/), [примеры](examples/).
+More: [docs/](docs/), [examples](examples/).

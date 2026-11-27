@@ -1,50 +1,51 @@
-# vcss — спецификация
+# vcss — specification
 
-CSS-препроцессор на V: переменные, условия, циклы, миксины, модули и
-интерполяция. Один бинарник, ноль зависимостей, без Node.
+A CSS preprocessor written in V: variables, conditionals, loops, mixins,
+modules, and interpolation. One binary, zero dependencies, no Node.
 
-Статус: **v1.1, реализовано**. Документ описывает текущее поведение, а не план.
-
----
-
-## 1. Цели и принципы
-
-1. **Предсказуемость.** Один вход — один выход. Никакой «умной» оптимизации.
-2. **20/80.** Фича существует, только если она нужна большинству авторов
-   фреймворков и не закрывается внешним инструментом.
-3. **Строгость.** Ошибка лучше догадки. Нет молчаливых fallback'ов.
-4. **Прозрачность.** Вывод — читаемый CSS; golden-тесты фиксируют форму.
-5. **Компактность.** Один бинарник, мгновенный старт.
-
-Не цели: минификатор, автопрефиксер, валидатор CSS, полная замена Sass.
+Status: **v1.1, implemented**. This document describes current behavior, not a
+plan.
 
 ---
 
-## 2. Модель языка
+## 1. Goals and principles
 
-- Язык — `.vcss` и stdin. Файл с другим расширением **не парсится**: при
-  `@use`/`@forward` он вставляется в вывод как raw CSS один раз.
-- Вывод по умолчанию сохраняет вложенность (нативный CSS Nesting).
-  `--flatten` сплющивает селекторы и резолвит `&`.
-- Кодировка — UTF-8. BOM срезается, `\r\n`/`\r` нормализуются в `\n`.
-- Область видимости — модуль. Корень файла — корневая область модуля.
+1. **Predictability.** One input — one output. No "smart" optimization.
+2. **20/80.** A feature exists only if most framework authors need it and it
+   cannot be solved by an external tool.
+3. **Strictness.** An error is better than a guess. No silent fallbacks.
+4. **Transparency.** The output is readable CSS; golden tests pin its shape.
+5. **Compactness.** One binary, instant startup.
 
----
-
-## 3. Лексика
-
-- Комментарии `/* ... */` непрозрачны для сканера.
-- Строки: `"..."` и `'...'`; `\#{` — экранированная интерполяция.
-- Интерполяция: `#{expr}` в селекторах, свойствах, значениях, строках, `url()`
-  и prelude at-rules. В путях `@use`/`@forward` интерполяция запрещена.
-- Числа: целые/дробные, единицы (`px`, `%`, `rem`, ...).
-- Списки: `[a, b, c]`, строго запятая. Пустой список `[]`.
-- Мапы: `{ key: value, ... }`; ключ — число или текст.
-- Диапазон: `[1..3]`, `[1..=3]`.
+Non-goals: minifier, autoprefixer, CSS validator, full Sass replacement.
 
 ---
 
-## 4. Грамматика (сокращённо)
+## 2. Language model
+
+- The language is `.vcss` and stdin. A file with any other extension is **not
+  parsed**: on `@use`/`@forward` it is inserted into the output as raw CSS once.
+- The default output preserves nesting (native CSS Nesting). `--flatten`
+  flattens selectors and resolves `&`.
+- Encoding is UTF-8. BOM is stripped; `\r\n`/`\r` are normalized to `\n`.
+- The scope is the module. The file root is the module root scope.
+
+---
+
+## 3. Lexical structure
+
+- Comments `/* ... */` are opaque to the scanner.
+- Strings: `"..."` and `'...'`; `\#{` is an escaped interpolation.
+- Interpolation: `#{expr}` in selectors, properties, values, strings, `url()`,
+  and at-rule preludes. Interpolation is forbidden in `@use`/`@forward` paths.
+- Numbers: integers/fractions, units (`px`, `%`, `rem`, ...).
+- Lists: `[a, b, c]`, strictly comma-separated. Empty list: `[]`.
+- Maps: `{ key: value, ... }`; keys are numbers or text.
+- Ranges: `[1..3]`, `[1..=3]`.
+
+---
+
+## 4. Grammar (abridged)
 
 ```ebnf
 stylesheet   = { item } EOF ;
@@ -72,49 +73,50 @@ each         = "@each" "$" ident [ "," "$" ident ] "in" expr block ;
 block        = "{" { item } "}" ;
 ```
 
-Последняя `;` перед `}` может отсутствовать.
+The final `;` before `}` may be omitted.
 
 ---
 
-## 5. Типы и значения
+## 5. Types and values
 
-| тип | пример | примечание |
+| type | example | note |
 |---|---|---|
-| number | `8px`, `1.5`, `50%` | единица хранится отдельно |
-| text | `dark`, `"Helvetica Neue"` | кавычки — часть текста |
-| list | `[sm, md, lg]` | только запятая |
-| map | `{ primary: #06c }` | ключи number/text |
-| hash | `#06c` | скаляр |
+| number | `8px`, `1.5`, `50%` | the unit is stored separately |
+| text | `dark`, `"Helvetica Neue"` | quotes are part of the text |
+| list | `[sm, md, lg]` | comma only |
+| map | `{ primary: #06c }` | number/text keys |
+| hash | `#06c` | scalar |
 
-`#{$value}` подставляет только скаляр. Список/мапа в `#{}` — ошибка.
-Для сериализации списка используйте `list.to-text($list, $sep)`.
+`#{$value}` substitutes only a scalar. A list/map inside `#{}` is an error.
+To serialize a list, use `list.to-text($list, $sep)`.
 
-Арифметика (`+ - * / %`) разрешена в выражениях, не в CSS-значениях.
-`+`/`-` требуют одинаковых единиц; `*` — хотя бы один unitless; `/` на ноль —
-ошибка; `%` — unitless integers.
+Arithmetic (`+ - * / %`) is allowed in expressions, not in CSS values.
+`+`/`-` require matching units; `*` requires at least one unitless operand;
+division by zero is an error; `%` works on unitless integers.
 
 ---
 
-## 6. Переменные
+## 6. Variables
 
 ```vcss
 $brand: #06c;
 $gap: 8px;
-$brand: red !default;   // только если ещё не определён
-$acc: [] !global;       // запись в корень текущего модуля
+$brand: red !default;   /* only if not defined yet */
+$acc: [] !global;       /* write to the current module root */
 ```
 
-- Переменные модульные. Внешние модули не видны без `@use`.
-- `!default` вычисляет RHS только если имя ещё не определено в видимых областях.
-- `!global` пишет в `scopes[0]` текущего модуля. В миксине это корень модуля
-  определения, в `@content` — корень вызывающего модуля.
-- `!default` и `!global` взаимоисключающие.
-- `@if` не создаёт область. Правила, at-rules, `@mixin`, `@each` — создают.
-- Приватные имена (`_` или `-` в начале) не экспортируются из модуля.
+- Variables are module-local. External modules are not visible without `@use`.
+- `!default` evaluates the RHS only if the name is not yet defined in visible
+  scopes.
+- `!global` writes to `scopes[0]` of the current module. In a mixin this is the
+  definition module root; in `@content` it is the caller module root.
+- `!default` and `!global` are mutually exclusive.
+- `@if` does not create a scope. Rules, at-rules, `@mixin`, and `@each` do.
+- Private names (starting with `_` or `-`) are not exported from a module.
 
 ---
 
-## 7. Директивы
+## 7. Directives
 
 ### 7.1 `@use`
 
@@ -126,20 +128,20 @@ $acc: [] !global;       // запись в корень текущего мод�
 @use "vcss:list";
 ```
 
-- Только top-level и до остальных правил.
-- Путь точный: без автодополнения расширения, `_partial`, `index` и глобов.
-- `.vcss` — парсится как модуль; любое другое расширение или его отсутствие —
-  raw CSS, вставляется один раз.
-- Namespace по умолчанию — имя файла без расширения. `as` задаёт явный.
-  `as *` не поддерживается.
-- `with` конфигурирует только top-level `!default` переменные; неизвестное имя
-  или non-default — ошибка.
-- Модуль загружается один раз за компиляцию. Его CSS эмитится один раз, до CSS
-  текущего модуля.
-- Циклы — ошибка. Приватные члены не экспортируются.
-- `--root <dir>` ограничивает файловые модули; `--no-io` запрещает их, но
-  `vcss:*` работают.
-- `@import` — CSS passthrough, диск не читает.
+- Top-level only, and before other rules.
+- The path is exact: no automatic extension, `_partial`, `index`, or globs.
+- `.vcss` is parsed as a module; any other extension or no extension is raw
+  CSS, inserted once.
+- The default namespace is the file name without the extension. `as` sets an
+  explicit namespace. `as *` is not supported.
+- `with` configures only top-level `!default` variables; an unknown name or a
+  non-default variable is an error.
+- A module is loaded once per compilation. Its CSS is emitted once, before the
+  current module's CSS.
+- Cycles are an error. Private members are not exported.
+- `--root <dir>` restricts file modules; `--no-io` disables them, but `vcss:*`
+  modules still work.
+- `@import` is CSS passthrough; it does not read the disk.
 
 ### 7.2 `@forward`
 
@@ -151,11 +153,11 @@ $acc: [] !global;       // запись в корень текущего мод�
 @forward "tokens.vcss" with ($brand: #06c);
 ```
 
-- Реэкспорт для barrel-файлов. `show`/`hide` фильтруют переменные, миксины и
-  функции; `as prefix-*` добавляет префикс; `with` прокидывает конфигурацию.
-- Транзитивные `@forward` поддерживаются.
-- CSS форварднутых модулей эмитится один раз, зависимости раньше.
-- `show` и `hide` одновременно — ошибка. Коллизия экспортов — ошибка.
+- Re-exports for barrel files. `show`/`hide` filter variables, mixins, and
+  functions; `as prefix-*` adds a prefix; `with` forwards configuration.
+- Transitive `@forward` is supported.
+- CSS from forwarded modules is emitted once, dependencies first.
+- `show` and `hide` together are an error. Export collisions are an error.
 
 ### 7.3 `@mixin` / `@include` / `@content`
 
@@ -170,18 +172,18 @@ $acc: [] !global;       // запись в корень текущего мод�
 .btn-primary { @include button(#06c); }
 ```
 
-- Только позиционные аргументы и defaults. Arity проверяется.
-- Аргументы вычисляются в области вызова; defaults — в области определения.
-- Тело миксина — в корне модуля определения; `@content` — в области и файле
-  вызывающего.
+- Positional arguments and defaults only. Arity is checked.
+- Arguments are evaluated in the call scope; defaults in the definition scope.
+- The mixin body runs in the definition module root; `@content` runs in the
+  caller's scope and file.
 - `@content(args)` + `@include ... using ($a, $b) { ... }`:
-  - аргументы `@content` вычисляются в области миксина;
-  - `using`-параметры привязываются к ним;
-  - тело `@content` исполняется в области вызывающего;
-  - arity должна совпадать; `using` без блока — ошибка.
-- Блок `@content` миксину без `@content` — ошибка.
-- Вложенность миксинов/контента — максимум 32.
-- Квалифицированный вызов: `@include ns.button`.
+  - `@content` arguments are evaluated in the mixin scope;
+  - `using` parameters are bound to them;
+  - the `@content` body runs in the caller's scope;
+  - arity must match; `using` without a block is an error.
+- A `@content` block passed to a mixin without `@content` is an error.
+- Mixin/content nesting is limited to 32.
+- Qualified call: `@include ns.button`.
 
 ### 7.4 `@if` / `@else if` / `@else`
 
@@ -191,8 +193,8 @@ $acc: [] !global;       // запись в корень текущего мод�
 @else { .c { gap: 0; } }
 ```
 
-Операторы: `== != < > <= >= and or not`. Смешивать `and`/`or` без скобок нельзя.
-`@if` не создаёт область.
+Operators: `== != < > <= >= and or not`. Mixing `and`/`or` without parentheses
+is not allowed. `@if` does not create a scope.
 
 ### 7.5 `@each`
 
@@ -202,9 +204,9 @@ $acc: [] !global;       // запись в корень текущего мод�
 @each $i, $s in $sizes { .m-#{$i}-#{$s} { margin: #{$s}; } }
 ```
 
-- Список: `$i` — 1-based индекс, `$s` — значение.
-- Мапа: `$k` — ключ, `$v` — значение.
-- Переменные цикла свежие на каждой итерации и не видны после цикла.
+- List: `$i` is the 1-based index, `$s` is the value.
+- Map: `$k` is the key, `$v` is the value.
+- Loop variables are fresh on each iteration and are not visible after the loop.
 
 ### 7.6 `@warn` / `@error`
 
@@ -213,11 +215,11 @@ $acc: [] !global;       // запись в корень текущего мод�
 @error "missing token";
 ```
 
-`@warn` не останавливает компиляцию; сообщение попадает в
-`CompileResult.warnings` и печатается CLI в stderr. `@error` останавливает
-компиляцию с позицией.
+`@warn` does not stop compilation; the message is added to
+`CompileResult.warnings` and printed by the CLI to stderr. `@error` stops
+compilation with a source position.
 
-### 7.7 Встроенные модули
+### 7.7 Built-in modules
 
 ```vcss
 @use "vcss:list";
@@ -229,24 +231,24 @@ $acc: [] !global;       // запись в корень текущего мод�
   `join($a, $b)`, `append($list, $value)`, `to-text($list, $sep)`.
 - `vcss:map`: `get($map, $key, $default)`.
 - `vcss:math`: `round($n)`, `floor($n)`, `ceil($n)`, `abs($n)`.
-- `get` требует default; `to-text` требует separator; пустой список и
-  вложенные списки в `to-text` — ошибка.
-- Встроенные модули работают с `--no-io`, не читают диск и не эмитят CSS.
-- `vcss:color`, `vcss:string` не поддерживаются.
+- `get` requires a default; `to-text` requires a separator; an empty list or
+  nested lists in `to-text` are an error.
+- Built-in modules work with `--no-io`, do not read the disk, and emit no CSS.
+- `vcss:color` and `vcss:string` are not supported.
 
 ---
 
-## 8. Селекторы, `&` и вывод
+## 8. Selectors, `&`, and output
 
-- По умолчанию вложенность сохраняется; `&` разрешён во вложенных правилах.
+- By default, nesting is preserved; `&` is allowed in nested rules.
 - `--flatten`:
-  - склеивает селекторы, резолвит `&` (`&__title`, `&:hover`, `& + &`);
-  - `&` в корне — ошибка;
-  - групповые at-rules (`@media`, `@supports`, `@container`, `@layer`,
-    `@scope`) поднимаются из родительского правила.
-- Пустые блоки не эмитятся.
-- Формат: 2 пробела по умолчанию; `--indent`/API `indent` меняет.
-- Простые правила сохраняют авторский layout (one-line/multi-line).
+  - joins selectors and resolves `&` (`&__title`, `&:hover`, `& + &`);
+  - `&` at the root is an error;
+  - group at-rules (`@media`, `@supports`, `@container`, `@layer`, `@scope`)
+    are bubbled out of the parent rule.
+- Empty blocks are not emitted.
+- Format: 2 spaces by default; `--indent`/API `indent` changes it.
+- Simple rules preserve the author's layout (one-line/multi-line).
 
 ---
 
@@ -255,85 +257,85 @@ $acc: [] !global;       // запись в корень текущего мод�
 ```
 vcss [options] <input>
 vcss fmt [--verify] <path>
-vcss lsp          # только при сборке с -d langserver
+vcss lsp          # only when built with -d langserver
 ```
 
-| опция | смысл |
+| option | meaning |
 |---|---|
-| `-o, --out <path>` | вывод; `-` = stdout |
-| `--root <dir>` | ограничить файловые модули |
-| `--no-io` | запретить файловые модули; `vcss:*` работают |
-| `--flatten` | плоский CSS + `&` |
-| `--check` | только проверка |
-| `--deps`, `--deps=json` | граф зависимостей |
-| `--debug` | граф модулей в stderr |
-| `--watch` | пересборка по mtime+size |
-| `--source-map` | `<out>.map` (нужен `-o`) |
-| `--filename <path>` | имя для stdin |
+| `-o, --out <path>` | output; `-` = stdout |
+| `--root <dir>` | restrict file modules |
+| `--no-io` | disable file modules; `vcss:*` still works |
+| `--flatten` | flat CSS + `&` |
+| `--check` | check only |
+| `--deps`, `--deps=json` | dependency graph |
+| `--debug` | module graph to stderr |
+| `--watch` | rebuild on mtime+size changes |
+| `--source-map` | `<out>.map` (requires `-o`) |
+| `--filename <path>` | name for stdin |
 | `-h`, `-V` | help/version |
 
-Коды: `0` успех, `1` ошибка компиляции/IO, `2` ошибка использования.
-Вход `.css` — код 2; raw CSS подключается через `@use`.
+Exit codes: `0` success, `1` compile/I/O error, `2` usage error.
+A `.css` input is exit code 2; raw CSS is included via `@use`.
 
 ---
 
-## 10. Ошибки и лимиты
+## 10. Errors and limits
 
-Ошибка содержит путь, строку, колонку, категорию и snippet. Категории:
+An error contains a path, line, column, category, and snippet. Categories:
 `lexical`, `syntax`, `name`, `type_`, `structure`, `io`, `limit`, `unsupported`.
 
-| лимит | значение |
+| limit | value |
 |---|---|
-| размер входа | 16 MiB |
-| суммарный размер модулей | 64 MiB |
-| размер вывода | 64 MiB |
-| глубина блоков | 32 |
-| глубина условий | 32 |
-| глубина выражений/коллекций | 32 |
-| элементов в коллекции | 100 000 |
-| шагов вычисления | 1 000 000 |
-| вложенность миксинов/контента | 32 |
-| snippet | 200 рун |
+| input size | 16 MiB |
+| total module size | 64 MiB |
+| output size | 64 MiB |
+| block depth | 32 |
+| condition depth | 32 |
+| expression/collection depth | 32 |
+| collection elements | 100,000 |
+| evaluation steps | 1,000,000 |
+| mixin/content nesting | 32 |
+| snippet | 200 runes |
 
 ---
 
-## 11. Что не поддерживается
+## 11. Unsupported features
 
-Явные ошибки, не молчаливый passthrough:
+Explicit errors, not silent passthrough:
 
 - `@extend`, `@at-root`, `@debug`;
-- пользовательские `@function`, `@while`, `@for`;
+- user-defined `@function`, `@while`, `@for`;
 - `@use ... as *`;
-- `boolean`/`null` как отдельные типы;
+- `boolean`/`null` as separate types;
 - named/variadic arguments;
-- слияние вложенных `@media` (оставлено lightningcss/cssnano);
+- merging nested `@media` (left to lightningcss/cssnano);
 - `vcss:color`, `vcss:string`;
-- `_partial`, `index`, автодополнение расширений, глобы.
+- `_partial`, `index`, extension autocompletion, globs.
 
 ---
 
-## 12. Архитектура
+## 12. Architecture
 
-| файл | роль |
+| file | role |
 |---|---|
-| `lexer.v` | токены |
-| `parser.v` | AST, чанковый разбор |
-| `ast.v` | узлы и значения |
-| `eval.v` | контекст, области, выражения |
-| `stream.v` | потоковый emitter, scopes, `@content` |
+| `lexer.v` | tokens |
+| `parser.v` | AST, chunked parsing |
+| `ast.v` | nodes and values |
+| `eval.v` | context, scopes, expressions |
+| `stream.v` | streaming emitter, scopes, `@content` |
 | `modules.v` | `@use`, `@forward`, registry, exports |
 | `builtins.v` | `vcss:list/map/math` |
 | `flatten.v` | `--flatten` |
 | `source_map.v` | source map |
-| `fmt.v` | форматтер |
-| `api.v` | публичный API |
-| `vcsscli/` | CLI: аргументы, компиляция, watch, форматтер |
-| `langserver/` | LSP-сервер (подключается через `-d langserver`) |
-| `cmd/cli/` | тонкий launcher |
+| `fmt.v` | formatter |
+| `api.v` | public API |
+| `vcsscli/` | CLI: arguments, compilation, watch, formatter |
+| `langserver/` | LSP server (enabled with `-d langserver`) |
+| `cmd/cli/` | thin launcher |
 
-Память: чанковый парсинг и потоковый emitter; AST не хранится целиком.
-Модули кэшируются в `ModuleRegistry` и эмитятся один раз. Глубина
-рекурсивной загрузки модулей ограничена 128. `Workspace` переиспользует
-`ModuleCache` между компиляциями в LSP и watch. `ModuleCache`
-переиспользует модули между компиляциями (`--watch`, API), инвалидируя по
-mtime+size, конфигурации и опциям emitter'а.
+Memory: chunked parsing and a streaming emitter; the AST is not kept in full.
+Modules are cached in `ModuleRegistry` and emitted once. Recursive module
+loading is limited to depth 128. `Workspace` reuses `ModuleCache` across
+compilations in LSP and watch. `ModuleCache` reuses modules across compilations
+(`--watch`, API), invalidating by mtime+size, configuration, and emitter
+options.

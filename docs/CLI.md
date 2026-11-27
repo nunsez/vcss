@@ -25,10 +25,10 @@ Subcommands:
 ```sh
 vcss fmt <path>
 vcss fmt --verify <path>
-vcss lsp          # только при сборке с -d langserver
+vcss lsp          # only when built with -d langserver
 ```
 
-`lsp` не входит в обычную сборку. Чтобы включить его:
+`lsp` is not part of the default build. To enable it:
 
 ```sh
 v -d langserver build -prod -o vcss ./cmd/cli
