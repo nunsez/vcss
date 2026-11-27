@@ -382,3 +382,15 @@ fn test_module_css_source_map_uses_module_file() {
 	assert res.source_map.contains('part.vcss')
 	assert res.source_map.contains('main.vcss')
 }
+
+fn test_inspect_module_exports() {
+	dir := temp_root('inspect')
+	write(os.join_path(dir, 'tokens.vcss'), '$pub: 1;\n$_priv: 2;\n@mixin pub-mix { color: red; }\n@mixin _priv-mix { color: blue; }\n')
+	exports := inspect_module(os.join_path(dir, 'tokens.vcss')) or { panic(err.msg()) }
+	assert exports.variables == ['pub']
+	assert exports.mixins == ['pub-mix']
+	assert exports.functions.len == 0
+	builtin := inspect_module('vcss:list') or { panic(err.msg()) }
+	assert 'to-text' in builtin.functions
+	assert 'length' in builtin.functions
+}

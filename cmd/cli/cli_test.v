@@ -1,6 +1,7 @@
 module main
 
 import os
+import time
 
 fn sh(cmd string) os.Result {
 	return os.exec(['sh', '-c', cmd])
@@ -111,10 +112,46 @@ fn test_cli() {
 
 fn test_lsp_module_completions() {
 	ns := collect_namespaces('@use "tokens.vcss";\n@use "vcss:list" as l;\n@forward "theme.vcss";\n')
-	assert 'tokens' in ns
-	assert 'l' in ns
-	assert 'theme' in ns
+	mut names := []string{}
+	for n in ns {
+		names << n.ns
+	}
+	assert 'tokens' in names
+	assert 'l' in names
+	assert 'theme' !in names
 	assert builtin_functions('list').len == 5
 	assert builtin_functions('unknown').len == 0
 	assert 'button' in collect_mixins('@mixin button($bg: #333) { color: red; }\n')
+}
+
+fn test_watch_picks_up_new_module_and_rebuilds() {
+	dir := os.join_path(os.temp_dir(), 'vcss-watch-${os.getpid()}')
+	os.rmdir_all(dir) or {}
+	os.mkdir_all(dir, os.MkdirParams{}) or { panic(err.msg()) }
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	bin := os.join_path(dir, 'vcss')
+	build := sh('${@VEXE} -o "${bin}" "${os.dir(@FILE)}"')
+	assert build.exit_code == 0, build.output
+	main_file := os.join_path(dir, 'main.vcss')
+	part := os.join_path(dir, 'part.vcss')
+	out := os.join_path(dir, 'out.css')
+	os.write_file(main_file, '@use "part.vcss";\n.a { color: #{part.$brand}; }\n') or {
+		panic(err.msg())
+	}
+	start := sh('"${bin}" --watch "${main_file}" -o "${out}" >"${dir}/log" 2>&1 & echo $!')
+	pid := start.output.trim_space()
+	defer {
+		sh('kill ${pid} 2>/dev/null')
+	}
+	time.sleep(900 * time.millisecond)
+	assert !os.exists(out)
+	os.write_file(part, '$brand: red;\n.p { color: #{$brand}; }\n') or { panic(err.msg()) }
+	time.sleep(1200 * time.millisecond)
+	assert os.exists(out)
+	assert (os.read_file(out) or { '' }).contains('color: red;')
+	os.write_file(part, '$brand: blue;\n.p { color: #{$brand}; }\n') or { panic(err.msg()) }
+	time.sleep(1200 * time.millisecond)
+	assert (os.read_file(out) or { '' }).contains('color: blue;')
 }

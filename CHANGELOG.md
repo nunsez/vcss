@@ -13,7 +13,10 @@
   `@while`, `@for`, `@use ... as *`, `vcss:color`, `vcss:string`.
 - Removed `@load` and `@with`; use `@use`/`@forward` and `@use ... with`.
 - Source maps for module CSS; formatter/docs/tests updated for modules.
-- LSP completion for module namespaces, builtin functions, mixins and directives.
+- LSP completion for module namespaces, builtin functions, mixins and directives,
+  including `ns.$var` / `ns.mixin` from actual module exports.
+- Public `vcss.inspect_module()` for tooling.
+- `--watch` watches missing module paths and picks up newly created modules.
 
 ## 0.1.0
 

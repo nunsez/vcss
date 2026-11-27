@@ -455,11 +455,56 @@ fn wait_for_change(paths []string, last map[string]string) {
 	}
 }
 
+fn collect_watch_paths(input string) []string {
+	mut seen := map[string]bool{}
+	mut paths := []string{}
+	mut stack := [input]
+	for stack.len > 0 {
+		file := stack.pop()
+		if file == '' || file == '-' || file in seen {
+			continue
+		}
+		seen[file] = true
+		paths << file
+		text := os.read_file(file) or { continue }
+		for line in text.split_into_lines() {
+			t := line.trim_space()
+			if !t.starts_with('@use ') && !t.starts_with('@forward ') {
+				continue
+			}
+			q := if t.contains('"') { '"' } else { "'" }
+			first := t.index(q) or { continue }
+			rest := t[first + 1..]
+			second := rest.index(q) or { continue }
+			path := rest[..second]
+			if path.starts_with('vcss:') || path == '' {
+				continue
+			}
+			resolved := if path.starts_with('/') {
+				path
+			} else {
+				base := os.dir(file)
+				if base == '' { path } else { os.join_path(base, path) }
+			}
+			if resolved !in seen {
+				paths << resolved
+			}
+			if os.file_ext(resolved).to_lower() == '.vcss' {
+				stack << resolved
+			}
+		}
+	}
+	return paths
+}
+
 fn run_watch(opts Options) {
 	mut paths := [opts.input]
 	for {
 		result := compile_input(opts) or {
 			eprintln(err.msg())
+			if opts.input != '-' {
+				paths = collect_watch_paths(opts.input)
+			}
 			mut last := map[string]string{}
 			for path in paths {
 				last[path] = file_sig(path)

@@ -1,6 +1,7 @@
 module main
 
 import json2
+import os
 import vcss
 
 struct RpcIn {
@@ -203,12 +204,17 @@ fn collect_variables(text string) []string {
 	return out
 }
 
-fn collect_namespaces(text string) []string {
+struct LspNamespace {
+	ns   string
+	path string
+}
+
+fn collect_namespaces(text string) []LspNamespace {
 	mut seen := map[string]bool{}
-	mut out := []string{}
+	mut out := []LspNamespace{}
 	for line in text.split_into_lines() {
 		t := line.trim_space()
-		if !t.starts_with('@use ') && !t.starts_with('@forward ') {
+		if !t.starts_with('@use ') {
 			continue
 		}
 		q := if t.contains('"') { '"' } else { "'" }
@@ -234,7 +240,10 @@ fn collect_namespaces(text string) []string {
 		}
 		if ns != '' && !seen[ns] {
 			seen[ns] = true
-			out << ns
+			out << LspNamespace{
+				ns:   ns
+				path: path
+			}
 		}
 	}
 	return out
@@ -420,18 +429,49 @@ fn run_lsp() {
 							'detail': 'vcss mixin'
 						})
 					}
-					for ns in collect_namespaces(text) {
+					for entry in collect_namespaces(text) {
+						ns := entry.ns
 						items << json2.Any(map[string]json2.Any{
 							'label':  '${ns}.'
 							'kind':   9
 							'detail': 'vcss module namespace'
 						})
-						for func in builtin_functions(ns) {
-							items << json2.Any(map[string]json2.Any{
-								'label':  '${ns}.${func}('
-								'kind':   3
-								'detail': 'vcss builtin function'
-							})
+						resolved := if entry.path.starts_with('vcss:') {
+							entry.path
+						} else {
+							base := os.dir(uri_path(uri))
+							if base == '' { entry.path } else { os.join_path(base, entry.path) }
+						}
+						if exports := vcss.inspect_module(resolved) {
+							for name in exports.variables {
+								items << json2.Any(map[string]json2.Any{
+									'label':  '${ns}.\$${name}'
+									'kind':   6
+									'detail': 'vcss module variable'
+								})
+							}
+							for name in exports.mixins {
+								items << json2.Any(map[string]json2.Any{
+									'label':  '@include ${ns}.${name}'
+									'kind':   3
+									'detail': 'vcss module mixin'
+								})
+							}
+							for name in exports.functions {
+								items << json2.Any(map[string]json2.Any{
+									'label':  '${ns}.${name}('
+									'kind':   3
+									'detail': 'vcss module function'
+								})
+							}
+						} else {
+							for func in builtin_functions(ns) {
+								items << json2.Any(map[string]json2.Any{
+									'label':  '${ns}.${func}('
+									'kind':   3
+									'detail': 'vcss builtin function'
+								})
+							}
 						}
 					}
 					for kw in ['@use', '@forward', '@mixin', '@include', '@content', '@if', '@each',

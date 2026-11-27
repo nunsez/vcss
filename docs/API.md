@@ -56,6 +56,18 @@ css := vcss.compile_file('app.vcss')!
 res := vcss.compile_file_result('app.vcss', vcss.CompileOptions{})!
 ```
 
+## Module exports (tooling)
+
+```v
+exports := vcss.inspect_module('tokens.vcss')!
+println(exports.variables) // ['brand', 'gap']
+println(exports.mixins)    // ['button']
+println(exports.functions) // builtin functions, if any
+```
+
+`inspect_module` loads a `.vcss` module or a `vcss:*` builtin and returns only
+public exports. It is intended for LSP/completion and build tooling.
+
 ## Formatting
 
 ```v

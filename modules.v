@@ -434,3 +434,53 @@ fn (mut ctx EvalCtx) forward_config(entries []ConfigEntry) !(map[string]Value, [
 	}
 	return eff, passed
 }
+
+// ModuleExports is a read-only view of a module's public exports.
+pub struct ModuleExports {
+pub:
+	variables []string
+	mixins    []string
+	functions []string
+}
+
+// inspect_module loads a module and returns its public exports. It is intended
+// for tooling (LSP); builtin `vcss:*` modules are supported.
+pub fn inspect_module(path string) !ModuleExports {
+	mut ctx := EvalCtx{
+		filename:          path
+		scopes:            [map[string]Value{}]
+		root:              ''
+		mixins:            map[string]MixinDir{}
+		segment_cache:     map[string]CachedSegments{}
+		expr_cache:        map[string]CachedExpr{}
+		registry:          &ModuleRegistry{
+			modules: map[string]Module{}
+			emitted: map[string]bool{}
+		}
+		uses:              map[string]string{}
+		forwarded_exports: map[string]ModuleExport{}
+		module_deps:       []string{}
+		incoming_config:   map[string]Value{}
+		consumed_config:   map[string]bool{}
+		deps_seen:         map[string]bool{}
+	}
+	mod := ctx.load_module(Span{}, path, map[string]Value{}, 'module')!
+	mut variables := []string{}
+	mut mixins := []string{}
+	mut functions := []string{}
+	for name, exp in mod.exports {
+		match exp {
+			ExportVar { variables << name }
+			ExportMixin { mixins << name }
+			ExportFunction { functions << name }
+		}
+	}
+	variables.sort()
+	mixins.sort()
+	functions.sort()
+	return ModuleExports{
+		variables: variables
+		mixins:    mixins
+		functions: functions
+	}
+}
