@@ -108,3 +108,13 @@ fn test_cli() {
 	assert r19.exit_code == 2
 	assert (os.read_file(inp) or { '' }).contains('#06c')
 }
+
+fn test_lsp_module_completions() {
+	ns := collect_namespaces('@use "tokens.vcss";\n@use "vcss:list" as l;\n@forward "theme.vcss";\n')
+	assert 'tokens' in ns
+	assert 'l' in ns
+	assert 'theme' in ns
+	assert builtin_functions('list').len == 5
+	assert builtin_functions('unknown').len == 0
+	assert 'button' in collect_mixins('@mixin button($bg: #333) { color: red; }\n')
+}

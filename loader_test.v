@@ -370,3 +370,15 @@ fn test_warn_from_module_is_collected() {
 	assert res.warnings.len == 1
 	assert res.warnings[0].contains('module warning')
 }
+
+fn test_module_css_source_map_uses_module_file() {
+	dir := temp_root('module-source-map')
+	write(os.join_path(dir, 'part.vcss'), '.p { color: red; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "part.vcss";\n.m { color: blue; }\n')
+	res := compile_file_result(main, CompileOptions{
+		source_map: true
+	}) or { panic(err.msg()) }
+	assert res.source_map.contains('part.vcss')
+	assert res.source_map.contains('main.vcss')
+}

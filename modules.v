@@ -229,11 +229,13 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		incoming_config:   config
 		consumed_config:   consumed
 		emit_module_css:   false
+		track_source_map:  ctx.track_source_map
 		deps_seen:         map[string]bool{}
 	}
 	mut emitter := Emitter{
 		indent_unit: child.indent_unit
 		flatten:     child.flatten
+		track_map:   child.track_source_map
 	}
 	ctx.registry.loading << key
 	emitter.emit_items(mut child, items, EvalOpts{
@@ -291,15 +293,16 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		}
 	}
 	mod := Module{
-		key:        key
-		path:       resolved
-		root:       child.scopes[0]
-		mixins:     child.mixins
-		uses:       child.uses
-		exports:    exports
-		deps:       child.module_deps
-		own_css:    emitter.b.str()
-		config_sig: config_signature(config)
+		key:         key
+		path:        resolved
+		root:        child.scopes[0]
+		mixins:      child.mixins
+		uses:        child.uses
+		exports:     exports
+		deps:        child.module_deps
+		own_css:     emitter.b.str()
+		config_sig:  config_signature(config)
+		map_entries: emitter.entries
 	}
 	ctx.registry.modules[key] = mod
 	ctx.registry.loading.pop()
@@ -317,6 +320,17 @@ fn (mut e Emitter) emit_module_css(mut ctx EvalCtx, key string) ! {
 	}
 	if mod.own_css != '' {
 		e.ensure_block()
+		base_line := e.pos.line
+		base_col := e.pos.col
+		for ent in mod.map_entries {
+			e.entries << SourceMapEntry{
+				gen_line: base_line + ent.gen_line
+				gen_col:  if ent.gen_line == 0 { base_col + ent.gen_col } else { ent.gen_col }
+				source:   ent.source
+				src_line: ent.src_line
+				src_col:  ent.src_col
+			}
+		}
 		e.write(mod.own_css)
 	}
 }

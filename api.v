@@ -97,6 +97,7 @@ pub fn compile_result(src string, filename string, opts CompileOptions) !Compile
 		incoming_config:   map[string]Value{}
 		consumed_config:   map[string]bool{}
 		emit_module_css:   true
+		track_source_map:  opts.source_map
 	}
 	ctx.add_dep(filename)
 	if filename != '<stdin>' && os.exists(filename) {

@@ -105,15 +105,16 @@ pub:
 
 pub struct Module {
 pub mut:
-	key        string
-	path       string
-	root       map[string]Value
-	mixins     map[string]MixinDir
-	uses       map[string]string
-	exports    map[string]ModuleExport
-	deps       []string
-	own_css    string
-	config_sig string
+	key         string
+	path        string
+	root        map[string]Value
+	mixins      map[string]MixinDir
+	uses        map[string]string
+	exports     map[string]ModuleExport
+	deps        []string
+	own_css     string
+	config_sig  string
+	map_entries []SourceMapEntry
 }
 
 struct ModuleRegistry {
@@ -153,6 +154,7 @@ mut:
 	content_stack     []ContentFrame
 	content_depth     int
 	warnings          []string
+	track_source_map  bool
 	registry          &ModuleRegistry = unsafe { nil }
 	module_key        string
 	uses              map[string]string

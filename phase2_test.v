@@ -201,3 +201,10 @@ fn test_streaming_matches_ast_path() {
 	})!
 	assert stream.css == ast.css
 }
+
+fn test_format_modules_and_content() {
+	src := '@use "x";\n@forward "y" show $a;\n@mixin m($a) {\n@content($a);\n}\n@include m(1) using ($x) {\n.a { v: #{$x}; }\n}\n'
+	out := format_source(src, '<stdin>', '  ')!
+	assert out.contains('  @content($a);')
+	assert out.contains('  .a { v: #{$x}; }')
+}

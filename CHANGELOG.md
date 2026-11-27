@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- Modules: `@use` with namespaces, `as`, `with`, exact paths, load-once CSS and
+  raw `.css` modules.
+- Full `@forward`: `show`/`hide`, `as prefix-*`, `with`, transitive forwards.
+- `@content(args)` + `@include ... using (...)`.
+- Builtin modules: `vcss:list`, `vcss:map`, `vcss:math`.
+- `!global` writes to the current module root.
+- `@warn` and `CompileResult.warnings`.
+- Explicit errors for unsupported `@extend`, `@at-root`, `@debug`, `@function`,
+  `@while`, `@for`, `@use ... as *`, `vcss:color`, `vcss:string`.
+- Removed `@load` and `@with`; use `@use`/`@forward` and `@use ... with`.
+- Source maps for module CSS; formatter/docs/tests updated for modules.
+- LSP completion for module namespaces, builtin functions, mixins and directives.
+
 ## 0.1.0
 
 - Первый v1: лексер, парсер, evaluator, `@load`, `@with`, `@if`/`@else`,

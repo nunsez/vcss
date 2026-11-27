@@ -203,6 +203,77 @@ fn collect_variables(text string) []string {
 	return out
 }
 
+fn collect_namespaces(text string) []string {
+	mut seen := map[string]bool{}
+	mut out := []string{}
+	for line in text.split_into_lines() {
+		t := line.trim_space()
+		if !t.starts_with('@use ') && !t.starts_with('@forward ') {
+			continue
+		}
+		q := if t.contains('"') { '"' } else { "'" }
+		first := t.index(q) or { continue }
+		rest := t[first + 1..]
+		second := rest.index(q) or { continue }
+		path := rest[..second]
+		mut ns := ''
+		after := rest[second + 1..].trim_space()
+		if after.starts_with('as ') {
+			parts := after[3..].fields()
+			if parts.len > 0 {
+				name := parts[0].trim_right(';')
+				if name != '*' {
+					ns = name
+				}
+			}
+		} else if path.starts_with('vcss:') {
+			ns = path[5..]
+		} else {
+			base := path.all_after_last('/')
+			ns = base.all_before_last('.')
+		}
+		if ns != '' && !seen[ns] {
+			seen[ns] = true
+			out << ns
+		}
+	}
+	return out
+}
+
+fn collect_mixins(text string) []string {
+	mut seen := map[string]bool{}
+	mut out := []string{}
+	for line in text.split_into_lines() {
+		t := line.trim_space()
+		if !t.starts_with('@mixin ') {
+			continue
+		}
+		rest := t[7..].trim_space()
+		mut end := 0
+		for end < rest.len && (lsp_is_ident_char(rune(rest[end])) || rest[end] == `-`) {
+			end++
+		}
+		if end > 0 {
+			name := rest[..end]
+			if !seen[name] {
+				seen[name] = true
+				out << name
+			}
+		}
+	}
+	return out
+}
+
+fn builtin_functions(ns string) []string {
+	match ns {
+		'list' { return ['length', 'get', 'join', 'append', 'to-text'] }
+		'map' { return ['get'] }
+		'math' { return ['round', 'floor', 'ceil', 'abs'] }
+		else {}
+	}
+	return []
+}
+
 fn whole_document(text string) map[string]json2.Any {
 	lines := text.split_into_lines()
 	last := if lines.len > 0 { lines.len - 1 } else { 0 }
@@ -340,6 +411,35 @@ fn run_lsp() {
 							'label':  '\$${name}'
 							'kind':   6
 							'detail': 'vcss variable'
+						})
+					}
+					for name in collect_mixins(text) {
+						items << json2.Any(map[string]json2.Any{
+							'label':  '@include ${name}'
+							'kind':   3
+							'detail': 'vcss mixin'
+						})
+					}
+					for ns in collect_namespaces(text) {
+						items << json2.Any(map[string]json2.Any{
+							'label':  '${ns}.'
+							'kind':   9
+							'detail': 'vcss module namespace'
+						})
+						for func in builtin_functions(ns) {
+							items << json2.Any(map[string]json2.Any{
+								'label':  '${ns}.${func}('
+								'kind':   3
+								'detail': 'vcss builtin function'
+							})
+						}
+					}
+					for kw in ['@use', '@forward', '@mixin', '@include', '@content', '@if', '@each',
+						'@warn', '@error'] {
+						items << json2.Any(map[string]json2.Any{
+							'label':  kw
+							'kind':   14
+							'detail': 'vcss directive'
 						})
 					}
 					send_response(id, items)
