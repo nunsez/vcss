@@ -791,8 +791,8 @@ fn (mut p Parser) parse_prelude_item() Node {
 	}
 	return Declaration{
 		span:    first.span
-		prelude: prelude[..colon_idx].clone()
-		value:   prelude[colon_idx + 1..].clone()
+		prelude: prelude[..colon_idx]
+		value:   prelude[colon_idx + 1..]
 	}
 }
 

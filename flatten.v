@@ -45,6 +45,7 @@ fn flatten_body(mut out []Node, body []Node, selectors []string, filename string
 					flatten_body(mut group_body, n.body, selectors, filename)!
 					out << Node(AtRule{
 						span:     n.span
+						source:   n.source
 						name:     n.name
 						prelude:  n.prelude
 						has_body: true
