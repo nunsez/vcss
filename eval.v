@@ -47,7 +47,32 @@ struct CachedExpr {
 }
 
 fn token_cache_key(t Token) string {
+	if t.cache_key != '' {
+		return t.cache_key
+	}
 	return '${t.source}\x00${t.inner_span.offset}\x00${t.inner}'
+}
+
+fn simple_ref_name(inner string) string {
+	s := inner.trim_space()
+	if s.len < 2 || s[0] != `$` {
+		return ''
+	}
+	name := s[1..]
+	for i := 0; i < name.len; i++ {
+		c := name[i]
+		if c & 0x80 != 0 {
+			return ''
+		}
+		if i == 0 {
+			if !is_ident_start(rune(c)) {
+				return ''
+			}
+		} else if !is_ident_char(rune(c)) {
+			return ''
+		}
+	}
+	return name
 }
 
 enum TokenContext {
@@ -677,6 +702,12 @@ fn (mut ctx EvalCtx) eval_condition(c Condition) !bool {
 }
 
 fn (mut ctx EvalCtx) eval_interp_token(t Token) !Value {
+	name := simple_ref_name(t.inner)
+	if name != '' {
+		if v := ctx.lookup(name) {
+			return v
+		}
+	}
 	key := token_cache_key(t)
 	mut e := Expr(InvalidExpr{})
 	mut errs := []CompileError{}

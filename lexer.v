@@ -226,6 +226,10 @@ fn (mut l Lexer) scan_comment(pre_ws string) Token {
 	}
 }
 
+fn (l &Lexer) cache_key(inner string, span Span) string {
+	return '${l.filename}\x00${span.offset}\x00${inner}'
+}
+
 fn (mut l Lexer) scan_string(pre_ws string) Token {
 	start := l.pos()
 	q := l.runes[l.i]
@@ -265,6 +269,7 @@ fn (mut l Lexer) scan_string(pre_ws string) Token {
 		span:       start
 		inner:      l.src_slice(inner_start.offset, inner_end)
 		inner_span: inner_start
+		cache_key:  l.cache_key(l.src_slice(inner_start.offset, inner_end), inner_start)
 	}
 }
 
@@ -346,6 +351,7 @@ fn (mut l Lexer) scan_interp(pre_ws string) Token {
 		span:       start
 		inner:      l.src_slice(inner_start.offset, inner_end)
 		inner_span: inner_start
+		cache_key:  l.cache_key(l.src_slice(inner_start.offset, inner_end), inner_start)
 	}
 }
 
@@ -412,6 +418,7 @@ fn (mut l Lexer) scan_url(pre_ws string, start Span) Token {
 		span:       start
 		inner:      l.src_slice(inner_start.offset, inner_end)
 		inner_span: inner_start
+		cache_key:  l.cache_key(l.src_slice(inner_start.offset, inner_end), inner_start)
 	}
 }
 

@@ -34,6 +34,8 @@ pub mut:
 	// inner content of str_lit / url / interp tokens
 	inner      string
 	inner_span Span
+	// cache_key is precomputed for tokens that can be cached by the evaluator.
+	cache_key string
 }
 
 // StringSeg is a piece of a string literal: literal text or an interpolation.
