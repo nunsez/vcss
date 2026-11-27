@@ -161,7 +161,8 @@ fn write_output(path string, content string) ! {
 	// Random suffix makes the temp path unpredictable. The destination is
 	// never removed until the replacement file is ready.
 	tmp := '${path}.vcss-tmp-${rand.ulid()}'
-	os.write_file(tmp, content) or {
+	write_new_file(tmp, content) or {
+		os.rm(tmp) or {}
 		return error('cannot write "${tmp}": ${err.msg()}')
 	}
 	os.rename(tmp, path) or {
@@ -182,6 +183,7 @@ fn write_output(path string, content string) ! {
 		}
 		os.rm(backup) or {}
 	}
+	sync_dir(dir)
 }
 
 fn main() {
