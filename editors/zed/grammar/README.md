@@ -18,6 +18,8 @@ tree-sitter.json
 LICENSE
 src/parser.c
 src/scanner.c
+src/grammar.json
+src/node-types.json
 src/tree_sitter/
 ```
 
