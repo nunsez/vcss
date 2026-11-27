@@ -4,13 +4,20 @@
   "description": "vcss language support",
   "version": "0.1.0",
   "publisher": "vcss",
-  "engines": { "vscode": "^1.70.0" },
+  "engines": {
+    "vscode": "^1.70.0"
+  },
   "contributes": {
     "languages": [
       {
         "id": "vcss",
-        "aliases": ["vcss", "VCSS"],
-        "extensions": [".vcss"],
+        "aliases": [
+          "vcss",
+          "VCSS"
+        ],
+        "extensions": [
+          ".vcss"
+        ],
         "configuration": "./language-configuration.json"
       }
     ],
@@ -21,5 +28,17 @@
         "path": "./syntaxes/vcss.tmLanguage.json"
       }
     ]
-  }
+  },
+  "activationEvents": [
+    "onLanguage:vcss"
+  ],
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "vcss",
+    "scss",
+    "css",
+    "preprocessor"
+  ]
 }

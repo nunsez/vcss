@@ -45,9 +45,9 @@ indexes, collections and conditions.
 
 ```vcss
 $base: 4px;
-$gap: $base * 2 + 1px;   // 9px
-$ratio: 16px / 8px;      // 2
-$mod: 7 % 3;             // 1
+$gap: $base * 2 + 1px;   /* 9px */
+$ratio: 16px / 8px;      /* 2 */
+$mod: 7 % 3;             /* 1 */
 ```
 
 Rules:
@@ -112,9 +112,9 @@ By default output keeps nesting. Use `--flatten` to emit flat CSS and resolve `&
 ## Modules
 
 ```vcss
-@use "tokens.vcss";          // namespace: tokens
-@use "reset.css";            // raw CSS, emitted once
-@use "tokens.vcss" as t;     // explicit namespace
+@use "tokens.vcss";          /* namespace: tokens */
+@use "reset.css";            /* raw CSS, emitted once */
+@use "tokens.vcss" as t;     /* explicit namespace */
 @use "tokens.vcss" with ($brand: #06c);
 ```
 
@@ -123,7 +123,7 @@ Paths are exact: no extension guessing, partials or index files. `@use` and
 with `_` or `-` and are not exported.
 
 ```vcss
-// index.vcss
+/* index.vcss */
 @forward "tokens.vcss" show $brand, button as t-*;
 ```
 

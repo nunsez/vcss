@@ -28,6 +28,8 @@
 - LSP runs diagnostics/completion in a background worker with debounce and
   stale-result suppression; the main loop stays responsive.
 - `--watch` uses adaptive polling: 50 ms while active, 200 ms when idle.
+- Dedicated vcss syntax highlighting for VS Code and Vim/Neovim;
+  unsupported SCSS directives are marked invalid.
 
 ## 0.1.0
 

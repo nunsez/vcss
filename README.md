@@ -90,11 +90,11 @@ vcss example.vcss
   позицию `@import`.
 
 ```vcss
-// tokens.vcss
+/* tokens.vcss */
 $brand: #06c !default;
 @mixin button { color: #{$brand}; }
 
-// app.vcss
+/* app.vcss */
 @use "tokens.vcss" with ($brand: #c00);
 .btn { @include tokens.button; }
 ```
@@ -105,9 +105,9 @@ $brand: #06c !default;
 Встроенные модули:
 
 ```vcss
-@use "vcss:list"; // list.length/get/join/append/to-text
-@use "vcss:map";  // map.get
-@use "vcss:math"; // math.round/floor/ceil/abs
+@use "vcss:list"; /* list.length/get/join/append/to-text */
+@use "vcss:map";  /* map.get */
+@use "vcss:math"; /* math.round/floor/ceil/abs */
 ```
 
 ## Целевые браузеры

@@ -1,40 +1,291 @@
 {
   "scopeName": "source.vcss",
   "patterns": [
-    { "include": "#comments" },
-    { "include": "#strings" },
-    { "include": "#variables" },
-    { "include": "#atrules" },
-    { "include": "#numbers" },
-    { "include": "#selectors" }
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#interpolation"
+    },
+    {
+      "include": "#unsupported-at-rules"
+    },
+    {
+      "include": "#at-rules"
+    },
+    {
+      "include": "#flags"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#module-members"
+    },
+    {
+      "include": "#variables"
+    },
+    {
+      "include": "#functions"
+    },
+    {
+      "include": "#colors"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#properties"
+    },
+    {
+      "include": "#selectors"
+    },
+    {
+      "include": "#operators"
+    },
+    {
+      "include": "#punctuation"
+    }
   ],
   "repository": {
     "comments": {
-      "patterns": [{ "name": "comment.block.vcss", "begin": "/\\*", "end": "\\*/" }]
+      "patterns": [
+        {
+          "name": "comment.block.vcss",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
     },
     "strings": {
       "patterns": [
-        { "name": "string.quoted.double.vcss", "begin": "\"", "end": "\"", "patterns": [{ "include": "#interpolation" }] },
-        { "name": "string.quoted.single.vcss", "begin": "'", "end": "'", "patterns": [{ "include": "#interpolation" }] }
+        {
+          "name": "string.quoted.double.vcss",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.vcss",
+              "match": "\\\\."
+            },
+            {
+              "include": "#interpolation"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.vcss",
+          "begin": "'",
+          "end": "'",
+          "patterns": [
+            {
+              "name": "constant.character.escape.vcss",
+              "match": "\\\\."
+            },
+            {
+              "include": "#interpolation"
+            }
+          ]
+        }
       ]
     },
     "interpolation": {
-      "patterns": [{ "name": "meta.interpolation.vcss", "begin": "#\\{", "end": "\\}" }]
+      "name": "meta.interpolation.vcss",
+      "begin": "#\\{",
+      "end": "\\}",
+      "patterns": [
+        {
+          "include": "#variables"
+        },
+        {
+          "include": "#module-members"
+        },
+        {
+          "include": "#functions"
+        },
+        {
+          "include": "#numbers"
+        },
+        {
+          "include": "#operators"
+        }
+      ]
+    },
+    "unsupported-at-rules": {
+      "patterns": [
+        {
+          "name": "invalid.illegal.at-rule.vcss",
+          "match": "@(?:load|with|function|extend|at-root|debug|while|for)\\b"
+        }
+      ]
+    },
+    "at-rules": {
+      "patterns": [
+        {
+          "name": "meta.at-rule.mixin.vcss",
+          "match": "(@mixin)\\s+([A-Za-z_-][A-Za-z0-9_-]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.at-rule.vcss"
+            },
+            "2": {
+              "name": "entity.name.function.mixin.vcss"
+            }
+          }
+        },
+        {
+          "name": "meta.at-rule.include.vcss",
+          "match": "(@include)\\s+((?:[A-Za-z_-][A-Za-z0-9_-]*\\.)?[A-Za-z_-][A-Za-z0-9_-]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.at-rule.vcss"
+            },
+            "2": {
+              "name": "entity.name.function.mixin.vcss"
+            }
+          }
+        },
+        {
+          "name": "keyword.control.at-rule.vcss",
+          "match": "@(?:use|forward|if|else|each|content|warn|error)\\b"
+        },
+        {
+          "name": "keyword.other.at-rule.vcss",
+          "match": "@[A-Za-z_-][A-Za-z0-9_-]*"
+        }
+      ]
+    },
+    "flags": {
+      "patterns": [
+        {
+          "name": "keyword.other.flag.vcss",
+          "match": "!(?:default|global|important)\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "constant.language.vcss",
+          "match": "\\b(?:true|false|null)\\b"
+        },
+        {
+          "name": "keyword.operator.word.vcss",
+          "match": "\\b(?:and|or|not|in)\\b"
+        },
+        {
+          "name": "keyword.control.vcss",
+          "match": "\\b(?:using|as|with|show|hide|if|else)\\b"
+        }
+      ]
+    },
+    "module-members": {
+      "patterns": [
+        {
+          "name": "meta.module-member.vcss",
+          "match": "\\b([A-Za-z_-][A-Za-z0-9_-]*)\\.(?=\\$)",
+          "captures": {
+            "1": {
+              "name": "support.module.vcss"
+            }
+          }
+        },
+        {
+          "name": "meta.qualified-function.vcss",
+          "match": "\\b([A-Za-z_-][A-Za-z0-9_-]*)\\.([A-Za-z_-][A-Za-z0-9_-]*)(?=\\s*\\()",
+          "captures": {
+            "1": {
+              "name": "support.module.vcss"
+            },
+            "2": {
+              "name": "entity.name.function.vcss"
+            }
+          }
+        }
+      ]
     },
     "variables": {
       "patterns": [
-        { "name": "variable.other.vcss", "match": "\\$[A-Za-z_][A-Za-z0-9_-]*" },
-        { "name": "keyword.control.vcss", "match": "@(?:load|with|if|else|each|error|mixin|include)\\b" }
+        {
+          "name": "variable.other.vcss",
+          "match": "\\$[A-Za-z_-][A-Za-z0-9_-]*"
+        }
       ]
     },
-    "atrules": {
-      "patterns": [{ "name": "keyword.other.at-rule.vcss", "match": "@[A-Za-z_-][A-Za-z0-9_-]*" }]
+    "functions": {
+      "patterns": [
+        {
+          "name": "support.function.vcss",
+          "match": "\\b[A-Za-z_-][A-Za-z0-9_-]*(?=\\s*\\()"
+        }
+      ]
+    },
+    "colors": {
+      "patterns": [
+        {
+          "name": "constant.other.color.vcss",
+          "match": "#[0-9a-fA-F]{3,8}\\b"
+        }
+      ]
     },
     "numbers": {
-      "patterns": [{ "name": "constant.numeric.vcss", "match": "[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[A-Za-z%]+)?" }]
+      "patterns": [
+        {
+          "name": "constant.numeric.vcss",
+          "match": "[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?(?:%|[A-Za-z]+)?"
+        }
+      ]
+    },
+    "properties": {
+      "patterns": [
+        {
+          "name": "variable.other.custom-property.vcss",
+          "match": "(?<![A-Za-z0-9_.#$@&-])--[A-Za-z-][A-Za-z0-9-]*(?=\\s*:)"
+        },
+        {
+          "name": "support.type.property-name.vcss",
+          "match": "(?<![A-Za-z0-9_.#$@&-])[A-Za-z-][A-Za-z0-9-]*(?=\\s*:)"
+        }
+      ]
     },
     "selectors": {
-      "patterns": [{ "name": "entity.name.tag.vcss", "match": "\\.[A-Za-z_][A-Za-z0-9_-]*|#[A-Za-z_][A-Za-z0-9_-]*" }]
+      "patterns": [
+        {
+          "name": "keyword.operator.parent-selector.vcss",
+          "match": "&"
+        },
+        {
+          "name": "entity.name.class.vcss",
+          "match": "\\.[A-Za-z_-][A-Za-z0-9_-]*"
+        },
+        {
+          "name": "entity.name.id.vcss",
+          "match": "#[A-Za-z_-][A-Za-z0-9_-]*"
+        },
+        {
+          "name": "entity.other.attribute-name.pseudo-class.vcss",
+          "match": "::?[A-Za-z-][A-Za-z0-9-]*"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.vcss",
+          "match": "==|!=|>=|<=|>|<|(?<=\\s)[-+*/%](?=\\s)"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.section.vcss",
+          "match": "[{}()\\[\\];,]"
+        }
+      ]
     }
   }
 }
