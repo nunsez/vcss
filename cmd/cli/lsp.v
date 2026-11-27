@@ -2,6 +2,7 @@ module main
 
 import json2
 import os
+import time
 import vcss
 
 struct RpcIn {
@@ -75,14 +76,6 @@ fn send_response(id json2.Any, result json2.Any) {
 	})
 }
 
-fn send_notification(method string, params json2.Any) {
-	send_json(map[string]json2.Any{
-		'jsonrpc': '2.0'
-		'method':  method
-		'params':  params
-	})
-}
-
 fn send_error(id json2.Any, code int, message string) {
 	send_json(map[string]json2.Any{
 		'jsonrpc': '2.0'
@@ -131,11 +124,51 @@ fn lsp_range(line int, col int) map[string]json2.Any {
 	}
 }
 
-fn diagnostics_for(text string, filename string, cache ?&vcss.ModuleCache) []json2.Any {
+enum LspTaskKind {
+	diagnostics
+	completion
+}
+
+struct LspTask {
+	kind      LspTaskKind
+	id_json   string
+	uri       string
+	filename  string
+	text      string
+	version   int
+	line      int
+	character int
+	debounce  bool
+}
+
+struct LspResult {
+	kind    LspTaskKind
+	id_json string
+	uri     string
+	version int
+	payload string
+}
+
+fn send_raw_notification(method string, params_json string) {
+	body := '{"jsonrpc":"2.0","method":"${method}","params":${params_json}}'
+	print('Content-Length: ${body.len}\r\n\r\n${body}')
+}
+
+fn send_raw_response(id_json string, result_json string) {
+	body := '{"jsonrpc":"2.0","id":${id_json},"result":${result_json}}'
+	print('Content-Length: ${body.len}\r\n\r\n${body}')
+}
+
+fn diagnostics_json(uri string, diagnostics []json2.Any) string {
+	mut params := map[string]json2.Any{}
+	params['uri'] = uri
+	params['diagnostics'] = json2.Any(diagnostics)
+	return json2.encode(params)
+}
+
+fn diagnostics_payload(text string, filename string, uri string, mut ws vcss.Workspace) string {
 	mut out := []json2.Any{}
-	_ := vcss.compile_result(text, filename, vcss.CompileOptions{
-		cache: cache
-	}) or {
+	_ := ws.compile(text, filename) or {
 		if err is vcss.CompileErrors {
 			for e in err.errors {
 				line := if e.span.line > 0 { e.span.line - 1 } else { 0 }
@@ -148,9 +181,145 @@ fn diagnostics_for(text string, filename string, cache ?&vcss.ModuleCache) []jso
 				})
 			}
 		}
-		return out
+		return diagnostics_json(uri, out)
 	}
-	return out
+	return diagnostics_json(uri, out)
+}
+
+fn completion_payload(text string, uri string, line int, character int, mut ws vcss.Workspace, mut export_cache map[string]LspExportEntry) string {
+	_ = line
+	_ = character
+	mut items := []json2.Any{}
+	for name in collect_variables(text) {
+		items << json2.Any(map[string]json2.Any{
+			'label':  '\$${name}'
+			'kind':   6
+			'detail': 'vcss variable'
+		})
+	}
+	for name in collect_mixins(text) {
+		items << json2.Any(map[string]json2.Any{
+			'label':  '@include ${name}'
+			'kind':   3
+			'detail': 'vcss mixin'
+		})
+	}
+	for entry in collect_namespaces(text) {
+		ns := entry.ns
+		items << json2.Any(map[string]json2.Any{
+			'label':  '${ns}.'
+			'kind':   9
+			'detail': 'vcss module namespace'
+		})
+		resolved := if entry.path.starts_with('vcss:') {
+			entry.path
+		} else {
+			base := os.dir(uri_path(uri))
+			if base == '' { entry.path } else { os.join_path(base, entry.path) }
+		}
+		if exports := cached_exports(resolved, mut export_cache, ws.module_cache()) {
+			for name in exports.variables {
+				items << json2.Any(map[string]json2.Any{
+					'label':  '${ns}.\$${name}'
+					'kind':   6
+					'detail': 'vcss module variable'
+				})
+			}
+			for name in exports.mixins {
+				items << json2.Any(map[string]json2.Any{
+					'label':  '@include ${ns}.${name}'
+					'kind':   3
+					'detail': 'vcss module mixin'
+				})
+			}
+			for name in exports.functions {
+				items << json2.Any(map[string]json2.Any{
+					'label':  '${ns}.${name}('
+					'kind':   3
+					'detail': 'vcss module function'
+				})
+			}
+		} else {
+			for func in builtin_functions(ns) {
+				items << json2.Any(map[string]json2.Any{
+					'label':  '${ns}.${func}('
+					'kind':   3
+					'detail': 'vcss builtin function'
+				})
+			}
+		}
+	}
+	for kw in ['@use', '@forward', '@mixin', '@include', '@content', '@if', '@each', '@warn', '@error'] {
+		items << json2.Any(map[string]json2.Any{
+			'label':  kw
+			'kind':   14
+			'detail': 'vcss directive'
+		})
+	}
+	return json2.encode(items)
+}
+
+fn process_task(task LspTask, mut ws vcss.Workspace, mut export_cache map[string]LspExportEntry, results chan LspResult) {
+	match task.kind {
+		.diagnostics {
+			payload := diagnostics_payload(task.text, task.filename, task.uri, mut ws)
+			results <- LspResult{
+				kind:    .diagnostics
+				uri:     task.uri
+				version: task.version
+				payload: payload
+			}
+		}
+		.completion {
+			payload := completion_payload(task.text, task.uri, task.line, task.character, mut ws, mut export_cache)
+			results <- LspResult{
+				kind:    .completion
+				id_json: task.id_json
+				payload: payload
+			}
+		}
+	}
+}
+
+fn lsp_worker(tasks chan LspTask, results chan LspResult) {
+	mut ws := vcss.new_workspace(vcss.CompileOptions{})
+	mut export_cache := map[string]LspExportEntry{}
+	for {
+		task := <-tasks
+		if task.kind == .diagnostics {
+			mut latest := task
+			if task.debounce {
+				// Debounce bursts of didChange events, then keep only the newest
+				// diagnostics request. Completion requests are not dropped.
+				time.sleep(10 * time.millisecond)
+				for {
+					mut next := LspTask{}
+					if tasks.try_pop(mut next) == .success {
+						if next.kind == .diagnostics {
+							latest = next
+						} else {
+							process_task(next, mut ws, mut export_cache, results)
+						}
+					} else {
+						break
+					}
+				}
+			}
+			process_task(latest, mut ws, mut export_cache, results)
+		} else {
+			process_task(task, mut ws, mut export_cache, results)
+		}
+	}
+}
+
+fn lsp_reader(input chan string) {
+	for {
+		body := read_message() or {
+			input <- ''
+			return
+		}
+		input <- body
+	}
 }
 
 fn word_at(text string, line int, character int) string {
@@ -341,215 +510,193 @@ fn whole_document(text string) map[string]json2.Any {
 	}
 }
 
-fn run_lsp() {
-	mut docs := map[string]string{}
-	mut export_cache := map[string]LspExportEntry{}
-	mut diag_cache := vcss.new_module_cache()
-	for {
-		body := read_message() or { break }
-		msg := json2.decode[RpcIn](body) or { continue }
-		match msg.method {
-			'initialize' {
-				if id := msg.id {
-					send_response(id, map[string]json2.Any{
-						'capabilities': map[string]json2.Any{
-							'textDocumentSync':           1
-							'hoverProvider':              true
-							'definitionProvider':         true
-							'documentFormattingProvider': true
-							'completionProvider':         map[string]json2.Any{
-								'triggerCharacters': ['$', '@']
-							}
+fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, tasks chan LspTask) {
+	match msg.method {
+		'initialize' {
+			if id := msg.id {
+				send_response(id, map[string]json2.Any{
+					'capabilities': map[string]json2.Any{
+						'textDocumentSync':           1
+						'hoverProvider':              true
+						'definitionProvider':         true
+						'documentFormattingProvider': true
+						'completionProvider':         map[string]json2.Any{
+							'triggerCharacters': ['$', '@']
 						}
-						'serverInfo':   map[string]json2.Any{
-							'name':    'vcss'
-							'version': version_string()
+					}
+					'serverInfo':   map[string]json2.Any{
+						'name':    'vcss'
+						'version': version_string()
+					}
+				})
+			}
+		}
+		'initialized', '$/cancelRequest' {}
+		'shutdown' {
+			if id := msg.id {
+				send_response(id, json2.Any(json2.Null{}))
+			}
+		}
+		'exit' {
+			exit(0)
+		}
+		'textDocument/didOpen' {
+			params := msg.params or { return }
+			td := any_map(any_get(params, 'textDocument'))
+			uri := any_str(any_mget(td, 'uri'))
+			text := any_str(any_mget(td, 'text'))
+			docs[uri] = text
+			version := any_int(any_mget(td, 'version'))
+			versions[uri] = version
+			tasks <- LspTask{
+				kind:     .diagnostics
+				uri:      uri
+				filename: uri_path(uri)
+				text:     text
+				version:  version
+			}
+		}
+		'textDocument/didChange' {
+			params := msg.params or { return }
+			td := any_map(any_get(params, 'textDocument'))
+			uri := any_str(any_mget(td, 'uri'))
+			changes := any_get(params, 'contentChanges')
+			if changes is []json2.Any && changes.len > 0 {
+				docs[uri] = any_str(any_get(changes[0], 'text'))
+			}
+			mut version := any_int(any_mget(td, 'version'))
+			if version == 0 {
+				version = (versions[uri] or { 0 }) + 1
+			}
+			versions[uri] = version
+			tasks <- LspTask{
+				kind:     .diagnostics
+				uri:      uri
+				filename: uri_path(uri)
+				text:     docs[uri] or { '' }
+				version:  version
+				debounce: true
+			}
+		}
+		'textDocument/hover' {
+			if id := msg.id {
+				params := msg.params or { return }
+				td := any_map(any_get(params, 'textDocument'))
+				pos := any_map(any_get(params, 'position'))
+				uri := any_str(any_mget(td, 'uri'))
+				text := docs[uri] or { '' }
+				name := variable_at(text, any_int(any_mget(pos, 'line')), any_int(any_mget(pos, 'character')))
+				if name == '' {
+					send_response(id, json2.Any(json2.Null{}))
+				} else {
+					send_response(id, map[string]json2.Any{
+						'contents': map[string]json2.Any{
+							'kind':  'markdown'
+							'value': 'vcss variable `\$${name}`'
 						}
 					})
 				}
 			}
-			'initialized', '$/cancelRequest' {}
-			'shutdown' {
-				if id := msg.id {
+		}
+		'textDocument/definition' {
+			if id := msg.id {
+				params := msg.params or { return }
+				td := any_map(any_get(params, 'textDocument'))
+				pos := any_map(any_get(params, 'position'))
+				uri := any_str(any_mget(td, 'uri'))
+				text := docs[uri] or { '' }
+				name := variable_at(text, any_int(any_mget(pos, 'line')), any_int(any_mget(pos, 'character')))
+				mut found := false
+				mut loc := map[string]json2.Any{}
+				if name != '' {
+					for ln, line in text.split_into_lines() {
+						if idx := line.index('$' + name + ':') {
+							loc = map[string]json2.Any{
+								'uri':   uri
+								'range': lsp_range(ln, idx)
+							}
+							found = true
+							break
+						}
+					}
+				}
+				if found {
+					send_response(id, loc)
+				} else {
 					send_response(id, json2.Any(json2.Null{}))
 				}
 			}
-			'exit' {
-				exit(0)
+		}
+		'textDocument/completion' {
+			if id := msg.id {
+				params := msg.params or { return }
+				td := any_map(any_get(params, 'textDocument'))
+				pos := any_map(any_get(params, 'position'))
+				uri := any_str(any_mget(td, 'uri'))
+				tasks <- LspTask{
+					kind:      .completion
+					id_json:   json2.encode(id)
+					uri:       uri
+					text:      docs[uri] or { '' }
+					line:      any_int(any_mget(pos, 'line'))
+					character: any_int(any_mget(pos, 'character'))
+				}
 			}
-			'textDocument/didOpen' {
-				params := msg.params or { continue }
+		}
+		'textDocument/formatting' {
+			if id := msg.id {
+				params := msg.params or { return }
 				td := any_map(any_get(params, 'textDocument'))
 				uri := any_str(any_mget(td, 'uri'))
-				text := any_str(any_mget(td, 'text'))
-				docs[uri] = text
-				path := uri_path(uri)
-				send_notification('textDocument/publishDiagnostics', map[string]json2.Any{
-					'uri':         uri
-					'diagnostics': diagnostics_for(text, path, diag_cache)
-				})
-			}
-			'textDocument/didChange' {
-				params := msg.params or { continue }
-				td := any_map(any_get(params, 'textDocument'))
-				uri := any_str(any_mget(td, 'uri'))
-				changes := any_get(params, 'contentChanges')
-				if changes is []json2.Any && changes.len > 0 {
-					docs[uri] = any_str(any_get(changes[0], 'text'))
+				text := docs[uri] or { '' }
+				formatted := vcss.format_source(text, uri_path(uri), '  ') or {
+					send_error(id, -32603, err.msg())
+					return
 				}
-				path := uri_path(uri)
-				send_notification('textDocument/publishDiagnostics', map[string]json2.Any{
-					'uri':         uri
-					'diagnostics': diagnostics_for(docs[uri] or { '' }, path, diag_cache)
-				})
+				send_response(id, [
+					json2.Any(map[string]json2.Any{
+						'range':   whole_document(text)
+						'newText': formatted
+					}),
+				])
 			}
-			'textDocument/hover' {
-				if id := msg.id {
-					params := msg.params or { continue }
-					td := any_map(any_get(params, 'textDocument'))
-					pos := any_map(any_get(params, 'position'))
-					uri := any_str(any_mget(td, 'uri'))
-					text := docs[uri] or { '' }
-					name := variable_at(text, any_int(any_mget(pos, 'line')), any_int(any_mget(pos, 'character')))
-					if name == '' {
-						send_response(id, json2.Any(json2.Null{}))
-					} else {
-						send_response(id, map[string]json2.Any{
-							'contents': map[string]json2.Any{
-								'kind':  'markdown'
-								'value': 'vcss variable `\$${name}`'
-							}
-						})
-					}
+		}
+		else {
+			if id := msg.id {
+				send_error(id, -32601, 'method not found: ${msg.method}')
+			}
+		}
+	}
+}
+
+fn run_lsp() {
+	mut docs := map[string]string{}
+	mut versions := map[string]int{}
+	input := chan string{cap: 64}
+	tasks := chan LspTask{cap: 128}
+	results := chan LspResult{cap: 64}
+	spawn lsp_reader(input)
+	spawn lsp_worker(tasks, results)
+	mut running := true
+	for running {
+		select {
+			body := <-input {
+				if body == '' {
+					running = false
+				} else if msg := json2.decode[RpcIn](body) {
+					handle_lsp_message(msg, mut docs, mut versions, tasks)
 				}
 			}
-			'textDocument/definition' {
-				if id := msg.id {
-					params := msg.params or { continue }
-					td := any_map(any_get(params, 'textDocument'))
-					pos := any_map(any_get(params, 'position'))
-					uri := any_str(any_mget(td, 'uri'))
-					text := docs[uri] or { '' }
-					name := variable_at(text, any_int(any_mget(pos, 'line')), any_int(any_mget(pos, 'character')))
-					mut found := false
-					mut loc := map[string]json2.Any{}
-					if name != '' {
-						for ln, line in text.split_into_lines() {
-							if idx := line.index('$' + name + ':') {
-								loc = map[string]json2.Any{
-									'uri':   uri
-									'range': lsp_range(ln, idx)
-								}
-								found = true
-								break
-							}
+			res := <-results {
+				match res.kind {
+					.diagnostics {
+						if (versions[res.uri] or { 0 }) == res.version {
+							send_raw_notification('textDocument/publishDiagnostics', res.payload)
 						}
 					}
-					if found {
-						send_response(id, loc)
-					} else {
-						send_response(id, json2.Any(json2.Null{}))
+					.completion {
+						send_raw_response(res.id_json, res.payload)
 					}
-				}
-			}
-			'textDocument/completion' {
-				if id := msg.id {
-					params := msg.params or { continue }
-					td := any_map(any_get(params, 'textDocument'))
-					uri := any_str(any_mget(td, 'uri'))
-					text := docs[uri] or { '' }
-					mut items := []json2.Any{}
-					for name in collect_variables(text) {
-						items << json2.Any(map[string]json2.Any{
-							'label':  '\$${name}'
-							'kind':   6
-							'detail': 'vcss variable'
-						})
-					}
-					for name in collect_mixins(text) {
-						items << json2.Any(map[string]json2.Any{
-							'label':  '@include ${name}'
-							'kind':   3
-							'detail': 'vcss mixin'
-						})
-					}
-					for entry in collect_namespaces(text) {
-						ns := entry.ns
-						items << json2.Any(map[string]json2.Any{
-							'label':  '${ns}.'
-							'kind':   9
-							'detail': 'vcss module namespace'
-						})
-						resolved := if entry.path.starts_with('vcss:') {
-							entry.path
-						} else {
-							base := os.dir(uri_path(uri))
-							if base == '' { entry.path } else { os.join_path(base, entry.path) }
-						}
-						if exports := cached_exports(resolved, mut export_cache, diag_cache) {
-							for name in exports.variables {
-								items << json2.Any(map[string]json2.Any{
-									'label':  '${ns}.\$${name}'
-									'kind':   6
-									'detail': 'vcss module variable'
-								})
-							}
-							for name in exports.mixins {
-								items << json2.Any(map[string]json2.Any{
-									'label':  '@include ${ns}.${name}'
-									'kind':   3
-									'detail': 'vcss module mixin'
-								})
-							}
-							for name in exports.functions {
-								items << json2.Any(map[string]json2.Any{
-									'label':  '${ns}.${name}('
-									'kind':   3
-									'detail': 'vcss module function'
-								})
-							}
-						} else {
-							for func in builtin_functions(ns) {
-								items << json2.Any(map[string]json2.Any{
-									'label':  '${ns}.${func}('
-									'kind':   3
-									'detail': 'vcss builtin function'
-								})
-							}
-						}
-					}
-					for kw in ['@use', '@forward', '@mixin', '@include', '@content', '@if', '@each',
-						'@warn', '@error'] {
-						items << json2.Any(map[string]json2.Any{
-							'label':  kw
-							'kind':   14
-							'detail': 'vcss directive'
-						})
-					}
-					send_response(id, items)
-				}
-			}
-			'textDocument/formatting' {
-				if id := msg.id {
-					params := msg.params or { continue }
-					td := any_map(any_get(params, 'textDocument'))
-					uri := any_str(any_mget(td, 'uri'))
-					text := docs[uri] or { '' }
-					formatted := vcss.format_source(text, uri_path(uri), '  ') or {
-						send_error(id, -32603, err.msg())
-						continue
-					}
-					send_response(id, [
-						json2.Any(map[string]json2.Any{
-							'range':   whole_document(text)
-							'newText': formatted
-						}),
-					])
-				}
-			}
-			else {
-				if id := msg.id {
-					send_error(id, -32601, 'method not found: ${msg.method}')
 				}
 			}
 		}

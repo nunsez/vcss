@@ -57,6 +57,20 @@ css := vcss.compile_file('app.vcss')!
 res := vcss.compile_file_result('app.vcss', vcss.CompileOptions{})!
 ```
 
+## Workspace (long-lived sessions)
+
+```v
+mut ws := vcss.new_workspace(vcss.CompileOptions{})
+first := ws.compile_file('app.vcss')!
+second := ws.compile_file('app.vcss')!
+println(ws.cache_hits())
+exports := ws.inspect_module('tokens.vcss')!
+```
+
+`Workspace` owns a `ModuleCache` and is the in-process building block for
+LSP and watch-style tools. `compile`, `compile_file` and `inspect_module`
+share the same cache.
+
 ## Incremental module cache
 
 ```v

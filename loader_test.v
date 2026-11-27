@@ -496,3 +496,17 @@ fn test_module_depth_limit() {
 	}
 	assert false, 'expected module depth error'
 }
+
+fn test_workspace_reuses_modules_and_exports() {
+	dir := temp_root('workspace')
+	write(os.join_path(dir, 'part.vcss'), '$x: 1;\n.p { v: #{$x}; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "part.vcss";\n.a { v: #{part.$x}; }\n')
+	mut ws := new_workspace(CompileOptions{})
+	first := ws.compile_file(main) or { panic(err.msg()) }
+	second := ws.compile_file(main) or { panic(err.msg()) }
+	assert first.css == second.css
+	assert ws.cache_hits() > 0
+	exports := ws.inspect_module(os.join_path(dir, 'part.vcss')) or { panic(err.msg()) }
+	assert 'x' in exports.variables
+}

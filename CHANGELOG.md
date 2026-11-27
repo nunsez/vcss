@@ -24,6 +24,10 @@
   proportional to root-document parsing, not module re-evaluation.
 - `file_signature` uses nanosecond mtime on macOS/Linux; `--watch` polls at 50 ms.
 - Module nesting is capped at 128 to fail fast instead of overflowing the stack.
+- Added `vcss.Workspace` for shared in-process compilation/cache sessions.
+- LSP runs diagnostics/completion in a background worker with debounce and
+  stale-result suppression; the main loop stays responsive.
+- `--watch` uses adaptive polling: 50 ms while active, 200 ms when idle.
 
 ## 0.1.0
 

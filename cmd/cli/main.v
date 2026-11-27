@@ -448,12 +448,18 @@ fn file_sig(path string) string {
 }
 
 fn wait_for_change(paths []string, last map[string]string) {
+	mut interval_ms := 50
+	mut idle_ms := 0
 	for {
-		time.sleep(50 * time.millisecond)
+		time.sleep(interval_ms * time.millisecond)
 		for path in paths {
 			if file_sig(path) != last[path] {
 				return
 			}
+		}
+		idle_ms += interval_ms
+		if idle_ms >= 1000 {
+			interval_ms = 200
 		}
 	}
 }

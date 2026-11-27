@@ -1,5 +1,6 @@
 module main
 
+import json2
 import os
 import time
 import vcss
@@ -179,4 +180,94 @@ fn test_lsp_exports_cache_invalidates_by_mtime() {
 	assert third.variables == ['y']
 	builtin := cached_exports('vcss:list', mut cache, module_cache) or { panic('inspect failed') }
 	assert 'length' in builtin.functions
+}
+
+fn lsp_frame(obj map[string]json2.Any) string {
+	body := json2.encode(obj)
+	return 'Content-Length: ${body.len}\r\n\r\n${body}'
+}
+
+fn wait_for_output(mut p os.Process, needle string) string {
+	mut out := ''
+	deadline := time.now().add(8 * time.second)
+	for time.now() < deadline {
+		out += p.stdout_read()
+		if out.contains(needle) {
+			return out
+		}
+		time.sleep(20 * time.millisecond)
+	}
+	return out
+}
+
+fn test_lsp_background_diagnostics_and_completion() {
+	dir := os.join_path(os.temp_dir(), 'vcss-lsp-bg-${os.getpid()}')
+	os.rmdir_all(dir) or {}
+	os.mkdir_all(dir, os.MkdirParams{}) or { panic(err.msg()) }
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	bin := os.join_path(dir, 'vcss')
+	build := sh('${@VEXE} -o "${bin}" "${os.dir(@FILE)}"')
+	assert build.exit_code == 0, build.output
+	main_file := os.join_path(dir, 'main.vcss')
+	os.write_file(main_file, '$brand: red;\n.a { color: #{$brand}; }\n') or { panic(err.msg()) }
+	uri := 'file://${main_file}'
+	mut p := os.new_process(bin)
+	p.set_args(['lsp'])
+	p.set_redirect_stdio()
+	p.run()
+	defer {
+		p.signal_kill()
+	}
+	p.stdin_write(lsp_frame({
+		'jsonrpc': '2.0'
+		'id':      1
+		'method':  'initialize'
+		'params':  map[string]json2.Any{
+			'capabilities': map[string]json2.Any{}
+		}
+	}))
+	assert wait_for_output(mut p, 'capabilities').contains('capabilities')
+	p.stdin_write(lsp_frame({
+		'jsonrpc': '2.0'
+		'method':  'textDocument/didOpen'
+		'params':  map[string]json2.Any{
+			'textDocument': map[string]json2.Any{
+				'uri':        uri
+				'languageId': 'vcss'
+				'version':    1
+				'text':       '$brand: red;\n.a { color: #{$brand}; }\n'
+			}
+		}
+	}))
+	assert wait_for_output(mut p, 'publishDiagnostics').contains('publishDiagnostics')
+	p.stdin_write(lsp_frame({
+		'jsonrpc': '2.0'
+		'id':      2
+		'method':  'textDocument/completion'
+		'params':  map[string]json2.Any{
+			'textDocument': map[string]json2.Any{
+				'uri': uri
+			}
+			'position':     map[string]json2.Any{
+				'line':      0
+				'character': 0
+			}
+		}
+	}))
+	out := wait_for_output(mut p, '"id":2')
+	assert out.contains('vcss variable')
+	p.stdin_write(lsp_frame({
+		'jsonrpc': '2.0'
+		'id':      3
+		'method':  'shutdown'
+		'params':  map[string]json2.Any{}
+	}))
+	p.stdin_write(lsp_frame({
+		'jsonrpc': '2.0'
+		'method':  'exit'
+		'params':  map[string]json2.Any{}
+	}))
+	p.wait()
 }
