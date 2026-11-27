@@ -1,0 +1,14 @@
+id = "vcss"
+name = "vcss"
+version = "0.1.0"
+schema_version = 1
+description = "vcss language support"
+repository = "https://github.com/vcss-lang/vcss"
+authors = ["vcss contributors"]
+languages = ["languages/vcss"]
+capabilities = []
+
+[grammars.vcss]
+repository = "https://github.com/vcss-lang/vcss"
+rev = "e0db64e4f055c32bad481136d631616d35484532"
+path = "editors/zed/grammar"
