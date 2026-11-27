@@ -59,6 +59,7 @@ pub type Expr = NumberVal
 	| ListVal
 	| MapVal
 	| RefExpr
+	| CallExpr
 	| RangeVal
 	| ArithExpr
 	| InvalidExpr
@@ -119,6 +120,14 @@ pub:
 }
 
 // Range bounds are numbers or variable references (§6).
+pub struct CallExpr {
+pub:
+	namespace string
+	name      string
+	args      []Expr
+	span      Span
+}
+
 pub type RangeBound = NumberVal | RefExpr
 
 pub struct RangeVal {
@@ -224,6 +233,7 @@ pub:
 	name       string
 	expr       Expr
 	is_default bool
+	is_global  bool
 }
 
 pub struct CommentNode {

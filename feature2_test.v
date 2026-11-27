@@ -195,3 +195,55 @@ fn test_content_no_block_emits_nothing() {
 	out := c2(src)
 	assert out.contains('color: red;')
 }
+
+fn test_builtin_list_basics() {
+	src := '@use "vcss:list";\n$l: [1, 2, 3];\n.a {\n  n: #{list.length($l)};\n  x: #{list.get($l, 2, 0)};\n  y: #{list.get($l, 9, 0)};\n  z: #{list.get($l, -1, 0)};\n  t: #{list.to-text($l, ", ")};\n}\n'
+	out := c2(src)
+	assert out.contains('n: 3;')
+	assert out.contains('x: 2;')
+	assert out.contains('y: 0;')
+	assert out.contains('z: 3;')
+	assert out.contains('t: 1, 2, 3;')
+}
+
+fn test_builtin_list_join_append() {
+	src := '@use "vcss:list";\n$j: list.join([1, 2], [3]);\n$k: list.append($j, 4);\n.a { v: #{list.to-text($k, "-")}; }\n'
+	assert c2(src).contains('v: 1-2-3-4;')
+}
+
+fn test_builtin_map_get() {
+	src := '@use "vcss:map";\n$m: { a: 1, b: 2 };\n.a { x: #{map.get($m, b, 0)}; y: #{map.get($m, z, 9)}; }\n'
+	out := c2(src)
+	assert out.contains('x: 2;')
+	assert out.contains('y: 9;')
+}
+
+fn test_builtin_math() {
+	src := '@use "vcss:math";\n.a { r: #{math.round(1.6px)}; f: #{math.floor(1.6px)}; c: #{math.ceil(1.2px)}; a: #{math.abs(-3px)}; }\n'
+	out := c2(src)
+	assert out.contains('r: 2px;')
+	assert out.contains('f: 1px;')
+	assert out.contains('c: 2px;')
+	assert out.contains('a: 3px;')
+}
+
+fn test_builtin_namespace_alias() {
+	src := '@use "vcss:list" as l;\n$l: [a, b];\n.a { v: #{l.to-text($l, " ")}; }\n'
+	assert c2(src).contains('v: a b;')
+}
+
+fn test_global_accumulator() {
+	src := '@use "vcss:list";\n$acc: [];\n@each $i in [1..3] { $acc: list.append($acc, $i) !global; }\n.a { v: #{list.to-text($acc, "-")}; }\n'
+	assert c2(src).contains('v: 1-2-3;')
+}
+
+fn test_global_inside_mixin_writes_module_root() {
+	src := '@use "vcss:list";\n$acc: [];\n@mixin add($v) { $acc: list.append($acc, $v) !global; }\n@include add(a);\n@include add(b);\n.a { v: #{list.to-text($acc, "-")}; }\n'
+	assert c2(src).contains('v: a-b;')
+}
+
+fn test_global_does_not_leak_from_content_scope() {
+	src := '$x: root;\n@mixin m { @content; }\n.a { @include m { $x: changed !global; } }\n.b { v: #{$x}; }\n'
+	out := c2(src)
+	assert out.contains('v: changed;')
+}

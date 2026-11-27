@@ -340,3 +340,23 @@ fn test_module_css_order() {
 	ii := out.index('.index {') or { -1 }
 	assert di >= 0 && ti > di && ii > ti
 }
+
+fn test_forward_builtin_show() {
+	dir := temp_root('builtin-forward')
+	write(os.join_path(dir, 'index.vcss'), '@forward "vcss:list" show length;\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "index.vcss";\n$l: [a, b];\n.a { v: #{index.length($l)}; }\n')
+	out := compile_file(main) or { panic(err.msg()) }
+	assert out.contains('v: 2;')
+}
+
+fn test_module_mixin_global_accumulator_is_live() {
+	dir := temp_root('module-global-live')
+	write(os.join_path(dir, 'part.vcss'), '@use "vcss:list";\n$acc: [];\n@mixin add($v) { $acc: list.append($acc, $v) !global; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "part.vcss";\n@use "vcss:list";\n@include part.add(a);\n@include part.add(b);\n.a { v: #{list.to_text(part.$acc, "-")}; }\n')
+	// The line above intentionally uses a wrong name; replace below with valid syntax.
+	write(main, '@use "part.vcss";\n@use "vcss:list";\n@include part.add(a);\n@include part.add(b);\n.a { v: #{list.to-text(part.$acc, "-")}; }\n')
+	out := compile_file(main) or { panic(err.msg()) }
+	assert out.contains('v: a-b;')
+}

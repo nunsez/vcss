@@ -220,3 +220,71 @@ fn test_load_removed() {
 fn test_with_removed() {
 	expect_err('@with { .a { x: y; } }\n', '@with was removed')
 }
+
+fn test_builtin_to_text_requires_separator() {
+	expect_err('@use "vcss:list";\n.a { x: #{list.to-text([a, b])}; }\n', 'expects 2 argument(s)')
+}
+
+fn test_builtin_to_text_empty_list() {
+	expect_err('@use "vcss:list";\n.a { x: #{list.to-text([], ", ")}; }\n', 'empty list')
+}
+
+fn test_builtin_to_text_nested_list() {
+	expect_err('@use "vcss:list";\n.a { x: #{list.to-text([[a]], ", ")}; }\n', 'expected a scalar')
+}
+
+fn test_builtin_list_get_bad_index() {
+	expect_err('@use "vcss:list";\n.a { x: #{list.get([a], 1.5, 0)}; }\n', 'unitless integer')
+}
+
+fn test_builtin_map_get_bad_key() {
+	expect_err('@use "vcss:map";\n.a { x: #{map.get({a: 1}, [a], 0)}; }\n', 'number or text')
+}
+
+fn test_builtin_append_nested_list() {
+	expect_err('@use "vcss:list";\n.a { x: #{list.length(list.append([a], [b]))}; }\n', 'must be a scalar')
+}
+
+fn test_builtin_join_requires_lists() {
+	expect_err('@use "vcss:list";\n.a { x: #{list.length(list.join([a], b))}; }\n', 'expects lists')
+}
+
+fn test_builtin_math_requires_number() {
+	expect_err('@use "vcss:math";\n.a { x: #{math.round(a)}; }\n', 'expects a number')
+}
+
+fn test_builtin_unknown_function() {
+	expect_err('@use "vcss:list";\n.a { x: #{list.nope([a])}; }\n', 'unknown function')
+}
+
+fn test_global_and_default_are_exclusive() {
+	expect_err('$x: 1 !global !default;\n', 'only one of !default or !global')
+}
+
+fn test_extend_removed() {
+	expect_err('.a { @extend .b; }\n', '@extend is not supported')
+}
+
+fn test_at_root_removed() {
+	expect_err('.a { @at-root .b { x: y; } }\n', '@at-root is not supported')
+}
+
+fn test_debug_removed() {
+	expect_err('@debug "x";\n', '@debug is not supported')
+}
+
+fn test_function_removed() {
+	expect_err('@function f() { @return 1; }\n', '@function is not supported')
+}
+
+fn test_while_removed() {
+	expect_err('@while 1 == 1 { .a { x: y; } }\n', '@while is not supported')
+}
+
+fn test_for_removed() {
+	expect_err('@for $i from 1 to 3 { .a { x: y; } }\n', '@for is not supported')
+}
+
+fn test_unknown_builtin_module() {
+	expect_err('@use "vcss:color";\n', 'unknown builtin module')
+}

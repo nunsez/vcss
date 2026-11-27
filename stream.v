@@ -648,7 +648,11 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 					}
 				}
 				v := ctx.eval_expr(n.expr)!
-				ctx.assign(n.name, v)
+				if n.is_global {
+					ctx.scopes[0][n.name] = v
+				} else {
+					ctx.assign(n.name, v)
+				}
 			}
 			Rule {
 				e.ensure_block()
@@ -706,7 +710,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				if ctx.uses_closed {
 					return ctx.err(n.span, .structure, '@use must come before other rules')
 				}
-				ns := if n.namespace != '' { n.namespace } else { default_namespace(n.path) }
+				ns := if n.namespace != '' { n.namespace } else { module_default_namespace(n.path) }
 				if !is_valid_ident(ns) {
 					return ctx.err(n.span, .name, 'invalid module namespace "${ns}"; use @use ... as <name>')
 				}

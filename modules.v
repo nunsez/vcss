@@ -3,6 +3,13 @@ module vcss
 import encoding.utf8
 import os
 
+fn module_default_namespace(path string) string {
+	if path.starts_with('vcss:') {
+		return path[5..]
+	}
+	return default_namespace(path)
+}
+
 fn default_namespace(path string) string {
 	base := os.file_name(path)
 	stem := base.all_before_last('.')
@@ -62,9 +69,20 @@ fn (ctx &EvalCtx) lookup_module_var(ns string, name string, span Span) !Value {
 		return ctx.err(span, .name, 'variable $${ns}.$${name} is not exported')
 	}
 	match exp {
-		ExportVar { return exp.value }
+		ExportVar {
+			if exp.module_key != '' {
+				src := ctx.registry.modules[exp.module_key]
+				return src.root[exp.source_name] or {
+					return ctx.err(span, .name, 'variable $${ns}.$${name} is not exported')
+				}
+			}
+			return exp.value
+		}
 		ExportMixin {
 			return ctx.err(span, .name, '$${ns}.$${name} is a mixin, not a variable')
+		}
+		ExportFunction {
+			return ctx.err(span, .name, '$${ns}.$${name} is a function, not a variable')
 		}
 	}
 }
@@ -82,15 +100,29 @@ fn (ctx &EvalCtx) module_export_mixin(ns string, name string, span Span) !MixinD
 		ExportVar {
 			return ctx.err(span, .name, '"${ns}.${name}" is a variable, not a mixin')
 		}
+		ExportFunction {
+			return ctx.err(span, .name, '"${ns}.${name}" is a function, not a mixin')
+		}
 	}
 }
 
 fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value, what string) !Module {
+	if path.starts_with('vcss:') {
+		if config.len > 0 {
+			return ctx.err(span, .structure, 'builtin module "${path}" cannot be configured')
+		}
+		key := path
+		if key in ctx.registry.modules {
+			return ctx.registry.modules[key]
+		}
+		mod := builtin_module(path) or {
+			return ctx.err(span, .io, 'unknown builtin module "${path}"')
+		}
+		ctx.registry.modules[key] = mod
+		return mod
+	}
 	if ctx.no_io {
 		return ctx.err(span, .io, '${what} is disabled (--no-io)')
-	}
-	if path.starts_with('vcss:') {
-		return ctx.err(span, .io, 'unknown builtin module "${path}"')
 	}
 	resolved := ctx.resolve_load_path(path)
 	if !ctx.path_within_root(resolved) {
@@ -251,8 +283,10 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 			return ctx.err(span, .name, 'duplicate export "${name}" in module "${resolved}"')
 		}
 		exports[name] = ExportVar{
-			name:  name
-			value: v
+			name:        name
+			value:       v
+			module_key:  key
+			source_name: name
 		}
 	}
 	mod := Module{
@@ -295,6 +329,7 @@ fn (mut ctx EvalCtx) forward_exports(n ForwardDir, mod Module) ! {
 		match exp {
 			ExportVar { is_var = true }
 			ExportMixin {}
+			ExportFunction {}
 		}
 		if n.show.len > 0 {
 			mut keep := false
@@ -325,14 +360,23 @@ fn (mut ctx EvalCtx) forward_exports(n ForwardDir, mod Module) ! {
 		match exp {
 			ExportVar {
 				ctx.forwarded_exports[out_name] = ModuleExport(ExportVar{
-					name:  out_name
-					value: exp.value
+					name:        out_name
+					value:       exp.value
+					module_key:  exp.module_key
+					source_name: exp.source_name
 				})
 			}
 			ExportMixin {
 				ctx.forwarded_exports[out_name] = ModuleExport(ExportMixin{
 					name: out_name
 					def:  exp.def
+				})
+			}
+			ExportFunction {
+				ctx.forwarded_exports[out_name] = ModuleExport(ExportFunction{
+					name:         out_name
+					module_key:   exp.module_key
+					builtin_name: exp.builtin_name
 				})
 			}
 		}

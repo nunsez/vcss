@@ -80,18 +80,27 @@ struct EvalOpts {
 	container  string // root | rule | group | keyframes | other
 }
 
-pub type ModuleExport = ExportVar | ExportMixin
+pub type ModuleExport = ExportVar | ExportMixin | ExportFunction
 
 pub struct ExportVar {
 pub:
-	name  string
-	value Value
+	name        string
+	value       Value
+	module_key  string
+	source_name string
 }
 
 pub struct ExportMixin {
 pub:
 	name string
 	def  MixinDir
+}
+
+pub struct ExportFunction {
+pub:
+	name         string
+	module_key   string
+	builtin_name string
 }
 
 pub struct Module {
@@ -408,6 +417,13 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 				entries: entries
 				index:   index
 			})
+		}
+		CallExpr {
+			mut args := []Value{}
+			for a in e.args {
+				args << ctx.eval_expr(a)!
+			}
+			return ctx.call_builtin(e.namespace, e.name, args, e.span)
 		}
 		RefExpr {
 			v := if e.namespace != '' {

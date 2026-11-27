@@ -237,6 +237,7 @@ fn (mut p Parser) parse_var_decl() Node {
 	expr := p.parse_expr()
 	p.skip_comments()
 	mut is_default := false
+	mut is_global := false
 	t := p.peek()
 	if t.kind == .punct && t.text == '!' {
 		bang := p.advance()
@@ -244,8 +245,15 @@ fn (mut p Parser) parse_var_decl() Node {
 		if nt.kind == .ident && nt.text == 'default' {
 			p.advance()
 			is_default = true
+		} else if nt.kind == .ident && nt.text == 'global' {
+			p.advance()
+			is_global = true
 		} else {
-			p.error(bang.span, 'expected "default" after "!" in variable declaration')
+			p.error(bang.span, 'expected "default" or "global" after "!" in variable declaration')
+		}
+		p.skip_comments()
+		if p.peek().kind == .punct && p.peek().text == '!' {
+			p.error(p.peek().span, 'only one of !default or !global is allowed')
 		}
 	} else if is_arith_token(t) {
 		p.error_cat(t.span, .unsupported,
@@ -257,6 +265,7 @@ fn (mut p Parser) parse_var_decl() Node {
 		name:       name
 		expr:       expr
 		is_default: is_default
+		is_global:  is_global
 	}
 }
 
@@ -308,8 +317,33 @@ fn (mut p Parser) parse_at() []Node {
 		'include' { return [Node(p.parse_include(at))] }
 		'content' { return [Node(p.parse_content(at))] }
 		'function' {
-			p.error_cat(at.span, .unsupported, '@function is not supported in v1')
-			p.consume_semicolon()
+			p.error_cat(at.span, .unsupported, '@function is not supported; use @mixin or builtin functions')
+			p.skip_removed_directive()
+			return []Node{}
+		}
+		'extend' {
+			p.error_cat(at.span, .unsupported, '@extend is not supported; use @mixin/@include or a utility class')
+			p.skip_removed_directive()
+			return []Node{}
+		}
+		'at-root' {
+			p.error_cat(at.span, .unsupported, '@at-root is not supported; write the rule at the top level')
+			p.skip_removed_directive()
+			return []Node{}
+		}
+		'debug' {
+			p.error_cat(at.span, .unsupported, '@debug is not supported; use @warn or @error')
+			p.skip_removed_directive()
+			return []Node{}
+		}
+		'while' {
+			p.error_cat(at.span, .unsupported, '@while is not supported; use @each with a range')
+			p.skip_removed_directive()
+			return []Node{}
+		}
+		'for' {
+			p.error_cat(at.span, .unsupported, '@for is not supported; use @each with a range')
+			p.skip_removed_directive()
 			return []Node{}
 		}
 		else { return [Node(p.parse_generic_at(at, name))] }
@@ -1150,6 +1184,21 @@ fn (mut p Parser) parse_primary() Expr {
 				p.advance() // '.'
 				return p.parse_ref_ns(ns)
 			}
+			if p.peek_ahead(1).kind == .punct && p.peek_ahead(1).text == '.'
+				&& p.peek_ahead(2).kind == .ident && p.peek_ahead(3).kind == .punct
+				&& p.peek_ahead(3).text == '(' {
+				ns := p.advance().text
+				p.advance() // '.'
+				name := p.advance().text
+				p.skip_comments()
+				args := p.parse_call_args('function arguments')
+				return CallExpr{
+					namespace: ns
+					name:      name
+					args:      args
+					span:      t.span
+				}
+			}
 			p.advance()
 			return TextVal{
 				text: t.text
@@ -1448,6 +1497,21 @@ fn (mut p Parser) parse_map_key() Expr {
 				p.advance() // '.'
 				return p.parse_ref_ns(ns)
 			}
+			if p.peek_ahead(1).kind == .punct && p.peek_ahead(1).text == '.'
+				&& p.peek_ahead(2).kind == .ident && p.peek_ahead(3).kind == .punct
+				&& p.peek_ahead(3).text == '(' {
+				ns := p.advance().text
+				p.advance() // '.'
+				name := p.advance().text
+				p.skip_comments()
+				args := p.parse_call_args('function arguments')
+				return CallExpr{
+					namespace: ns
+					name:      name
+					args:      args
+					span:      t.span
+				}
+			}
 			p.advance()
 			return TextVal{
 				text: t.text
@@ -1648,6 +1712,7 @@ fn expr_span(e Expr) Span {
 		ListVal { e.span }
 		MapVal { e.span }
 		RefExpr { e.span }
+		CallExpr { e.span }
 		RangeVal { e.span }
 		ArithExpr { e.span }
 		InvalidExpr { e.span }
