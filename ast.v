@@ -188,10 +188,11 @@ pub type Node = Rule
 
 pub struct Rule {
 pub:
-	span    Span
-	source  string
-	prelude []Token
-	body    []Node
+	span        Span
+	source      string
+	single_line bool
+	prelude     []Token
+	body        []Node
 }
 
 pub struct Declaration {

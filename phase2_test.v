@@ -178,3 +178,10 @@ fn test_nested_mixin_include() {
 	assert out.contains('color: red;')
 	assert out.contains('background: white;')
 }
+
+fn test_single_line_rules_are_preserved() {
+	assert cc('.a { color: red; }\n') == '.a { color: red; }\n'
+	assert cc('.a {\n  color: red;\n}\n') == '.a {\n  color: red;\n}\n'
+	out := cc('@each $i in [1..2] { .a-#{$i} { x: y; } }\n')
+	assert out == '.a-1 { x: y; }\n.a-2 { x: y; }\n'
+}

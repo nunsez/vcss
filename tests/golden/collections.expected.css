@@ -1,24 +1,8 @@
-.m-sm {
-  margin: 4px;
-}
-.m-md {
-  margin: 8px;
-}
-.m-lg {
-  margin: 16px;
-}
-.text-primary {
-  color: #06c;
-}
-.text-danger {
-  color: #c00;
-}
-.col-1 {
-  width: 1px;
-}
-.col-2 {
-  width: 2px;
-}
-.col-3 {
-  width: 3px;
-}
+.m-sm { margin: 4px; }
+.m-md { margin: 8px; }
+.m-lg { margin: 16px; }
+.text-primary { color: #06c; }
+.text-danger { color: #c00; }
+.col-1 { width: 1px; }
+.col-2 { width: 2px; }
+.col-3 { width: 3px; }

@@ -52,6 +52,7 @@ mut:
 	filename     string
 	lines        []string
 	scopes       []map[string]Value
+	scope_pool   []map[string]Value
 	load_stack   []string
 	root         string
 	no_io        bool
@@ -96,12 +97,18 @@ fn (ctx &EvalCtx) err(span Span, cat ErrCategory, msg string) IError {
 }
 
 fn (mut ctx EvalCtx) push_scope() {
-	ctx.scopes << map[string]Value{}
+	if ctx.scope_pool.len > 0 {
+		ctx.scopes << ctx.scope_pool.pop()
+	} else {
+		ctx.scopes << map[string]Value{}
+	}
 }
 
 fn (mut ctx EvalCtx) pop_scope() {
 	if ctx.scopes.len > 1 {
-		ctx.scopes.pop()
+		mut scope := ctx.scopes.pop()
+		scope.clear()
+		ctx.scope_pool << scope
 	}
 }
 
@@ -961,10 +968,11 @@ fn (mut ctx EvalCtx) eval_items(items []Node, opts EvalOpts) ![]Node {
 				}
 				ctx.pop_scope()
 				out << Node(Rule{
-					span:    n.span
-					source:  ctx.filename
-					prelude: prelude
-					body:    body
+					span:        n.span
+					source:      ctx.filename
+					single_line: n.single_line
+					prelude:     prelude
+					body:        body
 				})
 			}
 			Declaration {

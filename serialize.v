@@ -10,26 +10,61 @@ pub fn serialize(items []Node) string {
 // serialize_with_indent renders CSS with the given indentation unit.
 pub fn serialize_with_indent(items []Node, indent_unit string) string {
 	mut b := strings.Builder{}
-	serialize_items(mut b, items, 0, indent_unit)
+	serialize_items(mut b, items, '', indent_unit)
 	return b.str()
 }
 
-fn serialize_items(mut b strings.Builder, items []Node, depth int, indent_unit string) {
+fn serialize_items(mut b strings.Builder, items []Node, pad string, indent_unit string) {
 	for n in items {
-		serialize_node(mut b, n, depth, indent_unit)
+		serialize_node(mut b, n, pad, indent_unit)
 	}
 }
 
-fn serialize_node(mut b strings.Builder, n Node, depth int, indent_unit string) {
-	pad := indent_unit.repeat(depth)
+fn rule_is_inline(rule Rule) bool {
+	if !rule.single_line || rule.body.len == 0 {
+		return false
+	}
+	for n in rule.body {
+		if n !is Declaration {
+			return false
+		}
+	}
+	return true
+}
+
+fn inline_declaration_text(n Declaration) string {
+	mut s := tokens_text_strip_first(n.prelude) + ':'
+	if n.value.len > 0 {
+		s += ' ' + tokens_text_strip_first(n.value)
+	}
+	return s + ';'
+}
+
+fn serialize_node(mut b strings.Builder, n Node, pad string, indent_unit string) {
 	match n {
 		Rule {
 			b.write_string(pad)
 			b.write_string(tokens_text_strip_first(n.prelude))
-			b.write_string(' {\n')
-			serialize_items(mut b, n.body, depth + 1, indent_unit)
-			b.write_string(pad)
-			b.write_string('}\n')
+			if rule_is_inline(n) {
+				b.write_string(' { ')
+				for i, child in n.body {
+					if i > 0 {
+						b.write_string(' ')
+					}
+					match child {
+						Declaration {
+							b.write_string(inline_declaration_text(child))
+						}
+						else {}
+					}
+				}
+				b.write_string(' }\n')
+			} else {
+				b.write_string(' {\n')
+				serialize_items(mut b, n.body, pad + indent_unit, indent_unit)
+				b.write_string(pad)
+				b.write_string('}\n')
+			}
 		}
 		Declaration {
 			b.write_string(pad)
@@ -55,7 +90,7 @@ fn serialize_node(mut b strings.Builder, n Node, depth int, indent_unit string) 
 			}
 			if n.has_body {
 				b.write_string(' {\n')
-				serialize_items(mut b, n.body, depth + 1, indent_unit)
+				serialize_items(mut b, n.body, pad + indent_unit, indent_unit)
 				b.write_string(pad)
 				b.write_string('}\n')
 			} else {

@@ -100,7 +100,7 @@ fn test_uppercase_extension_parsed() {
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@load "up.VCSS";\n')
 	out := compile_file(main) or { panic(err.msg()) }
-	assert out == '.u {\n  x: y;\n}\n'
+	assert out == '.u { x: y; }\n'
 }
 
 fn test_load_depth() {
@@ -124,8 +124,8 @@ fn test_with_partial_default() {
 	write(main,
 		'$color: black;\n@with { $color: #06c; @load "card.vcss"; }\n.out { color: #{$color}; }\n')
 	out := compile_file(main) or { panic(err.msg()) }
-	assert out.contains('.card {\n  color: #06c;')
-	assert out.contains('.out {\n  color: black;')
+	assert out.contains('.card { color: #06c;')
+	assert out.contains('.out { color: black;')
 }
 
 fn test_compile_root_blocks_escape() {

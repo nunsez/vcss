@@ -60,9 +60,32 @@ fn collect_map_entries(items []Node, depth int, indent string, mut entries []Sou
 					src_line: n.span.line - 1
 					src_col:  n.span.col - 1
 				}
-				advance_pos(pad + tokens_text_strip_first(n.prelude) + ' {\n', mut pos)
-				collect_map_entries(n.body, depth + 1, indent, mut entries, mut pos)
-				advance_pos(pad + '}\n', mut pos)
+				if rule_is_inline(n) {
+					advance_pos(pad + tokens_text_strip_first(n.prelude) + ' { ', mut pos)
+					for i, child in n.body {
+						if i > 0 {
+							advance_pos(' ', mut pos)
+						}
+						match child {
+							Declaration {
+								entries << SourceMapEntry{
+									gen_line: pos.line
+									gen_col:  pos.col
+									source:   child.source
+									src_line: child.span.line - 1
+									src_col:  child.span.col - 1
+								}
+								advance_pos(inline_declaration_text(child), mut pos)
+							}
+							else {}
+						}
+					}
+					advance_pos(' }\n', mut pos)
+				} else {
+					advance_pos(pad + tokens_text_strip_first(n.prelude) + ' {\n', mut pos)
+					collect_map_entries(n.body, depth + 1, indent, mut entries, mut pos)
+					advance_pos(pad + '}\n', mut pos)
+				}
 			}
 			Declaration {
 				entries << SourceMapEntry{

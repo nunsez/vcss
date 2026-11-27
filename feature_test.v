@@ -5,12 +5,12 @@ fn cc(src string) string {
 }
 
 fn test_vars_interp() {
-	assert cc('$c: #06c;\n.a { color: #{$c}; }\n') == '.a {\n  color: #06c;\n}\n'
+	assert cc('$c: #06c;\n.a { color: #{$c}; }\n') == '.a { color: #06c; }\n'
 }
 
 fn test_string_value() {
 	src := '$f: "Helvetica Neue";\n.a { font-family: "#{$f}"; }\n'
-	assert cc(src) == '.a {\n  font-family: "Helvetica Neue";\n}\n'
+	assert cc(src) == '.a { font-family: "Helvetica Neue"; }\n'
 }
 
 fn test_list_map_each() {
@@ -25,7 +25,7 @@ fn test_list_map_each() {
 
 fn test_if_assignment() {
 	src := '$cols: 12;\n$gap: 8px;\n@if $cols > 6 { $gap: 16px; }\n.card { gap: #{$gap}; }\n'
-	assert cc(src) == '.card {\n  gap: 16px;\n}\n'
+	assert cc(src) == '.card { gap: 16px; }\n'
 }
 
 fn test_range() {
@@ -39,7 +39,7 @@ fn test_range() {
 fn test_default_and_with() {
 	src := '$color: red;\n@with {\n  $color: blue;\n  .a { color: #{$color}; }\n}\n.b { color: #{$color}; }\n'
 	out := cc(src)
-	assert out == '.a {\n  color: blue;\n}\n.b {\n  color: red;\n}\n'
+	assert out == '.a { color: blue; }\n.b { color: red; }\n'
 }
 
 fn test_idempotent() {

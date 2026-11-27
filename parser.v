@@ -726,10 +726,12 @@ fn (mut p Parser) parse_prelude_item() Node {
 			p.error(first.span, 'expected selector before "{"')
 		}
 		body := p.parse_block_items()
+		close_line := if p.i > 0 { p.tokens[p.i - 1].span.line } else { first.span.line }
 		return Rule{
-			span:    first.span
-			prelude: prelude
-			body:    body
+			span:        first.span
+			single_line: first.span.line == close_line
+			prelude:     prelude
+			body:        body
 		}
 	}
 	if ended == 'rbrace' && !has_colon {
@@ -791,8 +793,8 @@ fn (mut p Parser) parse_prelude_item() Node {
 	}
 	return Declaration{
 		span:    first.span
-		prelude: prelude[..colon_idx].clone()
-		value:   prelude[colon_idx + 1..].clone()
+		prelude: unsafe { prelude[..colon_idx] }
+		value:   unsafe { prelude[colon_idx + 1..] }
 	}
 }
 

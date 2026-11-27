@@ -21,7 +21,6 @@ options:
   --root <dir>         restrict @load to <dir>
   --no-io              disable @load entirely
   --flatten            output flat CSS with `&` support
-  --indent <n>          output indentation: 0, 2, 4, or tab (default 2)
   --check              compile only; exit 1 on error
   --deps               print a Make/Ninja depfile instead of CSS
   --deps=json          print the dependency graph as JSON
@@ -34,7 +33,7 @@ options:
   --                   end of options; everything after is <input>
 
 subcommands:
-  fmt <path>           format a .vcss file (--verify, --indent 0|2|4|tab)
+  fmt <path>           format a .vcss file (--verify)
 
 notes:
   @import is CSS passthrough (it never reads the disk).
@@ -52,8 +51,6 @@ mut:
 	has_root   bool
 	no_io      bool
 	flatten    bool
-	indent     string
-	has_indent bool
 	filename   string
 	check      bool
 	deps       bool
@@ -146,21 +143,6 @@ fn parse_args(args []string) Options {
 				i++
 				continue
 			}
-			if a == '--indent' {
-				if i + 1 >= args.len {
-					fail_usage('option --indent requires a value')
-				}
-				o.indent = fmt_indent(args[i + 1])
-				o.has_indent = true
-				i += 2
-				continue
-			}
-			if a.starts_with('--indent=') {
-				o.indent = fmt_indent(a['--indent='.len..])
-				o.has_indent = true
-				i++
-				continue
-			}
 			if a == '--check' {
 				o.check = true
 				i++
@@ -218,20 +200,8 @@ fn parse_args(args []string) Options {
 	return o
 }
 
-fn fmt_indent(value string) string {
-	match value {
-		'0' { return '' }
-		'2' { return '  ' }
-		'4' { return '    ' }
-		'tab' { return '\t' }
-		else { fail_usage('--indent must be 0, 2, 4, or tab') }
-	}
-	return '  '
-}
-
 fn run_fmt(args []string) {
 	mut verify := false
-	mut indent := '  '
 	mut input := ''
 	mut has_input := false
 	mut i := 0
@@ -239,19 +209,6 @@ fn run_fmt(args []string) {
 		a := args[i]
 		if a == '--verify' {
 			verify = true
-			i++
-			continue
-		}
-		if a == '--indent' {
-			if i + 1 >= args.len {
-				fail_usage('option --indent requires a value')
-			}
-			indent = fmt_indent(args[i + 1])
-			i += 2
-			continue
-		}
-		if a.starts_with('--indent=') {
-			indent = fmt_indent(a['--indent='.len..])
 			i++
 			continue
 		}
@@ -280,7 +237,7 @@ fn run_fmt(args []string) {
 		}
 	}
 	filename := if input == '-' { '<stdin>' } else { input }
-	formatted := vcss.format_source(src, filename, indent) or {
+	formatted := vcss.format_source(src, filename, '\t') or {
 		eprintln(err.msg())
 		exit(1)
 	}
@@ -419,8 +376,6 @@ fn compile_input(opts Options) !vcss.CompileResult {
 		root:       opts.root
 		no_io:      opts.no_io
 		flatten:    opts.flatten
-		indent:     opts.indent
-		indent_set: opts.has_indent
 		source_map: opts.source_map
 	})
 }
