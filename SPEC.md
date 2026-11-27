@@ -255,7 +255,7 @@ $acc: [] !global;       // запись в корень текущего мод�
 ```
 vcss [options] <input>
 vcss fmt [--verify] <path>
-vcss lsp
+vcss lsp          # только при сборке с -d langserver
 ```
 
 | опция | смысл |
@@ -327,7 +327,9 @@ vcss lsp
 | `source_map.v` | source map |
 | `fmt.v` | форматтер |
 | `api.v` | публичный API |
-| `cmd/cli/` | CLI и LSP |
+| `vcsscli/` | CLI: аргументы, компиляция, watch, форматтер |
+| `langserver/` | LSP-сервер (подключается через `-d langserver`) |
+| `cmd/cli/` | тонкий launcher |
 
 Память: чанковый парсинг и потоковый emitter; AST не хранится целиком.
 Модули кэшируются в `ModuleRegistry` и эмитятся один раз. Глубина

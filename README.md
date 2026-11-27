@@ -9,6 +9,9 @@ CSS-препроцессор на V: переменные, условия, ци�
 
 ```sh
 v build -prod -o vcss ./cmd/cli
+
+# с LSP:
+v -d langserver build -prod -o vcss ./cmd/cli
 ```
 
 ## Использование
@@ -141,7 +144,8 @@ v test .
 - `--deps`, `--deps=json`, `--debug`, `--watch`, `--check`.
 - `--source-map` (sidecar `<out>.map`).
 - `--root` и `--no-io` для безопасной компиляции.
-- `vcss lsp` — диагностика, hover, definition, completion, formatting.
+- `vcss lsp` — диагностика, hover, definition, completion, formatting
+  (сборка с `-d langserver`).
 - npm-обёртка в `npm/`, подсветка для VS Code/Neovim в `editors/`.
 
 ```sh

@@ -1,4 +1,4 @@
-module main
+module langserver
 
 import json2
 import os
@@ -510,7 +510,7 @@ fn whole_document(text string) map[string]json2.Any {
 	}
 }
 
-fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, tasks chan LspTask) {
+fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, tasks chan LspTask, server_version string) bool {
 	match msg.method {
 		'initialize' {
 			if id := msg.id {
@@ -526,7 +526,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					}
 					'serverInfo':   map[string]json2.Any{
 						'name':    'vcss'
-						'version': version_string()
+						'version': server_version
 					}
 				})
 			}
@@ -538,10 +538,10 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			}
 		}
 		'exit' {
-			exit(0)
+			return true
 		}
 		'textDocument/didOpen' {
-			params := msg.params or { return }
+			params := msg.params or { return false }
 			td := any_map(any_get(params, 'textDocument'))
 			uri := any_str(any_mget(td, 'uri'))
 			text := any_str(any_mget(td, 'text'))
@@ -557,7 +557,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			}
 		}
 		'textDocument/didChange' {
-			params := msg.params or { return }
+			params := msg.params or { return false }
 			td := any_map(any_get(params, 'textDocument'))
 			uri := any_str(any_mget(td, 'uri'))
 			changes := any_get(params, 'contentChanges')
@@ -580,7 +580,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 		}
 		'textDocument/hover' {
 			if id := msg.id {
-				params := msg.params or { return }
+				params := msg.params or { return false }
 				td := any_map(any_get(params, 'textDocument'))
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
@@ -600,7 +600,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 		}
 		'textDocument/definition' {
 			if id := msg.id {
-				params := msg.params or { return }
+				params := msg.params or { return false }
 				td := any_map(any_get(params, 'textDocument'))
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
@@ -629,7 +629,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 		}
 		'textDocument/completion' {
 			if id := msg.id {
-				params := msg.params or { return }
+				params := msg.params or { return false }
 				td := any_map(any_get(params, 'textDocument'))
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
@@ -645,13 +645,13 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 		}
 		'textDocument/formatting' {
 			if id := msg.id {
-				params := msg.params or { return }
+				params := msg.params or { return false }
 				td := any_map(any_get(params, 'textDocument'))
 				uri := any_str(any_mget(td, 'uri'))
 				text := docs[uri] or { '' }
 				formatted := vcss.format_source(text, uri_path(uri), '  ') or {
 					send_error(id, -32603, err.msg())
-					return
+					return false
 				}
 				send_response(id, [
 					json2.Any(map[string]json2.Any{
@@ -667,9 +667,11 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			}
 		}
 	}
+	return false
 }
 
-fn run_lsp() {
+// run serves LSP over stdin/stdout until shutdown or EOF.
+pub fn run(version string) {
 	mut docs := map[string]string{}
 	mut versions := map[string]int{}
 	input := chan string{cap: 64}
@@ -684,7 +686,9 @@ fn run_lsp() {
 				if body == '' {
 					running = false
 				} else if msg := json2.decode[RpcIn](body) {
-					handle_lsp_message(msg, mut docs, mut versions, tasks)
+					if handle_lsp_message(msg, mut docs, mut versions, tasks, version) {
+						running = false
+					}
 				}
 			}
 			res := <-results {

@@ -25,7 +25,13 @@ Subcommands:
 ```sh
 vcss fmt <path>
 vcss fmt --verify <path>
-vcss lsp
+vcss lsp          # только при сборке с -d langserver
+```
+
+`lsp` не входит в обычную сборку. Чтобы включить его:
+
+```sh
+v -d langserver build -prod -o vcss ./cmd/cli
 ```
 
 Exit codes: `0` success, `1` compile/I/O error, `2` usage error.

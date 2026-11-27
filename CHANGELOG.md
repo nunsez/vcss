@@ -28,8 +28,10 @@
 - LSP runs diagnostics/completion in a background worker with debounce and
   stale-result suppression; the main loop stays responsive.
 - `--watch` uses adaptive polling: 50 ms while active, 200 ms when idle.
-- Dedicated vcss syntax highlighting for VS Code and Vim/Neovim;
+- Dedicated vcss syntax highlighting for VS Code, Vim/Neovim and Zed;
   unsupported SCSS directives are marked invalid.
+- CLI moved to the root `vcsscli` module; `cmd/cli` is now only a launcher.
+- LSP moved to the separate `langserver` module, enabled with `-d langserver`.
 
 ## 0.1.0
 
