@@ -34,7 +34,7 @@ options:
   --                   end of options; everything after is <input>
 
 subcommands:
-  fmt <path>           format a .vcss file (--check, --indent 0|2|4|tab)
+  fmt <path>           format a .vcss file (--verify, --indent 0|2|4|tab)
 
 notes:
   @import is CSS passthrough (it never reads the disk).
@@ -53,6 +53,7 @@ mut:
 	no_io      bool
 	flatten    bool
 	indent     string
+	has_indent bool
 	filename   string
 	check      bool
 	deps       bool
@@ -150,11 +151,13 @@ fn parse_args(args []string) Options {
 					fail_usage('option --indent requires a value')
 				}
 				o.indent = fmt_indent(args[i + 1])
+				o.has_indent = true
 				i += 2
 				continue
 			}
 			if a.starts_with('--indent=') {
 				o.indent = fmt_indent(a['--indent='.len..])
+				o.has_indent = true
 				i++
 				continue
 			}
@@ -227,15 +230,15 @@ fn fmt_indent(value string) string {
 }
 
 fn run_fmt(args []string) {
-	mut check := false
+	mut verify := false
 	mut indent := '  '
 	mut input := ''
 	mut has_input := false
 	mut i := 0
 	for i < args.len {
 		a := args[i]
-		if a == '--check' {
-			check = true
+		if a == '--verify' {
+			verify = true
 			i++
 			continue
 		}
@@ -281,7 +284,7 @@ fn run_fmt(args []string) {
 		eprintln(err.msg())
 		exit(1)
 	}
-	if check {
+	if verify {
 		if formatted != src {
 			eprintln('${input} is not formatted')
 			exit(1)
@@ -417,6 +420,7 @@ fn compile_input(opts Options) !vcss.CompileResult {
 		no_io:      opts.no_io
 		flatten:    opts.flatten
 		indent:     opts.indent
+		indent_set: opts.has_indent
 		source_map: opts.source_map
 	})
 }

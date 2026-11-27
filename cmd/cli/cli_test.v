@@ -74,17 +74,17 @@ fn test_cli() {
 	r11 := sh('"${bin}" -- "${inp}"')
 	assert r11.exit_code == 0
 
-	// fmt: stdout, --check and idempotence
+	// fmt: stdout, --verify and idempotence
 	fmt_src := os.join_path(dir, 'fmt.vcss')
 	os.write_file(fmt_src, '.a{\ncolor:red;\n}\n') or { panic(err.msg()) }
 	r12 := sh('"${bin}" fmt "${fmt_src}"')
 	assert r12.exit_code == 0
 	assert r12.output.contains('  color:red;')
-	r13 := sh('"${bin}" fmt --check "${fmt_src}"')
+	r13 := sh('"${bin}" fmt --verify "${fmt_src}"')
 	assert r13.exit_code == 1
 	formatted := os.join_path(dir, 'formatted.vcss')
 	os.write_file(formatted, r12.output) or { panic(err.msg()) }
-	r14 := sh('"${bin}" fmt --check "${formatted}"')
+	r14 := sh('"${bin}" fmt --verify "${formatted}"')
 	assert r14.exit_code == 0
 
 	// deps JSON and source map
@@ -96,6 +96,11 @@ fn test_cli() {
 	assert r16.exit_code == 0
 	assert os.exists(map_out + '.map')
 	assert (os.read_file(map_out) or { '' }).contains('sourceMappingURL=')
+
+	// --indent 0 really removes leading indentation
+	r19b := sh('"${bin}" --indent 0 "${inp}"')
+	assert r19b.exit_code == 0
+	assert r19b.output.contains('\ncolor: #06c;')
 
 	// --no-io and --root are enforced by the CLI
 	loaded := os.join_path(dir, 'loaded.vcss')

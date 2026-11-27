@@ -12,8 +12,10 @@ pub:
 	no_io bool
 	// flatten converts nested rules and `&` into flat CSS.
 	flatten bool
-	// indent is the CSS indentation unit; empty means two spaces.
-	indent string
+	// indent is the CSS indentation unit; empty means two spaces unless
+	// indent_set is true.
+	indent     string
+	indent_set bool
 	// source_map requests a minimal standard source map.
 	source_map bool
 }
@@ -112,7 +114,7 @@ pub fn compile_result(src string, filename string, opts CompileOptions) !Compile
 	if opts.flatten {
 		resolved = flatten(resolved, filename)!
 	}
-	indent_unit := if opts.indent == '' { '  ' } else { opts.indent }
+	indent_unit := if !opts.indent_set && opts.indent == '' { '  ' } else { opts.indent }
 	css := serialize_with_indent(resolved, indent_unit)
 	if css.len > max_output_bytes {
 		return compile_error(filename, .io, 'output is too large (max ${max_output_bytes} bytes)')

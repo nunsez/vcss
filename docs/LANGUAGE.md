@@ -108,7 +108,7 @@ By default output keeps nesting. Use `--flatten` to emit flat CSS and resolve `&
 
 ```sh
 vcss fmt styles.vcss
-vcss fmt --check styles.vcss
+vcss fmt --verify styles.vcss
 vcss fmt - < styles.vcss
 ```
 

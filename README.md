@@ -124,7 +124,7 @@ v test .
 - Арифметика `+ - * / %` в выражениях с проверкой единиц.
 - `@mixin` / `@include` с позиционными аргументами и значениями по умолчанию.
 - Срезы списков и отрицательные индексы: `$list[2..4]`, `$list[-1]`.
-- `vcss fmt` — идемпотентное форматирование, `--check` для CI.
+- `vcss fmt` — идемпотентное форматирование, `--verify` для CI.
 - `--deps`, `--deps=json`, `--debug`, `--watch`, `--check`.
 - `--source-map` (sidecar `<out>.map`).
 - `--root` и `--no-io` для безопасной компиляции.
@@ -135,7 +135,7 @@ v test .
 vcss --flatten app.vcss -o app.css
 vcss --deps=json app.vcss
 vcss --check app.vcss
-vcss fmt --check app.vcss
+vcss fmt --verify app.vcss
 ```
 
 Подробности: [docs/](docs/), [примеры](examples/).

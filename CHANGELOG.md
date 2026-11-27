@@ -13,7 +13,7 @@
 - Arithmetic in expressions with strict unit checks.
 - `@mixin` / `@include` with defaults and arity checks.
 - List slices and negative indexes.
-- `vcss fmt`, `--check`, `--deps`, `--deps=json`, `--debug`, `--watch`,
+- `vcss fmt`, `--verify`, `--deps`, `--deps=json`, `--debug`, `--watch`,
   `--source-map`, `--filename`.
 - `CompileResult { css, deps, source_map }` and `format_source`.
 - `vcss lsp`, npm wrapper, editor syntax files, docs and examples.

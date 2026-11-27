@@ -25,7 +25,7 @@ Subcommands:
 
 ```sh
 vcss fmt <path>
-vcss fmt --check <path>
+vcss fmt --verify <path>
 vcss fmt --indent tab <path>
 vcss lsp
 ```
