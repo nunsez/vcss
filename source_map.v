@@ -47,103 +47,13 @@ fn advance_pos(text string, mut pos MapPos) {
 	}
 }
 
-fn collect_map_entries(items []Node, depth int, indent string, mut entries []SourceMapEntry,
-	mut pos MapPos) {
-	pad := indent.repeat(depth)
-	for n in items {
-		match n {
-			Rule {
-				entries << SourceMapEntry{
-					gen_line: pos.line
-					gen_col:  pos.col
-					source:   n.source
-					src_line: n.span.line - 1
-					src_col:  n.span.col - 1
-				}
-				if rule_is_inline(n) {
-					advance_pos(pad + tokens_text_strip_first(n.prelude) + ' { ', mut pos)
-					for i, child in n.body {
-						if i > 0 {
-							advance_pos(' ', mut pos)
-						}
-						match child {
-							Declaration {
-								entries << SourceMapEntry{
-									gen_line: pos.line
-									gen_col:  pos.col
-									source:   child.source
-									src_line: child.span.line - 1
-									src_col:  child.span.col - 1
-								}
-								advance_pos(inline_declaration_text(child), mut pos)
-							}
-							else {}
-						}
-					}
-					advance_pos(' }\n', mut pos)
-				} else {
-					advance_pos(pad + tokens_text_strip_first(n.prelude) + ' {\n', mut pos)
-					collect_map_entries(n.body, depth + 1, indent, mut entries, mut pos)
-					advance_pos(pad + '}\n', mut pos)
-				}
-			}
-			Declaration {
-				entries << SourceMapEntry{
-					gen_line: pos.line
-					gen_col:  pos.col
-					source:   n.source
-					src_line: n.span.line - 1
-					src_col:  n.span.col - 1
-				}
-				mut text := pad + tokens_text_strip_first(n.prelude) + ':'
-				if n.value.len > 0 {
-					text += ' ' + tokens_text_strip_first(n.value)
-				}
-				advance_pos(text + ';\n', mut pos)
-			}
-			CommentNode {
-				advance_pos(pad + n.text + '\n', mut pos)
-			}
-			AtRule {
-				entries << SourceMapEntry{
-					gen_line: pos.line
-					gen_col:  pos.col
-					source:   n.source
-					src_line: n.span.line - 1
-					src_col:  n.span.col - 1
-				}
-				mut text := pad + '@' + n.name
-				if n.prelude.len > 0 {
-					text += tokens_text(n.prelude)
-				}
-				if n.has_body {
-					advance_pos(text + ' {\n', mut pos)
-					collect_map_entries(n.body, depth + 1, indent, mut entries, mut pos)
-					advance_pos(pad + '}\n', mut pos)
-				} else {
-					advance_pos(text + ';\n', mut pos)
-				}
-			}
-			RawNode {
-				advance_pos(n.text, mut pos)
-			}
-			else {
-				panic('source_map: unexpected node kind')
-			}
-		}
-	}
-}
-
 fn json_escape(s string) string {
 	return s.replace('\\', '\\\\').replace('"', '\\"')
 }
 
 // build_source_map creates a minimal standard source map for rule and
 // declaration starts. Literal @load inserts are intentionally unmapped.
-fn build_source_map(items []Node, indent string) string {
-	mut entries := []SourceMapEntry{}
-	mut pos := MapPos{}
-	collect_map_entries(items, 0, indent, mut entries, mut pos)
+fn build_source_map(entries []SourceMapEntry, line_count int) string {
 	mut sources := []string{}
 	mut source_index := map[string]int{}
 	for e in entries {
@@ -153,7 +63,7 @@ fn build_source_map(items []Node, indent string) string {
 			sources << src
 		}
 	}
-	mut out_lines := []string{len: pos.line + 1}
+	mut out_lines := []string{len: line_count}
 	mut prev_src := 0
 	mut prev_oline := 0
 	mut prev_ocol := 0

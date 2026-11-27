@@ -2,6 +2,143 @@ module vcss
 
 import strings
 
+fn tokens_text(tokens []Token) string {
+	mut b := strings.Builder{}
+	for t in tokens {
+		b.write_string(t.pre_ws)
+		b.write_string(t.text)
+	}
+	return b.str()
+}
+
+fn tokens_text_strip_first(tokens []Token) string {
+	mut b := strings.Builder{}
+	for i, t in tokens {
+		if i > 0 {
+			b.write_string(t.pre_ws)
+		}
+		b.write_string(t.text)
+	}
+	return b.str()
+}
+
+fn inline_declaration_text(n Declaration) string {
+	mut s := tokens_text_strip_first(n.prelude) + ':'
+	if n.value.len > 0 {
+		s += ' ' + tokens_text_strip_first(n.value)
+	}
+	return s + ';'
+}
+
+struct FlatEntry {
+	text   string
+	span   Span
+	source string
+	mark   bool
+}
+
+struct FlatFrame {
+mut:
+	selectors []string
+	span      Span
+	source    string
+	pad       string
+	entries   []FlatEntry
+}
+
+struct Emitter {
+mut:
+	b           strings.Builder
+	indent_unit string
+	track_map   bool
+	entries     []SourceMapEntry
+	pos         MapPos
+	flatten     bool
+	selectors   []string
+	frames      []FlatFrame
+	root_direct []FlatEntry
+}
+
+fn (mut e Emitter) write(text string) {
+	e.b.write_string(text)
+	if e.track_map {
+		advance_pos(text, mut e.pos)
+	}
+}
+
+fn (mut e Emitter) mark(span Span, source string) {
+	if !e.track_map {
+		return
+	}
+	e.entries << SourceMapEntry{
+		gen_line: e.pos.line
+		gen_col:  e.pos.col
+		source:   source
+		src_line: span.line - 1
+		src_col:  span.col - 1
+	}
+}
+
+fn (mut e Emitter) finish() {
+	for entry in e.root_direct {
+		if entry.mark {
+			e.mark(entry.span, entry.source)
+		}
+		e.write(entry.text)
+	}
+	e.root_direct.clear()
+}
+
+fn (mut e Emitter) add_flat_entry(entry FlatEntry) {
+	if e.frames.len == 0 {
+		return
+	}
+	mut frame := e.frames.pop()
+	frame.entries << entry
+	e.frames << frame
+}
+
+fn (mut e Emitter) flush_current() {
+	if e.frames.len == 0 {
+		return
+	}
+	mut frame := e.frames.pop()
+	if frame.entries.len == 0 {
+		e.frames << frame
+		return
+	}
+	if frame.selectors.len == 0 {
+		for entry in frame.entries {
+			if entry.mark {
+				e.mark(entry.span, entry.source)
+			}
+			e.write(entry.text)
+		}
+	} else {
+		e.mark(frame.span, frame.source)
+		e.write(frame.pad)
+		e.write(frame.selectors.join(', '))
+		e.write(' {\n')
+		for entry in frame.entries {
+			if entry.mark {
+				e.mark(entry.span, entry.source)
+			}
+			e.write(entry.text)
+		}
+		e.write(frame.pad)
+		e.write('}\n')
+	}
+	frame.entries.clear()
+	e.frames << frame
+}
+
+fn (mut e Emitter) pop_frame() {
+	e.flush_current()
+	if e.frames.len > 0 {
+		e.frames.pop()
+	}
+}
+
 fn body_is_declarations(items []Node) bool {
 	if items.len == 0 {
 		return false
@@ -44,74 +181,218 @@ fn (mut ctx EvalCtx) resolve_declaration(n Declaration, opts EvalOpts) !Declarat
 	}
 }
 
-fn (mut ctx EvalCtx) emit_inline_rule(n Rule, prelude []Token, opts EvalOpts, mut b strings.Builder,
-	pad string) ! {
-	b.write_string(pad)
-	b.write_string(tokens_text_strip_first(prelude))
-	b.write_string(' { ')
-	for i, child in n.body {
+fn (mut e Emitter) emit_inline_decls(span Span, source string, prelude []Token, body []Node,
+	pad string) {
+	e.mark(span, source)
+	e.write(pad)
+	e.write(tokens_text_strip_first(prelude))
+	e.write(' { ')
+	for i, child in body {
 		match child {
 			Declaration {
-				decl := ctx.resolve_declaration(child, opts)!
 				if i > 0 {
-					b.write_string(' ')
+					e.write(' ')
 				}
-				b.write_string(inline_declaration_text(decl))
+				e.mark(child.span, child.source)
+				e.write(inline_declaration_text(child))
 			}
 			else {}
 		}
 	}
-	b.write_string(' }\n')
+	e.write(' }\n')
 }
 
-fn (mut ctx EvalCtx) emit_rule(n Rule, opts EvalOpts, mut b strings.Builder, pad string,
-	indent_unit string) ! {
+fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string) ! {
 	prelude := ctx.resolve_tokens(n.prelude, .selector)!
 	ctx.check_selector(prelude, n.span)!
 	child := EvalOpts{
 		rule_depth: opts.rule_depth + 1
 		container:  'rule'
 	}
-	ctx.push_scope()
-	if n.layout.mode == .inline && body_is_declarations(n.body) {
-		ctx.emit_inline_rule(n, prelude, child, mut b, pad) or {
+	source := if n.source == '' { ctx.filename } else { n.source }
+	if e.flatten {
+		selectors := combine_selectors(e.selectors, prelude, n.span, source)!
+		old_selectors := e.selectors
+		rule_pad := if e.frames.len > 0 { e.frames[e.frames.len - 1].pad } else { pad }
+		e.selectors = selectors
+		e.flush_current()
+		e.frames << FlatFrame{
+			selectors: selectors
+			span:      n.span
+			source:    source
+			pad:       rule_pad
+		}
+		ctx.push_scope()
+		e.emit_items(mut ctx, n.body, child, rule_pad + e.indent_unit) or {
 			ctx.pop_scope()
 			return err
 		}
 		ctx.pop_scope()
+		e.pop_frame()
+		e.selectors = old_selectors
+		return
+	}
+	ctx.push_scope()
+	if n.layout.mode == .inline && body_is_declarations(n.body) {
+		for i, child_node in n.body {
+			match child_node {
+				Declaration {
+					decl := ctx.resolve_declaration(child_node, child) or {
+						ctx.pop_scope()
+						return err
+					}
+					if i == 0 {
+						e.mark(n.span, source)
+						e.write(pad)
+						e.write(tokens_text_strip_first(prelude))
+						e.write(' { ')
+					} else {
+						e.write(' ')
+					}
+					e.mark(decl.span, decl.source)
+					e.write(inline_declaration_text(decl))
+				}
+				else {}
+			}
+		}
+		e.write(' }\n')
+		ctx.pop_scope()
 		return
 	}
 	if n.layout.mode == .inline {
-		// Directives inside an inline rule need evaluation before we know
-		// whether the generated body is still inline.
 		body := ctx.eval_items(n.body, child) or {
 			ctx.pop_scope()
 			return err
 		}
 		ctx.pop_scope()
-		serialize_node(mut b, Node(Rule{
-			span:    n.span
-			source:  ctx.filename
-			layout:  n.layout
-			prelude: prelude
-			body:    body
-		}), pad, indent_unit)
+		if body_is_declarations(body) {
+			e.emit_inline_decls(n.span, source, prelude, body, pad)
+		} else {
+			e.mark(n.span, source)
+			e.write(pad)
+			e.write(tokens_text_strip_first(prelude))
+			e.write(' {\n')
+			e.emit_items(mut ctx, body, child, pad + e.indent_unit)!
+			e.write(pad)
+			e.write('}\n')
+		}
 		return
 	}
-	b.write_string(pad)
-	b.write_string(tokens_text_strip_first(prelude))
-	b.write_string(' {\n')
-	ctx.emit_items(n.body, child, mut b, pad + indent_unit, indent_unit) or {
+	e.mark(n.span, source)
+	e.write(pad)
+	e.write(tokens_text_strip_first(prelude))
+	e.write(' {\n')
+	e.emit_items(mut ctx, n.body, child, pad + e.indent_unit) or {
 		ctx.pop_scope()
 		return err
 	}
 	ctx.pop_scope()
-	b.write_string(pad)
-	b.write_string('}\n')
+	e.write(pad)
+	e.write('}\n')
 }
 
-fn (mut ctx EvalCtx) emit_mixin(n IncludeDir, opts EvalOpts, mut b strings.Builder, pad string,
-	indent_unit string) ! {
+fn (mut e Emitter) render_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad string) !string {
+	mut temp := Emitter{
+		indent_unit: e.indent_unit
+	}
+	temp.emit_atrule(mut ctx, n, opts, pad)!
+	return temp.b.str()
+}
+
+fn (mut e Emitter) emit_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad string) ! {
+	prelude := ctx.resolve_tokens(n.prelude, .value)!
+	source := if n.source == '' { ctx.filename } else { n.source }
+	mut text := '@' + n.name
+	if prelude.len > 0 {
+		text += tokens_text(prelude)
+	}
+	name_lower := n.name.to_lower()
+	is_group := is_group_atrule(name_lower)
+	if e.flatten && n.has_body && is_group {
+		at_pad := if e.frames.len > 0 { e.frames[e.frames.len - 1].pad } else { pad }
+		e.flush_current()
+		e.mark(n.span, source)
+		e.write(at_pad)
+		e.write(text)
+		e.write(' {\n')
+		e.frames << FlatFrame{
+			selectors: e.selectors
+			span:      n.span
+			source:    source
+			pad:       at_pad + e.indent_unit
+		}
+		ctx.push_scope()
+		container := 'group'
+		e.emit_items(mut ctx, n.body, EvalOpts{
+			rule_depth: opts.rule_depth
+			container:  container
+		}, at_pad + e.indent_unit) or {
+			ctx.pop_scope()
+			return err
+		}
+		ctx.pop_scope()
+		e.pop_frame()
+		e.write(at_pad)
+		e.write('}\n')
+		return
+	}
+	if e.flatten && e.frames.len > 0 {
+		// Non-group at-rules inside a flat rule are part of its body.
+		at_pad := e.frames[e.frames.len - 1].pad
+		rendered := e.render_atrule(mut ctx, n, opts, at_pad + e.indent_unit)!
+		e.add_flat_entry(FlatEntry{
+			text:   rendered
+			span:   n.span
+			source: source
+			mark:   true
+		})
+		return
+	}
+	if e.flatten && e.frames.len == 0 && !is_group {
+		rendered := e.render_atrule(mut ctx, n, opts, '')!
+		e.root_direct << FlatEntry{
+			text:   rendered
+			span:   n.span
+			source: source
+			mark:   true
+		}
+		return
+	}
+	e.mark(n.span, source)
+	e.write(pad)
+	e.write(text)
+	if n.has_body {
+		container := if is_group {
+			'group'
+		} else if name_lower == 'keyframes' {
+			'keyframes'
+		} else {
+			'other'
+		}
+		e.write(' {\n')
+		ctx.push_scope()
+		old_flatten := e.flatten
+		if !is_group {
+			e.flatten = false
+		}
+		e.emit_items(mut ctx, n.body, EvalOpts{
+			rule_depth: opts.rule_depth
+			container:  container
+		}, pad + e.indent_unit) or {
+			e.flatten = old_flatten
+			ctx.pop_scope()
+			return err
+		}
+		e.flatten = old_flatten
+		ctx.pop_scope()
+		e.write(pad)
+		e.write('}\n')
+	} else {
+		e.write(';\n')
+	}
+}
+
+fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad string) ! {
 	if n.name !in ctx.mixins {
 		return ctx.err(n.span, .name, 'unknown mixin "${n.name}"')
 	}
@@ -153,7 +434,7 @@ fn (mut ctx EvalCtx) emit_mixin(n IncludeDir, opts EvalOpts, mut b strings.Build
 		ctx.scopes = old_scopes
 		return ctx.err(n.span, .structure, 'mixin nesting is too deep (max 32)')
 	}
-	ctx.emit_items(def.body, opts, mut b, pad, indent_unit) or {
+	e.emit_items(mut ctx, def.body, opts, pad) or {
 		ctx.mixin_depth--
 		ctx.scopes = old_scopes
 		return err
@@ -162,8 +443,7 @@ fn (mut ctx EvalCtx) emit_mixin(n IncludeDir, opts EvalOpts, mut b strings.Build
 	ctx.scopes = old_scopes
 }
 
-fn (mut ctx EvalCtx) emit_items(items []Node, opts EvalOpts, mut b strings.Builder, pad string,
-	indent_unit string) ! {
+fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad string) ! {
 	for n in items {
 		ctx.steps++
 		if ctx.steps > max_eval_steps {
@@ -180,51 +460,45 @@ fn (mut ctx EvalCtx) emit_items(items []Node, opts EvalOpts, mut b strings.Build
 				ctx.assign(n.name, v)
 			}
 			Rule {
-				ctx.emit_rule(n, opts, mut b, pad, indent_unit)!
+				e.emit_rule(mut ctx, n, opts, pad)!
 			}
 			Declaration {
 				decl := ctx.resolve_declaration(n, opts)!
-				b.write_string(pad)
-				b.write_string(inline_declaration_text(decl))
-				b.write_string('\n')
+				if e.flatten {
+					if e.frames.len > 0 {
+						e.add_flat_entry(FlatEntry{
+							text:   pad + inline_declaration_text(decl) + '\n'
+							span:   decl.span
+							source: decl.source
+							mark:   true
+						})
+					}
+				} else {
+					e.mark(decl.span, decl.source)
+					e.write(pad)
+					e.write(inline_declaration_text(decl))
+					e.write('\n')
+				}
 			}
 			CommentNode {
-				b.write_string(pad)
-				b.write_string(n.text)
-				b.write_string('\n')
+				if e.flatten && e.frames.len > 0 {
+					e.add_flat_entry(FlatEntry{
+						text: pad + n.text + '\n'
+						span: n.span
+					})
+				} else if e.flatten {
+					e.root_direct << FlatEntry{
+						text: pad + n.text + '\n'
+						span: n.span
+					}
+				} else {
+					e.write(pad)
+					e.write(n.text)
+					e.write('\n')
+				}
 			}
 			AtRule {
-				prelude := ctx.resolve_tokens(n.prelude, .value)!
-				b.write_string(pad)
-				b.write_string('@')
-				b.write_string(n.name)
-				if prelude.len > 0 {
-					b.write_string(tokens_text(prelude))
-				}
-				if n.has_body {
-					name_lower := n.name.to_lower()
-					container := if is_group_atrule(name_lower) {
-						'group'
-					} else if name_lower == 'keyframes' {
-						'keyframes'
-					} else {
-						'other'
-					}
-					b.write_string(' {\n')
-					ctx.push_scope()
-					ctx.emit_items(n.body, EvalOpts{
-						rule_depth: opts.rule_depth
-						container:  container
-					}, mut b, pad + indent_unit, indent_unit) or {
-						ctx.pop_scope()
-						return err
-					}
-					ctx.pop_scope()
-					b.write_string(pad)
-					b.write_string('}\n')
-				} else {
-					b.write_string(';\n')
-				}
+				e.emit_atrule(mut ctx, n, opts, pad)!
 			}
 			LoadDir {
 				res := ctx.handle_load(n, opts) or {
@@ -234,11 +508,11 @@ fn (mut ctx EvalCtx) emit_items(items []Node, opts EvalOpts, mut b strings.Build
 						col:  n.span.col
 					})
 				}
-				serialize_items(mut b, res, pad, indent_unit)
+				e.emit_items(mut ctx, res, opts, pad)!
 			}
 			WithDir {
 				ctx.push_scope()
-				ctx.emit_items(n.body, opts, mut b, pad, indent_unit) or {
+				e.emit_items(mut ctx, n.body, opts, pad) or {
 					ctx.pop_scope()
 					return err
 				}
@@ -251,7 +525,7 @@ fn (mut ctx EvalCtx) emit_items(items []Node, opts EvalOpts, mut b strings.Build
 						take = ctx.eval_condition(cond)!
 					}
 					if take {
-						ctx.emit_items(br.body, opts, mut b, pad, indent_unit)!
+						e.emit_items(mut ctx, br.body, opts, pad)!
 						break
 					}
 				}
@@ -272,7 +546,7 @@ fn (mut ctx EvalCtx) emit_items(items []Node, opts EvalOpts, mut b strings.Build
 							} else if n.names.len == 1 {
 								ctx.assign(n.names[0], item)
 							}
-							ctx.emit_items(n.body, opts, mut b, pad, indent_unit) or {
+							e.emit_items(mut ctx, n.body, opts, pad) or {
 								ctx.pop_scope()
 								return err
 							}
@@ -288,7 +562,7 @@ fn (mut ctx EvalCtx) emit_items(items []Node, opts EvalOpts, mut b strings.Build
 							} else if n.names.len == 1 {
 								ctx.assign(n.names[0], ent.key)
 							}
-							ctx.emit_items(n.body, opts, mut b, pad, indent_unit) or {
+							e.emit_items(mut ctx, n.body, opts, pad) or {
 								ctx.pop_scope()
 								return err
 							}
@@ -311,7 +585,7 @@ fn (mut ctx EvalCtx) emit_items(items []Node, opts EvalOpts, mut b strings.Build
 				ctx.mixins[n.name] = n
 			}
 			IncludeDir {
-				ctx.emit_mixin(n, opts, mut b, pad, indent_unit)!
+				e.emit_mixin(mut ctx, n, opts, pad)!
 			}
 			ErrorDir {
 				mut msg := ''
@@ -329,7 +603,19 @@ fn (mut ctx EvalCtx) emit_items(items []Node, opts EvalOpts, mut b strings.Build
 				return ctx.err(n.span, .user, msg)
 			}
 			RawNode {
-				b.write_string(n.text)
+				if e.flatten && e.frames.len > 0 {
+					e.add_flat_entry(FlatEntry{
+						text: n.text
+						span: n.span
+					})
+				} else if e.flatten {
+					e.root_direct << FlatEntry{
+						text: n.text
+						span: n.span
+					}
+				} else {
+					e.write(n.text)
+				}
 			}
 		}
 	}

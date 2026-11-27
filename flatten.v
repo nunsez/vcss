@@ -1,12 +1,6 @@
 module vcss
 
-// flatten converts nested rules and `&` references into flat CSS rules.
-// Group at-rules are bubbled out of their parent rule.
-pub fn flatten(items []Node, filename string) ![]Node {
-	mut out := []Node{}
-	flatten_body(mut out, items, []string{}, filename)!
-	return out
-}
+// Selector combination helpers used by the streaming emitter.
 
 fn flatten_error(filename string, span Span, msg string) IError {
 	return IError(CompileErrors{

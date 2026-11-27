@@ -2,7 +2,6 @@ module vcss
 
 import encoding.utf8
 import os
-import strings
 
 // CompileOptions controls compile-time I/O and limits.
 pub struct CompileOptions {
@@ -110,37 +109,24 @@ pub fn compile_result(src string, filename string, opts CompileOptions) !Compile
 		ctx.load_stack << os.real_path(filename)
 	}
 	indent_unit := if !opts.indent_set && opts.indent == '' { '  ' } else { opts.indent }
-	if !opts.flatten && !opts.source_map {
-		mut b := strings.Builder{}
-		ctx.emit_items(items, EvalOpts{
-			container: 'root'
-		}, mut b, '', indent_unit) or {
-			return err
-		}
-		css := b.str()
-		if css.len > max_output_bytes {
-			return compile_error(filename, .io, 'output is too large (max ${max_output_bytes} bytes)')
-		}
-		return CompileResult{
-			css:  css
-			deps: ctx.deps
-		}
+	mut emitter := Emitter{
+		indent_unit: indent_unit
+		flatten:     opts.flatten
+		track_map:   opts.source_map
 	}
-	mut resolved := ctx.eval_items(items, EvalOpts{
+	emitter.emit_items(mut ctx, items, EvalOpts{
 		container: 'root'
-	}) or {
+	}, '') or {
 		return err
 	}
-	if opts.flatten {
-		resolved = flatten(resolved, filename)!
-	}
-	css := serialize_with_indent(resolved, indent_unit)
+	emitter.finish()
+	css := emitter.b.str()
 	if css.len > max_output_bytes {
 		return compile_error(filename, .io, 'output is too large (max ${max_output_bytes} bytes)')
 	}
 	mut source_map := ''
 	if opts.source_map {
-		source_map = build_source_map(resolved, indent_unit)
+		source_map = build_source_map(emitter.entries, emitter.pos.line + 1)
 	}
 	return CompileResult{
 		css:        css
