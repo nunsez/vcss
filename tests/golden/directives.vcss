@@ -1,0 +1,20 @@
+$theme: dark;
+$gap: 8px;
+
+@if $theme == dark {
+  $gap: 16px;
+} @else {
+  $gap: 4px;
+}
+
+@with {
+  $gap: 32px;
+  .isolated { gap: #{$gap}; }
+}
+
+.card {
+  gap: #{$gap};
+  @if $gap > 8px {
+    padding: #{$gap};
+  }
+}

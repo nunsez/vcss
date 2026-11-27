@@ -1,0 +1,5 @@
+/* top */
+:root {
+  --foo: { color: red };
+  --bar: 4px;
+}

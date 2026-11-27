@@ -1,0 +1,117 @@
+module vcss
+
+import encoding.utf8
+import os
+
+const max_source_bytes = 16 * 1024 * 1024
+const max_loaded_bytes = 64 * 1024 * 1024
+const max_output_bytes = 64 * 1024 * 1024
+
+// CompileOptions controls compile-time I/O and limits.
+pub struct CompileOptions {
+pub:
+	// root, when set, restricts @load to this directory (including subdirs).
+	root string
+	// no_io disables @load entirely; only the in-memory source is compiled.
+	no_io bool
+}
+
+fn compile_error(filename string, cat ErrCategory, msg string) IError {
+	return IError(CompileErrors{
+		errors: [CompileError{
+			path:     filename
+			span:     Span{ line: 1, col: 1 }
+			category: cat
+			message:  msg
+		}]
+	})
+}
+
+// compile compiles vcss source. `filename` is used for diagnostics and for
+// resolving relative @load paths.
+pub fn compile(src string, filename string) !string {
+	return compile_with_options(src, filename, CompileOptions{})
+}
+
+// compile_with_options compiles vcss source with explicit I/O options.
+pub fn compile_with_options(src string, filename string, opts CompileOptions) !string {
+	if src.len > max_source_bytes {
+		return compile_error(filename, .io, 'input is too large (max ${max_source_bytes} bytes)')
+	}
+	mut root := opts.root
+	if root != '' {
+		if !os.is_dir(root) {
+			return compile_error(filename, .io, '--root is not a directory: ${root}')
+		}
+		root = os.real_path(root)
+	}
+	norm := normalize_source(src)
+	if !utf8.validate_str(norm) {
+		return IError(CompileErrors{
+			errors: [CompileError{
+				path:     filename
+				span:     Span{ line: 1, col: 1 }
+				category: .lexical
+				message:  'input is not valid UTF-8'
+			}]
+		})
+	}
+	lines := norm.split_into_lines()
+	mut lx := new_lexer(norm, filename, 0, 1, 1, lines)
+	toks := lx.tokenize()
+	mut errs := lx.errors.clone()
+	mut p := Parser{
+		tokens:   toks
+		filename: filename
+		lines:    lines
+	}
+	items := p.parse_items(false)
+	errs << p.errors
+	if errs.len > 0 {
+		sort_errors(mut errs)
+		return IError(CompileErrors{
+			errors: errs
+		})
+	}
+	mut ctx := EvalCtx{
+		filename:     filename
+		lines:        lines
+		scopes:       [map[string]Value{}]
+		root:         root
+		no_io:        opts.no_io
+		loaded_bytes: norm.len
+	}
+	if filename != '<stdin>' && os.exists(filename) {
+		ctx.load_stack << os.real_path(filename)
+	}
+	resolved := ctx.eval_items(items, EvalOpts{
+		container: 'root'
+	}) or {
+		return err
+	}
+	css := serialize(resolved)
+	if css.len > max_output_bytes {
+		return compile_error(filename, .io, 'output is too large (max ${max_output_bytes} bytes)')
+	}
+	return css
+}
+
+// compile_file reads and compiles a .vcss file.
+pub fn compile_file(path string) !string {
+	return compile_file_with_options(path, CompileOptions{})
+}
+
+// compile_file_with_options reads and compiles a .vcss file with explicit options.
+pub fn compile_file_with_options(path string, opts CompileOptions) !string {
+	src := os.read_file(path) or {
+		return IError(CompileErrors{
+			errors: [CompileError{
+				path:     path
+				span:     Span{ line: 1, col: 1 }
+				category: .io
+				message:  'cannot read file: ${err.msg()}'
+			}]
+		})
+	}
+	return compile_with_options(src, path, opts)
+}

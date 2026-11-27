@@ -1,0 +1,33 @@
+# Binaries for programs and plugins
+main
+vcss
+*.exe
+*.exe~
+*.so
+*.dylib
+*.dll
+
+/.imp/
+
+# Ignore binary output folders
+bin/
+
+# Ignore common editor/system specific metadata
+.DS_Store
+.idea/
+.vscode/
+*.iml
+
+# ENV
+.env
+
+# Web assets and local databases
+*.db
+*.js
+
+# Modules installed with `v install --local` land beside this file, one
+# directory per module. Add them here if they should stay out of the repo.
+
+# Local tool cache
+.imp/
+ci

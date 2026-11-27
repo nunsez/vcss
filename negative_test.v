@@ -1,0 +1,182 @@
+module vcss
+
+fn cerr(src string) string {
+	compile(src, '<stdin>') or { return err.msg() }
+	return ''
+}
+
+fn expect_err(src string, needle string) {
+	msg := cerr(src)
+	assert msg != '', 'expected an error for: ${src}'
+	assert msg.contains(needle), 'expected "${needle}" in:\n${msg}'
+}
+
+fn test_decl_at_root() {
+	expect_err('color: red;\n', 'top level')
+}
+
+fn test_decl_in_media_without_rule() {
+	expect_err('@media (x: y) { color: red; }\n', 'group at-rule')
+}
+
+fn test_decl_in_nested_media_ok() {
+	out := compile('.a { @media (x: y) { color: red; } }\n', '<stdin>')!
+	assert out.contains('color: red;')
+}
+
+fn test_dangling_else() {
+	expect_err('@else { .a { x: y; } }\n', 'unexpected @else')
+}
+
+fn test_unit_mismatch() {
+	expect_err('@if 1px == 1 { .a { x: y; } }\n', 'different units')
+}
+
+fn test_bem_concat() {
+	expect_err('.a { &__el { x: y; } }\n', 'concatenation')
+}
+
+fn test_arith_with_spaces() {
+	expect_err('$a: 1;\n.x { w: #{$a - 12px}; }\n', 'arithmetic is not supported')
+}
+
+fn test_arith_no_spaces_is_name() {
+	expect_err('$a: 1;\n.x { w: #{$a-12px}; }\n', 'variable $a-12px is not defined')
+}
+
+fn test_range_units() {
+	expect_err('$x: [1px..3px];\n', 'unitless')
+}
+
+fn test_range_start_gt_end() {
+	expect_err('$x: [3..1];\n', 'greater')
+}
+
+fn test_range_too_long() {
+	expect_err('$x: [1..10001];\n', 'too long')
+}
+
+fn test_index_out_of_range() {
+	expect_err('$l: [a, b];\n.x { y: #{$l[3]}; }\n', 'out of range')
+}
+
+fn test_property_not_ident() {
+	expect_err('$n: "a b";\n.x { #{$n}: red; }\n', 'not a valid identifier')
+}
+
+fn test_interp_breaks_value() {
+	expect_err('$n: "a;b";\n.x { color: #{$n}; }\n', 'breaks the surrounding structure')
+}
+
+fn test_dollar_in_value() {
+	expect_err('$c: red;\n.x { color: $c; }\n', 'use `#{$var}`')
+}
+
+fn test_unclosed_url() {
+	expect_err('.x { background: url(a.png; }\n', 'unclosed url(')
+}
+
+fn test_newline_in_string() {
+	expect_err('$x: "a\nb";\n', 'newline in string')
+}
+
+fn test_important_in_var_decl() {
+	expect_err('$x: red !important;\n', 'expected "default"')
+}
+
+fn test_error_executed() {
+	expect_err('@if 1 == 1 { @error "boom"; }\n', 'boom')
+}
+
+fn test_error_not_executed() {
+	out := compile('@if 1 == 2 { @error "boom"; }\n.a { x: y; }\n', '<stdin>')!
+	assert out.contains('.a {')
+}
+
+fn test_bare_value_in_if() {
+	expect_err('$x: 1;\n@if $x { .a { y: z; } }\n', 'comparison operator')
+}
+
+fn test_mixed_and_or() {
+	expect_err('@if 1 == 1 and 2 == 2 or 3 == 3 { .a { x: y; } }\n', 'cannot mix')
+}
+
+fn test_not_without_parens() {
+	expect_err('@if not 1 == 1 { .a { x: y; } }\n', 'requires parentheses')
+}
+
+fn test_comparison_not_assoc() {
+	expect_err('@if 1 < 2 < 3 { .a { x: y; } }\n', 'expected "{"')
+}
+
+fn test_property_dash_only() {
+	expect_err('$n: "-";\n.x { #{$n}: red; }\n', 'not a valid identifier')
+}
+
+fn test_duplicate_map_key() {
+	expect_err('$m: { a: 1, "a": 2 };\n', 'duplicate map key')
+}
+
+fn test_index_unit() {
+	expect_err('$l: [a, b];\n.x { y: #{$l[1px]}; }\n', 'unitless')
+}
+
+fn test_index_string() {
+	expect_err('$s: "abc";\n.x { y: #{$s[1]}; }\n', 'cannot index a scalar')
+}
+
+fn test_forward_reference() {
+	expect_err('.x { y: #{$later}; }\n$later: 1;\n', 'is not defined')
+}
+
+fn test_multiple_else() {
+	expect_err('@if 1 == 1 { .a { x: y; } } @else { .b { x: y; } } @else { .c { x: y; } }\n', 'multiple @else')
+}
+
+fn test_list_comparison() {
+	expect_err('@if [1] == [1] { .a { x: y; } }\n', 'lists cannot be compared')
+}
+
+fn test_range_bad_bound() {
+	expect_err('$x: ["a"..3];\n', 'range bounds')
+}
+
+fn test_number_adjacent_arithmetic() {
+	expect_err('$x: 1px-2px;\n', 'arithmetic is not supported')
+}
+
+fn test_deep_collection() {
+	mut s := '$x: '
+	for _ in 0 .. 34 {
+		s += '['
+	}
+	s += '1'
+	for _ in 0 .. 34 {
+		s += ']'
+	}
+	s += ';\n'
+	expect_err(s, 'collection nesting is too deep')
+}
+
+fn test_empty_rule_prelude() {
+	expect_err('{ color: red; }\n', 'expected selector')
+}
+
+fn test_invalid_utf8() {
+	expect_err('.a { content: "\xFF"; }\n', 'not valid UTF-8')
+}
+
+fn test_deep_condition_limit() {
+	src := '@if ' + '('.repeat(100) + '1 == 1' + ')'.repeat(100) + ' { .a { x: y; } }\n'
+	expect_err(src, 'condition nesting is too deep')
+}
+
+fn test_deep_block_limit() {
+	src := '.a{'.repeat(100) + 'x:y;' + '}'.repeat(100)
+	expect_err(src, 'block nesting is too deep')
+}
+
+fn test_deep_with_limit() {
+	src := '@with{'.repeat(100) + '.a{x:y;}' + '}'.repeat(100)
+	expect_err(src, 'block nesting is too deep')
+}

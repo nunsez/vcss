@@ -1,0 +1,10 @@
+$gutter: 8px;
+$font: "Helvetica Neue";
+
+.card {
+  padding: 0 #{$gutter};
+  font-family: "#{$font}";
+  width: calc(100% - #{$gutter});
+  > .title { margin: 0; }
+  &:hover { color: #06c; }
+}

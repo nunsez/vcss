@@ -1,0 +1,1338 @@
+module vcss
+
+const max_block_depth = 32
+const max_expr_depth = 32
+const max_cond_depth = 32
+
+struct Parser {
+mut:
+	tokens      []Token
+	i           int
+	filename    string
+	lines       []string
+	errors      []CompileError
+	block_depth int
+	expr_depth  int
+	cond_depth  int
+	aborted     bool
+}
+
+// limit_error records the first hard-limit violation and stops parsing.
+// Continuing after a limit would recurse past the allowed depth.
+fn (mut p Parser) limit_error(span Span, msg string) {
+	if p.aborted {
+		return
+	}
+	p.error(span, msg)
+	p.aborted = true
+}
+
+fn (p &Parser) peek() Token {
+	return p.tokens[p.i]
+}
+
+fn (p &Parser) peek_ahead(k int) Token {
+	idx := p.i + k
+	if idx < p.tokens.len {
+		return p.tokens[idx]
+	}
+	return p.tokens[p.tokens.len - 1]
+}
+
+fn (mut p Parser) advance() Token {
+	t := p.tokens[p.i]
+	if p.i < p.tokens.len - 1 {
+		p.i++
+	}
+	return t
+}
+
+fn (mut p Parser) error(span Span, msg string) {
+	if p.aborted {
+		return
+	}
+	snippet := if span.line >= 1 && span.line <= p.lines.len {
+		p.lines[span.line - 1]
+	} else {
+		''
+	}
+	p.errors << CompileError{
+		path:     p.filename
+		span:     span
+		category: .parse
+		message:  msg
+		snippet:  snippet
+	}
+}
+
+fn (mut p Parser) error_cat(span Span, cat ErrCategory, msg string) {
+	if p.aborted {
+		return
+	}
+	snippet := if span.line >= 1 && span.line <= p.lines.len {
+		p.lines[span.line - 1]
+	} else {
+		''
+	}
+	p.errors << CompileError{
+		path:     p.filename
+		span:     span
+		category: cat
+		message:  msg
+		snippet:  snippet
+	}
+}
+
+fn (mut p Parser) expect_punct(text string) bool {
+	t := p.peek()
+	if t.kind == .punct && t.text == text {
+		p.advance()
+		return true
+	}
+	p.error(t.span, 'expected "${text}"')
+	return false
+}
+
+fn (mut p Parser) expect_ident() string {
+	t := p.peek()
+	if t.kind == .ident {
+		p.advance()
+		return t.text
+	}
+	p.error(t.span, 'expected identifier')
+	return ''
+}
+
+fn is_arith_token(t Token) bool {
+	if t.kind == .punct && (t.text == '*' || t.text == '/' || t.text == '%' || t.text == '+') {
+		return true
+	}
+	if t.kind == .ident && (t.text == '-' || t.text == '+') {
+		return true
+	}
+	if t.kind == .number && (t.text.starts_with('-') || t.text.starts_with('+')) {
+		return true
+	}
+	return false
+}
+
+fn (mut p Parser) consume_semicolon() {
+	p.skip_comments()
+	t := p.peek()
+	if t.kind == .punct && t.text == ';' {
+		p.advance()
+		return
+	}
+	if t.kind == .eof {
+		return
+	}
+	if t.kind == .punct && t.text == '}' {
+		return
+	}
+	if is_arith_token(t) {
+		p.error_cat(t.span, .unsupported,
+			'arithmetic is not supported in v1; use calc() for computed CSS values')
+	} else {
+		p.error(t.span, 'expected ";"')
+	}
+	for {
+		if p.aborted {
+			break
+		}
+		tt := p.peek()
+		if tt.kind == .eof {
+			break
+		}
+		if tt.kind == .punct && (tt.text == ';' || tt.text == '}') {
+			if tt.text == ';' {
+				p.advance()
+			}
+			break
+		}
+		p.advance()
+	}
+}
+
+fn (mut p Parser) skip_comments() {
+	for p.peek().kind == .comment {
+		p.advance()
+	}
+}
+
+fn (mut p Parser) parse_items(in_block bool) []Node {
+	mut nodes := []Node{}
+	for {
+		if p.aborted {
+			break
+		}
+		t := p.peek()
+		if t.kind == .eof {
+			if in_block {
+				p.error(t.span, 'unexpected end of file, expected "}"')
+			}
+			break
+		}
+		if t.kind == .punct && t.text == '}' {
+			if in_block {
+				p.advance()
+				break
+			}
+			p.error(t.span, 'unexpected "}"')
+			p.advance()
+			continue
+		}
+		if t.kind == .comment {
+			p.advance()
+			nodes << Node(CommentNode{
+				span: t.span
+				text: t.text
+			})
+			continue
+		}
+		if t.kind == .punct && t.text == '$' {
+			nodes << Node(p.parse_var_decl())
+			continue
+		}
+		if t.kind == .punct && t.text == '@' {
+			nodes << p.parse_at()
+			continue
+		}
+		nodes << Node(p.parse_prelude_item())
+	}
+	return nodes
+}
+
+fn (mut p Parser) parse_block_items() []Node {
+	p.block_depth++
+	if p.block_depth > max_block_depth {
+		p.limit_error(p.peek().span, 'block nesting is too deep (max ${max_block_depth})')
+		p.block_depth--
+		return []Node{}
+	}
+	body := p.parse_items(true)
+	p.block_depth--
+	return body
+}
+
+fn (mut p Parser) parse_block() []Node {
+	mut pending := []Node{}
+	for p.peek().kind == .comment {
+		c := p.advance()
+		pending << Node(CommentNode{
+			span: c.span
+			text: c.text
+		})
+	}
+	if !p.expect_punct('{') {
+		return pending
+	}
+	body := p.parse_block_items()
+	mut out := pending
+	out << body
+	return out
+}
+
+fn (mut p Parser) parse_var_decl() Node {
+	dollar := p.advance() // '$'
+	p.skip_comments()
+	name := p.expect_ident()
+	p.skip_comments()
+	p.expect_punct(':')
+	expr := p.parse_expr()
+	p.skip_comments()
+	mut is_default := false
+	t := p.peek()
+	if t.kind == .punct && t.text == '!' {
+		bang := p.advance()
+		nt := p.peek()
+		if nt.kind == .ident && nt.text == 'default' {
+			p.advance()
+			is_default = true
+		} else {
+			p.error(bang.span, 'expected "default" after "!" in variable declaration')
+		}
+	} else if is_arith_token(t) {
+		p.error_cat(t.span, .unsupported,
+			'arithmetic is not supported in v1; use calc() for computed CSS values')
+	}
+	p.consume_semicolon()
+	return VarDecl{
+		span:       dollar.span
+		name:       name
+		expr:       expr
+		is_default: is_default
+	}
+}
+
+fn (mut p Parser) parse_at() []Node {
+	at := p.advance() // '@'
+	nt := p.peek()
+	if nt.kind != .ident {
+		p.error(nt.span, 'expected at-rule name after "@"')
+		p.consume_semicolon()
+		return []Node{}
+	}
+	name := p.advance().text
+	match name {
+		'load' { return [Node(p.parse_load(at))] }
+		'with' { return [Node(p.parse_with(at))] }
+		'if' { return p.parse_if(at) }
+		'else' { return p.parse_dangling_else(at) }
+		'each' { return [Node(p.parse_each(at))] }
+		'error' { return [Node(p.parse_error_dir(at))] }
+		else { return [Node(p.parse_generic_at(at, name))] }
+	}
+}
+
+fn (mut p Parser) parse_load(at Token) Node {
+	p.skip_comments()
+	t := p.peek()
+	if t.kind != .str_lit {
+		p.error(t.span, 'expected string path after @load')
+		p.consume_semicolon()
+		return LoadDir{
+			span:      at.span
+			path:      ''
+			path_span: t.span
+		}
+	}
+	p.advance()
+	if has_unescaped_interp(t.inner) {
+		p.error(t.span, '@load path must be a whole string without interpolation')
+	}
+	p.consume_semicolon()
+	return LoadDir{
+		span:      at.span
+		path:      t.inner
+		path_span: t.span
+	}
+}
+
+fn (mut p Parser) parse_with(at Token) Node {
+	body := p.parse_block()
+	return WithDir{
+		span: at.span
+		body: body
+	}
+}
+
+fn (mut p Parser) parse_error_dir(at Token) Node {
+	p.skip_comments()
+	t := p.peek()
+	if t.kind != .str_lit {
+		p.error(t.span, 'expected string message after @error')
+		p.consume_semicolon()
+		return ErrorDir{
+			span:     at.span
+			segments: []StringSeg{}
+			quote:    '"'
+		}
+	}
+	p.advance()
+	segs, errs := split_segments_source(t.inner, t.inner_span, p.filename, p.lines)
+	p.errors << errs
+	p.consume_semicolon()
+	quote := if t.text.len > 0 { t.text[0..1] } else { '"' }
+	return ErrorDir{
+		span:     at.span
+		segments: segs
+		quote:    quote
+	}
+}
+
+fn (mut p Parser) parse_dangling_else(at Token) []Node {
+	p.error(at.span, 'unexpected @else without @if')
+	if p.peek().kind == .ident && p.peek().text == 'if' {
+		p.advance()
+		p.parse_condition()
+	}
+	if p.peek().kind == .punct && p.peek().text == '{' {
+		p.parse_block()
+	}
+	return []Node{}
+}
+
+fn (mut p Parser) parse_if(at Token) []Node {
+	mut branches := []IfBranch{}
+	cond := p.parse_condition()
+	body := p.parse_block()
+	branches << IfBranch{
+		span: at.span
+		cond: cond
+		body: body
+	}
+	mut extra := []Node{}
+	mut saw_else := false
+	for {
+		if p.aborted {
+			break
+		}
+		mut pending := []Node{}
+		for p.peek().kind == .comment {
+			c := p.advance()
+			pending << Node(CommentNode{
+				span: c.span
+				text: c.text
+			})
+		}
+		t := p.peek()
+		nt := p.peek_ahead(1)
+		if !(t.kind == .punct && t.text == '@' && nt.kind == .ident && nt.text == 'else') {
+			extra = pending.clone()
+			break
+		}
+		if saw_else {
+			p.error(t.span, 'multiple @else for a single @if')
+		}
+		p.advance() // '@'
+		else_tok := p.advance() // 'else'
+		p.skip_comments()
+		if p.peek().kind == .ident && p.peek().text == 'if' {
+			if saw_else {
+				// still parse the branch to recover
+			}
+			p.advance()
+			c := p.parse_condition()
+			b := p.parse_block()
+			mut bb := pending
+			bb << b
+			branches << IfBranch{
+				span: else_tok.span
+				cond: c
+				body: bb
+			}
+		} else {
+			saw_else = true
+			b := p.parse_block()
+			mut bb := pending
+			bb << b
+			branches << IfBranch{
+				span: else_tok.span
+				body: bb
+			}
+		}
+	}
+	mut result := []Node{}
+	result << Node(IfDir{
+		span:     at.span
+		branches: branches
+	})
+	result << extra
+	return result
+}
+
+fn (mut p Parser) parse_each(at Token) Node {
+	p.skip_comments()
+	p.expect_punct('$')
+	name1 := p.expect_ident()
+	mut names := [name1]
+	p.skip_comments()
+	if p.peek().kind == .punct && p.peek().text == ',' {
+		p.advance()
+		p.expect_punct('$')
+		names << p.expect_ident()
+	}
+	p.skip_comments()
+	t := p.peek()
+	if t.kind == .ident && t.text == 'in' {
+		p.advance()
+	} else {
+		p.error(t.span, 'expected "in" in @each')
+	}
+	source := p.parse_expr()
+	if is_arith_token(p.peek()) {
+		p.error_cat(p.peek().span, .unsupported,
+			'arithmetic is not supported in v1; use calc() for computed CSS values')
+	}
+	body := p.parse_block()
+	return EachDir{
+		span:   at.span
+		names:  names
+		source: source
+		body:   body
+	}
+}
+
+fn (mut p Parser) parse_generic_at(at Token, name string) Node {
+	mut prelude := []Token{}
+	mut depth_paren := 0
+	mut depth_brack := 0
+	for {
+		if p.aborted {
+			break
+		}
+		t := p.peek()
+		if t.kind == .eof {
+			p.error(t.span, 'unexpected end of file in at-rule')
+			break
+		}
+		if t.kind == .punct {
+			match t.text {
+				'(' {
+					depth_paren++
+					prelude << p.advance()
+				}
+				')' {
+					if depth_paren > 0 {
+						depth_paren--
+					}
+					prelude << p.advance()
+				}
+				'[' {
+					depth_brack++
+					prelude << p.advance()
+				}
+				']' {
+					if depth_brack > 0 {
+						depth_brack--
+					}
+					prelude << p.advance()
+				}
+				'{' {
+					if depth_paren == 0 && depth_brack == 0 {
+						p.advance()
+						body := p.parse_block_items()
+						return AtRule{
+							span:     at.span
+							name:     name
+							prelude:  prelude
+							has_body: true
+							body:     body
+						}
+					}
+					prelude << p.advance()
+				}
+				';' {
+					if depth_paren == 0 && depth_brack == 0 {
+						p.advance()
+						break
+					}
+					prelude << p.advance()
+				}
+				'}' {
+					if depth_paren == 0 && depth_brack == 0 {
+						break
+					}
+					prelude << p.advance()
+				}
+				else {
+					prelude << p.advance()
+				}
+			}
+		} else {
+			prelude << p.advance()
+		}
+	}
+	return AtRule{
+		span:     at.span
+		name:     name
+		prelude:  prelude
+		has_body: false
+	}
+}
+
+fn (mut p Parser) parse_prelude_item() Node {
+	first := p.peek()
+	mut prelude := []Token{}
+	mut depth_paren := 0
+	mut depth_brack := 0
+	mut depth_brace := 0
+	mut is_custom := first.kind == .ident && first.text.starts_with('--')
+	mut has_colon := false
+	mut ended := ''
+	for {
+		if p.aborted {
+			break
+		}
+		t := p.peek()
+		if t.kind == .eof {
+			ended = 'eof'
+			break
+		}
+		if t.kind == .punct {
+			match t.text {
+				'(' {
+					depth_paren++
+					prelude << p.advance()
+				}
+				')' {
+					if depth_paren > 0 {
+						depth_paren--
+					}
+					prelude << p.advance()
+				}
+				'[' {
+					depth_brack++
+					prelude << p.advance()
+				}
+				']' {
+					if depth_brack > 0 {
+						depth_brack--
+					}
+					prelude << p.advance()
+				}
+				':' {
+					if depth_paren == 0 && depth_brack == 0 && depth_brace == 0 {
+						has_colon = true
+					}
+					prelude << p.advance()
+				}
+				'{' {
+					if is_custom && has_colon {
+						depth_brace++
+						prelude << p.advance()
+					} else if depth_paren == 0 && depth_brack == 0 && depth_brace == 0 {
+						p.advance()
+						ended = 'block'
+						break
+					} else {
+						prelude << p.advance()
+					}
+				}
+				'}' {
+					if depth_brace > 0 {
+						depth_brace--
+						prelude << p.advance()
+					} else if depth_paren == 0 && depth_brack == 0 {
+						ended = 'rbrace'
+						break
+					} else {
+						prelude << p.advance()
+					}
+				}
+				';' {
+					if depth_paren == 0 && depth_brack == 0 && depth_brace == 0 {
+						p.advance()
+						ended = 'semi'
+						break
+					}
+					prelude << p.advance()
+				}
+				else {
+					prelude << p.advance()
+				}
+			}
+		} else {
+			prelude << p.advance()
+		}
+	}
+	if ended == 'block' {
+		if prelude.len == 0 {
+			p.error(first.span, 'expected selector before "{"')
+		}
+		body := p.parse_block_items()
+		return Rule{
+			span:    first.span
+			prelude: prelude
+			body:    body
+		}
+	}
+	if ended == 'rbrace' && !has_colon {
+		p.error(first.span, 'rule without body')
+		return Rule{
+			span:    first.span
+			prelude: prelude
+			body:    []Node{}
+		}
+	}
+	mut colon_idx := -1
+	mut dp := 0
+	mut db := 0
+	mut dbr := 0
+	for i, t in prelude {
+		if t.kind == .punct {
+			match t.text {
+				'(' {
+					dp++
+				}
+				')' {
+					if dp > 0 {
+						dp--
+					}
+				}
+				'[' {
+					db++
+				}
+				']' {
+					if db > 0 {
+						db--
+					}
+				}
+				'{' {
+					dbr++
+				}
+				'}' {
+					if dbr > 0 {
+						dbr--
+					}
+				}
+				':' {
+					if dp == 0 && db == 0 && dbr == 0 {
+						colon_idx = i
+						break
+					}
+				}
+				else {}
+			}
+		}
+	}
+	if colon_idx < 0 {
+		p.error(first.span, 'expected ":" in declaration')
+		return Declaration{
+			span:    first.span
+			prelude: prelude
+			value:   []Token{}
+		}
+	}
+	return Declaration{
+		span:    first.span
+		prelude: prelude[..colon_idx].clone()
+		value:   prelude[colon_idx + 1..].clone()
+	}
+}
+
+fn (mut p Parser) parse_expr() Expr {
+	p.skip_comments()
+	t := p.peek()
+	match t.kind {
+		.number {
+			p.advance()
+			return NumberVal{
+				text:  t.text
+				value: t.num_value
+				unit:  t.num_unit
+				span:  t.span
+			}
+		}
+		.str_lit {
+			p.advance()
+			segs, errs := split_segments_source(t.inner, t.inner_span, p.filename, p.lines)
+			p.errors << errs
+			quote := if t.text.len > 0 { t.text[0..1] } else { '"' }
+			return StringLit{
+				segments: segs
+				quote:    quote
+				span:     t.span
+			}
+		}
+		.ident {
+			p.advance()
+			return TextVal{
+				text: t.text
+				span: t.span
+			}
+		}
+		.hash {
+			p.advance()
+			return HashVal{
+				text: t.text
+				span: t.span
+			}
+		}
+		.punct {
+			if t.text == '$' {
+				return p.parse_ref()
+			}
+			if t.text == '[' {
+				return p.parse_list()
+			}
+			if t.text == '{' {
+				return p.parse_map()
+			}
+			if t.text == '*' || t.text == '/' || t.text == '%' || t.text == '+' {
+				p.error_cat(t.span, .unsupported,
+					'arithmetic is not supported in v1; use calc() for computed CSS values')
+				p.advance()
+				return InvalidExpr{
+					span: t.span
+				}
+			}
+		}
+		else {}
+	}
+	p.error(t.span, 'expected expression')
+	if t.kind != .eof {
+		p.advance()
+	}
+	return InvalidExpr{
+		span: t.span
+	}
+}
+
+fn (mut p Parser) parse_ref() Expr {
+	dollar := p.advance() // '$'
+	p.skip_comments()
+	nt := p.peek()
+	if nt.kind != .ident {
+		p.error(nt.span, 'expected variable name after "$"')
+		return InvalidExpr{
+			span: dollar.span
+		}
+	}
+	name := p.advance().text
+	mut index := []Expr{}
+	for p.peek().kind == .punct && p.peek().text == '[' {
+		p.advance()
+		index << p.parse_expr()
+		p.skip_comments()
+		if !p.expect_punct(']') {
+			break
+		}
+	}
+	return RefExpr{
+		name:  name
+		index: index
+		span:  dollar.span
+	}
+}
+
+fn (mut p Parser) parse_list() Expr {
+	open := p.advance() // '['
+	p.expr_depth++
+	if p.expr_depth > max_expr_depth {
+		p.limit_error(open.span, 'collection nesting is too deep (max ${max_expr_depth})')
+		p.expr_depth--
+		return ListVal{
+			items: []Expr{}
+			span:  open.span
+		}
+	}
+	mut items := []Expr{}
+	for {
+		if p.aborted {
+			break
+		}
+		p.skip_comments()
+		t := p.peek()
+		if t.kind == .eof {
+			p.error(t.span, 'unexpected end of file in list')
+			break
+		}
+		if t.kind == .punct && t.text == ']' {
+			p.advance()
+			break
+		}
+		items << p.parse_list_item()
+		p.skip_comments()
+		t2 := p.peek()
+		if t2.kind == .punct && t2.text == ',' {
+			p.advance()
+			continue
+		}
+		if t2.kind == .punct && t2.text == ']' {
+			p.advance()
+			break
+		}
+		p.error(t2.span, 'expected "," or "]" in list')
+		for {
+			if p.aborted {
+				break
+			}
+			tt := p.peek()
+			if tt.kind == .eof {
+				break
+			}
+			if tt.kind == .punct && (tt.text == ',' || tt.text == ']') {
+				if tt.text == ',' {
+					p.advance()
+				}
+				break
+			}
+			p.advance()
+		}
+	}
+	p.expr_depth--
+	return ListVal{
+		items: items
+		span:  open.span
+	}
+}
+
+fn (mut p Parser) parse_list_item() Expr {
+	e := p.parse_expr()
+	p.skip_comments()
+	if p.peek().kind == .dots {
+		p.advance()
+		end := p.parse_expr()
+		if !(e is NumberVal) && !(e is RefExpr) {
+			p.error(expr_span(e), 'range bounds must be numbers or variable references')
+		}
+		if !(end is NumberVal) && !(end is RefExpr) {
+			p.error(expr_span(end), 'range bounds must be numbers or variable references')
+		}
+		start_bound := expr_to_range_bound(e)
+		end_bound := expr_to_range_bound(end)
+		return RangeVal{
+			start: start_bound
+			end:   end_bound
+			span:  expr_span(e)
+		}
+	}
+	return e
+}
+
+fn expr_to_range_bound(e Expr) RangeBound {
+	return match e {
+		NumberVal { RangeBound(e) }
+		RefExpr { RangeBound(e) }
+		else {
+			NumberVal{
+				text:  '0'
+				value: 0
+				unit:  ''
+				span:  expr_span(e)
+			}
+		}
+	}
+}
+
+fn (mut p Parser) parse_map() Expr {
+	open := p.advance() // '{'
+	p.expr_depth++
+	if p.expr_depth > max_expr_depth {
+		p.limit_error(open.span, 'collection nesting is too deep (max ${max_expr_depth})')
+		p.expr_depth--
+		return MapVal{
+			entries: []MapEntry{}
+			span:    open.span
+		}
+	}
+	mut entries := []MapEntry{}
+	for {
+		if p.aborted {
+			break
+		}
+		p.skip_comments()
+		t := p.peek()
+		if t.kind == .eof {
+			p.error(t.span, 'unexpected end of file in map')
+			break
+		}
+		if t.kind == .punct && t.text == '}' {
+			p.advance()
+			break
+		}
+		key := p.parse_map_key()
+		p.skip_comments()
+		if !p.expect_punct(':') {
+			for {
+				if p.aborted {
+					break
+				}
+				tt := p.peek()
+				if tt.kind == .eof {
+					break
+				}
+				if tt.kind == .punct && (tt.text == ',' || tt.text == '}') {
+					break
+				}
+				p.advance()
+			}
+		}
+		value := p.parse_expr()
+		entries << MapEntry{
+			key:   key
+			value: value
+		}
+		p.skip_comments()
+		t2 := p.peek()
+		if t2.kind == .punct && t2.text == ',' {
+			p.advance()
+			continue
+		}
+		if t2.kind == .punct && t2.text == '}' {
+			p.advance()
+			break
+		}
+		p.error(t2.span, 'expected "," or "}" in map')
+		for {
+			if p.aborted {
+				break
+			}
+			tt := p.peek()
+			if tt.kind == .eof {
+				break
+			}
+			if tt.kind == .punct && (tt.text == ',' || tt.text == '}') {
+				if tt.text == ',' {
+					p.advance()
+				}
+				break
+			}
+			p.advance()
+		}
+	}
+	p.expr_depth--
+	return MapVal{
+		entries: entries
+		span:    open.span
+	}
+}
+
+fn (mut p Parser) parse_map_key() Expr {
+	t := p.peek()
+	match t.kind {
+		.ident {
+			p.advance()
+			return TextVal{
+				text: t.text
+				span: t.span
+			}
+		}
+		.str_lit {
+			p.advance()
+			segs, errs := split_segments_source(t.inner, t.inner_span, p.filename, p.lines)
+			p.errors << errs
+			quote := if t.text.len > 0 { t.text[0..1] } else { '"' }
+			return StringLit{
+				segments: segs
+				quote:    quote
+				span:     t.span
+			}
+		}
+		.hash {
+			p.advance()
+			return HashVal{
+				text: t.text
+				span: t.span
+			}
+		}
+		.number {
+			p.advance()
+			return NumberVal{
+				text:  t.text
+				value: t.num_value
+				unit:  t.num_unit
+				span:  t.span
+			}
+		}
+		else {}
+	}
+	p.error(t.span, 'expected map key')
+	if t.kind != .eof {
+		p.advance()
+	}
+	return InvalidExpr{
+		span: t.span
+	}
+}
+
+fn (mut p Parser) parse_condition() Condition {
+	if p.aborted {
+		return InvalidCond{
+			span: p.peek().span
+		}
+	}
+	p.cond_depth++
+	defer {
+		p.cond_depth--
+	}
+	if p.cond_depth > max_cond_depth {
+		p.limit_error(p.peek().span, 'condition nesting is too deep (max ${max_cond_depth})')
+		return InvalidCond{
+			span: p.peek().span
+		}
+	}
+	p.skip_comments()
+	first := p.parse_clause()
+	mut items := []Condition{}
+	items << first
+	mut op := ''
+	for {
+		if p.aborted {
+			break
+		}
+		p.skip_comments()
+		t := p.peek()
+		if t.kind == .ident && (t.text == 'and' || t.text == 'or') {
+			if op == '' {
+				op = t.text
+			} else if op != t.text {
+				p.error(t.span, 'cannot mix "and" and "or" without parentheses')
+			}
+			p.advance()
+			items << p.parse_clause()
+			continue
+		}
+		break
+	}
+	if items.len == 1 {
+		return first
+	}
+	if op == 'and' {
+		return AndCond{
+			items: items
+		}
+	}
+	return OrCond{
+		items: items
+	}
+}
+
+fn (mut p Parser) parse_clause() Condition {
+	if p.aborted {
+		return InvalidCond{
+			span: p.peek().span
+		}
+	}
+	p.skip_comments()
+	t := p.peek()
+	if t.kind == .ident && t.text == 'not' {
+		not_tok := p.advance()
+		p.skip_comments()
+		if !(p.peek().kind == .punct && p.peek().text == '(') {
+			p.error(not_tok.span, '"not" requires parentheses')
+			return InvalidCond{
+				span: not_tok.span
+			}
+		}
+		p.advance() // '('
+		inner := p.parse_condition()
+		p.skip_comments()
+		p.expect_punct(')')
+		return NotCond{
+			inner: [inner]
+			span:  not_tok.span
+		}
+	}
+	if t.kind == .punct && t.text == '(' {
+		p.advance()
+		inner := p.parse_condition()
+		p.expect_punct(')')
+		return inner
+	}
+	left := p.parse_expr()
+	op := p.parse_cmp_op()
+	if op == '' {
+		p.error(expr_span(left), 'expected comparison operator in condition')
+		return InvalidCond{
+			span: expr_span(left)
+		}
+	}
+	right := p.parse_expr()
+	return CmpCond{
+		op:    op
+		left:  left
+		right: right
+		span:  expr_span(left)
+	}
+}
+
+fn (mut p Parser) parse_cmp_op() string {
+	p.skip_comments()
+	t := p.peek()
+	if t.kind != .punct {
+		return ''
+	}
+	nt := p.peek_ahead(1)
+	match t.text {
+		'=' {
+			if nt.kind == .punct && nt.text == '=' {
+				p.advance()
+				p.advance()
+				return '=='
+			}
+		}
+		'!' {
+			if nt.kind == .punct && nt.text == '=' {
+				p.advance()
+				p.advance()
+				return '!='
+			}
+		}
+		'<' {
+			if nt.kind == .punct && nt.text == '=' {
+				p.advance()
+				p.advance()
+				return '<='
+			}
+			p.advance()
+			return '<'
+		}
+		'>' {
+			if nt.kind == .punct && nt.text == '=' {
+				p.advance()
+				p.advance()
+				return '>='
+			}
+			p.advance()
+			return '>'
+		}
+		else {}
+	}
+	return ''
+}
+
+fn expr_span(e Expr) Span {
+	return match e {
+		NumberVal { e.span }
+		TextVal { e.span }
+		HashVal { e.span }
+		StringLit { e.span }
+		ListVal { e.span }
+		MapVal { e.span }
+		RefExpr { e.span }
+		RangeVal { e.span }
+		InvalidExpr { e.span }
+	}
+}
+
+fn has_unescaped_interp(s string) bool {
+	mut i := 0
+	for i < s.len {
+		if s[i] == `\\` {
+			i += 2
+			continue
+		}
+		if s[i] == `#` && i + 1 < s.len && s[i + 1] == `{` {
+			return true
+		}
+		i++
+	}
+	return false
+}
+
+fn position_at(base Span, s string, byte_idx int) Span {
+	prefix := s[..byte_idx]
+	mut line := base.line
+	mut col := base.col
+	for ch in prefix.runes() {
+		if ch == `\n` {
+			line++
+			col = 1
+		} else {
+			col++
+		}
+	}
+	return Span{
+		offset: base.offset + byte_idx
+		line:   line
+		col:    col
+	}
+}
+
+fn split_segments_source(inner string, base Span, filename string, lines []string) ([]StringSeg, []CompileError) {
+	mut segs := []StringSeg{}
+	mut errs := []CompileError{}
+	mut i := 0
+	mut text_start := 0
+	for i < inner.len {
+		ch := inner[i]
+		if ch == `\\` {
+			i += 2
+			continue
+		}
+		if ch == `#` && i + 1 < inner.len && inner[i + 1] == `{` {
+			if i > text_start {
+				segs << StringSeg(StrText{
+					text: inner[text_start..i]
+				})
+			}
+			start_idx := i + 2
+			mut depth := 1
+			mut j := start_idx
+			mut closed := false
+			for j < inner.len {
+				c := inner[j]
+				if c == `\\` {
+					j += 2
+					continue
+				}
+				if c == `"` || c == `'` {
+					q := c
+					j++
+					for j < inner.len {
+						ch2 := inner[j]
+						if ch2 == `\\` {
+							j += 2
+							continue
+						}
+						j++
+						if ch2 == q {
+							break
+						}
+					}
+					continue
+				}
+				if c == `/` && j + 1 < inner.len && inner[j + 1] == `*` {
+					j += 2
+					for j + 1 < inner.len {
+						if inner[j] == `*` && inner[j + 1] == `/` {
+							j += 2
+							break
+						}
+						j++
+					}
+					continue
+				}
+				if c == `{` {
+					depth++
+				}
+				if c == `}` {
+					depth--
+					if depth == 0 {
+						closed = true
+						break
+					}
+				}
+				j++
+			}
+			if !closed {
+				snippet := if base.line >= 1 && base.line <= lines.len {
+					lines[base.line - 1]
+				} else {
+					''
+				}
+				errs << CompileError{
+					path:     filename
+					span:     base
+					category: .lexical
+					message:  'unclosed interpolation'
+					snippet:  snippet
+				}
+				break
+			}
+			expr_src := inner[start_idx..j]
+			sp := position_at(base, inner, start_idx)
+			e, es := parse_expr_source(expr_src, sp, filename, lines)
+			errs << es
+			segs << StringSeg(StrExpr{
+				expr: e
+			})
+			i = j + 1
+			text_start = i
+			continue
+		}
+		i++
+	}
+	if text_start < inner.len {
+		segs << StringSeg(StrText{
+			text: inner[text_start..]
+		})
+	}
+	return segs, errs
+}
+
+fn parse_expr_source(src string, base Span, filename string, lines []string) (Expr, []CompileError) {
+	mut lx := new_lexer(src, filename, base.offset, base.line, base.col, lines)
+	toks := lx.tokenize()
+	mut errs := lx.errors.clone()
+	mut p := Parser{
+		tokens:   toks
+		filename: filename
+		lines:    lines
+	}
+	e := p.parse_expr()
+	p.skip_comments()
+	if p.peek().kind != .eof {
+		t := p.peek()
+		if is_arith_token(t) {
+			p.error_cat(t.span, .unsupported,
+				'arithmetic is not supported in v1; use calc() for computed CSS values')
+		} else {
+			p.error(t.span, 'unexpected token after expression')
+		}
+	}
+	errs << p.errors
+	return e, errs
+}

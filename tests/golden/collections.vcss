@@ -1,0 +1,16 @@
+$names: [sm, md, lg];
+$sizes: [4px, 8px, 16px];
+$colors: { primary: #06c, danger: #c00 };
+$cols: 3;
+
+@each $i, $name in $names {
+  .m-#{$name} { margin: #{$sizes[$i]}; }
+}
+
+@each $name, $value in $colors {
+  .text-#{$name} { color: #{$value}; }
+}
+
+@each $i in [1..$cols] {
+  .col-#{$i} { width: #{$i}px; }
+}

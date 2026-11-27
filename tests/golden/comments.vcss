@@ -1,0 +1,6 @@
+/* top */
+$gap: 4px;
+:root {
+  --foo: { color: red };
+  --bar: #{$gap};
+}
