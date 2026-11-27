@@ -2,6 +2,7 @@ module vcss
 
 import encoding.utf8
 import os
+import strings
 
 // CompileOptions controls compile-time I/O and limits.
 pub struct CompileOptions {
@@ -108,6 +109,23 @@ pub fn compile_result(src string, filename string, opts CompileOptions) !Compile
 	if filename != '<stdin>' && os.exists(filename) {
 		ctx.load_stack << os.real_path(filename)
 	}
+	indent_unit := if !opts.indent_set && opts.indent == '' { '  ' } else { opts.indent }
+	if !opts.flatten && !opts.source_map {
+		mut b := strings.Builder{}
+		ctx.emit_items(items, EvalOpts{
+			container: 'root'
+		}, mut b, '', indent_unit) or {
+			return err
+		}
+		css := b.str()
+		if css.len > max_output_bytes {
+			return compile_error(filename, .io, 'output is too large (max ${max_output_bytes} bytes)')
+		}
+		return CompileResult{
+			css:  css
+			deps: ctx.deps
+		}
+	}
 	mut resolved := ctx.eval_items(items, EvalOpts{
 		container: 'root'
 	}) or {
@@ -116,7 +134,6 @@ pub fn compile_result(src string, filename string, opts CompileOptions) !Compile
 	if opts.flatten {
 		resolved = flatten(resolved, filename)!
 	}
-	indent_unit := if !opts.indent_set && opts.indent == '' { '  ' } else { opts.indent }
 	css := serialize_with_indent(resolved, indent_unit)
 	if css.len > max_output_bytes {
 		return compile_error(filename, .io, 'output is too large (max ${max_output_bytes} bytes)')

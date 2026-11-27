@@ -1041,33 +1041,7 @@ fn (mut ctx EvalCtx) eval_items(items []Node, opts EvalOpts) ![]Node {
 				})
 			}
 			Declaration {
-				if opts.container == 'root' {
-					return ctx.err(n.span, .structure,
-						'declaration is not allowed at the top level of a stylesheet')
-				}
-				if opts.container == 'keyframes' {
-					return ctx.err(n.span, .structure,
-						'declaration is not allowed directly inside @keyframes')
-				}
-				if opts.container == 'group' && opts.rule_depth == 0 {
-					return ctx.err(n.span, .structure,
-						'declaration is not allowed directly inside a group at-rule without a rule ancestor')
-				}
-				prelude := ctx.resolve_tokens(n.prelude, .property)!
-				if tokens_have_interp(n.prelude) {
-					prop := tokens_text_strip_first(prelude).trim_space()
-					if !is_valid_ident(prop) {
-						return ctx.err(n.span, .type_,
-							'interpolated property name is not a valid identifier')
-					}
-				}
-				value := ctx.resolve_tokens(n.value, .value)!
-				out << Node(Declaration{
-					span:    n.span
-					source:  ctx.filename
-					prelude: prelude
-					value:   value
-				})
+				out << Node(ctx.resolve_declaration(n, opts)!)
 			}
 			CommentNode {
 				out << Node(n)

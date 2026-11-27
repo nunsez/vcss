@@ -17,6 +17,7 @@
   `--source-map`, `--filename`.
 - `CompileResult { css, deps, source_map }` and `format_source`.
 - Single-line simple rules stay single-line; generated rules are emitted one per line.
+- Streaming eval → serialize for the default path (no second AST); AST path is kept for `--flatten` and `--source-map`.
 - Faster serialization, scope reuse, interpolation caching, and unchanged-token fast path.
 - `--indent` removed from the CLI; `vcss fmt` uses tabs.
 - `vcss lsp`, npm wrapper, editor syntax files, docs and examples.

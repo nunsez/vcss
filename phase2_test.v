@@ -185,3 +185,12 @@ fn test_single_line_rules_are_preserved() {
 	out := cc('@each $i in [1..2] { .a-#{$i} { x: y; } }\n')
 	assert out == '.a-1 { x: y; }\n.a-2 { x: y; }\n'
 }
+
+fn test_streaming_matches_ast_path() {
+	src := '$c: #06c;\n@mixin box($p: 4px) { padding: #{$p}; }\n@media (min-width: 40em) {\n  .a { @include box(8px); .b { color: #{$c}; } }\n}\n@each $i in [1..3] { .x-#{$i} { width: #{$i}px; } }\n'
+	stream := compile_result(src, '<stdin>', CompileOptions{})!
+	ast := compile_result(src, '<stdin>', CompileOptions{
+		source_map: true
+	})!
+	assert stream.css == ast.css
+}
