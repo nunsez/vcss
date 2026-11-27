@@ -21,6 +21,7 @@
 - Faster serialization, scope reuse, interpolation caching, and unchanged-token fast path.
 - Lexer tokens now reference source slices; parser stores token ranges instead of copying preludes; smaller tokens.
 - Top-level parse/eval/emit streaming: only one top-level chunk is kept alive at a time; periodic GC keeps RSS bounded.
+- `@load` of `.vcss` files uses the same chunked parser, so included files are not kept as a whole AST either.
 - `--indent` removed from the CLI; `vcss fmt` uses tabs.
 - `vcss lsp`, npm wrapper, editor syntax files, docs and examples.
 - Safer writes (`O_EXCL`, fsync), `--root`, `--no-io`, resource limits.

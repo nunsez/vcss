@@ -501,14 +501,13 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				e.emit_atrule(mut ctx, n, opts, pad)!
 			}
 			LoadDir {
-				res := ctx.handle_load(n, opts) or {
+				ctx.emit_load(mut e, n, opts, pad) or {
 					return add_include(err, IncludeFrame{
 						path: ctx.filename
 						line: n.span.line
 						col:  n.span.col
 					})
 				}
-				e.emit_items(mut ctx, res, opts, pad)!
 			}
 			WithDir {
 				ctx.push_scope()

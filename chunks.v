@@ -186,3 +186,17 @@ fn split_top_level_chunks(src string) []SourceChunk {
 	}
 	return out
 }
+
+fn parse_chunk(chunk SourceChunk, filename string, lines []string) ([]Node, []CompileError) {
+	mut lx := new_lexer(chunk.text, filename, chunk.offset, chunk.line, chunk.col, lines)
+	toks := lx.tokenize()
+	mut errs := lx.errors.clone()
+	mut p := Parser{
+		tokens:   toks
+		filename: filename
+		lines:    lines
+	}
+	items := p.parse_items(false)
+	errs << p.errors
+	return items, errs
+}

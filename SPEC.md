@@ -859,7 +859,7 @@ atrules.v    таблица имён at-rules (§12)                     ~50
 eval.v       AST → AST для директив и inline-правил           ~590
 stream.v     потоковый эмиттер AST → CSS, flatten, source map
 chunks.v     разбиение на top-level чанки для parse → eval
-loader.v     пути, стек включений, циклы, вставка          ~160
+loader.v     пути, стек включений, циклы, чанковый @load    ~180
 errors.v     CompileError, CompileErrors, формат             ~140
 cmd/cli/
   main.v     флаги, stdin/stdout, -o, коды возврата          ~120
