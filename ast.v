@@ -29,6 +29,7 @@ pub mut:
 	kind   TokenKind
 	text   string
 	pre_ws string
+	source string
 	span   Span
 	// inner content of str_lit / url / interp tokens
 	inner      string
@@ -186,13 +187,25 @@ pub type Node = Rule
 	| IncludeDir
 	| RawNode
 
+pub enum NodeLayout {
+	inline
+	multiline
+}
+
+// Layout is source-formatting metadata. It is not semantics and is copied
+// through transformations so generated nodes keep their template's style.
+pub struct Layout {
+pub:
+	mode NodeLayout = .multiline
+}
+
 pub struct Rule {
 pub:
-	span        Span
-	source      string
-	single_line bool
-	prelude     []Token
-	body        []Node
+	span    Span
+	source  string
+	layout  Layout
+	prelude []Token
+	body    []Node
 }
 
 pub struct Declaration {

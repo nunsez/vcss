@@ -17,6 +17,7 @@
   `--source-map`, `--filename`.
 - `CompileResult { css, deps, source_map }` and `format_source`.
 - Single-line simple rules stay single-line; generated rules are emitted one per line.
-- Faster serialization and scope reuse; `--indent` removed from the CLI.
+- Faster serialization, scope reuse, interpolation caching, and unchanged-token fast path.
+- `--indent` removed from the CLI; `vcss fmt` uses tabs.
 - `vcss lsp`, npm wrapper, editor syntax files, docs and examples.
 - Safer writes (`O_EXCL`, fsync), `--root`, `--no-io`, resource limits.

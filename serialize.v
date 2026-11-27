@@ -21,7 +21,7 @@ fn serialize_items(mut b strings.Builder, items []Node, pad string, indent_unit 
 }
 
 fn rule_is_inline(rule Rule) bool {
-	if !rule.single_line || rule.body.len == 0 {
+	if rule.layout.mode != .inline || rule.body.len == 0 {
 		return false
 	}
 	for n in rule.body {

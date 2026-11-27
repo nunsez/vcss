@@ -92,15 +92,17 @@ pub fn compile_result(src string, filename string, opts CompileOptions) !Compile
 		})
 	}
 	mut ctx := EvalCtx{
-		filename:     filename
-		lines:        lines
-		scopes:       [map[string]Value{}]
-		root:         root
-		no_io:        opts.no_io
-		flatten:      opts.flatten
-		loaded_bytes: norm.len
-		mixins:       map[string]MixinDir{}
-		deps_seen:    map[string]bool{}
+		filename:      filename
+		lines:         lines
+		scopes:        [map[string]Value{}]
+		root:          root
+		no_io:         opts.no_io
+		flatten:       opts.flatten
+		loaded_bytes:  norm.len
+		mixins:        map[string]MixinDir{}
+		segment_cache: map[string]CachedSegments{}
+		expr_cache:    map[string]CachedExpr{}
+		deps_seen:     map[string]bool{}
 	}
 	ctx.add_dep(filename)
 	if filename != '<stdin>' && os.exists(filename) {

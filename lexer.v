@@ -168,6 +168,7 @@ fn (mut l Lexer) tokenize() []Token {
 			l.tokens << Token{
 				kind:   .eof
 				pre_ws: pre_ws.str()
+				source: l.filename
 				span:   l.pos()
 			}
 			break
@@ -194,6 +195,7 @@ fn (mut l Lexer) tokenize() []Token {
 		} else {
 			tok = l.scan_punct(pre_ws_str)
 		}
+		tok.source = l.filename
 		l.tokens << tok
 	}
 	return l.tokens

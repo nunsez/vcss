@@ -36,6 +36,20 @@ pub:
 	index   map[string]int
 }
 
+struct CachedSegments {
+	segs []StringSeg
+	errs []CompileError
+}
+
+struct CachedExpr {
+	expr Expr
+	errs []CompileError
+}
+
+fn token_cache_key(t Token) string {
+	return '${t.source}\x00${t.inner_span.offset}\x00${t.inner}'
+}
+
 enum TokenContext {
 	selector
 	property
@@ -49,20 +63,22 @@ struct EvalOpts {
 
 struct EvalCtx {
 mut:
-	filename     string
-	lines        []string
-	scopes       []map[string]Value
-	scope_pool   []map[string]Value
-	load_stack   []string
-	root         string
-	no_io        bool
-	flatten      bool
-	loaded_bytes int
-	mixins       map[string]MixinDir
-	mixin_depth  int
-	deps         []string
-	deps_seen    map[string]bool
-	steps        int
+	filename      string
+	lines         []string
+	scopes        []map[string]Value
+	scope_pool    []map[string]Value
+	load_stack    []string
+	root          string
+	no_io         bool
+	flatten       bool
+	loaded_bytes  int
+	mixins        map[string]MixinDir
+	segment_cache map[string]CachedSegments
+	expr_cache    map[string]CachedExpr
+	mixin_depth   int
+	deps          []string
+	deps_seen     map[string]bool
+	steps         int
 }
 
 fn (mut ctx EvalCtx) add_dep(path string) {
@@ -661,7 +677,20 @@ fn (mut ctx EvalCtx) eval_condition(c Condition) !bool {
 }
 
 fn (mut ctx EvalCtx) eval_interp_token(t Token) !Value {
-	e, errs := parse_expr_source(t.inner, t.inner_span, ctx.filename, ctx.lines)
+	key := token_cache_key(t)
+	mut e := Expr(InvalidExpr{})
+	mut errs := []CompileError{}
+	if key in ctx.expr_cache {
+		cached := ctx.expr_cache[key]
+		e = cached.expr
+		errs = cached.errs
+	} else {
+		e, errs = parse_expr_source(t.inner, t.inner_span, t.source, ctx.lines)
+		ctx.expr_cache[key] = CachedExpr{
+			expr: e
+			errs: errs
+		}
+	}
 	if errs.len > 0 {
 		return IError(CompileErrors{
 			errors: errs
@@ -763,13 +792,28 @@ fn (ctx &EvalCtx) check_string_insert(text string, quote string, span Span) ! {
 	}
 }
 
+fn (mut ctx EvalCtx) cached_segments(t Token) CachedSegments {
+	key := token_cache_key(t)
+	if key in ctx.segment_cache {
+		return ctx.segment_cache[key]
+	}
+	segs, errs := split_segments_source(t.inner, t.inner_span, t.source, ctx.lines)
+	cached := CachedSegments{
+		segs: segs
+		errs: errs
+	}
+	ctx.segment_cache[key] = cached
+	return cached
+}
+
 fn (mut ctx EvalCtx) resolve_string_token(t Token) !string {
-	segs, errs := split_segments_source(t.inner, t.inner_span, ctx.filename, ctx.lines)
-	if errs.len > 0 {
+	cached := ctx.cached_segments(t)
+	if cached.errs.len > 0 {
 		return IError(CompileErrors{
-			errors: errs
+			errors: cached.errs
 		})
 	}
+	segs := cached.segs
 	quote := if t.text.len > 0 { t.text[0..1] } else { '"' }
 	mut b := quote
 	for seg in segs {
@@ -790,12 +834,13 @@ fn (mut ctx EvalCtx) resolve_string_token(t Token) !string {
 }
 
 fn (mut ctx EvalCtx) resolve_url_token(t Token) !string {
-	segs, errs := split_segments_source(t.inner, t.inner_span, ctx.filename, ctx.lines)
-	if errs.len > 0 {
+	cached := ctx.cached_segments(t)
+	if cached.errs.len > 0 {
 		return IError(CompileErrors{
-			errors: errs
+			errors: cached.errs
 		})
 	}
+	segs := cached.segs
 	mut b := 'url('
 	for seg in segs {
 		match seg {
@@ -814,7 +859,27 @@ fn (mut ctx EvalCtx) resolve_url_token(t Token) !string {
 	return b
 }
 
+fn tokens_need_resolve(tokens []Token) bool {
+	for t in tokens {
+		if t.kind == .interp || t.kind == .str_lit || t.kind == .url {
+			if t.kind != .str_lit && t.kind != .url {
+				return true
+			}
+			if has_unescaped_interp(t.inner) {
+				return true
+			}
+		}
+		if t.kind == .punct && t.text == '$' {
+			return true
+		}
+	}
+	return false
+}
+
 fn (mut ctx EvalCtx) resolve_tokens(tokens []Token, kind TokenContext) ![]Token {
+	if !tokens_need_resolve(tokens) {
+		return tokens
+	}
 	mut out := []Token{cap: tokens.len}
 	for t in tokens {
 		mut tok := t
@@ -968,11 +1033,11 @@ fn (mut ctx EvalCtx) eval_items(items []Node, opts EvalOpts) ![]Node {
 				}
 				ctx.pop_scope()
 				out << Node(Rule{
-					span:        n.span
-					source:      ctx.filename
-					single_line: n.single_line
-					prelude:     prelude
-					body:        body
+					span:    n.span
+					source:  ctx.filename
+					layout:  n.layout
+					prelude: prelude
+					body:    body
 				})
 			}
 			Declaration {
