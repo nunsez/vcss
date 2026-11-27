@@ -7,15 +7,15 @@ vcss [options] <input>
 | option | meaning |
 |---|---|
 | `-o, --out <path>` | write output; `-` means stdout |
-| `--root <dir>` | restrict `@load` to `<dir>` |
-| `--no-io` | disable `@load` |
+| `--root <dir>` | restrict file modules to `<dir>` |
+| `--no-io` | disable file modules; `vcss:*` still works |
 | `--flatten` | emit flat CSS and resolve `&` |
 | `--check` | compile only; exit 1 on error |
 | `--deps` | print a Make/Ninja depfile |
 | `--deps=json` | print dependencies as JSON |
-| `--debug` | print the `@load` graph to stderr |
+| `--debug` | print the module graph to stderr |
 | `--watch` | recompile when a dependency changes |
-| `--source-map` | write `<out>.map` (requires `-o`); literal `@load` inserts are unmapped |
+| `--source-map` | write `<out>.map` (requires `-o`); raw CSS modules are unmapped |
 | `--filename <path>` | virtual filename for stdin |
 | `-h, --help` | help |
 | `-V, --version` | version |

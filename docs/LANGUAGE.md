@@ -9,8 +9,9 @@ $names: [sm, md, lg];
 $colors: { primary: #06c, danger: #c00 };
 ```
 
-Variables are file-scoped. `@with { ... }` creates an isolated scope.
-`$x: value !default` assigns only when `$x` is not defined yet.
+Variables are module-scoped. `$x: value !default` assigns only when `$x` is not
+defined yet. `$x: value !global` writes to the current module root, which is
+useful for accumulators inside `@each` or a mixin.
 
 ## Interpolation
 
@@ -73,8 +74,22 @@ CSS values do not accept arithmetic; use `calc()` there.
 
 Only positional arguments and defaults are supported. Arity is checked.
 Mixin bodies get their own scope and do not see caller-local variables.
-`@content`, return values, dynamic names and nested mixin definitions are rejected.
-`@with` remains an isolation/configuration scope, not a second mixin mechanism.
+`@content` and `@content(args)` with `using (...)` are supported. Return values,
+dynamic names and nested mixin definitions are rejected.
+
+```vcss
+@mixin respond {
+  @each $name, $bp in $breakpoints {
+    @media (min-width: #{$bp}) {
+      @content($name);
+    }
+  }
+}
+
+@include respond using ($name) {
+  .col-#{$name} { width: 100%; }
+}
+```
 
 ## Flattening
 
@@ -94,14 +109,29 @@ By default output keeps nesting. Use `--flatten` to emit flat CSS and resolve `&
 `&` is rejected at the root. Group at-rules (`@media`, `@supports`,
 `@container`, `@layer`, `@scope`) are bubbled out of their parent rule.
 
-## Loading files
+## Modules
 
 ```vcss
-@load "tokens.vcss"; // parsed as vcss
-@load "reset.css";   // inserted verbatim
+@use "tokens.vcss";          // namespace: tokens
+@use "reset.css";            // raw CSS, emitted once
+@use "tokens.vcss" as t;     // explicit namespace
+@use "tokens.vcss" with ($brand: #06c);
 ```
 
-`--root <dir>` restricts loads to a directory. `--no-io` disables `@load`.
+Paths are exact: no extension guessing, partials or index files. `@use` and
+`@forward` must be at the top level before other rules. Private members start
+with `_` or `-` and are not exported.
+
+```vcss
+// index.vcss
+@forward "tokens.vcss" show $brand, button as t-*;
+```
+
+`@forward` supports `show`, `hide`, `as prefix-*`, `with (...)`, transitive
+forwards and load-once CSS. `--root <dir>` restricts file modules. `--no-io`
+disables file modules but still allows `vcss:*`.
+
+Builtin modules: `vcss:list`, `vcss:map`, `vcss:math`.
 `@import` is CSS passthrough and never reads the disk.
 
 ## Formatting

@@ -77,25 +77,38 @@ vcss example.vcss
 Вывод сохраняет вложенность: v1 не сплющивает селекторы и не обрабатывает `&`.
 Он рассчитан на нативный CSS Nesting.
 
-## `@load` и `@import`
+## `@use`, `@forward` и `@import`
 
-- `@load "x.vcss"` — файл **разбирается** как vcss; переменные верхнего уровня
-  попадают в текущую область. Это способ собирать токены и партиалы.
-- `@load "x.css"` (или файл без расширения) — файл вставляется **дословно**,
-  без разбора и интерполяции.
+- `@use "x.vcss"` — подключает модуль один раз. Переменные и миксины доступны
+  через namespace: `x.$brand`, `@include x.button`.
+- `@use "x.vcss" as t` — явный namespace.
+- `@use "x.vcss" with ($brand: #06c)` — конфигурация top-level `!default`.
+- `@use "reset.css"` — raw CSS-модуль, вставляется один раз без разбора.
+- `@forward "x.vcss"` — реэкспорт модуля для barrel-файлов.
+  Поддерживаются `show`, `hide`, `as prefix-*`, `with (...)`.
 - `@import` — обычный CSS passthrough. vcss **не читает диск** и не проверяет
   позицию `@import`.
 
-Партиал с параметрами вызывается так:
-
 ```vcss
-@with {
-  $color: #06c;
-  @load "card.vcss";
-}
+// tokens.vcss
+$brand: #06c !default;
+@mixin button { color: #{$brand}; }
+
+// app.vcss
+@use "tokens.vcss" with ($brand: #c00);
+.btn { @include tokens.button; }
 ```
 
-`@with` изолирует область: переменные партиала не утекают наружу.
+Модуль подключается один раз на компиляцию: его CSS не дублируется. Для
+повторной вставки CSS используйте `@mixin` + `@include`.
+
+Встроенные модули:
+
+```vcss
+@use "vcss:list"; // list.length/get/join/append/to-text
+@use "vcss:map";  // map.get
+@use "vcss:math"; // math.round/floor/ceil/abs
+```
 
 ## Целевые браузеры
 

@@ -28,8 +28,8 @@ css := vcss.compile_with_options(src, 'app.vcss', vcss.CompileOptions{
 
 | field | meaning |
 |---|---|
-| `root` | restrict `@load` to this directory |
-| `no_io` | disable `@load` |
+| `root` | restrict file modules to this directory |
+| `no_io` | disable file modules; `vcss:*` still works |
 | `flatten` | flatten nesting and resolve `&` |
 | `indent` | CSS indentation unit; empty = two spaces |
 | `source_map` | generate a minimal source map |
@@ -43,10 +43,11 @@ for dep in res.deps { println(dep) }
 println(res.source_map)
 ```
 
-`CompileResult` has `css`, `deps` and `source_map`.
+`CompileResult` has `css`, `deps`, `source_map` and `warnings`.
 
-Source maps cover parsed rules, declarations and at-rules. Literal `@load`
-inserts are intentionally unmapped.
+Source maps cover parsed rules, declarations and at-rules. Raw CSS modules are
+intentionally unmapped. `@warn` messages are collected in `warnings`; the CLI
+prints them to stderr.
 
 File helpers:
 
