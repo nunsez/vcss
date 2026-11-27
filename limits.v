@@ -2,6 +2,7 @@ module vcss
 
 // Hard limits shared by the lexer, parser, evaluator and CLI.
 const max_block_depth = 32
+const max_module_depth = 128
 const max_expr_depth = 32
 const max_cond_depth = 32
 const max_source_bytes = 16 * 1024 * 1024

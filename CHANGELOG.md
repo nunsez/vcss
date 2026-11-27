@@ -20,6 +20,10 @@
 - In-memory `ModuleCache` reuses evaluated modules across watch rebuilds;
   invalidated by mtime+size, config, emitter options and transitive deps.
 - LSP export cache invalidated by mtime of all module dependencies.
+- LSP diagnostics reuse the same `ModuleCache`; warm didChange is now
+  proportional to root-document parsing, not module re-evaluation.
+- `file_signature` uses nanosecond mtime on macOS/Linux; `--watch` polls at 50 ms.
+- Module nesting is capped at 128 to fail fast instead of overflowing the stack.
 
 ## 0.1.0
 

@@ -107,8 +107,7 @@ fn (ctx &EvalCtx) module_export_mixin(ns string, name string, span Span) !MixinD
 }
 
 fn cache_file_sig(path string) string {
-	st := os.stat(path) or { return 'missing' }
-	return '${st.mtime}:${st.size}'
+	return file_signature(path)
 }
 
 fn module_cache_key(ctx &EvalCtx, key string, config_sig string) string {
@@ -208,13 +207,18 @@ fn clone_module(mod Module) Module {
 }
 
 fn (mut c ModuleCache) get(key string) ?Module {
-	entry := c.entries[key] or { return none }
+	entry := c.entries[key] or {
+		c.misses++
+		return none
+	}
 	for path, sig in entry.mod.dep_sigs {
 		if cache_file_sig(path) != sig {
 			c.entries.delete(key)
+			c.misses++
 			return none
 		}
 	}
+	c.hits++
 	return clone_module(entry.mod)
 }
 
@@ -446,6 +450,9 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		indent_unit: child.indent_unit
 		flatten:     child.flatten
 		track_map:   child.track_source_map
+	}
+	if ctx.registry.loading.len >= max_module_depth {
+		return ctx.err(span, .structure, 'module nesting exceeds ${max_module_depth}')
 	}
 	ctx.registry.loading << key
 	emitter.emit_items(mut child, items, EvalOpts{
@@ -684,8 +691,14 @@ pub:
 // inspect_module loads a module and returns its public exports. It is intended
 // for tooling (LSP); builtin `vcss:*` modules are supported.
 pub fn inspect_module(path string) !ModuleExports {
+	return inspect_module_cached(path, new_module_cache())
+}
+
+// inspect_module_cached is inspect_module with a shared ModuleCache.
+pub fn inspect_module_cached(path string, cache &ModuleCache) !ModuleExports {
 	mut ctx := EvalCtx{
 		filename:          path
+		indent_unit:       '  '
 		scopes:            [map[string]Value{}]
 		root:              ''
 		mixins:            map[string]MixinDir{}
@@ -701,6 +714,7 @@ pub fn inspect_module(path string) !ModuleExports {
 		incoming_config:   map[string]Value{}
 		consumed_config:   map[string]bool{}
 		deps_seen:         map[string]bool{}
+		cache:             cache
 	}
 	mod := ctx.load_module(Span{}, path, map[string]Value{}, 'module')!
 	mut variables := []string{}

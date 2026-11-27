@@ -2,6 +2,7 @@ module main
 
 import os
 import time
+import vcss
 
 fn sh(cmd string) os.Result {
 	return os.exec(['sh', '-c', cmd])
@@ -168,14 +169,14 @@ fn test_lsp_exports_cache_invalidates_by_mtime() {
 	os.write_file(dep, '$x: 1;\n') or { panic(err.msg()) }
 	os.write_file(part, '@forward "dep.vcss";\n') or { panic(err.msg()) }
 	mut cache := map[string]LspExportEntry{}
-	first := cached_exports(part, mut cache) or { panic('inspect failed') }
+	module_cache := vcss.new_module_cache()
+	first := cached_exports(part, mut cache, module_cache) or { panic('inspect failed') }
 	assert first.variables == ['x']
-	second := cached_exports(part, mut cache) or { panic('inspect failed') }
+	second := cached_exports(part, mut cache, module_cache) or { panic('inspect failed') }
 	assert second.variables == ['x']
-	time.sleep(1100 * time.millisecond)
 	os.write_file(dep, '$y: 2;\n') or { panic(err.msg()) }
-	third := cached_exports(part, mut cache) or { panic('inspect failed') }
+	third := cached_exports(part, mut cache, module_cache) or { panic('inspect failed') }
 	assert third.variables == ['y']
-	builtin := cached_exports('vcss:list', mut cache) or { panic('inspect failed') }
+	builtin := cached_exports('vcss:list', mut cache, module_cache) or { panic('inspect failed') }
 	assert 'length' in builtin.functions
 }

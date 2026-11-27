@@ -444,13 +444,12 @@ fn run_once(opts Options) ! {
 }
 
 fn file_sig(path string) string {
-	st := os.stat(path) or { return 'missing' }
-	return '${st.mtime}:${st.size}'
+	return vcss.file_signature(path)
 }
 
 fn wait_for_change(paths []string, last map[string]string) {
 	for {
-		time.sleep(200 * time.millisecond)
+		time.sleep(50 * time.millisecond)
 		for path in paths {
 			if file_sig(path) != last[path] {
 				return

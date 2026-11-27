@@ -125,6 +125,18 @@ pub mut:
 pub struct ModuleCache {
 mut:
 	entries map[string]ModuleCacheEntry
+	hits    int
+	misses  int
+}
+
+// hits returns the number of cache hits.
+pub fn (c &ModuleCache) hits() int {
+	return c.hits
+}
+
+// misses returns the number of cache misses.
+pub fn (c &ModuleCache) misses() int {
+	return c.misses
 }
 
 struct ModuleCacheEntry {

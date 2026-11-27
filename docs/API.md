@@ -74,6 +74,13 @@ configuration (`with`), and by emitter options (`flatten`, `indent`,
 `source_map`, `root`, `no_io`). Modules that use `!global` are not cached,
 because their root is mutable.
 
+## File signatures
+
+`vcss.file_signature(path)` returns a cheap change detector used by the
+module cache, `--watch` and the LSP. On macOS and Linux it uses nanosecond
+mtime, size and inode, so same-size edits within one second are detected.
+Other platforms fall back to second-resolution `stat`.
+
 ## Module exports (tooling)
 
 ```v

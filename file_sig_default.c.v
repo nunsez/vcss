@@ -1,0 +1,9 @@
+module vcss
+
+import os
+
+// file_signature returns a cheap change detector for a file.
+pub fn file_signature(path string) string {
+	st := os.stat(path) or { return 'missing' }
+	return '${st.mtime}:${st.size}:${st.inode}'
+}

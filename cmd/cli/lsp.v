@@ -131,9 +131,11 @@ fn lsp_range(line int, col int) map[string]json2.Any {
 	}
 }
 
-fn diagnostics_for(text string, filename string) []json2.Any {
+fn diagnostics_for(text string, filename string, cache ?&vcss.ModuleCache) []json2.Any {
 	mut out := []json2.Any{}
-	_ := vcss.compile_result(text, filename, vcss.CompileOptions{}) or {
+	_ := vcss.compile_result(text, filename, vcss.CompileOptions{
+		cache: cache
+	}) or {
 		if err is vcss.CompileErrors {
 			for e in err.errors {
 				line := if e.span.line > 0 { e.span.line - 1 } else { 0 }
@@ -257,22 +259,18 @@ struct LspExportEntry {
 fn lsp_sig(paths []string) string {
 	mut parts := []string{}
 	for path in paths {
-		st := os.stat(path) or {
-			parts << '${path}:missing'
-			continue
-		}
-		parts << '${path}:${st.mtime}:${st.size}'
+		parts << '${path}:${vcss.file_signature(path)}'
 	}
 	return parts.join('|')
 }
 
-fn cached_exports(path string, mut cache map[string]LspExportEntry) ?vcss.ModuleExports {
+fn cached_exports(path string, mut cache map[string]LspExportEntry, module_cache &vcss.ModuleCache) ?vcss.ModuleExports {
 	if path.starts_with('vcss:') {
 		key := 'builtin:${path}'
 		if entry := cache[key] {
 			return entry.exports
 		}
-		exports := vcss.inspect_module(path) or { return none }
+		exports := vcss.inspect_module_cached(path, module_cache) or { return none }
 		cache[key] = LspExportEntry{
 			sig:     ''
 			exports: exports
@@ -285,7 +283,7 @@ fn cached_exports(path string, mut cache map[string]LspExportEntry) ?vcss.Module
 		}
 		cache.delete(path)
 	}
-	exports := vcss.inspect_module(path) or { return none }
+	exports := vcss.inspect_module_cached(path, module_cache) or { return none }
 	cache[path] = LspExportEntry{
 		sig:     lsp_sig(exports.deps)
 		exports: exports
@@ -346,6 +344,7 @@ fn whole_document(text string) map[string]json2.Any {
 fn run_lsp() {
 	mut docs := map[string]string{}
 	mut export_cache := map[string]LspExportEntry{}
+	mut diag_cache := vcss.new_module_cache()
 	for {
 		body := read_message() or { break }
 		msg := json2.decode[RpcIn](body) or { continue }
@@ -387,7 +386,7 @@ fn run_lsp() {
 				path := uri_path(uri)
 				send_notification('textDocument/publishDiagnostics', map[string]json2.Any{
 					'uri':         uri
-					'diagnostics': diagnostics_for(text, path)
+					'diagnostics': diagnostics_for(text, path, diag_cache)
 				})
 			}
 			'textDocument/didChange' {
@@ -401,7 +400,7 @@ fn run_lsp() {
 				path := uri_path(uri)
 				send_notification('textDocument/publishDiagnostics', map[string]json2.Any{
 					'uri':         uri
-					'diagnostics': diagnostics_for(docs[uri] or { '' }, path)
+					'diagnostics': diagnostics_for(docs[uri] or { '' }, path, diag_cache)
 				})
 			}
 			'textDocument/hover' {
@@ -487,7 +486,7 @@ fn run_lsp() {
 							base := os.dir(uri_path(uri))
 							if base == '' { entry.path } else { os.join_path(base, entry.path) }
 						}
-						if exports := cached_exports(resolved, mut export_cache) {
+						if exports := cached_exports(resolved, mut export_cache, diag_cache) {
 							for name in exports.variables {
 								items << json2.Any(map[string]json2.Any{
 									'label':  '${ns}.\$${name}'

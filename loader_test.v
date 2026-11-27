@@ -1,7 +1,6 @@
 module vcss
 
 import os
-import time
 
 fn temp_root(name string) string {
 	dir := os.join_path(os.temp_dir(), 'vcss-test-${os.getpid()}-${name}')
@@ -410,7 +409,7 @@ fn test_module_cache_reuses_and_invalidates_by_mtime() {
 	assert first.css.contains('v: 1;')
 	second := compile_file_result(main, opts) or { panic(err.msg()) }
 	assert second.css == first.css
-	time.sleep(1100 * time.millisecond)
+	assert cache.hits() > 0
 	write(part, '$x: 2;\n.p { v: #{$x}; }\n')
 	third := compile_file_result(main, opts) or { panic(err.msg()) }
 	assert third.css.contains('v: 2;')
@@ -482,4 +481,18 @@ fn test_module_cache_keeps_builtin_dependencies() {
 	}) or { panic(err.msg()) }
 	assert first.css.contains('v: 2;')
 	assert second.css == first.css
+}
+
+fn test_module_depth_limit() {
+	dir := temp_root('module-depth')
+	for i in 0 .. 130 {
+		next := if i + 1 < 130 { '@use "m${i + 1}.vcss";\n' } else { '' }
+		write(os.join_path(dir, 'm${i}.vcss'), next + '.x${i} { v: ${i}; }\n')
+	}
+	main := os.join_path(dir, 'm0.vcss')
+	_ := compile_file_result(main, CompileOptions{}) or {
+		assert err.msg().contains('module nesting exceeds')
+		return
+	}
+	assert false, 'expected module depth error'
 }
