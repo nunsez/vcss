@@ -152,6 +152,7 @@ mut:
 	mixin_depth       int
 	content_stack     []ContentFrame
 	content_depth     int
+	warnings          []string
 	registry          &ModuleRegistry = unsafe { nil }
 	module_key        string
 	uses              map[string]string

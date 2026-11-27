@@ -193,6 +193,7 @@ pub type Node = Rule
 	| IfDir
 	| EachDir
 	| ErrorDir
+	| WarnDir
 	| MixinDir
 	| IncludeDir
 	| ContentDir
@@ -306,6 +307,13 @@ pub:
 	names  []string
 	source Expr
 	body   []Node
+}
+
+pub struct WarnDir {
+pub:
+	span     Span
+	segments []StringSeg
+	quote    string
 }
 
 pub struct ErrorDir {

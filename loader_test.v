@@ -360,3 +360,13 @@ fn test_module_mixin_global_accumulator_is_live() {
 	out := compile_file(main) or { panic(err.msg()) }
 	assert out.contains('v: a-b;')
 }
+
+fn test_warn_from_module_is_collected() {
+	dir := temp_root('warn-module')
+	write(os.join_path(dir, 'part.vcss'), '@warn "module warning";\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "part.vcss";\n')
+	res := compile_file_result(main, CompileOptions{}) or { panic(err.msg()) }
+	assert res.warnings.len == 1
+	assert res.warnings[0].contains('module warning')
+}

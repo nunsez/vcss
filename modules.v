@@ -246,6 +246,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 	for dep in child.deps {
 		ctx.add_dep(dep)
 	}
+	ctx.warnings << child.warnings
 	mut unconsumed := []string{}
 	for name in config.keys() {
 		if !(name in child.consumed_config) {

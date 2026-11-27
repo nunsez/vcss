@@ -871,6 +871,19 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 					ctx.content_depth--
 				}
 			}
+			WarnDir {
+				mut msg := ''
+				for seg in n.segments {
+					match seg {
+						StrText { msg += seg.text }
+						StrExpr {
+							v := ctx.eval_expr(seg.expr)!
+							msg += ctx.value_to_text(v, expr_span(seg.expr))!
+						}
+					}
+				}
+				ctx.warnings << '${ctx.filename}:${n.span.line}:${n.span.col}: warning: ${msg}'
+			}
 			ErrorDir {
 				mut msg := ''
 				for seg in n.segments {

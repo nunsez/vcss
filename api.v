@@ -37,6 +37,7 @@ pub:
 	css        string
 	deps       []string
 	source_map string
+	warnings   []string
 }
 
 // compile compiles vcss source. `filename` is used for diagnostics and for
@@ -140,6 +141,7 @@ pub fn compile_result(src string, filename string, opts CompileOptions) !Compile
 		css:        css
 		deps:       ctx.deps
 		source_map: source_map
+		warnings:   ctx.warnings
 	}
 }
 

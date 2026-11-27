@@ -247,3 +247,15 @@ fn test_global_does_not_leak_from_content_scope() {
 	out := c2(src)
 	assert out.contains('v: changed;')
 }
+
+fn test_warn_collects_without_css() {
+	res := compile_result('$x: 1;\n@warn "deprecated #{$x}";\n.a { x: y; }\n', '<stdin>', CompileOptions{})!
+	assert res.warnings.len == 1
+	assert res.warnings[0].contains('deprecated 1')
+	assert !res.css.contains('@warn')
+}
+
+fn test_warn_in_unexecuted_branch_is_silent() {
+	res := compile_result('@if 1 == 2 { @warn "no"; }\n.a { x: y; }\n', '<stdin>', CompileOptions{})!
+	assert res.warnings.len == 0
+}

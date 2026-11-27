@@ -390,6 +390,9 @@ fn depfile(out string, deps []string) string {
 }
 
 fn emit_result(opts Options, result vcss.CompileResult) ! {
+	for warning in result.warnings {
+		eprintln(warning)
+	}
 	if opts.has_out && opts.out != '-' {
 		out_norm := normalized(opts.out)
 		for dep in result.deps {

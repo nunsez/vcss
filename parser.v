@@ -313,6 +313,7 @@ fn (mut p Parser) parse_at() []Node {
 		'else' { return p.parse_dangling_else(at) }
 		'each' { return [Node(p.parse_each(at))] }
 		'error' { return [Node(p.parse_error_dir(at))] }
+		'warn' { return [Node(p.parse_warn_dir(at))] }
 		'mixin' { return [Node(p.parse_mixin(at))] }
 		'include' { return [Node(p.parse_include(at))] }
 		'content' { return [Node(p.parse_content(at))] }
@@ -582,6 +583,30 @@ fn (mut p Parser) parse_error_dir(at Token) Node {
 	p.consume_semicolon()
 	quote := if t.text.len > 0 { t.text[0..1] } else { '"' }
 	return ErrorDir{
+		span:     at.span
+		segments: segs
+		quote:    quote
+	}
+}
+
+fn (mut p Parser) parse_warn_dir(at Token) Node {
+	p.skip_comments()
+	t := p.peek()
+	if t.kind != .str_lit {
+		p.error(t.span, 'expected string message after @warn')
+		p.consume_semicolon()
+		return WarnDir{
+			span:     at.span
+			segments: []StringSeg{}
+			quote:    '"'
+		}
+	}
+	p.advance()
+	segs, errs := split_segments_source(t.inner, t.inner_span, p.filename, p.lines)
+	p.errors << errs
+	p.consume_semicolon()
+	quote := if t.text.len > 0 { t.text[0..1] } else { '"' }
+	return WarnDir{
 		span:     at.span
 		segments: segs
 		quote:    quote
