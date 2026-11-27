@@ -189,6 +189,7 @@ pub type Node = Rule
 pub struct Rule {
 pub:
 	span    Span
+	source  string
 	prelude []Token
 	body    []Node
 }
@@ -196,6 +197,7 @@ pub:
 pub struct Declaration {
 pub:
 	span    Span
+	source  string
 	prelude []Token
 	value   []Token
 }
@@ -217,6 +219,7 @@ pub:
 pub struct AtRule {
 pub:
 	span     Span
+	source   string
 	name     string
 	prelude  []Token
 	has_body bool

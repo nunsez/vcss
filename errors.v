@@ -50,9 +50,6 @@ pub fn (e CompileError) code() int {
 	return 1
 }
 
-const max_snippet_runes = 200
-const snippet_context_runes = 80
-
 // sanitize_snippet makes control characters visible so source text cannot
 // inject ANSI escapes into terminal/CI logs.
 fn sanitize_snippet(s string) string {

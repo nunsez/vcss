@@ -33,6 +33,7 @@ pub:
 pub struct VMap {
 pub:
 	entries []VMapEntry
+	index   map[string]int
 }
 
 enum TokenContext {
@@ -60,6 +61,7 @@ mut:
 	mixin_depth  int
 	deps         []string
 	deps_seen    map[string]bool
+	steps        int
 }
 
 fn (mut ctx EvalCtx) add_dep(path string) {
@@ -275,20 +277,29 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 		}
 		MapVal {
 			mut entries := []VMapEntry{}
+			mut index := map[string]int{}
 			for ent in e.entries {
+				if entries.len >= max_collection_items {
+					return ctx.err(e.span, .type_, 'map has too many entries (max ${max_collection_items})')
+				}
 				k := ctx.eval_expr(ent.key)!
-				mut dup := false
-				for ex in entries {
-					eq := values_equal(k, ex.key) or { false }
-					if eq {
-						dup = true
-						break
+				ks := map_key(k)
+				if ks != '' {
+					if ks in index {
+						return ctx.err(expr_span(ent.key), .name, 'duplicate map key')
+					}
+				} else {
+					for ex in entries {
+						eq := values_equal(k, ex.key) or { false }
+						if eq {
+							return ctx.err(expr_span(ent.key), .name, 'duplicate map key')
+						}
 					}
 				}
-				if dup {
-					return ctx.err(expr_span(ent.key), .name, 'duplicate map key')
-				}
 				v := ctx.eval_expr(ent.value)!
+				if ks != '' {
+					index[ks] = entries.len
+				}
 				entries << VMapEntry{
 					key:   k
 					value: v
@@ -296,6 +307,7 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 			}
 			return Value(VMap{
 				entries: entries
+				index:   index
 			})
 		}
 		RefExpr {
@@ -361,7 +373,11 @@ fn arith_precedence(op string) int {
 }
 
 fn number_text(value f64, unit string) string {
-	mut s := value.str()
+	mut v := value
+	if math.abs(v) < 1e15 {
+		v = math.round(v * 1e10) / 1e10
+	}
+	mut s := v.str()
 	if s.ends_with('.0') {
 		s = s[..s.len - 2]
 	}
@@ -483,6 +499,14 @@ fn (mut ctx EvalCtx) eval_range_bound(b RangeBound) !VNumber {
 	}
 }
 
+fn map_key(v Value) string {
+	match v {
+		VNumber { return 'n:' + v.text }
+		VText { return 't:' + v.text }
+		else { return '' }
+	}
+}
+
 fn (mut ctx EvalCtx) index_value(coll Value, key Value, span Span) !Value {
 	match coll {
 		VList {
@@ -508,6 +532,10 @@ fn (mut ctx EvalCtx) index_value(coll Value, key Value, span Span) !Value {
 			return coll.items[i - 1]
 		}
 		VMap {
+			k := map_key(key)
+			if k != '' && k in coll.index {
+				return coll.entries[coll.index[k]].value
+			}
 			for ent in coll.entries {
 				eq := values_equal(key, ent.key) or { false }
 				if eq {
@@ -643,6 +671,19 @@ fn (ctx &EvalCtx) check_structure(text string, span Span) ! {
 	for i < text.len {
 		c := text[i]
 		if c == `\\` {
+			if i + 2 < text.len && text[i + 1] == `#` && text[i + 2] == `{` {
+				mut depth := 1
+				i += 3
+				for i < text.len && depth > 0 {
+					if text[i] == `{` {
+						depth++
+					} else if text[i] == `}` {
+						depth--
+					}
+					i++
+				}
+				continue
+			}
 			i += 2
 			continue
 		}
@@ -893,6 +934,10 @@ fn (ctx &EvalCtx) check_selector(tokens []Token, span Span) ! {
 fn (mut ctx EvalCtx) eval_items(items []Node, opts EvalOpts) ![]Node {
 	mut out := []Node{}
 	for n in items {
+		ctx.steps++
+		if ctx.steps > max_eval_steps {
+			return ctx.err(node_span(n), .type_, 'evaluation step limit exceeded (max ${max_eval_steps})')
+		}
 		match n {
 			VarDecl {
 				if n.is_default {
@@ -917,6 +962,7 @@ fn (mut ctx EvalCtx) eval_items(items []Node, opts EvalOpts) ![]Node {
 				ctx.pop_scope()
 				out << Node(Rule{
 					span:    n.span
+					source:  ctx.filename
 					prelude: prelude
 					body:    body
 				})
@@ -945,6 +991,7 @@ fn (mut ctx EvalCtx) eval_items(items []Node, opts EvalOpts) ![]Node {
 				value := ctx.resolve_tokens(n.value, .value)!
 				out << Node(Declaration{
 					span:    n.span
+					source:  ctx.filename
 					prelude: prelude
 					value:   value
 				})
@@ -977,6 +1024,7 @@ fn (mut ctx EvalCtx) eval_items(items []Node, opts EvalOpts) ![]Node {
 				}
 				out << Node(AtRule{
 					span:     n.span
+					source:   ctx.filename
 					name:     n.name
 					prelude:  prelude
 					has_body: n.has_body
@@ -1143,4 +1191,16 @@ fn (mut ctx EvalCtx) eval_items(items []Node, opts EvalOpts) ![]Node {
 		}
 	}
 	return out
+}
+
+fn node_span(n Node) Span {
+	match n {
+		VarDecl { return n.span }
+		Rule { return n.span }
+		Declaration { return n.span }
+		CommentNode { return n.span }
+		AtRule { return n.span }
+		RawNode { return n.span }
+		else { return Span{} }
+	}
 }

@@ -1,0 +1,25 @@
+{
+  "name": "vcss",
+  "displayName": "vcss",
+  "description": "vcss language support",
+  "version": "0.1.0",
+  "publisher": "vcss",
+  "engines": { "vscode": "^1.70.0" },
+  "contributes": {
+    "languages": [
+      {
+        "id": "vcss",
+        "aliases": ["vcss", "VCSS"],
+        "extensions": [".vcss"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "vcss",
+        "scopeName": "source.vcss",
+        "path": "./syntaxes/vcss.tmLanguage.json"
+      }
+    ]
+  }
+}

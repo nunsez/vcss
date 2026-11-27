@@ -27,6 +27,8 @@ options:
   --deps=json          print the dependency graph as JSON
   --debug              print the @load graph to stderr
   --watch              recompile when a dependency changes
+  --source-map         write <out>.map (requires -o <path>)
+  --filename <path>    virtual filename for stdin diagnostics/@load base
   -h, --help           show this help
   -V, --version        show version
   --                   end of options; everything after is <input>
@@ -42,22 +44,24 @@ notes:
 
 struct Options {
 mut:
-	input     string
-	has_input bool
-	out       string
-	has_out   bool
-	root      string
-	has_root  bool
-	no_io     bool
-	flatten   bool
-	indent    string
-	check     bool
-	deps      bool
-	deps_json bool
-	debug     bool
-	watch     bool
-	help      bool
-	version   bool
+	input      string
+	has_input  bool
+	out        string
+	has_out    bool
+	root       string
+	has_root   bool
+	no_io      bool
+	flatten    bool
+	indent     string
+	filename   string
+	check      bool
+	deps       bool
+	deps_json  bool
+	debug      bool
+	watch      bool
+	source_map bool
+	help       bool
+	version    bool
 }
 
 @[noreturn]
@@ -176,6 +180,24 @@ fn parse_args(args []string) Options {
 			}
 			if a == '--watch' {
 				o.watch = true
+				i++
+				continue
+			}
+			if a == '--source-map' {
+				o.source_map = true
+				i++
+				continue
+			}
+			if a == '--filename' {
+				if i + 1 >= args.len {
+					fail_usage('option --filename requires a value')
+				}
+				o.filename = args[i + 1]
+				i += 2
+				continue
+			}
+			if a.starts_with('--filename=') {
+				o.filename = a['--filename='.len..]
 				i++
 				continue
 			}
@@ -327,6 +349,10 @@ fn write_output(path string, content string) ! {
 
 fn main() {
 	args := os.args[1..]
+	if args.len > 0 && args[0] == 'lsp' {
+		run_lsp()
+		exit(0)
+	}
 	if args.len > 0 && args[0] == 'fmt' {
 		run_fmt(args[1..])
 	}
@@ -348,6 +374,9 @@ fn main() {
 	}
 	if opts.has_out && opts.out == '' {
 		fail_usage('option -o requires a non-empty path')
+	}
+	if opts.source_map && (!opts.has_out || opts.out == '-') {
+		fail_usage('--source-map requires -o <path>')
 	}
 	if opts.has_root && opts.root == '' {
 		fail_usage('option --root requires a non-empty path')
@@ -376,12 +405,19 @@ fn compile_input(opts Options) !vcss.CompileResult {
 			return error('cannot read "${opts.input}": ${err.msg()}')
 		}
 	}
-	filename := if opts.input == '-' { '<stdin>' } else { opts.input }
+	filename := if opts.input == '-' && opts.filename != '' {
+		opts.filename
+	} else if opts.input == '-' {
+		'<stdin>'
+	} else {
+		opts.input
+	}
 	return vcss.compile_result(source, filename, vcss.CompileOptions{
-		root:    opts.root
-		no_io:   opts.no_io
-		flatten: opts.flatten
-		indent:  opts.indent
+		root:       opts.root
+		no_io:      opts.no_io
+		flatten:    opts.flatten
+		indent:     opts.indent
+		source_map: opts.source_map
 	})
 }
 
@@ -395,6 +431,14 @@ fn depfile(out string, deps []string) string {
 }
 
 fn emit_result(opts Options, result vcss.CompileResult) ! {
+	if opts.has_out && opts.out != '-' {
+		out_norm := normalized(opts.out)
+		for dep in result.deps {
+			if out_norm == normalized(dep) {
+				fail_usage('-o must not overwrite a dependency: ${dep}')
+			}
+		}
+	}
 	if opts.check {
 		return
 	}
@@ -415,7 +459,14 @@ fn emit_result(opts Options, result vcss.CompileResult) ! {
 		return
 	}
 	if opts.has_out && opts.out != '-' {
-		write_output(opts.out, result.css)!
+		if opts.source_map {
+			map_path := opts.out + '.map'
+			write_output(map_path, result.source_map)!
+			css := result.css + '/*# sourceMappingURL=${os.base(map_path)} */\n'
+			write_output(opts.out, css)!
+		} else {
+			write_output(opts.out, result.css)!
+		}
 	} else {
 		print(result.css)
 	}

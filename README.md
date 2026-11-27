@@ -117,3 +117,25 @@ v test .
 
 Тесты включают golden-набор (`tests/golden/`), идемпотентность, negative-кейсы
 по категориям ошибок, loader и CLI.
+
+## Возможности v1.x
+
+- `--flatten` — плоский CSS и поддержка `&` (BEM, `&:hover`, `& + &`).
+- Арифметика `+ - * / %` в выражениях с проверкой единиц.
+- `@mixin` / `@include` с позиционными аргументами и значениями по умолчанию.
+- Срезы списков и отрицательные индексы: `$list[2..4]`, `$list[-1]`.
+- `vcss fmt` — идемпотентное форматирование, `--check` для CI.
+- `--deps`, `--deps=json`, `--debug`, `--watch`, `--check`.
+- `--source-map` (sidecar `<out>.map`).
+- `--root` и `--no-io` для безопасной компиляции.
+- `vcss lsp` — диагностика, hover, definition, completion, formatting.
+- npm-обёртка в `npm/`, подсветка для VS Code/Neovim в `editors/`.
+
+```sh
+vcss --flatten app.vcss -o app.css
+vcss --deps=json app.vcss
+vcss --check app.vcss
+vcss fmt --check app.vcss
+```
+
+Подробности: [docs/](docs/), [примеры](examples/).

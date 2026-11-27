@@ -3,10 +3,6 @@ module vcss
 import encoding.utf8
 import os
 
-const max_source_bytes = 16 * 1024 * 1024
-const max_loaded_bytes = 64 * 1024 * 1024
-const max_output_bytes = 64 * 1024 * 1024
-
 // CompileOptions controls compile-time I/O and limits.
 pub struct CompileOptions {
 pub:
@@ -18,6 +14,8 @@ pub:
 	flatten bool
 	// indent is the CSS indentation unit; empty means two spaces.
 	indent string
+	// source_map requests a minimal standard source map.
+	source_map bool
 }
 
 fn compile_error(filename string, cat ErrCategory, msg string) IError {
@@ -34,8 +32,9 @@ fn compile_error(filename string, cat ErrCategory, msg string) IError {
 // CompileResult is the compiled CSS plus every file read through @load.
 pub struct CompileResult {
 pub:
-	css  string
-	deps []string
+	css        string
+	deps       []string
+	source_map string
 }
 
 // compile compiles vcss source. `filename` is used for diagnostics and for
@@ -118,9 +117,14 @@ pub fn compile_result(src string, filename string, opts CompileOptions) !Compile
 	if css.len > max_output_bytes {
 		return compile_error(filename, .io, 'output is too large (max ${max_output_bytes} bytes)')
 	}
+	mut source_map := ''
+	if opts.source_map {
+		source_map = build_source_map(resolved, indent_unit)
+	}
 	return CompileResult{
-		css:  css
-		deps: ctx.deps
+		css:        css
+		deps:       ctx.deps
+		source_map: source_map
 	}
 }
 

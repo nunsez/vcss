@@ -1,0 +1,44 @@
+#!/usr/bin/env -S v run
+
+import os
+import time
+
+fn run(bin string, input string) int {
+	start := time.sys_mono_now()
+	res := os.execute('"${bin}" "${input}" -o /tmp/vcss-bench.css')
+	if res.exit_code != 0 {
+		eprintln(res.output)
+		exit(1)
+	}
+	return int((time.sys_mono_now() - start) / 1_000_000)
+}
+
+fn median(values []int) int {
+	mut v := values.clone()
+	v.sort()
+	return v[v.len / 2]
+}
+
+fn main() {
+	os.chdir(@VMODROOT) or { panic(err) }
+	bin := os.join_path(os.temp_dir(), 'vcss-bench')
+	if os.execute('${@VEXE} build -prod -o "${bin}" ./cmd/cli').exit_code != 0 {
+		exit(1)
+	}
+	one := os.join_path(os.temp_dir(), 'vcss-bench-1.vcss')
+	two := os.join_path(os.temp_dir(), 'vcss-bench-2.vcss')
+	os.execute('sh bench/gen.sh "${one}" 2000')
+	os.execute('sh bench/gen.sh "${two}" 4000')
+	mut t1 := []int{}
+	mut t2 := []int{}
+	for _ in 0 .. 3 {
+		t1 << run(bin, one)
+		t2 << run(bin, two)
+	}
+	m1 := median(t1)
+	m2 := median(t2)
+	println('1x: ${m1} ms, 2x: ${m2} ms, ratio: ${f64(m2) / f64(m1):.2f}')
+	if m1 <= 0 || f64(m2) / f64(m1) > 1.3 {
+		eprintln('warning: 2x input is slower than the 1.3x target')
+	}
+}

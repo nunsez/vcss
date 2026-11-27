@@ -1,0 +1,40 @@
+{
+  "scopeName": "source.vcss",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#variables" },
+    { "include": "#atrules" },
+    { "include": "#numbers" },
+    { "include": "#selectors" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [{ "name": "comment.block.vcss", "begin": "/\\*", "end": "\\*/" }]
+    },
+    "strings": {
+      "patterns": [
+        { "name": "string.quoted.double.vcss", "begin": "\"", "end": "\"", "patterns": [{ "include": "#interpolation" }] },
+        { "name": "string.quoted.single.vcss", "begin": "'", "end": "'", "patterns": [{ "include": "#interpolation" }] }
+      ]
+    },
+    "interpolation": {
+      "patterns": [{ "name": "meta.interpolation.vcss", "begin": "#\\{", "end": "\\}" }]
+    },
+    "variables": {
+      "patterns": [
+        { "name": "variable.other.vcss", "match": "\\$[A-Za-z_][A-Za-z0-9_-]*" },
+        { "name": "keyword.control.vcss", "match": "@(?:load|with|if|else|each|error|mixin|include)\\b" }
+      ]
+    },
+    "atrules": {
+      "patterns": [{ "name": "keyword.other.at-rule.vcss", "match": "@[A-Za-z_-][A-Za-z0-9_-]*" }]
+    },
+    "numbers": {
+      "patterns": [{ "name": "constant.numeric.vcss", "match": "[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[A-Za-z%]+)?" }]
+    },
+    "selectors": {
+      "patterns": [{ "name": "entity.name.tag.vcss", "match": "\\.[A-Za-z_][A-Za-z0-9_-]*|#[A-Za-z_][A-Za-z0-9_-]*" }]
+    }
+  }
+}

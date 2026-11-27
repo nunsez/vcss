@@ -1,9 +1,5 @@
 module vcss
 
-const max_block_depth = 32
-const max_expr_depth = 32
-const max_cond_depth = 32
-
 struct Parser {
 mut:
 	tokens      []Token
@@ -838,6 +834,23 @@ fn (mut p Parser) parse_expr() Expr {
 fn (mut p Parser) parse_primary() Expr {
 	p.skip_comments()
 	t := p.peek()
+	if (t.kind == .punct || t.kind == .ident) && t.text == '-' {
+		p.advance()
+		inner := p.parse_primary()
+		return ArithExpr{
+			terms: [
+				Expr(NumberVal{
+					text:  '0'
+					value: 0
+					unit:  ''
+					span:  t.span
+				}),
+				inner,
+			]
+			ops:   ['-']
+			span:  t.span
+		}
+	}
 	match t.kind {
 		.number {
 			p.advance()
@@ -978,6 +991,10 @@ fn (mut p Parser) parse_list() Expr {
 			p.advance()
 			break
 		}
+		if items.len >= max_collection_items {
+			p.limit_error(t.span, 'list has too many items (max ${max_collection_items})')
+			break
+		}
 		items << p.parse_list_item()
 		p.skip_comments()
 		t2 := p.peek()
@@ -1076,6 +1093,10 @@ fn (mut p Parser) parse_map() Expr {
 		}
 		if t.kind == .punct && t.text == '}' {
 			p.advance()
+			break
+		}
+		if entries.len >= max_collection_items {
+			p.limit_error(t.span, 'map has too many entries (max ${max_collection_items})')
 			break
 		}
 		key := p.parse_map_key()

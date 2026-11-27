@@ -180,3 +180,16 @@ fn test_deep_with_limit() {
 	src := '@with{'.repeat(100) + '.a{x:y;}' + '}'.repeat(100)
 	expect_err(src, 'block nesting is too deep')
 }
+
+fn test_max_allowed_depth_serializes() {
+	mut src := ''
+	for _ in 0 .. 32 {
+		src += '.a { '
+	}
+	src += 'color: red;'
+	for _ in 0 .. 32 {
+		src += ' }'
+	}
+	out := compile(src, '<stdin>')!
+	assert out.contains('color: red;')
+}

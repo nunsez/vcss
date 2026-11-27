@@ -73,4 +73,38 @@ fn test_cli() {
 	// -- ends flags
 	r11 := sh('"${bin}" -- "${inp}"')
 	assert r11.exit_code == 0
+
+	// fmt: stdout, --check and idempotence
+	fmt_src := os.join_path(dir, 'fmt.vcss')
+	os.write_file(fmt_src, '.a{\ncolor:red;\n}\n') or { panic(err.msg()) }
+	r12 := sh('"${bin}" fmt "${fmt_src}"')
+	assert r12.exit_code == 0
+	assert r12.output.contains('  color:red;')
+	r13 := sh('"${bin}" fmt --check "${fmt_src}"')
+	assert r13.exit_code == 1
+	formatted := os.join_path(dir, 'formatted.vcss')
+	os.write_file(formatted, r12.output) or { panic(err.msg()) }
+	r14 := sh('"${bin}" fmt --check "${formatted}"')
+	assert r14.exit_code == 0
+
+	// deps JSON and source map
+	r15 := sh('"${bin}" --deps=json "${inp}"')
+	assert r15.exit_code == 0
+	assert r15.output.contains('a.vcss')
+	map_out := os.join_path(dir, 'mapped.css')
+	r16 := sh('"${bin}" --source-map -o "${map_out}" "${inp}"')
+	assert r16.exit_code == 0
+	assert os.exists(map_out + '.map')
+	assert (os.read_file(map_out) or { '' }).contains('sourceMappingURL=')
+
+	// --no-io and --root are enforced by the CLI
+	loaded := os.join_path(dir, 'loaded.vcss')
+	os.write_file(loaded, '@load "a.vcss";\n') or { panic(err.msg()) }
+	r17 := sh('"${bin}" --no-io "${loaded}"')
+	assert r17.exit_code == 1
+	r18 := sh('"${bin}" --root "${dir}" "${loaded}"')
+	assert r18.exit_code == 0
+	r19 := sh('"${bin}" "${loaded}" -o "${inp}"')
+	assert r19.exit_code == 2
+	assert (os.read_file(inp) or { '' }).contains('#06c')
 }

@@ -1,0 +1,10 @@
+$theme: light;
+@mixin surface($bg: #fff, $fg: #111) {
+  background: #{$bg};
+  color: #{$fg};
+}
+@if $theme == light {
+  body { @include surface; }
+} @else {
+  body { @include surface(#111, #fff); }
+}

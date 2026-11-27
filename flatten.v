@@ -19,9 +19,10 @@ fn flatten_error(filename string, span Span, msg string) IError {
 	})
 }
 
-fn flat_rule(span Span, selectors []string, body []Node) Rule {
+fn flat_rule(span Span, source string, selectors []string, body []Node) Rule {
 	return Rule{
 		span:    span
+		source:  source
 		prelude: [Token{
 			kind: .raw
 			text: selectors.join(', ')
@@ -69,9 +70,21 @@ fn flatten_body(mut out []Node, body []Node, selectors []string, filename string
 				out << d
 			}
 		} else {
-			out.prepend(Node(flat_rule(body_span(body), selectors, direct)))
+			out.prepend(Node(flat_rule(body_span(body), body_source(body), selectors, direct)))
 		}
 	}
+}
+
+fn body_source(body []Node) string {
+	if body.len > 0 {
+		match body[0] {
+			Rule { return body[0].source }
+			Declaration { return body[0].source }
+			AtRule { return body[0].source }
+			else {}
+		}
+	}
+	return ''
 }
 
 fn body_span(body []Node) Span {

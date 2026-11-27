@@ -5,13 +5,13 @@ import strings
 struct Lexer {
 mut:
 	runes    []rune
-	offs     []int
 	lines    []string
 	filename string
 	i        int
 	n        int
 	line     int
 	col      int
+	byte_off int
 	tokens   []Token
 	errors   []CompileError
 }
@@ -49,21 +49,14 @@ fn (mut l Lexer) advance_to(mut b strings.Builder) rune {
 
 fn new_lexer(src string, filename string, base_off int, base_line int, base_col int, lines []string) Lexer {
 	r := src.runes()
-	mut offs := []int{cap: r.len + 1}
-	mut b := base_off
-	for ch in r {
-		offs << b
-		b += rune_byte_len(ch)
-	}
-	offs << b
 	return Lexer{
 		runes:    r
-		offs:     offs
 		lines:    lines
 		filename: filename
 		n:        r.len
 		line:     base_line
 		col:      base_col
+		byte_off: base_off
 	}
 }
 
@@ -108,7 +101,7 @@ fn (l &Lexer) peek_at(idx int) rune {
 
 fn (l &Lexer) pos() Span {
 	return Span{
-		offset: l.offs[l.i]
+		offset: l.byte_off
 		line:   l.line
 		col:    l.col
 	}
@@ -117,6 +110,7 @@ fn (l &Lexer) pos() Span {
 fn (mut l Lexer) advance() rune {
 	ch := l.runes[l.i]
 	l.i++
+	l.byte_off += rune_byte_len(ch)
 	if ch == `\n` {
 		l.line++
 		l.col = 1

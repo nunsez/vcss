@@ -132,3 +132,49 @@ fn test_compile_result_deps() {
 	assert res.deps[0].ends_with('main.vcss')
 	assert res.deps[1].ends_with('part.vcss')
 }
+
+fn test_source_map_is_generated() {
+	res := compile_result('.a {\n  color: red;\n}\n', '<stdin>', CompileOptions{
+		source_map: true
+	})!
+	assert res.source_map.contains('"version":3')
+	assert res.source_map.contains('"mappings":"')
+}
+
+fn test_escaped_interpolation_is_literal() {
+	src := '$x: 1;\n.a { content: "\\#{$x}"; background: url("\\#{$x}.png"); }\n.b-\\#{$x} { x: y; }\n$v: "\\#{$x}";\n.c { v: #{$v}; }\n'
+	out := cc(src)
+	assert out.contains('content: "\\#{$x}";')
+	assert out.contains('url("\\#{$x}.png")')
+	assert out.contains('.b-\\#{$x} {')
+	assert out.contains('v: \\#{$x};')
+	assert cc(out) == out
+}
+
+fn test_arithmetic_spacing_grid_rem_negative() {
+	src := '$base: 4px;\n$spacing: [$base * 2, $base * 3, $base * 4];\n$cols: 12;\n$gutter: 16px;\n.grid { width: #{$cols * 8.333}%; margin: #{-$gutter}; }\n@each $i, $v in $spacing { .s-#{$i} { padding: #{$v}; } }\n'
+	out := cc(src)
+	assert out.contains('width: 99.996%;')
+	assert out.contains('margin: -16px;')
+	assert out.contains('padding: 8px;')
+	assert out.contains('padding: 12px;')
+	assert out.contains('padding: 16px;')
+}
+
+fn test_range_filter() {
+	src := '@each $i in [1..12] { @if $i % 2 == 0 { .even-#{$i} { x: y; } } }\n@each $i in [1..12] { @if $i % 3 == 0 { .three-#{$i} { x: y; } } }\n'
+	out := cc(src)
+	assert out.contains('.even-2 {')
+	assert out.contains('.even-12 {')
+	assert !out.contains('.even-3 {')
+	assert out.contains('.three-3 {')
+	assert out.contains('.three-12 {')
+	assert !out.contains('.three-4 {')
+}
+
+fn test_nested_mixin_include() {
+	src := '@mixin inner { color: red; }\n@mixin outer { @include inner; background: white; }\n.a { @include outer; }\n'
+	out := cc(src)
+	assert out.contains('color: red;')
+	assert out.contains('background: white;')
+}

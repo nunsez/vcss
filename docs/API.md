@@ -1,0 +1,72 @@
+# API reference
+
+Import `vcss` from V:
+
+```v
+import vcss
+```
+
+## Compile
+
+```v
+css := vcss.compile(src, 'app.vcss')!
+```
+
+`compile` returns CSS or an `IError` (usually `vcss.CompileErrors`).
+
+```v
+css := vcss.compile_with_options(src, 'app.vcss', vcss.CompileOptions{
+  root: 'styles'
+  no_io: false
+  flatten: true
+  indent: '  '
+  source_map: true
+})!
+```
+
+`CompileOptions`:
+
+| field | meaning |
+|---|---|
+| `root` | restrict `@load` to this directory |
+| `no_io` | disable `@load` |
+| `flatten` | flatten nesting and resolve `&` |
+| `indent` | CSS indentation unit; empty = two spaces |
+| `source_map` | generate a minimal source map |
+
+## Results and dependencies
+
+```v
+res := vcss.compile_result(src, 'app.vcss', vcss.CompileOptions{})!
+println(res.css)
+for dep in res.deps { println(dep) }
+println(res.source_map)
+```
+
+`CompileResult` has `css`, `deps` and `source_map`.
+
+Source maps cover parsed rules, declarations and at-rules. Literal `@load`
+inserts are intentionally unmapped.
+
+File helpers:
+
+```v
+css := vcss.compile_file('app.vcss')!
+res := vcss.compile_file_result('app.vcss', vcss.CompileOptions{})!
+```
+
+## Formatting
+
+```v
+formatted := vcss.format_source(src, 'app.vcss', '  ')!
+```
+
+## Errors
+
+```v
+if err is vcss.CompileErrors {
+  for e in err.errors {
+    eprintln('${e.path}:${e.span.line}:${e.span.col}: ${e.message}')
+  }
+}
+```
