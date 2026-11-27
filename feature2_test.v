@@ -4,6 +4,12 @@ fn c2(src string) string {
 	return compile(src, '<stdin>') or { panic(err.msg()) }
 }
 
+fn flat2(src string) string {
+	return compile_with_options(src, '<stdin>', CompileOptions{
+		flatten: true
+	}) or { panic(err.msg()) }
+}
+
 fn test_each_map_keys() {
 	src := '$colors: { primary: #06c, danger: #c00 };\n@each $k in $colors { .t-#{$k} { x: y; } }\n'
 	out := c2(src)
@@ -153,4 +159,47 @@ fn test_else_if_chain() {
 	assert out.contains('.b {')
 	assert !out.contains('.a {')
 	assert !out.contains('.c {')
+}
+
+fn test_content_without_args() {
+	src := '@mixin wrap { .w { @content; } }\n.a { @include wrap { color: red; } }\n'
+	out := c2(src)
+	assert out.contains('.w {')
+	assert out.contains('color: red;')
+}
+
+fn test_content_args() {
+	src := '$bps: { sm: 640px, md: 768px };\n@mixin respond {\n  @each $name, $bp in $bps {\n    @media (min-width: #{$bp}) {\n      @content($name, $bp);\n    }\n  }\n}\n@include respond using ($name, $bp) {\n  .col-#{$name} { width: #{$bp}; }\n}\n'
+	out := c2(src)
+	assert out.contains('.col-sm {')
+	assert out.contains('width: 640px;')
+	assert out.contains('.col-md {')
+	assert out.contains('width: 768px;')
+	assert out.contains('@media (min-width: 640px) {')
+}
+
+fn test_content_sees_caller_scope_not_mixin_locals() {
+	src := '@mixin m($local) { @content; }\n.a { $x: red; @include m(blue) { color: #{$x}; } }\n'
+	out := c2(src)
+	assert out.contains('color: red;')
+}
+
+fn test_content_scope_is_isolated() {
+	src := '@mixin m { @content; }\n.a {\n  $x: red;\n  @include m { $x: blue; color: #{$x}; }\n  border-color: #{$x};\n}\n'
+	out := c2(src)
+	assert out.contains('color: blue;')
+	assert out.contains('border-color: red;')
+}
+
+fn test_content_with_flatten() {
+	src := '@mixin hover { &:hover { @content; } }\n.btn { @include hover { color: red; } }\n'
+	out := flat2(src)
+	assert out.contains('.btn:hover {')
+	assert out.contains('color: red;')
+}
+
+fn test_content_no_block_emits_nothing() {
+	src := '@mixin m { color: red; @content; }\n.a { @include m; }\n'
+	out := c2(src)
+	assert out.contains('color: red;')
 }

@@ -128,6 +128,47 @@ fn test_with_partial_default() {
 	assert out.contains('.out { color: black;')
 }
 
+fn test_mixin_error_points_to_definition_file() {
+	dir := temp_root('mixin-error')
+	sub := os.join_path(dir, 'sub')
+	os.mkdir_all(sub, os.MkdirParams{}) or { panic(err.msg()) }
+	write(os.join_path(sub, 'part.vcss'), '@mixin box { color: #{$missing}; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@load "sub/part.vcss";\n.a { @include box; }\n')
+	if _ := compile_file(main) {
+		assert false, 'expected an error'
+	} else {
+		assert err.msg().contains('part.vcss:1:')
+		assert err.msg().contains('included from')
+	}
+}
+
+fn test_mixin_load_is_relative_to_definition() {
+	dir := temp_root('mixin-load-rel')
+	sub := os.join_path(dir, 'sub')
+	other := os.join_path(dir, 'other')
+	os.mkdir_all(sub, os.MkdirParams{}) or { panic(err.msg()) }
+	os.mkdir_all(other, os.MkdirParams{}) or { panic(err.msg()) }
+	write(os.join_path(sub, 'part.vcss'), '@mixin m { @load "inner.vcss"; }\n')
+	write(os.join_path(sub, 'inner.vcss'), '.i { color: red; }\n')
+	main := os.join_path(other, 'main.vcss')
+	write(main, '@load "../sub/part.vcss";\n.a { @include m; }\n')
+	out := compile_file(main) or { panic(err.msg()) }
+	assert out.contains('.i {')
+	assert out.contains('color: red;')
+}
+
+fn test_mixin_source_map_uses_definition_file() {
+	dir := temp_root('mixin-source-map')
+	write(os.join_path(dir, 'part.vcss'), '@mixin m { .i { color: red; } }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@load "part.vcss";\n.a { @include m; }\n')
+	res := compile_file_result(main, CompileOptions{
+		source_map: true
+	}) or { panic(err.msg()) }
+	assert res.source_map.contains('part.vcss')
+}
+
 fn test_compile_root_blocks_escape() {
 	dir := temp_root('root-escape')
 	root := os.join_path(dir, 'root')
@@ -179,4 +220,17 @@ fn test_include_chain_truncated() {
 	} else {
 		assert err.msg().contains('included from ...')
 	}
+}
+
+fn test_content_load_is_relative_to_caller() {
+	dir := temp_root('content-load-caller')
+	sub := os.join_path(dir, 'sub')
+	os.mkdir_all(sub, os.MkdirParams{}) or { panic(err.msg()) }
+	write(os.join_path(sub, 'part.vcss'), '@mixin m { @content; }\n')
+	write(os.join_path(dir, 'inner.vcss'), '.i { color: red; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@load "sub/part.vcss";\n.a { @include m { @load "inner.vcss"; } }\n')
+	out := compile_file(main) or { panic(err.msg()) }
+	assert out.contains('.i {')
+	assert out.contains('color: red;')
 }

@@ -145,6 +145,16 @@ fn (mut e Emitter) add_flat_entry(entry FlatEntry) {
 	e.frames << frame
 }
 
+// flat_entry_pad returns the indentation for declarations, comments and raw
+// nodes inside the current flat frame. The frame's pad is the indentation of
+// the selector/at-rule that opened it, so body entries are one level deeper.
+fn (e &Emitter) flat_entry_pad(fallback string) string {
+	if e.frames.len > 0 {
+		return e.frames[e.frames.len - 1].pad + e.indent_unit
+	}
+	return fallback
+}
+
 fn (mut e Emitter) flush_current() {
 	if e.frames.len == 0 {
 		return
@@ -452,7 +462,55 @@ fn (mut e Emitter) emit_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad str
 	}
 }
 
-fn (mut ctx EvalCtx) bind_mixin_params(n IncludeDir, def MixinDir) ! {
+fn mixin_uses_content(items []Node) bool {
+	for n in items {
+		match n {
+			ContentDir { return true }
+			Rule {
+				if mixin_uses_content(n.body) {
+					return true
+				}
+			}
+			AtRule {
+				if mixin_uses_content(n.body) {
+					return true
+				}
+			}
+			IfDir {
+				for br in n.branches {
+					if mixin_uses_content(br.body) {
+						return true
+					}
+				}
+			}
+			EachDir {
+				if mixin_uses_content(n.body) {
+					return true
+				}
+			}
+			WithDir {
+				if mixin_uses_content(n.body) {
+					return true
+				}
+			}
+			else {}
+		}
+	}
+	return false
+}
+
+fn (mut ctx EvalCtx) each_bind(names []string, first Value, second ?Value) {
+	if names.len >= 2 {
+		ctx.assign(names[0], first)
+		if v := second {
+			ctx.assign(names[1], v)
+		}
+	} else if names.len == 1 {
+		ctx.assign(names[0], first)
+	}
+}
+
+fn (mut ctx EvalCtx) eval_mixin_args(n IncludeDir, def MixinDir) ![]Value {
 	mut required := 0
 	for param in def.params {
 		if !param.has_default {
@@ -471,6 +529,10 @@ fn (mut ctx EvalCtx) bind_mixin_params(n IncludeDir, def MixinDir) ! {
 	for arg in n.args {
 		values << ctx.eval_expr(arg)!
 	}
+	return values
+}
+
+fn (mut ctx EvalCtx) bind_mixin_params(def MixinDir, values []Value) ! {
 	ctx.scopes = [ctx.scopes[0], map[string]Value{}]
 	for i, param in def.params {
 		if i < values.len {
@@ -481,40 +543,66 @@ fn (mut ctx EvalCtx) bind_mixin_params(n IncludeDir, def MixinDir) ! {
 	}
 }
 
-fn (mut ctx EvalCtx) each_bind(names []string, first Value, second ?Value) {
-	if names.len >= 2 {
-		ctx.assign(names[0], first)
-		if v := second {
-			ctx.assign(names[1], v)
-		}
-	} else if names.len == 1 {
-		ctx.assign(names[0], first)
-	}
-}
-
 fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad string) ! {
 	if n.name !in ctx.mixins {
 		return ctx.err(n.span, .name, 'unknown mixin "${n.name}"')
 	}
 	def := ctx.mixins[n.name]
+	if n.has_content && !mixin_uses_content(def.body) {
+		return ctx.err(n.span, .structure,
+			'mixin "${n.name}" does not accept a content block')
+	}
+	// Arguments are evaluated at the call site, before switching to the
+	// mixin's definition file.
+	values := ctx.eval_mixin_args(n, def) or { return err }
 	old_scopes := ctx.scopes
-	ctx.bind_mixin_params(n, def) or {
+	old_filename := ctx.filename
+	old_lines := ctx.lines
+	ctx.content_stack << ContentFrame{
+		body:        n.content
+		scopes:      old_scopes
+		filename:    old_filename
+		lines:       old_lines
+		has_content: n.has_content
+		using:       n.using
+	}
+	if def.source != '' {
+		ctx.filename = def.source
+		ctx.lines = def.lines
+	}
+	ctx.bind_mixin_params(def, values) or {
+		ctx.content_stack.pop()
 		ctx.scopes = old_scopes
+		ctx.filename = old_filename
+		ctx.lines = old_lines
 		return err
 	}
 	ctx.mixin_depth++
 	if ctx.mixin_depth > 32 {
 		ctx.mixin_depth--
+		ctx.content_stack.pop()
 		ctx.scopes = old_scopes
+		ctx.filename = old_filename
+		ctx.lines = old_lines
 		return ctx.err(n.span, .structure, 'mixin nesting is too deep (max 32)')
 	}
 	e.emit_items(mut ctx, def.body, opts, pad) or {
 		ctx.mixin_depth--
+		ctx.content_stack.pop()
 		ctx.scopes = old_scopes
-		return err
+		ctx.filename = old_filename
+		ctx.lines = old_lines
+		return add_include(err, IncludeFrame{
+			path: old_filename
+			line: n.span.line
+			col:  n.span.col
+		})
 	}
 	ctx.mixin_depth--
+	ctx.content_stack.pop()
 	ctx.scopes = old_scopes
+	ctx.filename = old_filename
+	ctx.lines = old_lines
 }
 
 fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad string) ! {
@@ -547,7 +635,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				} else if e.flatten {
 					if e.frames.len > 0 {
 						e.add_flat_entry(FlatEntry{
-							text:   pad + inline_declaration_text(decl) + '\n'
+							text:   e.flat_entry_pad(pad) + inline_declaration_text(decl) + '\n'
 							span:   decl.span
 							source: decl.source
 							mark:   true
@@ -564,7 +652,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				e.ensure_block()
 				if e.flatten && e.frames.len > 0 {
 					e.add_flat_entry(FlatEntry{
-						text: pad + n.text + '\n'
+						text: e.flat_entry_pad(pad) + n.text + '\n'
 						span: n.span
 					})
 				} else if e.flatten {
@@ -661,6 +749,50 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 			}
 			IncludeDir {
 				e.emit_mixin(mut ctx, n, opts, pad)!
+			}
+			ContentDir {
+				if ctx.content_stack.len == 0 {
+					return ctx.err(n.span, .structure, '@content is only allowed inside a mixin')
+				}
+				frame := ctx.content_stack[ctx.content_stack.len - 1]
+				if frame.has_content {
+					if n.args.len != frame.using.len {
+						return ctx.err(n.span, .type_,
+							'@content expects ${frame.using.len} argument(s), got ${n.args.len}')
+					}
+					mut values := []Value{}
+					for arg in n.args {
+						values << ctx.eval_expr(arg)!
+					}
+					ctx.content_depth++
+					if ctx.content_depth > 32 {
+						ctx.content_depth--
+						return ctx.err(n.span, .structure, 'content nesting is too deep (max 32)')
+					}
+					old_scopes := ctx.scopes
+					old_filename := ctx.filename
+					old_lines := ctx.lines
+					ctx.scopes = frame.scopes
+					ctx.push_scope()
+					for i, name in frame.using {
+						ctx.assign(name, values[i])
+					}
+					ctx.filename = frame.filename
+					ctx.lines = frame.lines
+					e.emit_items(mut ctx, frame.body, opts, pad) or {
+						ctx.pop_scope()
+						ctx.scopes = old_scopes
+						ctx.filename = old_filename
+						ctx.lines = old_lines
+						ctx.content_depth--
+						return err
+					}
+					ctx.pop_scope()
+					ctx.scopes = old_scopes
+					ctx.filename = old_filename
+					ctx.lines = old_lines
+					ctx.content_depth--
+				}
 			}
 			ErrorDir {
 				mut msg := ''

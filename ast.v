@@ -185,6 +185,7 @@ pub type Node = Rule
 	| ErrorDir
 	| MixinDir
 	| IncludeDir
+	| ContentDir
 	| RawNode
 
 pub enum NodeLayout {
@@ -292,6 +293,8 @@ pub:
 pub struct MixinDir {
 pub:
 	span   Span
+	source string
+	lines  []string
 	name   string
 	params []MixinParam
 	body   []Node
@@ -299,8 +302,17 @@ pub:
 
 pub struct IncludeDir {
 pub:
+	span        Span
+	name        string
+	args        []Expr
+	content     []Node
+	has_content bool
+	using       []string
+}
+
+pub struct ContentDir {
+pub:
 	span Span
-	name string
 	args []Expr
 }
 

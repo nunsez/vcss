@@ -23,6 +23,13 @@ fn test_flatten_bem_and_media() {
 	assert out.contains('.card .icon, .panel .icon {')
 }
 
+fn test_flatten_media_indentation() {
+	src := '.card {\n  color: red;\n  @media (min-width: 40rem) {\n    color: green;\n    .icon { width: 2em; }\n  }\n}\n'
+	out := flat(src)
+	expected := '.card {\n  color: red;\n}\n@media (min-width: 40rem) {\n  .card {\n    color: green;\n  }\n  .card .icon {\n    width: 2em;\n  }\n}\n'
+	assert out == expected
+}
+
 fn test_flatten_is_idempotent() {
 	src := '.a { color: red; .b { x: y; } }\n'
 	once := flat(src)

@@ -80,6 +80,15 @@ struct EvalOpts {
 	container  string // root | rule | group | keyframes | other
 }
 
+struct ContentFrame {
+	body        []Node
+	scopes      []map[string]Value
+	filename    string
+	lines       []string
+	has_content bool
+	using       []string
+}
+
 struct EvalCtx {
 mut:
 	filename      string
@@ -95,6 +104,8 @@ mut:
 	segment_cache map[string]CachedSegments
 	expr_cache    map[string]CachedExpr
 	mixin_depth   int
+	content_stack []ContentFrame
+	content_depth int
 	deps          []string
 	deps_seen     map[string]bool
 	steps         int
@@ -1034,6 +1045,8 @@ fn node_span(n Node) Span {
 		Declaration { return n.span }
 		CommentNode { return n.span }
 		AtRule { return n.span }
+		IncludeDir { return n.span }
+		ContentDir { return n.span }
 		RawNode { return n.span }
 		else { return Span{} }
 	}

@@ -278,11 +278,7 @@ fn (mut p Parser) parse_at() []Node {
 		'error' { return [Node(p.parse_error_dir(at))] }
 		'mixin' { return [Node(p.parse_mixin(at))] }
 		'include' { return [Node(p.parse_include(at))] }
-		'content' {
-			p.error_cat(at.span, .unsupported, '@content is not supported')
-			p.consume_semicolon()
-			return []Node{}
-		}
+		'content' { return [Node(p.parse_content(at))] }
 		'function' {
 			p.error_cat(at.span, .unsupported, '@function is not supported in v1')
 			p.consume_semicolon()
@@ -517,6 +513,8 @@ fn (mut p Parser) parse_mixin(at Token) Node {
 	body := p.parse_block()
 	return MixinDir{
 		span:   at.span
+		source: p.filename
+		lines:  p.lines
 		name:   name
 		params: params
 		body:   body
@@ -526,36 +524,106 @@ fn (mut p Parser) parse_mixin(at Token) Node {
 fn (mut p Parser) parse_include(at Token) Node {
 	p.skip_comments()
 	name := p.expect_ident()
-	mut args := []Expr{}
 	p.skip_comments()
-	if p.peek().kind == .punct && p.peek().text == '(' {
+	args := p.parse_call_args('@include arguments')
+	p.skip_comments()
+	mut using := []string{}
+	if p.peek().kind == .ident && p.peek().text == 'using' {
 		p.advance()
-		for {
-			p.skip_comments()
-			if p.peek().kind == .punct && p.peek().text == ')' {
-				p.advance()
-				break
-			}
-			args << p.parse_expr()
-			p.skip_comments()
-			if p.peek().kind == .punct && p.peek().text == ',' {
-				p.advance()
-				continue
-			}
-			if p.peek().kind == .punct && p.peek().text == ')' {
-				p.advance()
-				break
-			}
-			p.error(p.peek().span, 'expected "," or ")" in @include arguments')
-			break
-		}
+		p.skip_comments()
+		using = p.parse_using_list()
 	}
-	p.consume_semicolon()
+	p.skip_comments()
+	mut content := []Node{}
+	mut has_content := false
+	if p.peek().kind == .punct && p.peek().text == '{' {
+		content = p.parse_block()
+		has_content = true
+	} else {
+		if using.len > 0 {
+			p.error(p.peek().span, '@include using requires a content block')
+		}
+		p.consume_semicolon()
+	}
 	return IncludeDir{
+		span:        at.span
+		name:        name
+		args:        args
+		content:     content
+		has_content: has_content
+		using:       using
+	}
+}
+
+fn (mut p Parser) parse_content(at Token) Node {
+	p.skip_comments()
+	args := p.parse_call_args('@content arguments')
+	p.consume_semicolon()
+	return ContentDir{
 		span: at.span
-		name: name
 		args: args
 	}
+}
+
+fn (mut p Parser) parse_call_args(what string) []Expr {
+	mut args := []Expr{}
+	if p.peek().kind != .punct || p.peek().text != '(' {
+		return args
+	}
+	p.advance()
+	for {
+		p.skip_comments()
+		if p.peek().kind == .punct && p.peek().text == ')' {
+			p.advance()
+			break
+		}
+		args << p.parse_expr()
+		p.skip_comments()
+		if p.peek().kind == .punct && p.peek().text == ',' {
+			p.advance()
+			continue
+		}
+		if p.peek().kind == .punct && p.peek().text == ')' {
+			p.advance()
+			break
+		}
+		p.error(p.peek().span, 'expected "," or ")" in ${what}')
+		break
+	}
+	return args
+}
+
+fn (mut p Parser) parse_using_list() []string {
+	mut names := []string{}
+	mut seen := map[string]bool{}
+	p.expect_punct('(')
+	for {
+		p.skip_comments()
+		if p.peek().kind == .punct && p.peek().text == ')' {
+			p.advance()
+			break
+		}
+		p.expect_punct('$')
+		t := p.peek()
+		name := p.expect_ident()
+		if seen[name] {
+			p.error(t.span, 'duplicate content parameter "' + name + '"')
+		}
+		seen[name] = true
+		names << name
+		p.skip_comments()
+		if p.peek().kind == .punct && p.peek().text == ',' {
+			p.advance()
+			continue
+		}
+		if p.peek().kind == .punct && p.peek().text == ')' {
+			p.advance()
+			break
+		}
+		p.error(p.peek().span, 'expected "," or ")" in content parameters')
+		break
+	}
+	return names
 }
 
 struct PreludeScan {
