@@ -37,7 +37,7 @@ fn test_bem_concat() {
 }
 
 fn test_arith_with_spaces() {
-	expect_err('$a: 1;\n.x { w: #{$a - 12px}; }\n', 'arithmetic is not supported')
+	expect_err('$a: 1;\n.x { w: #{$a - 12px}; }\n', 'different units')
 }
 
 fn test_arith_no_spaces_is_name() {
@@ -142,7 +142,7 @@ fn test_range_bad_bound() {
 }
 
 fn test_number_adjacent_arithmetic() {
-	expect_err('$x: 1px-2px;\n', 'arithmetic is not supported')
+	expect_err('$x: 1px-2px;\n', 'arithmetic is only allowed in expressions')
 }
 
 fn test_deep_collection() {

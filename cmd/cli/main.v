@@ -1,7 +1,9 @@
 module main
 
+import json2
 import os
 import rand
+import time
 import v.vmod
 import vcss
 
@@ -18,9 +20,19 @@ options:
   -o, --out <path>     write output to <path>; - means stdout (default)
   --root <dir>         restrict @load to <dir>
   --no-io              disable @load entirely
+  --flatten            output flat CSS with `&` support
+  --indent <n>          output indentation: 0, 2, 4, or tab (default 2)
+  --check              compile only; exit 1 on error
+  --deps               print a Make/Ninja depfile instead of CSS
+  --deps=json          print the dependency graph as JSON
+  --debug              print the @load graph to stderr
+  --watch              recompile when a dependency changes
   -h, --help           show this help
   -V, --version        show version
   --                   end of options; everything after is <input>
+
+subcommands:
+  fmt <path>           format a .vcss file (--check, --indent 0|2|4|tab)
 
 notes:
   @import is CSS passthrough (it never reads the disk).
@@ -37,6 +49,13 @@ mut:
 	root      string
 	has_root  bool
 	no_io     bool
+	flatten   bool
+	indent    string
+	check     bool
+	deps      bool
+	deps_json bool
+	debug     bool
+	watch     bool
 	help      bool
 	version   bool
 }
@@ -117,6 +136,49 @@ fn parse_args(args []string) Options {
 				i++
 				continue
 			}
+			if a == '--flatten' {
+				o.flatten = true
+				i++
+				continue
+			}
+			if a == '--indent' {
+				if i + 1 >= args.len {
+					fail_usage('option --indent requires a value')
+				}
+				o.indent = fmt_indent(args[i + 1])
+				i += 2
+				continue
+			}
+			if a.starts_with('--indent=') {
+				o.indent = fmt_indent(a['--indent='.len..])
+				i++
+				continue
+			}
+			if a == '--check' {
+				o.check = true
+				i++
+				continue
+			}
+			if a == '--deps' {
+				o.deps = true
+				i++
+				continue
+			}
+			if a == '--deps=json' {
+				o.deps_json = true
+				i++
+				continue
+			}
+			if a == '--debug' {
+				o.debug = true
+				i++
+				continue
+			}
+			if a == '--watch' {
+				o.watch = true
+				i++
+				continue
+			}
 			if a.len > 1 && a.starts_with('-') && a != '-' {
 				fail_usage('unknown option "${a}"')
 			}
@@ -129,6 +191,83 @@ fn parse_args(args []string) Options {
 		i++
 	}
 	return o
+}
+
+fn fmt_indent(value string) string {
+	match value {
+		'0' { return '' }
+		'2' { return '  ' }
+		'4' { return '    ' }
+		'tab' { return '\t' }
+		else { fail_usage('--indent must be 0, 2, 4, or tab') }
+	}
+	return '  '
+}
+
+fn run_fmt(args []string) {
+	mut check := false
+	mut indent := '  '
+	mut input := ''
+	mut has_input := false
+	mut i := 0
+	for i < args.len {
+		a := args[i]
+		if a == '--check' {
+			check = true
+			i++
+			continue
+		}
+		if a == '--indent' {
+			if i + 1 >= args.len {
+				fail_usage('option --indent requires a value')
+			}
+			indent = fmt_indent(args[i + 1])
+			i += 2
+			continue
+		}
+		if a.starts_with('--indent=') {
+			indent = fmt_indent(a['--indent='.len..])
+			i++
+			continue
+		}
+		if a == '-h' || a == '--help' {
+			print(help_text)
+			exit(0)
+		}
+		if a.len > 1 && a.starts_with('-') && a != '-' {
+			fail_usage('unknown fmt option "${a}"')
+		}
+		if has_input {
+			fail_usage('unexpected extra argument "${a}"')
+		}
+		input = a
+		has_input = true
+		i++
+	}
+	if !has_input {
+		fail_usage('fmt requires <path> or -')
+	}
+	src := if input == '-' {
+		read_stdin()
+	} else {
+		os.read_file(input) or {
+			fail_io('cannot read "${input}": ${err.msg()}')
+		}
+	}
+	filename := if input == '-' { '<stdin>' } else { input }
+	formatted := vcss.format_source(src, filename, indent) or {
+		eprintln(err.msg())
+		exit(1)
+	}
+	if check {
+		if formatted != src {
+			eprintln('${input} is not formatted')
+			exit(1)
+		}
+		exit(0)
+	}
+	print(formatted)
+	exit(0)
 }
 
 fn version_string() string {
@@ -187,7 +326,11 @@ fn write_output(path string, content string) ! {
 }
 
 fn main() {
-	opts := parse_args(os.args[1..])
+	args := os.args[1..]
+	if args.len > 0 && args[0] == 'fmt' {
+		run_fmt(args[1..])
+	}
+	opts := parse_args(args)
 	if opts.help {
 		print(help_text)
 		exit(0)
@@ -214,26 +357,112 @@ fn main() {
 			fail_usage('-o must not be the same file as <input>')
 		}
 	}
+	if opts.watch {
+		run_watch(opts)
+	}
+	run_once(opts) or {
+		eprintln(err.msg())
+		exit(1)
+	}
+	exit(0)
+}
+
+fn compile_input(opts Options) !vcss.CompileResult {
 	mut source := ''
 	if opts.input == '-' {
 		source = read_stdin()
 	} else {
 		source = os.read_file(opts.input) or {
-			fail_io('cannot read "${opts.input}": ${err.msg()}')
+			return error('cannot read "${opts.input}": ${err.msg()}')
 		}
 	}
 	filename := if opts.input == '-' { '<stdin>' } else { opts.input }
-	css := vcss.compile_with_options(source, filename, vcss.CompileOptions{
-		root:  opts.root
-		no_io: opts.no_io
-	}) or {
-		eprintln(err.msg())
-		exit(1)
+	return vcss.compile_result(source, filename, vcss.CompileOptions{
+		root:    opts.root
+		no_io:   opts.no_io
+		flatten: opts.flatten
+		indent:  opts.indent
+	})
+}
+
+fn depfile(out string, deps []string) string {
+	mut parts := []string{}
+	for dep in deps {
+		parts << dep.replace(' ', '\\ ')
+	}
+	target := if out != '' && out != '-' { out } else { '-' }
+	return '${target}: ${parts.join(' ')}'
+}
+
+fn emit_result(opts Options, result vcss.CompileResult) ! {
+	if opts.check {
+		return
+	}
+	if opts.debug {
+		for dep in result.deps {
+			eprintln('dep: ${dep}')
+		}
+	}
+	if opts.deps || opts.deps_json {
+		if opts.deps_json {
+			println(json2.encode(result.deps, escape_unicode: true, time_as_unix: true))
+		} else {
+			println(depfile(if opts.has_out { opts.out } else { '' }, result.deps))
+		}
+		if opts.has_out && opts.out != '-' {
+			write_output(opts.out, result.css)!
+		}
+		return
 	}
 	if opts.has_out && opts.out != '-' {
-		write_output(opts.out, css) or { fail_io(err.msg()) }
+		write_output(opts.out, result.css)!
 	} else {
-		print(css)
+		print(result.css)
 	}
-	exit(0)
+}
+
+fn run_once(opts Options) ! {
+	result := compile_input(opts)!
+	emit_result(opts, result)!
+}
+
+fn file_sig(path string) string {
+	st := os.stat(path) or { return 'missing' }
+	return '${st.mtime}:${st.size}'
+}
+
+fn wait_for_change(paths []string, last map[string]string) {
+	for {
+		time.sleep(200 * time.millisecond)
+		for path in paths {
+			if file_sig(path) != last[path] {
+				return
+			}
+		}
+	}
+}
+
+fn run_watch(opts Options) {
+	mut paths := [opts.input]
+	for {
+		result := compile_input(opts) or {
+			eprintln(err.msg())
+			mut last := map[string]string{}
+			for path in paths {
+				last[path] = file_sig(path)
+			}
+			wait_for_change(paths, last)
+			continue
+		}
+		emit_result(opts, result) or { eprintln(err.msg()) }
+		paths = result.deps
+		if paths.len == 0 {
+			paths = [opts.input]
+		}
+		mut last := map[string]string{}
+		for path in paths {
+			last[path] = file_sig(path)
+		}
+		wait_for_change(paths, last)
+	}
 }

@@ -48,6 +48,7 @@ fn (mut ctx EvalCtx) handle_load(n LoadDir, opts EvalOpts) ![]Node {
 	if !ctx.path_within_root(resolved) {
 		return ctx.err(n.span, .io, 'path "${resolved}" is outside --root')
 	}
+	ctx.add_dep(resolved)
 	ext := os.file_ext(resolved).to_lower()
 	if ext != '.vcss' {
 		// Literal insertion: bytes, no parsing, no interpolation (§8.2).

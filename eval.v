@@ -1,5 +1,8 @@
 module vcss
 
+import math
+import os
+
 // Value is a runtime value (§6). There are no booleans: comparisons only live
 // inside @if / @else if.
 pub type Value = VNumber | VText | VList | VMap
@@ -51,7 +54,24 @@ mut:
 	load_stack   []string
 	root         string
 	no_io        bool
+	flatten      bool
 	loaded_bytes int
+	mixins       map[string]MixinDir
+	mixin_depth  int
+	deps         []string
+	deps_seen    map[string]bool
+}
+
+fn (mut ctx EvalCtx) add_dep(path string) {
+	if path == '' || path == '<stdin>' {
+		return
+	}
+	resolved := if os.exists(path) { os.real_path(path) } else { os.norm_path(os.abs_path(path)) }
+	if resolved in ctx.deps_seen {
+		return
+	}
+	ctx.deps_seen[resolved] = true
+	ctx.deps << resolved
 }
 
 fn (ctx &EvalCtx) line_text(line int) string {
@@ -287,6 +307,9 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 				k := ctx.eval_expr(idx)!
 				cur = ctx.index_value(cur, k, e.span)!
 			}
+			if e.is_slice && e.slice.len == 2 {
+				cur = ctx.slice_value(cur, e.slice[0], e.slice[1], e.span)!
+			}
 			return cur
 		}
 		RangeVal {
@@ -321,10 +344,124 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 				items: items
 			})
 		}
+		ArithExpr {
+			return ctx.eval_arith(e)
+		}
 		InvalidExpr {
 			return ctx.err(e.span, .parse, 'invalid expression')
 		}
 	}
+}
+
+fn arith_precedence(op string) int {
+	if op == '*' || op == '/' || op == '%' {
+		return 2
+	}
+	return 1
+}
+
+fn number_text(value f64, unit string) string {
+	mut s := value.str()
+	if s.ends_with('.0') {
+		s = s[..s.len - 2]
+	}
+	return s + unit
+}
+
+fn (mut ctx EvalCtx) eval_arith(e ArithExpr) !Value {
+	mut values := []Value{}
+	mut ops := []string{}
+	values << ctx.eval_expr(e.terms[0])!
+	for i, op in e.ops {
+		for ops.len > 0 && arith_precedence(ops.last()) >= arith_precedence(op) {
+			r := values.pop()
+			l := values.pop()
+			o := ops.pop()
+			values << ctx.apply_arith(o, l, r, e.span)!
+		}
+		ops << op
+		values << ctx.eval_expr(e.terms[i + 1])!
+	}
+	for ops.len > 0 {
+		r := values.pop()
+		l := values.pop()
+		o := ops.pop()
+		values << ctx.apply_arith(o, l, r, e.span)!
+	}
+	return values[0]
+}
+
+fn (mut ctx EvalCtx) apply_arith(op string, a Value, b Value, span Span) !Value {
+	an := value_as_number(a) or {
+		return ctx.err(span, .type_, 'arithmetic requires numbers')
+	}
+	bn := value_as_number(b) or {
+		return ctx.err(span, .type_, 'arithmetic requires numbers')
+	}
+	mut unit := ''
+	mut value := f64(0)
+	match op {
+		'+', '-' {
+			unit = an.unit
+			if an.unit != bn.unit {
+				if an.value == 0 && an.unit == '' {
+					unit = bn.unit
+				} else if bn.value == 0 && bn.unit == '' {
+					unit = an.unit
+				} else {
+					return ctx.err(span, .type_,
+						'cannot add/subtract numbers with different units: "${an.unit}" and "${bn.unit}"')
+				}
+			}
+			value = if op == '+' { an.value + bn.value } else { an.value - bn.value }
+		}
+		'*' {
+			if an.unit != '' && bn.unit != '' {
+				return ctx.err(span, .type_, 'multiplication requires at least one unitless operand')
+			}
+			unit = if an.unit != '' { an.unit } else { bn.unit }
+			value = an.value * bn.value
+		}
+		'/' {
+			if bn.value == 0 {
+				return ctx.err(span, .type_, 'division by zero')
+			}
+			if bn.unit != '' {
+				if an.unit != bn.unit {
+					return ctx.err(span, .type_,
+						'cannot divide numbers with different units: "${an.unit}" and "${bn.unit}"')
+				}
+				unit = ''
+			} else {
+				unit = an.unit
+			}
+			value = an.value / bn.value
+		}
+		'%' {
+			if an.unit != '' || bn.unit != '' {
+				return ctx.err(span, .type_, 'modulo requires unitless operands')
+			}
+			if !is_safe_int(an.value) || !is_safe_int(bn.value)
+				|| an.value != f64(int(an.value)) || bn.value != f64(int(bn.value)) {
+				return ctx.err(span, .type_, 'modulo requires integer operands')
+			}
+			if int(bn.value) == 0 {
+				return ctx.err(span, .type_, 'modulo by zero')
+			}
+			value = f64(int(an.value) % int(bn.value))
+		}
+		else {
+			return ctx.err(span, .type_, 'unknown arithmetic operator "${op}"')
+		}
+	}
+	if !math.is_finite(value) {
+		return ctx.err(span, .type_, 'arithmetic overflow')
+	}
+	return Value(VNumber{
+		text:  number_text(value, unit)
+		value: value
+		unit:  unit
+	})
 }
 
 fn (mut ctx EvalCtx) eval_range_bound(b RangeBound) !VNumber {
@@ -361,7 +498,10 @@ fn (mut ctx EvalCtx) index_value(coll Value, key Value, span Span) !Value {
 			if n.value != f64(int(n.value)) {
 				return ctx.err(span, .type_, 'list index must be an integer')
 			}
-			i := int(n.value)
+			mut i := int(n.value)
+			if i < 0 {
+				i = coll.items.len + i + 1
+			}
 			if i < 1 || i > coll.items.len {
 				return ctx.err(span, .name, 'list index ${i} is out of range (1..${coll.items.len})')
 			}
@@ -380,6 +520,45 @@ fn (mut ctx EvalCtx) index_value(coll Value, key Value, span Span) !Value {
 			return ctx.err(span, .type_, 'cannot index a scalar value')
 		}
 	}
+}
+
+fn (mut ctx EvalCtx) slice_value(coll Value, start_expr Expr, end_expr Expr, span Span) !Value {
+	list := match coll {
+		VList { coll }
+		else {
+			return ctx.err(span, .type_, 'cannot slice a scalar value')
+		}
+	}
+	start_v := ctx.eval_expr(start_expr)!
+	end_v := ctx.eval_expr(end_expr)!
+	start_n := value_as_number(start_v) or {
+		return ctx.err(span, .type_, 'slice bounds must be numbers')
+	}
+	end_n := value_as_number(end_v) or {
+		return ctx.err(span, .type_, 'slice bounds must be numbers')
+	}
+	if start_n.unit != '' || end_n.unit != '' {
+		return ctx.err(span, .type_, 'slice bounds must be unitless integers')
+	}
+	if !is_safe_int(start_n.value) || !is_safe_int(end_n.value)
+		|| start_n.value != f64(int(start_n.value)) || end_n.value != f64(int(end_n.value)) {
+		return ctx.err(span, .type_, 'slice bounds must be integers')
+	}
+	mut start := int(start_n.value)
+	mut end := int(end_n.value)
+	if start < 0 {
+		start = list.items.len + start + 1
+	}
+	if end < 0 {
+		end = list.items.len + end + 1
+	}
+	if start < 1 || end > list.items.len || start > end {
+		return ctx.err(span, .name,
+			'slice ${start}..${end} is out of range (1..${list.items.len})')
+	}
+	return Value(VList{
+		items: list.items[start - 1..end].clone()
+	})
 }
 
 fn (mut ctx EvalCtx) eval_condition(c Condition) !bool {
@@ -701,10 +880,10 @@ fn (ctx &EvalCtx) check_selector(tokens []Token, span Span) ! {
 			i++
 			continue
 		}
-		if c == `&` && in_bracket == 0 {
+		if c == `&` && in_bracket == 0 && !ctx.flatten {
 			if i + 1 < text.len && is_ident_char(rune(text[i + 1])) {
 				return ctx.err(span, .unsupported,
-					'`&` concatenation (BEM) is not supported in v1; requires flatten mode (planned)')
+					'`&` concatenation (BEM) requires --flatten')
 			}
 		}
 		i++
@@ -881,6 +1060,67 @@ fn (mut ctx EvalCtx) eval_items(items []Node, opts EvalOpts) ![]Node {
 						return ctx.err(n.span, .type_, '@each source must be a list or a map')
 					}
 				}
+			}
+			MixinDir {
+				if opts.container != 'root' || ctx.scopes.len != 1 {
+					return ctx.err(n.span, .structure,
+						'mixin definitions are only allowed at the top level')
+				}
+				if n.name in ctx.mixins {
+					return ctx.err(n.span, .name, 'mixin "${n.name}" is already defined')
+				}
+				ctx.mixins[n.name] = n
+			}
+			IncludeDir {
+				if n.name !in ctx.mixins {
+					return ctx.err(n.span, .name, 'unknown mixin "${n.name}"')
+				}
+				def := ctx.mixins[n.name]
+				mut required := 0
+				for param in def.params {
+					if !param.has_default {
+						required++
+					}
+				}
+				if n.args.len < required {
+					return ctx.err(n.span, .type_,
+						'mixin "${n.name}" expects at least ${required} argument(s), got ${n.args.len}')
+				}
+				if n.args.len > def.params.len {
+					return ctx.err(n.span, .type_,
+						'mixin "${n.name}" expects at most ${def.params.len} argument(s), got ${n.args.len}')
+				}
+				mut values := []Value{}
+				for arg in n.args {
+					values << ctx.eval_expr(arg)!
+				}
+				old_scopes := ctx.scopes
+				ctx.scopes = [old_scopes[0], map[string]Value{}]
+				for i, param in def.params {
+					if i < values.len {
+						ctx.scopes[1][param.name] = values[i]
+					} else {
+						v := ctx.eval_expr(param.default) or {
+							ctx.scopes = old_scopes
+							return err
+						}
+						ctx.scopes[1][param.name] = v
+					}
+				}
+				ctx.mixin_depth++
+				if ctx.mixin_depth > 32 {
+					ctx.mixin_depth--
+					ctx.scopes = old_scopes
+					return ctx.err(n.span, .structure, 'mixin nesting is too deep (max 32)')
+				}
+				body := ctx.eval_items(def.body, opts) or {
+					ctx.mixin_depth--
+					ctx.scopes = old_scopes
+					return err
+				}
+				ctx.mixin_depth--
+				ctx.scopes = old_scopes
+				out << body
 			}
 			ErrorDir {
 				mut msg := ''

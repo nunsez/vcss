@@ -59,6 +59,7 @@ pub type Expr = NumberVal
 	| MapVal
 	| RefExpr
 	| RangeVal
+	| ArithExpr
 	| InvalidExpr
 
 pub struct NumberVal {
@@ -108,9 +109,11 @@ pub:
 
 pub struct RefExpr {
 pub:
-	name  string
-	index []Expr
-	span  Span
+	name     string
+	index    []Expr
+	slice    []Expr
+	is_slice bool
+	span     Span
 }
 
 // Range bounds are numbers or variable references (§6).
@@ -120,6 +123,13 @@ pub struct RangeVal {
 pub:
 	start RangeBound
 	end   RangeBound
+	span  Span
+}
+
+pub struct ArithExpr {
+pub:
+	terms []Expr
+	ops   []string
 	span  Span
 }
 
@@ -172,6 +182,8 @@ pub type Node = Rule
 	| IfDir
 	| EachDir
 	| ErrorDir
+	| MixinDir
+	| IncludeDir
 	| RawNode
 
 pub struct Rule {
@@ -250,6 +262,29 @@ pub:
 	span     Span
 	segments []StringSeg
 	quote    string
+}
+
+pub struct MixinParam {
+pub:
+	name        string
+	default     Expr
+	has_default bool
+	span        Span
+}
+
+pub struct MixinDir {
+pub:
+	span   Span
+	name   string
+	params []MixinParam
+	body   []Node
+}
+
+pub struct IncludeDir {
+pub:
+	span Span
+	name string
+	args []Expr
 }
 
 pub struct RawNode {

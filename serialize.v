@@ -4,25 +4,30 @@ import strings
 
 // serialize renders an evaluated AST as pretty CSS (§10.1).
 pub fn serialize(items []Node) string {
+	return serialize_with_indent(items, '  ')
+}
+
+// serialize_with_indent renders CSS with the given indentation unit.
+pub fn serialize_with_indent(items []Node, indent_unit string) string {
 	mut b := strings.Builder{}
-	serialize_items(mut b, items, 0)
+	serialize_items(mut b, items, 0, indent_unit)
 	return b.str()
 }
 
-fn serialize_items(mut b strings.Builder, items []Node, indent int) {
+fn serialize_items(mut b strings.Builder, items []Node, depth int, indent_unit string) {
 	for n in items {
-		serialize_node(mut b, n, indent)
+		serialize_node(mut b, n, depth, indent_unit)
 	}
 }
 
-fn serialize_node(mut b strings.Builder, n Node, indent int) {
-	pad := '  '.repeat(indent)
+fn serialize_node(mut b strings.Builder, n Node, depth int, indent_unit string) {
+	pad := indent_unit.repeat(depth)
 	match n {
 		Rule {
 			b.write_string(pad)
 			b.write_string(tokens_text_strip_first(n.prelude))
 			b.write_string(' {\n')
-			serialize_items(mut b, n.body, indent + 1)
+			serialize_items(mut b, n.body, depth + 1, indent_unit)
 			b.write_string(pad)
 			b.write_string('}\n')
 		}
@@ -50,7 +55,7 @@ fn serialize_node(mut b strings.Builder, n Node, indent int) {
 			}
 			if n.has_body {
 				b.write_string(' {\n')
-				serialize_items(mut b, n.body, indent + 1)
+				serialize_items(mut b, n.body, depth + 1, indent_unit)
 				b.write_string(pad)
 				b.write_string('}\n')
 			} else {

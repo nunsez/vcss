@@ -131,7 +131,7 @@ fn (mut p Parser) consume_semicolon() {
 	}
 	if is_arith_token(t) {
 		p.error_cat(t.span, .unsupported,
-			'arithmetic is not supported in v1; use calc() for computed CSS values')
+			'arithmetic is only allowed in expressions; use calc() for CSS values')
 	} else {
 		p.error(t.span, 'expected ";"')
 	}
@@ -253,7 +253,7 @@ fn (mut p Parser) parse_var_decl() Node {
 		}
 	} else if is_arith_token(t) {
 		p.error_cat(t.span, .unsupported,
-			'arithmetic is not supported in v1; use calc() for computed CSS values')
+			'arithmetic is only allowed in expressions; use calc() for CSS values')
 	}
 	p.consume_semicolon()
 	return VarDecl{
@@ -280,6 +280,18 @@ fn (mut p Parser) parse_at() []Node {
 		'else' { return p.parse_dangling_else(at) }
 		'each' { return [Node(p.parse_each(at))] }
 		'error' { return [Node(p.parse_error_dir(at))] }
+		'mixin' { return [Node(p.parse_mixin(at))] }
+		'include' { return [Node(p.parse_include(at))] }
+		'content' {
+			p.error_cat(at.span, .unsupported, '@content is not supported')
+			p.consume_semicolon()
+			return []Node{}
+		}
+		'function' {
+			p.error_cat(at.span, .unsupported, '@function is not supported in v1')
+			p.consume_semicolon()
+			return []Node{}
+		}
 		else { return [Node(p.parse_generic_at(at, name))] }
 	}
 }
@@ -442,7 +454,7 @@ fn (mut p Parser) parse_each(at Token) Node {
 	source := p.parse_expr()
 	if is_arith_token(p.peek()) {
 		p.error_cat(p.peek().span, .unsupported,
-			'arithmetic is not supported in v1; use calc() for computed CSS values')
+			'arithmetic is only allowed in expressions; use calc() for CSS values')
 	}
 	body := p.parse_block()
 	return EachDir{
@@ -450,6 +462,103 @@ fn (mut p Parser) parse_each(at Token) Node {
 		names:  names
 		source: source
 		body:   body
+	}
+}
+
+fn (mut p Parser) parse_mixin(at Token) Node {
+	p.skip_comments()
+	name := p.expect_ident()
+	mut params := []MixinParam{}
+	mut seen := map[string]bool{}
+	p.skip_comments()
+	if p.peek().kind == .punct && p.peek().text == '(' {
+		p.advance()
+		mut saw_default := false
+		for {
+			p.skip_comments()
+			if p.peek().kind == .punct && p.peek().text == ')' {
+				p.advance()
+				break
+			}
+			p.expect_punct('$')
+			param_tok := p.peek()
+			param_name := p.expect_ident()
+			if seen[param_name] {
+				p.error(param_tok.span, 'duplicate mixin parameter "' + param_name + '"')
+			}
+			seen[param_name] = true
+			p.skip_comments()
+			mut has_default := false
+			mut default := Expr(InvalidExpr{ span: param_tok.span })
+			if p.peek().kind == .punct && p.peek().text == ':' {
+				p.advance()
+				default = p.parse_expr()
+				has_default = true
+				saw_default = true
+			} else if saw_default {
+				p.error(param_tok.span,
+					'required mixin parameters must come before parameters with defaults')
+			}
+			params << MixinParam{
+				name:        param_name
+				default:     default
+				has_default: has_default
+				span:        param_tok.span
+			}
+			p.skip_comments()
+			if p.peek().kind == .punct && p.peek().text == ',' {
+				p.advance()
+				continue
+			}
+			if p.peek().kind == .punct && p.peek().text == ')' {
+				p.advance()
+				break
+			}
+			p.error(p.peek().span, 'expected "," or ")" in mixin parameters')
+			break
+		}
+	}
+	body := p.parse_block()
+	return MixinDir{
+		span:   at.span
+		name:   name
+		params: params
+		body:   body
+	}
+}
+
+fn (mut p Parser) parse_include(at Token) Node {
+	p.skip_comments()
+	name := p.expect_ident()
+	mut args := []Expr{}
+	p.skip_comments()
+	if p.peek().kind == .punct && p.peek().text == '(' {
+		p.advance()
+		for {
+			p.skip_comments()
+			if p.peek().kind == .punct && p.peek().text == ')' {
+				p.advance()
+				break
+			}
+			args << p.parse_expr()
+			p.skip_comments()
+			if p.peek().kind == .punct && p.peek().text == ',' {
+				p.advance()
+				continue
+			}
+			if p.peek().kind == .punct && p.peek().text == ')' {
+				p.advance()
+				break
+			}
+			p.error(p.peek().span, 'expected "," or ")" in @include arguments')
+			break
+		}
+	}
+	p.consume_semicolon()
+	return IncludeDir{
+		span: at.span
+		name: name
+		args: args
 	}
 }
 
@@ -691,7 +800,42 @@ fn (mut p Parser) parse_prelude_item() Node {
 	}
 }
 
+fn arith_op(t Token) string {
+	if t.kind == .punct && (t.text == '+' || t.text == '-' || t.text == '*' || t.text == '/' || t.text == '%') {
+		return t.text
+	}
+	if t.kind == .ident && (t.text == '+' || t.text == '-') {
+		return t.text
+	}
+	return ''
+}
+
 fn (mut p Parser) parse_expr() Expr {
+	p.skip_comments()
+	first := p.parse_primary()
+	mut terms := [first]
+	mut ops := []string{}
+	for {
+		p.skip_comments()
+		op := arith_op(p.peek())
+		if op == '' {
+			break
+		}
+		p.advance()
+		terms << p.parse_primary()
+		ops << op
+	}
+	if ops.len == 0 {
+		return first
+	}
+	return ArithExpr{
+		terms: terms
+		ops:   ops
+		span:  expr_span(first)
+	}
+}
+
+fn (mut p Parser) parse_primary() Expr {
 	p.skip_comments()
 	t := p.peek()
 	match t.kind {
@@ -733,6 +877,13 @@ fn (mut p Parser) parse_expr() Expr {
 			if t.text == '$' {
 				return p.parse_ref()
 			}
+			if t.text == '(' {
+				p.advance()
+				inner := p.parse_expr()
+				p.skip_comments()
+				p.expect_punct(')')
+				return inner
+			}
 			if t.text == '[' {
 				return p.parse_list()
 			}
@@ -741,7 +892,7 @@ fn (mut p Parser) parse_expr() Expr {
 			}
 			if t.text == '*' || t.text == '/' || t.text == '%' || t.text == '+' {
 				p.error_cat(t.span, .unsupported,
-					'arithmetic is not supported in v1; use calc() for computed CSS values')
+					'arithmetic is only allowed in expressions; use calc() for CSS values')
 				p.advance()
 				return InvalidExpr{
 					span: t.span
@@ -771,18 +922,33 @@ fn (mut p Parser) parse_ref() Expr {
 	}
 	name := p.advance().text
 	mut index := []Expr{}
+	mut slice := []Expr{}
+	mut is_slice := false
 	for p.peek().kind == .punct && p.peek().text == '[' {
 		p.advance()
-		index << p.parse_expr()
+		start := p.parse_expr()
+		p.skip_comments()
+		if p.peek().kind == .dots {
+			p.advance()
+			end := p.parse_expr()
+			p.skip_comments()
+			p.expect_punct(']')
+			slice = [start, end]
+			is_slice = true
+			break
+		}
+		index << start
 		p.skip_comments()
 		if !p.expect_punct(']') {
 			break
 		}
 	}
 	return RefExpr{
-		name:  name
-		index: index
-		span:  dollar.span
+		name:     name
+		index:    index
+		slice:    slice
+		is_slice: is_slice
+		span:     dollar.span
 	}
 }
 
@@ -1173,6 +1339,7 @@ fn expr_span(e Expr) Span {
 		MapVal { e.span }
 		RefExpr { e.span }
 		RangeVal { e.span }
+		ArithExpr { e.span }
 		InvalidExpr { e.span }
 	}
 }
@@ -1328,7 +1495,7 @@ fn parse_expr_source(src string, base Span, filename string, lines []string) (Ex
 		t := p.peek()
 		if is_arith_token(t) {
 			p.error_cat(t.span, .unsupported,
-				'arithmetic is not supported in v1; use calc() for computed CSS values')
+				'arithmetic is only allowed in expressions; use calc() for CSS values')
 		} else {
 			p.error(t.span, 'unexpected token after expression')
 		}
