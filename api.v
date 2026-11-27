@@ -75,22 +75,6 @@ pub fn compile_result(src string, filename string, opts CompileOptions) !Compile
 		})
 	}
 	lines := norm.split_into_lines()
-	mut lx := new_lexer(norm, filename, 0, 1, 1, lines)
-	toks := lx.tokenize()
-	mut errs := lx.errors.clone()
-	mut p := Parser{
-		tokens:   toks
-		filename: filename
-		lines:    lines
-	}
-	items := p.parse_items(false)
-	errs << p.errors
-	if errs.len > 0 {
-		sort_errors(mut errs)
-		return IError(CompileErrors{
-			errors: errs
-		})
-	}
 	mut ctx := EvalCtx{
 		filename:      filename
 		lines:         lines
@@ -114,10 +98,34 @@ pub fn compile_result(src string, filename string, opts CompileOptions) !Compile
 		flatten:     opts.flatten
 		track_map:   opts.source_map
 	}
-	emitter.emit_items(mut ctx, items, EvalOpts{
-		container: 'root'
-	}, '') or {
-		return err
+	for idx, chunk in split_top_level_chunks(norm) {
+		if idx > 0 && idx % 384 == 0 {
+			gc_collect()
+		}
+		if chunk.text.trim_space() == '' {
+			continue
+		}
+		mut lx := new_lexer(chunk.text, filename, chunk.offset, chunk.line, chunk.col, lines)
+		toks := lx.tokenize()
+		mut errs := lx.errors.clone()
+		mut p := Parser{
+			tokens:   toks
+			filename: filename
+			lines:    lines
+		}
+		items := p.parse_items(false)
+		errs << p.errors
+		if errs.len > 0 {
+			sort_errors(mut errs)
+			return IError(CompileErrors{
+				errors: errs
+			})
+		}
+		emitter.emit_items(mut ctx, items, EvalOpts{
+			container: 'root'
+		}, '') or {
+			return err
+		}
 	}
 	emitter.finish()
 	css := emitter.b.str()

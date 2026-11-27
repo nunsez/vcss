@@ -20,6 +20,7 @@
 - One streaming eval → CSS emitter for all modes; `--flatten` and `--source-map` are emitter features, not separate AST passes.
 - Faster serialization, scope reuse, interpolation caching, and unchanged-token fast path.
 - Lexer tokens now reference source slices; parser stores token ranges instead of copying preludes; smaller tokens.
+- Top-level parse/eval/emit streaming: only one top-level chunk is kept alive at a time; periodic GC keeps RSS bounded.
 - `--indent` removed from the CLI; `vcss fmt` uses tabs.
 - `vcss lsp`, npm wrapper, editor syntax files, docs and examples.
 - Safer writes (`O_EXCL`, fsync), `--root`, `--no-io`, resource limits.
