@@ -559,9 +559,10 @@ fn (mut p Parser) parse_include(at Token) Node {
 }
 
 fn (mut p Parser) parse_generic_at(at Token, name string) Node {
-	mut prelude := []Token{}
+	start_idx := p.i
 	mut depth_paren := 0
 	mut depth_brack := 0
+	mut ended := ''
 	for {
 		if p.aborted {
 			break
@@ -569,63 +570,72 @@ fn (mut p Parser) parse_generic_at(at Token, name string) Node {
 		t := p.peek()
 		if t.kind == .eof {
 			p.error(t.span, 'unexpected end of file in at-rule')
+			ended = 'eof'
 			break
 		}
 		if t.kind == .punct {
 			match t.text {
 				'(' {
 					depth_paren++
-					prelude << p.advance()
+					p.advance()
 				}
 				')' {
 					if depth_paren > 0 {
 						depth_paren--
 					}
-					prelude << p.advance()
+					p.advance()
 				}
 				'[' {
 					depth_brack++
-					prelude << p.advance()
+					p.advance()
 				}
 				']' {
 					if depth_brack > 0 {
 						depth_brack--
 					}
-					prelude << p.advance()
+					p.advance()
 				}
 				'{' {
 					if depth_paren == 0 && depth_brack == 0 {
 						p.advance()
-						body := p.parse_block_items()
-						return AtRule{
-							span:     at.span
-							name:     name
-							prelude:  prelude
-							has_body: true
-							body:     body
-						}
+						ended = 'block'
+						break
 					}
-					prelude << p.advance()
+					p.advance()
 				}
 				';' {
 					if depth_paren == 0 && depth_brack == 0 {
 						p.advance()
+						ended = 'semi'
 						break
 					}
-					prelude << p.advance()
+					p.advance()
 				}
 				'}' {
 					if depth_paren == 0 && depth_brack == 0 {
+						ended = 'rbrace'
 						break
 					}
-					prelude << p.advance()
+					p.advance()
 				}
 				else {
-					prelude << p.advance()
+					p.advance()
 				}
 			}
 		} else {
-			prelude << p.advance()
+			p.advance()
+		}
+	}
+	end_idx := if ended == 'block' || ended == 'semi' { p.i - 1 } else { p.i }
+	prelude := unsafe { p.tokens[start_idx..end_idx] }
+	if ended == 'block' {
+		body := p.parse_block_items()
+		return AtRule{
+			span:     at.span
+			name:     name
+			prelude:  prelude
+			has_body: true
+			body:     body
 		}
 	}
 	return AtRule{
@@ -638,7 +648,7 @@ fn (mut p Parser) parse_generic_at(at Token, name string) Node {
 
 fn (mut p Parser) parse_prelude_item() Node {
 	first := p.peek()
-	mut prelude := []Token{}
+	start_idx := p.i
 	mut depth_paren := 0
 	mut depth_brack := 0
 	mut depth_brace := 0
@@ -658,51 +668,51 @@ fn (mut p Parser) parse_prelude_item() Node {
 			match t.text {
 				'(' {
 					depth_paren++
-					prelude << p.advance()
+					p.advance()
 				}
 				')' {
 					if depth_paren > 0 {
 						depth_paren--
 					}
-					prelude << p.advance()
+					p.advance()
 				}
 				'[' {
 					depth_brack++
-					prelude << p.advance()
+					p.advance()
 				}
 				']' {
 					if depth_brack > 0 {
 						depth_brack--
 					}
-					prelude << p.advance()
+					p.advance()
 				}
 				':' {
 					if depth_paren == 0 && depth_brack == 0 && depth_brace == 0 {
 						has_colon = true
 					}
-					prelude << p.advance()
+					p.advance()
 				}
 				'{' {
 					if is_custom && has_colon {
 						depth_brace++
-						prelude << p.advance()
+						p.advance()
 					} else if depth_paren == 0 && depth_brack == 0 && depth_brace == 0 {
 						p.advance()
 						ended = 'block'
 						break
 					} else {
-						prelude << p.advance()
+						p.advance()
 					}
 				}
 				'}' {
 					if depth_brace > 0 {
 						depth_brace--
-						prelude << p.advance()
+						p.advance()
 					} else if depth_paren == 0 && depth_brack == 0 {
 						ended = 'rbrace'
 						break
 					} else {
-						prelude << p.advance()
+						p.advance()
 					}
 				}
 				';' {
@@ -711,16 +721,18 @@ fn (mut p Parser) parse_prelude_item() Node {
 						ended = 'semi'
 						break
 					}
-					prelude << p.advance()
+					p.advance()
 				}
 				else {
-					prelude << p.advance()
+					p.advance()
 				}
 			}
 		} else {
-			prelude << p.advance()
+			p.advance()
 		}
 	}
+	end_idx := if ended == 'block' || ended == 'semi' { p.i - 1 } else { p.i }
+	prelude := unsafe { p.tokens[start_idx..end_idx] }
 	if ended == 'block' {
 		if prelude.len == 0 {
 			p.error(first.span, 'expected selector before "{"')
@@ -800,6 +812,18 @@ fn (mut p Parser) parse_prelude_item() Node {
 	}
 }
 
+fn token_number(t Token) (f64, string) {
+	text := t.text
+	mut i := 0
+	if text.len > 0 && (text[0] == `+` || text[0] == `-`) {
+		i++
+	}
+	for i < text.len && (is_digit(rune(text[i])) || text[i] == `.`) {
+		i++
+	}
+	return text[..i].f64(), text[i..].to_lower()
+}
+
 fn arith_op(t Token) string {
 	if t.kind == .punct && (t.text == '+' || t.text == '-' || t.text == '*' || t.text == '/' || t.text == '%') {
 		return t.text
@@ -858,10 +882,11 @@ fn (mut p Parser) parse_primary() Expr {
 	match t.kind {
 		.number {
 			p.advance()
+			num_value, num_unit := token_number(t)
 			return NumberVal{
 				text:  t.text
-				value: t.num_value
-				unit:  t.num_unit
+				value: num_value
+				unit:  num_unit
 				span:  t.span
 			}
 		}
@@ -1190,10 +1215,11 @@ fn (mut p Parser) parse_map_key() Expr {
 		}
 		.number {
 			p.advance()
+			num_value, num_unit := token_number(t)
 			return NumberVal{
 				text:  t.text
-				value: t.num_value
-				unit:  t.num_unit
+				value: num_value
+				unit:  num_unit
 				span:  t.span
 			}
 		}

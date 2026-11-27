@@ -1,10 +1,10 @@
 module vcss
 
-import strings
-
 struct Lexer {
 mut:
+	src      string
 	runes    []rune
+	base_off int
 	lines    []string
 	filename string
 	i        int
@@ -41,15 +41,11 @@ fn rune_byte_len(ch rune) int {
 	return 4
 }
 
-fn (mut l Lexer) advance_to(mut b strings.Builder) rune {
-	ch := l.advance()
-	b.write_rune(ch)
-	return ch
-}
-
 fn new_lexer(src string, filename string, base_off int, base_line int, base_col int, lines []string) Lexer {
 	r := src.runes()
 	return Lexer{
+		src:      src
+		base_off: base_off
 		runes:    r
 		lines:    lines
 		filename: filename
@@ -58,6 +54,10 @@ fn new_lexer(src string, filename string, base_off int, base_line int, base_col 
 		col:      base_col
 		byte_off: base_off
 	}
+}
+
+fn (l &Lexer) src_slice(start int, end int) string {
+	return l.src[start - l.base_off..end - l.base_off]
 }
 
 fn is_ws(ch rune) bool {
@@ -160,21 +160,21 @@ fn is_number_start(l &Lexer, idx int) bool {
 
 fn (mut l Lexer) tokenize() []Token {
 	for {
-		mut pre_ws := strings.new_builder(8)
+		pre_ws_start := l.byte_off
 		for l.i < l.n && is_ws(l.runes[l.i]) {
-			pre_ws.write_rune(l.advance())
+			l.advance()
 		}
+		pre_ws_str := l.src_slice(pre_ws_start, l.byte_off)
 		if l.i >= l.n {
 			l.tokens << Token{
 				kind:   .eof
-				pre_ws: pre_ws.str()
+				pre_ws: pre_ws_str
 				source: l.filename
 				span:   l.pos()
 			}
 			break
 		}
 		ch := l.runes[l.i]
-		pre_ws_str := pre_ws.str()
 		mut tok := Token{}
 		if ch == `/` && l.peek(1) == `*` {
 			tok = l.scan_comment(pre_ws_str)
@@ -203,25 +203,24 @@ fn (mut l Lexer) tokenize() []Token {
 
 fn (mut l Lexer) scan_comment(pre_ws string) Token {
 	start := l.pos()
-	mut text := strings.new_builder(16)
-	l.advance_to(mut text) // '/'
-	l.advance_to(mut text) // '*'
+	l.advance() // '/'
+	l.advance() // '*'
 	mut terminated := false
 	for l.i < l.n {
 		if l.runes[l.i] == `*` && l.peek(1) == `/` {
-			l.advance_to(mut text)
-			l.advance_to(mut text)
+			l.advance()
+			l.advance()
 			terminated = true
 			break
 		}
-		l.advance_to(mut text)
+		l.advance()
 	}
 	if !terminated {
 		l.error(start, 'unclosed comment')
 	}
 	return Token{
 		kind:   .comment
-		text:   text.str()
+		text:   l.src_slice(start.offset, l.byte_off)
 		pre_ws: pre_ws
 		span:   start
 	}
@@ -232,7 +231,7 @@ fn (mut l Lexer) scan_string(pre_ws string) Token {
 	q := l.runes[l.i]
 	l.advance()
 	inner_start := l.pos()
-	mut inner := strings.new_builder(16)
+	mut inner_end := l.byte_off
 	mut terminated := false
 	for l.i < l.n {
 		ch := l.runes[l.i]
@@ -241,30 +240,30 @@ fn (mut l Lexer) scan_string(pre_ws string) Token {
 			break
 		}
 		if ch == `\\` {
-			l.advance_to(mut inner)
+			l.advance()
 			if l.i < l.n {
-				l.advance_to(mut inner)
+				l.advance()
 			}
 			continue
 		}
 		if ch == q {
+			inner_end = l.byte_off
 			l.advance()
 			terminated = true
 			break
 		}
-		l.advance_to(mut inner)
+		l.advance()
 	}
 	if !terminated && l.i >= l.n {
 		l.error(start, 'unclosed string')
+		inner_end = l.byte_off
 	}
-	inner_str := inner.str()
-	text := q.str() + inner_str + if terminated { q.str() } else { '' }
 	return Token{
 		kind:       .str_lit
-		text:       text
+		text:       l.src_slice(start.offset, l.byte_off)
 		pre_ws:     pre_ws
 		span:       start
-		inner:      inner_str
+		inner:      l.src_slice(inner_start.offset, inner_end)
 		inner_span: inner_start
 	}
 }
@@ -274,24 +273,24 @@ fn (mut l Lexer) scan_interp(pre_ws string) Token {
 	l.advance() // '#'
 	l.advance() // '{'
 	inner_start := l.pos()
-	mut inner := strings.new_builder(16)
+	mut inner_end := l.byte_off
 	mut depth := 1
 	mut terminated := false
 	for l.i < l.n {
 		ch := l.runes[l.i]
 		if ch == `"` || ch == `'` {
 			q := ch
-			l.advance_to(mut inner)
+			l.advance()
 			for l.i < l.n {
 				c := l.runes[l.i]
 				if c == `\\` {
-					l.advance_to(mut inner)
+					l.advance()
 					if l.i < l.n {
-						l.advance_to(mut inner)
+						l.advance()
 					}
 					continue
 				}
-				l.advance_to(mut inner)
+				l.advance()
 				if c == q {
 					break
 				}
@@ -299,53 +298,53 @@ fn (mut l Lexer) scan_interp(pre_ws string) Token {
 			continue
 		}
 		if ch == `/` && l.peek(1) == `*` {
-			l.advance_to(mut inner)
-			l.advance_to(mut inner)
+			l.advance()
+			l.advance()
 			for l.i < l.n {
 				if l.runes[l.i] == `*` && l.peek(1) == `/` {
-					l.advance_to(mut inner)
-					l.advance_to(mut inner)
+					l.advance()
+					l.advance()
 					break
 				}
-				l.advance_to(mut inner)
+				l.advance()
 			}
 			continue
 		}
 		if ch == `\\` {
-			l.advance_to(mut inner)
+			l.advance()
 			if l.i < l.n {
-				l.advance_to(mut inner)
+				l.advance()
 			}
 			continue
 		}
 		if ch == `{` {
 			depth++
-			l.advance_to(mut inner)
+			l.advance()
 			continue
 		}
 		if ch == `}` {
 			depth--
 			if depth == 0 {
+				inner_end = l.byte_off
 				l.advance()
 				terminated = true
 				break
 			}
-			l.advance_to(mut inner)
+			l.advance()
 			continue
 		}
-		l.advance_to(mut inner)
+		l.advance()
 	}
 	if !terminated {
 		l.error(start, 'unclosed interpolation')
+		inner_end = l.byte_off
 	}
-	inner_str := inner.str()
-	text := '#{' + inner_str + if terminated { '}' } else { '' }
 	return Token{
 		kind:       .interp
-		text:       text
+		text:       l.src_slice(start.offset, l.byte_off)
 		pre_ws:     pre_ws
 		span:       start
-		inner:      inner_str
+		inner:      l.src_slice(inner_start.offset, inner_end)
 		inner_span: inner_start
 	}
 }
@@ -353,24 +352,24 @@ fn (mut l Lexer) scan_interp(pre_ws string) Token {
 fn (mut l Lexer) scan_url(pre_ws string, start Span) Token {
 	l.advance() // '('
 	inner_start := l.pos()
-	mut inner := strings.new_builder(16)
+	mut inner_end := l.byte_off
 	mut depth := 1
 	mut terminated := false
 	for l.i < l.n {
 		ch := l.runes[l.i]
 		if ch == `"` || ch == `'` {
 			q := ch
-			l.advance_to(mut inner)
+			l.advance()
 			for l.i < l.n {
 				c := l.runes[l.i]
 				if c == `\\` {
-					l.advance_to(mut inner)
+					l.advance()
 					if l.i < l.n {
-						l.advance_to(mut inner)
+						l.advance()
 					}
 					continue
 				}
-				l.advance_to(mut inner)
+				l.advance()
 				if c == q {
 					break
 				}
@@ -378,51 +377,50 @@ fn (mut l Lexer) scan_url(pre_ws string, start Span) Token {
 			continue
 		}
 		if ch == `\\` {
-			l.advance_to(mut inner)
+			l.advance()
 			if l.i < l.n {
-				l.advance_to(mut inner)
+				l.advance()
 			}
 			continue
 		}
 		if ch == `(` {
 			depth++
-			l.advance_to(mut inner)
+			l.advance()
 			continue
 		}
 		if ch == `)` {
 			depth--
 			if depth == 0 {
+				inner_end = l.byte_off
 				l.advance()
 				terminated = true
 				break
 			}
-			l.advance_to(mut inner)
+			l.advance()
 			continue
 		}
-		l.advance_to(mut inner)
+		l.advance()
 	}
 	if !terminated {
 		l.error(start, 'unclosed url(')
+		inner_end = l.byte_off
 	}
-	inner_str := inner.str()
-	text := 'url(' + inner_str + if terminated { ')' } else { '' }
 	return Token{
 		kind:       .url
-		text:       text
+		text:       l.src_slice(start.offset, l.byte_off)
 		pre_ws:     pre_ws
 		span:       start
-		inner:      inner_str
+		inner:      l.src_slice(inner_start.offset, inner_end)
 		inner_span: inner_start
 	}
 }
 
 fn (mut l Lexer) scan_ident_or_url(pre_ws string) Token {
 	start := l.pos()
-	mut s := strings.new_builder(16)
 	for l.i < l.n && is_ident_char(l.runes[l.i]) {
-		l.advance_to(mut s)
+		l.advance()
 	}
-	ident := s.str()
+	ident := l.src_slice(start.offset, l.byte_off)
 	if ident.to_lower() == 'url' && l.i < l.n && l.runes[l.i] == `(` {
 		return l.scan_url(pre_ws, start)
 	}
@@ -438,14 +436,12 @@ fn (mut l Lexer) scan_hash(pre_ws string) Token {
 	start := l.pos()
 	l.advance() // '#'
 	if l.i < l.n && is_hash_char(l.runes[l.i]) {
-		mut text := strings.new_builder(16)
-		text.write_rune(`#`)
 		for l.i < l.n && is_hash_char(l.runes[l.i]) {
-			l.advance_to(mut text)
+			l.advance()
 		}
 		return Token{
 			kind:   .hash
-			text:   text.str()
+			text:   l.src_slice(start.offset, l.byte_off)
 			pre_ws: pre_ws
 			span:   start
 		}
@@ -472,27 +468,25 @@ fn (mut l Lexer) scan_dots(pre_ws string) Token {
 
 fn (mut l Lexer) scan_escape(pre_ws string) Token {
 	start := l.pos()
-	mut text := strings.new_builder(16)
-	text.write_rune(`\\`)
-	l.advance() // '\'
+	l.advance() // '\\'
 	if l.i >= l.n {
 		return Token{
 			kind:   .escape
-			text:   text.str()
+			text:   l.src_slice(start.offset, l.byte_off)
 			pre_ws: pre_ws
 			span:   start
 		}
 	}
 	if l.runes[l.i] == `#` && l.peek(1) == `{` {
-		l.advance_to(mut text)
-		l.advance_to(mut text)
+		l.advance()
+		l.advance()
 		mut depth := 1
 		for l.i < l.n {
 			ch := l.runes[l.i]
 			if ch == `\\` {
-				l.advance_to(mut text)
+				l.advance()
 				if l.i < l.n {
-					l.advance_to(mut text)
+					l.advance()
 				}
 				continue
 			}
@@ -501,20 +495,20 @@ fn (mut l Lexer) scan_escape(pre_ws string) Token {
 			}
 			if ch == `}` {
 				depth--
-				l.advance_to(mut text)
+				l.advance()
 				if depth == 0 {
 					break
 				}
 				continue
 			}
-			l.advance_to(mut text)
+			l.advance()
 		}
 	} else {
-		l.advance_to(mut text)
+		l.advance()
 	}
 	return Token{
 		kind:   .escape
-		text:   text.str()
+		text:   l.src_slice(start.offset, l.byte_off)
 		pre_ws: pre_ws
 		span:   start
 	}
@@ -522,46 +516,39 @@ fn (mut l Lexer) scan_escape(pre_ws string) Token {
 
 fn (mut l Lexer) scan_number(pre_ws string) Token {
 	start := l.pos()
-	mut num := strings.new_builder(8)
 	if l.runes[l.i] == `+` || l.runes[l.i] == `-` {
-		l.advance_to(mut num)
+		l.advance()
 	}
 	for l.i < l.n && is_digit(l.runes[l.i]) {
-		l.advance_to(mut num)
+		l.advance()
 	}
 	if l.i < l.n && l.runes[l.i] == `.` && is_digit(l.peek(1)) {
-		l.advance_to(mut num)
+		l.advance()
 		for l.i < l.n && is_digit(l.runes[l.i]) {
-			l.advance_to(mut num)
+			l.advance()
 		}
 	}
-	mut unit := strings.new_builder(4)
 	if l.i < l.n && l.runes[l.i] == `%` {
-		unit.write_rune(`%`)
 		l.advance()
 	} else if l.i < l.n && is_ident_start(l.runes[l.i]) {
 		for l.i < l.n && is_unit_char(l.runes[l.i]) {
-			l.advance_to(mut unit)
+			l.advance()
 		}
 	}
-	num_str := num.str()
-	unit_str := unit.str()
 	return Token{
-		kind:      .number
-		text:      num_str + unit_str
-		pre_ws:    pre_ws
-		span:      start
-		num_value: num_str.f64()
-		num_unit:  unit_str.to_lower()
+		kind:   .number
+		text:   l.src_slice(start.offset, l.byte_off)
+		pre_ws: pre_ws
+		span:   start
 	}
 }
 
 fn (mut l Lexer) scan_punct(pre_ws string) Token {
 	start := l.pos()
-	text := l.advance().str()
+	l.advance()
 	return Token{
 		kind:   .punct
-		text:   text
+		text:   l.src_slice(start.offset, l.byte_off)
 		pre_ws: pre_ws
 		span:   start
 	}

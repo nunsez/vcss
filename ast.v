@@ -34,8 +34,6 @@ pub mut:
 	// inner content of str_lit / url / interp tokens
 	inner      string
 	inner_span Span
-	num_value  f64
-	num_unit   string
 }
 
 // StringSeg is a piece of a string literal: literal text or an interpolation.
