@@ -31,6 +31,7 @@
 (pseudo_class_selector (class_name) @function)
 (namespace_name) @namespace
 (feature_name) @variable.other.member
+(container_name) @variable.parameter
 
 ; Functions and mixins
 (function_name) @function

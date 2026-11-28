@@ -17,6 +17,7 @@
 (important) @keyword
 (important_value) @keyword
 (variable_flag) @keyword
+(container_name) @variable.parameter
 
 ; Selectors
 (class_name) @type

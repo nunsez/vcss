@@ -19,6 +19,12 @@ module.exports = grammar(CSS, {
   conflicts: $ => [
     [$.declaration, $._value],
     [$._query, $._value],
+    [$.at_rule, $._value],
+    [$.at_rule, $.nesting_selector],
+    [$._at_rule_prelude_item, $.nesting_selector],
+    [$._value, $._at_rule_prelude_item],
+    [$._value, $._range_value],
+    [$.call_expression, $._range_call_expression],
     [$.grid_value, $.vcss_list_value],
     [$.declaration, $.rule_set],
   ],
@@ -124,10 +130,51 @@ module.exports = grammar(CSS, {
 
     // Media queries
 
+    // Media Queries Level 4 range syntax: (width >= 600px),
+    // (400px < width < 700px).
+    _range_value: $ => choice(
+      alias($.identifier, $.plain_value),
+      $.integer_value,
+      $.float_value,
+      $.color_value,
+      $.string_value,
+      $._range_call_expression,
+      $.parenthesized_value,
+      $.variable,
+      $.interpolation,
+      $.url_value,
+    ),
+
+    feature_query: $ => prec(1, seq(
+      '(',
+      choice(
+        seq(alias($.identifier, $.feature_name), ':', repeat1($._value)),
+        seq(
+          $._range_value,
+          repeat1(seq(
+            choice('<', '>', '<=', '>=', '='),
+            $._range_value,
+          )),
+        ),
+      ),
+      ')',
+    )),
+
+    // Container style queries: style(--theme: dark).
+    style_query: $ => prec(1, seq(
+      'style',
+      token.immediate('('),
+      alias($.identifier, $.property_name),
+      ':',
+      $._value,
+      ')',
+    )),
+
     _query: ($, original) => choice(
       original,
       prec(-1, $.interpolation),
       prec(-1, $._concatenated_identifier),
+      prec(1, $.style_query),
     ),
 
     // Property Values
@@ -149,8 +196,44 @@ module.exports = grammar(CSS, {
       $.variable,
     ),
 
+    _at_rule_prelude_item: $ => choice(
+      prec(2, $.feature_query),
+      prec(2, $.style_query),
+      $.call_expression,
+      $.string_value,
+      $.color_value,
+      $.integer_value,
+      $.float_value,
+      $.interpolation,
+      $.unary_expression,
+      $.vcss_list_value,
+      $.variable,
+      alias($.identifier, $.plain_value),
+      $.important,
+      token(prec(1, 'and')),
+      token(prec(1, 'or')),
+      ',', ':', '/', '*', '=', '>', '<', '+', '-', '!', '%', '.', '#', '&',
+    ),
+
+    // Generic fallback for CSS at-rules that do not have a dedicated rule
+    // (e.g. @font-feature-values, @-moz-document, @tailwind). The prelude is
+    // deliberately permissive, but stops at the block or semicolon.
+    at_rule: $ => prec(-2, seq(
+      $.at_keyword,
+      repeat($._at_rule_prelude_item),
+      choice(';', $.block),
+    )),
+
+    // Modern @import preludes include layer(), supports() and media queries.
+    import_statement: $ => prec(1, seq(
+      '@import',
+      repeat1($._at_rule_prelude_item),
+      ';',
+    )),
+
     container_statement: $ => seq(
       '@container',
+      optional(alias($.identifier, $.container_name)),
       sep1(',', $._query),
       $.block,
     ),
@@ -392,6 +475,13 @@ module.exports = grammar(CSS, {
       $.arguments,
     ),
 
+    // Restricted call used in query preludes: a plain_value function name
+    // would greedily match a colon (e.g. `min-width:`) and break the query.
+    _range_call_expression: $ => seq(
+      alias($.identifier, $.function_name),
+      $.arguments,
+    ),
+
     binary_expression: $ => prec.left(seq(
       $._value,
       choice(
@@ -416,8 +506,10 @@ module.exports = grammar(CSS, {
 
     vcss_list_value: $ => seq(
       '[',
-      sep1(',', $._value),
-      optional(','),
+      optional(seq(
+        sep1(',', $._value),
+        optional(','),
+      )),
       ']',
     ),
 
