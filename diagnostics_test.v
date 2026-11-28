@@ -32,7 +32,7 @@ fn test_parsed_source_indexes_uses_and_compiles_once() {
 	parsed := parse_source('$a: red;\n.x { color: #{$a}; }\n', 'test.vcss')
 	assert parsed.errors.len == 0
 	assert parsed.index.declarations.len == 1
-	result := compile_parsed(parsed, 'test.vcss', CompileOptions{}) or {
+	result := compile_parsed(parsed, CompileOptions{}) or {
 		panic(err.msg())
 	}
 	assert result.css.contains('color: red')

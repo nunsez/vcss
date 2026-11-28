@@ -3,8 +3,8 @@
 A CSS preprocessor written in V: variables, conditionals, loops, mixins,
 modules, and interpolation. One binary, zero dependencies, no Node.
 
-Status: **v1.1, implemented**. This document describes current behavior, not a
-plan.
+Status: **0.1.0, implemented**. This document describes current behavior, not
+a plan.
 
 ---
 
@@ -216,8 +216,8 @@ is not allowed. `@if` does not create a scope.
 ```
 
 `@warn` does not stop compilation; the message is added to
-`CompileResult.warnings` and printed by the CLI to stderr. `@error` stops
-compilation with a source position.
+`CompileResult.warning_items` (and `CheckResult.warnings`) and printed by the
+CLI to stderr. `@error` stops compilation with a source position.
 
 ### 7.7 Built-in modules
 
@@ -247,7 +247,8 @@ compilation with a source position.
   - group at-rules (`@media`, `@supports`, `@container`, `@layer`, `@scope`)
     are bubbled out of the parent rule.
 - Empty blocks are not emitted.
-- Format: 2 spaces by default; `--indent`/API `indent` changes it.
+- Format: 2 spaces by default; API `CompileOptions.indent` changes it
+  (`indent: ''` disables indentation).
 - Simple rules preserve the author's layout (one-line/multi-line).
 
 ---
@@ -329,6 +330,10 @@ Explicit errors, not silent passthrough:
 | `source_map.v` | source map |
 | `fmt.v` | formatter |
 | `api.v` | public API |
+| `workspace.v` | long-lived sessions, shared caches |
+| `declarations.v` | tooling source index, `parse_source` |
+| `source_cache.v` | cached tooling indexes |
+| `errors.v` | diagnostics |
 | `vcsscli/` | CLI: arguments, compilation, watch, formatter |
 | `langserver/` | LSP server (enabled with `-d langserver`) |
 | `cmd/cli/` | thin launcher |

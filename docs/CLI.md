@@ -25,6 +25,7 @@ Subcommands:
 ```sh
 vcss fmt <path>
 vcss fmt --verify <path>
+vcss fmt - < styles.vcss
 vcss lsp          # only when built with -d langserver
 ```
 

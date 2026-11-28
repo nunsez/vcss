@@ -1,6 +1,7 @@
 # Examples
 
-- `tokens.vcss` — design tokens.
+- `tokens.vcss` — design tokens. It only declares variables, so compiling it
+alone produces empty CSS; use it from another file via `@use`.
 - `bem.vcss` — BEM component with `&` (use `--flatten`).
 - `utilities.vcss` — utility classes with `@each`.
 - `theme.vcss` — mixin + conditional theme.

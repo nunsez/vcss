@@ -8,7 +8,7 @@ pub:
 	col    int
 }
 
-pub enum TokenKind {
+enum TokenKind {
 	eof
 	comment
 	str_lit
@@ -24,7 +24,7 @@ pub enum TokenKind {
 	raw
 }
 
-pub struct Token {
+struct Token {
 pub mut:
 	kind   TokenKind
 	text   string
@@ -39,20 +39,20 @@ pub mut:
 }
 
 // StringSeg is a piece of a string literal: literal text or an interpolation.
-pub type StringSeg = StrText | StrExpr
+type StringSeg = StrText | StrExpr
 
-pub struct StrText {
+struct StrText {
 pub:
 	text string
 }
 
-pub struct StrExpr {
+struct StrExpr {
 pub:
 	expr Expr
 }
 
 // Expr is the expression grammar of §5.
-pub type Expr = NumberVal
+type Expr = NumberVal
 	| TextVal
 	| HashVal
 	| StringLit
@@ -64,7 +64,7 @@ pub type Expr = NumberVal
 	| ArithExpr
 	| InvalidExpr
 
-pub struct NumberVal {
+struct NumberVal {
 pub:
 	text  string
 	value f64
@@ -72,44 +72,44 @@ pub:
 	span  Span
 }
 
-pub struct TextVal {
+struct TextVal {
 pub:
 	text string
 	span Span
 }
 
-pub struct HashVal {
+struct HashVal {
 pub:
 	text string
 	span Span
 }
 
-pub struct StringLit {
+struct StringLit {
 pub:
 	segments []StringSeg
 	quote    string
 	span     Span
 }
 
-pub struct ListVal {
+struct ListVal {
 pub:
 	items []Expr
 	span  Span
 }
 
-pub struct MapEntry {
+struct MapEntry {
 pub:
 	key   Expr
 	value Expr
 }
 
-pub struct MapVal {
+struct MapVal {
 pub:
 	entries []MapEntry
 	span    Span
 }
 
-pub struct RefExpr {
+struct RefExpr {
 pub:
 	namespace string
 	name      string
@@ -120,7 +120,7 @@ pub:
 }
 
 // Range bounds are numbers or variable references (§6).
-pub struct CallExpr {
+struct CallExpr {
 pub:
 	namespace string
 	name      string
@@ -128,32 +128,32 @@ pub:
 	span      Span
 }
 
-pub type RangeBound = NumberVal | RefExpr
+type RangeBound = NumberVal | RefExpr
 
-pub struct RangeVal {
+struct RangeVal {
 pub:
 	start RangeBound
 	end   RangeBound
 	span  Span
 }
 
-pub struct ArithExpr {
+struct ArithExpr {
 pub:
 	terms []Expr
 	ops   []string
 	span  Span
 }
 
-pub struct InvalidExpr {
+struct InvalidExpr {
 pub:
 	span Span
 }
 
 // Condition is the condition grammar of §5 (only used by @if / @else if).
 // Recursion is broken with slices, as V forbids inline recursive sum types.
-pub type Condition = CmpCond | AndCond | OrCond | NotCond | InvalidCond
+type Condition = CmpCond | AndCond | OrCond | NotCond | InvalidCond
 
-pub struct CmpCond {
+struct CmpCond {
 pub:
 	op    string
 	left  Expr
@@ -161,29 +161,29 @@ pub:
 	span  Span
 }
 
-pub struct AndCond {
+struct AndCond {
 pub:
 	items []Condition
 }
 
-pub struct OrCond {
+struct OrCond {
 pub:
 	items []Condition
 }
 
-pub struct NotCond {
+struct NotCond {
 pub:
 	inner []Condition
 	span  Span
 }
 
-pub struct InvalidCond {
+struct InvalidCond {
 pub:
 	span Span
 }
 
 // Node is the AST of §4/§5.
-pub type Node = Rule
+type Node = Rule
 	| Declaration
 	| VarDecl
 	| CommentNode
@@ -199,19 +199,19 @@ pub type Node = Rule
 	| ContentDir
 	| RawNode
 
-pub enum NodeLayout {
+enum NodeLayout {
 	inline
 	multiline
 }
 
 // Layout is source-formatting metadata. It is not semantics and is copied
 // through transformations so generated nodes keep their template's style.
-pub struct Layout {
+struct Layout {
 pub:
 	mode NodeLayout = .multiline
 }
 
-pub struct Rule {
+struct Rule {
 pub:
 	span       Span
 	body_start Span
@@ -222,7 +222,7 @@ pub:
 	body       []Node
 }
 
-pub struct Declaration {
+struct Declaration {
 pub:
 	span    Span
 	source  string
@@ -230,7 +230,7 @@ pub:
 	value   []Token
 }
 
-pub struct VarDecl {
+struct VarDecl {
 pub:
 	span       Span
 	name       string
@@ -239,13 +239,13 @@ pub:
 	is_global  bool
 }
 
-pub struct CommentNode {
+struct CommentNode {
 pub:
 	span Span
 	text string
 }
 
-pub struct AtRule {
+struct AtRule {
 pub:
 	span       Span
 	body_start Span
@@ -257,7 +257,7 @@ pub:
 	body       []Node
 }
 
-pub struct ConfigEntry {
+struct ConfigEntry {
 pub:
 	name    string
 	value   Expr
@@ -265,14 +265,14 @@ pub:
 	span    Span
 }
 
-pub struct ForwardName {
+struct ForwardName {
 pub:
 	name   string
 	is_var bool
 	span   Span
 }
 
-pub struct UseDir {
+struct UseDir {
 pub:
 	span      Span
 	path      string
@@ -281,7 +281,7 @@ pub:
 	config    []ConfigEntry
 }
 
-pub struct ForwardDir {
+struct ForwardDir {
 pub:
 	span      Span
 	path      string
@@ -292,20 +292,20 @@ pub:
 	config    []ConfigEntry
 }
 
-pub struct IfBranch {
+struct IfBranch {
 pub:
 	span Span
 	cond ?Condition
 	body []Node
 }
 
-pub struct IfDir {
+struct IfDir {
 pub:
 	span     Span
 	branches []IfBranch
 }
 
-pub struct EachDir {
+struct EachDir {
 pub:
 	span         Span
 	body_start   Span
@@ -317,21 +317,21 @@ pub:
 	body         []Node
 }
 
-pub struct WarnDir {
+struct WarnDir {
 pub:
 	span     Span
 	segments []StringSeg
 	quote    string
 }
 
-pub struct ErrorDir {
+struct ErrorDir {
 pub:
 	span     Span
 	segments []StringSeg
 	quote    string
 }
 
-pub struct MixinParam {
+struct MixinParam {
 pub:
 	name        string
 	dollar_span Span
@@ -340,7 +340,7 @@ pub:
 	span        Span
 }
 
-pub struct MixinDir {
+struct MixinDir {
 pub mut:
 	span       Span
 	body_start Span
@@ -355,7 +355,7 @@ pub mut:
 	uses       map[string]string
 }
 
-pub struct IncludeDir {
+struct IncludeDir {
 pub:
 	span               Span
 	content_start      Span
@@ -370,13 +370,13 @@ pub:
 	using_dollar_spans []Span
 }
 
-pub struct ContentDir {
+struct ContentDir {
 pub:
 	span Span
 	args []Expr
 }
 
-pub struct RawNode {
+struct RawNode {
 pub:
 	span Span
 	text string

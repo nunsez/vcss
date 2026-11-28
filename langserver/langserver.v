@@ -191,7 +191,6 @@ struct LspTask {
 	kind      LspTaskKind
 	id_json   string
 	uri       string
-	filename  string
 	doc       Document
 	version   int
 	line      int
@@ -249,9 +248,9 @@ fn diagnostic_item(doc Document, span vcss.Span, severity int, category vcss.Err
 	return json2.Any(item)
 }
 
-fn diagnostics_payload(doc Document, filename string, uri string, version int, mut ws vcss.Workspace) string {
+fn diagnostics_payload(doc Document, uri string, version int, mut ws vcss.Workspace) string {
 	mut out := []json2.Any{}
-	check := ws.diagnose(doc.parsed, filename)
+	check := ws.check_parsed(doc.parsed)
 	for e in check.errors {
 		out << diagnostic_item(doc, e.span, 1, e.category, e.message, e.includes)
 	}
@@ -377,7 +376,7 @@ fn completion_payload(doc Document, uri string, line int, character int, mut ws 
 fn process_task(task LspTask, mut ws vcss.Workspace, mut export_cache map[string]LspExportEntry, results chan LspResult) {
 	match task.kind {
 		.diagnostics {
-			payload := diagnostics_payload(task.doc, task.filename, task.uri, task.version, mut ws)
+			payload := diagnostics_payload(task.doc, task.uri, task.version, mut ws)
 			results <- LspResult{
 				kind:    .diagnostics
 				uri:     task.uri
@@ -667,11 +666,10 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			versions[uri] = version
 			doc := doc_cache.document(uri, text, version)
 			tasks <- LspTask{
-				kind:     .diagnostics
-				uri:      uri
-				filename: uri_path(uri)
-				doc:      doc
-				version:  version
+				kind:    .diagnostics
+				uri:     uri
+				doc:     doc
+				version: version
 			}
 		}
 		'textDocument/didChange' {
@@ -692,7 +690,6 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			tasks <- LspTask{
 				kind:     .diagnostics
 				uri:      uri
-				filename: uri_path(uri)
 				doc:      doc
 				version:  version
 				debounce: true
@@ -772,7 +769,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				td := any_map(any_get(params, 'textDocument'))
 				uri := any_str(any_mget(td, 'uri'))
 				text := docs[uri] or { '' }
-				formatted := vcss.format_source(text, uri_path(uri), '  ') or {
+				formatted := vcss.format_source(text, uri_path(uri), '\t') or {
 					send_error(id, -32603, err.msg())
 					return false
 				}

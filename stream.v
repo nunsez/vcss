@@ -893,7 +893,6 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 			}
 			WarnDir {
 				msg := segments_text(mut ctx, n.segments)!
-				ctx.warnings << '${ctx.filename}:${n.span.line}:${n.span.col}: warning: ${msg}'
 				ctx.warning_items << CompileWarning{
 					path:     ctx.filename
 					span:     n.span

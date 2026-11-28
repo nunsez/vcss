@@ -6,32 +6,32 @@ import strings
 
 // Value is a runtime value (§6). There are no booleans: comparisons only live
 // inside @if / @else if.
-pub type Value = VNumber | VText | VList | VMap
+type Value = VNumber | VText | VList | VMap
 
-pub struct VNumber {
+struct VNumber {
 pub:
 	text  string
 	value f64
 	unit  string
 }
 
-pub struct VText {
+struct VText {
 pub:
 	text string
 }
 
-pub struct VList {
+struct VList {
 pub:
 	items []Value
 }
 
-pub struct VMapEntry {
+struct VMapEntry {
 pub:
 	key   Value
 	value Value
 }
 
-pub struct VMap {
+struct VMap {
 pub:
 	entries []VMapEntry
 	index   map[string]int
@@ -81,9 +81,9 @@ struct EvalOpts {
 	container  string // root | rule | group | keyframes | other
 }
 
-pub type ModuleExport = ExportVar | ExportMixin | ExportFunction
+type ModuleExport = ExportVar | ExportMixin | ExportFunction
 
-pub struct ExportVar {
+struct ExportVar {
 pub:
 	name        string
 	value       Value
@@ -91,20 +91,20 @@ pub:
 	source_name string
 }
 
-pub struct ExportMixin {
+struct ExportMixin {
 pub:
 	name string
 	def  MixinDir
 }
 
-pub struct ExportFunction {
+struct ExportFunction {
 pub:
 	name         string
 	module_key   string
 	builtin_name string
 }
 
-pub struct Module {
+struct Module {
 pub mut:
 	key            string
 	path           string
@@ -118,12 +118,13 @@ pub mut:
 	cache_key      string
 	dep_cache_keys map[string]string
 	map_entries    []SourceMapEntry
-	warnings       []string
 	warning_items  []CompileWarning
 	dep_sigs       map[string]string
 	cacheable      bool
 }
 
+// ModuleCache is an in-memory cache of evaluated modules. It is not
+// thread-safe; use one cache per workspace/worker.
 pub struct ModuleCache {
 mut:
 	entries map[string]ModuleCacheEntry
@@ -139,6 +140,25 @@ pub fn (c &ModuleCache) hits() int {
 // misses returns the number of cache misses.
 pub fn (c &ModuleCache) misses() int {
 	return c.misses
+}
+
+// clear drops every cached module and resets the hit/miss counters.
+pub fn (mut c ModuleCache) clear() {
+	c.entries.clear()
+	c.hits = 0
+	c.misses = 0
+}
+
+// invalidate drops cached entries that were loaded from path (and its
+// dependencies). It is a no-op when the path is not cached.
+pub fn (mut c ModuleCache) invalidate(path string) {
+	resolved := if os.exists(path) { os.real_path(path) } else { path }
+	prefix := '${resolved}|'
+	for key in c.entries.keys() {
+		if key == resolved || key.starts_with(prefix) {
+			c.entries.delete(key)
+		}
+	}
 }
 
 struct ModuleCacheEntry {
@@ -188,7 +208,6 @@ mut:
 	mixin_depth       int
 	content_stack     []ContentFrame
 	content_depth     int
-	warnings          []string
 	warning_items     []CompileWarning
 	track_source_map  bool
 	cache             ?&ModuleCache

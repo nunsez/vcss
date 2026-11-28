@@ -134,6 +134,18 @@ disables file modules but still allows `vcss:*`.
 Builtin modules: `vcss:list`, `vcss:map`, `vcss:math`.
 `@import` is CSS passthrough and never reads the disk.
 
+## Warnings and errors
+
+```vcss
+@warn "deprecated #{$name}";
+@error "missing token";
+```
+
+`@warn` does not stop compilation: the message is collected in
+`CompileResult.warning_items` (and `CheckResult.warnings`) and the CLI prints it
+to stderr. `@error` stops compilation with a normal diagnostic. Both accept
+interpolation.
+
 ## Formatting
 
 ```sh

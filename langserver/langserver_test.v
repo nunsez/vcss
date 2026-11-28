@@ -507,7 +507,7 @@ fn test_lsp_diagnostics_collect_all_syntax_errors() {
 	text := '$x: ;\n$y: ;\n'
 	uri := 'file:///tmp/vcss-lsp-all-errors.vcss'
 	mut ws := vcss.new_workspace(vcss.CompileOptions{})
-	payload := diagnostics_payload(doc_for(text, uri), 'test.vcss', uri, 1, mut ws)
+	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut ws)
 	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
 	assert any_int(any_mget(params, 'version')) == 1
 	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
@@ -535,7 +535,7 @@ fn test_lsp_diagnostics_publish_warnings() {
 	text := '@warn "deprecated";\n$brand: red;\n'
 	uri := 'file:///tmp/vcss-lsp-warnings.vcss'
 	mut ws := vcss.new_workspace(vcss.CompileOptions{})
-	payload := diagnostics_payload(doc_for(text, uri), 'test.vcss', uri, 1, mut ws)
+	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut ws)
 	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
 	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
 	assert diags is []json2.Any

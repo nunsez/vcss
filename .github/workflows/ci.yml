@@ -1,0 +1,26 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vlang/setup-v@v1
+      - name: Format
+        run: v fmt -verify .
+      - name: Vet
+        run: v vet -W .
+      - name: Test
+        run: v test .
+      - name: Build CLI
+        run: v -d langserver build -prod -o vcss ./cmd/cli
+      - name: Build LSP
+        run: v -prod -o vcss-lsp ./cmd/lsp

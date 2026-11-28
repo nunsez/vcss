@@ -1,27 +1,53 @@
 name: release
+
 on:
   push:
     tags: ['v*']
+
+permissions:
+  contents: write
+
 jobs:
   build:
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          - os: ubuntu-latest
+            target: vcss-linux
+            ext: ''
+          - os: macos-latest
+            target: vcss-macos
+            ext: ''
+          - os: windows-latest
+            target: vcss-windows
+            ext: '.exe'
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: vlang/setup-v@v1
-      - run: v -d langserver build -prod -o vcss ./cmd/cli
-      - run: v -d langserver build -prod -o vcss.exe ./cmd/cli
-        if: runner.os == 'Windows'
-      - run: v -prod -o vcss-lsp ./cmd/lsp
-      - run: v -prod -o vcss-lsp.exe ./cmd/lsp
-        if: runner.os == 'Windows'
+      - run: v -d langserver build -prod -o vcss${{ matrix.ext }} ./cmd/cli
+      - run: v -prod -o vcss-lsp${{ matrix.ext }} ./cmd/lsp
+      - name: Stage artifacts
+        shell: bash
+        run: |
+          mkdir -p dist
+          mv "vcss${{ matrix.ext }}" "dist/${{ matrix.target }}${{ matrix.ext }}"
+          mv "vcss-lsp${{ matrix.ext }}" "dist/${{ matrix.target }}-lsp${{ matrix.ext }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: vcss-${{ matrix.os }}
-          path: |
-            vcss
-            vcss.exe
-            vcss-lsp
-            vcss-lsp.exe
+          name: ${{ matrix.target }}
+          path: dist/*
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*

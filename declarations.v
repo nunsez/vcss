@@ -54,9 +54,10 @@ pub mut:
 // without reparsing. Lines are normalized (LF) and shared with the parser.
 pub struct ParsedSource {
 pub:
-	index  SourceIndex
-	errors []CompileError
-	lines  []string
+	filename string
+	index    SourceIndex
+	errors   []CompileError
+	lines    []string
 mut:
 	chunks [][]Node
 }
@@ -67,7 +68,8 @@ mut:
 pub fn parse_source(src string, filename string) ParsedSource {
 	if src.len > max_source_bytes {
 		return ParsedSource{
-			errors: [CompileError{
+			filename: filename
+			errors:   [CompileError{
 				path:     filename
 				span:     Span{ line: 1, col: 1 }
 				category: .io
@@ -78,7 +80,8 @@ pub fn parse_source(src string, filename string) ParsedSource {
 	norm := normalize_source(src)
 	if !utf8.validate_str(norm) {
 		return ParsedSource{
-			errors: [CompileError{
+			filename: filename
+			errors:   [CompileError{
 				path:     filename
 				span:     Span{ line: 1, col: 1 }
 				category: .lexical
@@ -123,10 +126,11 @@ pub fn parse_source(src string, filename string) ParsedSource {
 		sort_errors(mut errors)
 	}
 	return ParsedSource{
-		index:  out
-		errors: errors
-		lines:  lines
-		chunks: chunks
+		filename: filename
+		index:    out
+		errors:   errors
+		lines:    lines
+		chunks:   chunks
 	}
 }
 

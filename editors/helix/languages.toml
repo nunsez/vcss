@@ -25,7 +25,7 @@ injection-regex = "vcss"
 file-types = ["vcss"]
 block-comment-tokens = { start = "/*", end = "*/" }
 language-servers = ["vcss-lsp"]
-indent = { tab-width = 2, unit = "  " }
+indent = { tab-width = 2, unit = "\t" }
 grammar = "vcss"
 
 [[grammar]]

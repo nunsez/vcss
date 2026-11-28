@@ -11,12 +11,13 @@ pub:
 	no_io bool
 	// flatten converts nested rules and `&` into flat CSS.
 	flatten bool
-	// indent is the CSS indentation unit; empty means two spaces unless
-	// indent_set is true.
-	indent     string
-	indent_set bool
+	// indent is the CSS indentation unit. When omitted, two spaces are used;
+	// `indent: ''` disables indentation.
+	indent ?string
 	// source_map requests a minimal standard source map.
 	source_map bool
+	// source_map_file is written to the `file` field of the source map.
+	source_map_file string
 	// cache, when set, reuses evaluated modules across compilations.
 	cache ?&ModuleCache
 }
@@ -38,7 +39,6 @@ pub:
 	css           string
 	deps          []string
 	source_map    string
-	warnings      []string
 	warning_items []CompileWarning
 }
 
@@ -69,16 +69,17 @@ fn resolve_compile_root(filename string, opts CompileOptions) !string {
 pub fn compile_result(src string, filename string, opts CompileOptions) !CompileResult {
 	root := resolve_compile_root(filename, opts)!
 	parsed := parse_source(src, filename)
-	return compile_parsed_with_root(parsed, filename, opts, root)
+	return compile_parsed_with_root(parsed, opts, root)
 }
 
 // compile_parsed compiles an already parsed source without reparsing it.
-pub fn compile_parsed(parsed ParsedSource, filename string, opts CompileOptions) !CompileResult {
-	root := resolve_compile_root(filename, opts)!
-	return compile_parsed_with_root(parsed, filename, opts, root)
+pub fn compile_parsed(parsed ParsedSource, opts CompileOptions) !CompileResult {
+	root := resolve_compile_root(parsed.filename, opts)!
+	return compile_parsed_with_root(parsed, opts, root)
 }
 
-fn compile_parsed_with_root(parsed ParsedSource, filename string, opts CompileOptions, root string) !CompileResult {
+fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root string) !CompileResult {
+	filename := parsed.filename
 	if parsed.errors.len > 0 {
 		return IError(CompileErrors{
 			errors: parsed.errors
@@ -110,7 +111,7 @@ fn compile_parsed_with_root(parsed ParsedSource, filename string, opts CompileOp
 		cache:             opts.cache
 	}
 	ctx.add_dep(filename)
-	indent_unit := if !opts.indent_set && opts.indent == '' { '  ' } else { opts.indent }
+	indent_unit := opts.indent or { '  ' }
 	ctx.indent_unit = indent_unit
 	mut emitter := Emitter{
 		indent_unit: indent_unit
@@ -134,13 +135,12 @@ fn compile_parsed_with_root(parsed ParsedSource, filename string, opts CompileOp
 	}
 	mut source_map := ''
 	if opts.source_map {
-		source_map = build_source_map(emitter.entries, emitter.pos.line + 1)
+		source_map = build_source_map(emitter.entries, emitter.pos.line + 1, opts.source_map_file)
 	}
 	return CompileResult{
 		css:           css
 		deps:          ctx.deps
 		source_map:    source_map
-		warnings:      ctx.warnings
 		warning_items: ctx.warning_items
 	}
 }
@@ -153,13 +153,13 @@ pub:
 }
 
 // check_parsed checks an already parsed source without reparsing it.
-pub fn check_parsed(parsed ParsedSource, filename string, opts CompileOptions) CheckResult {
+pub fn check_parsed(parsed ParsedSource, opts CompileOptions) CheckResult {
 	if parsed.errors.len > 0 {
 		return CheckResult{
 			errors: parsed.errors
 		}
 	}
-	result := compile_parsed(parsed, filename, opts) or {
+	result := compile_parsed(parsed, opts) or {
 		if err is CompileErrors {
 			return CheckResult{
 				errors:   err.errors
@@ -168,9 +168,9 @@ pub fn check_parsed(parsed ParsedSource, filename string, opts CompileOptions) C
 		}
 		return CheckResult{
 			errors: [CompileError{
-				path:     filename
+				path:     parsed.filename
 				span:     Span{ line: 1, col: 1 }
-				category: .io
+				category: .structure
 				message:  err.msg()
 			}]
 		}
@@ -183,7 +183,7 @@ pub fn check_parsed(parsed ParsedSource, filename string, opts CompileOptions) C
 // check_source collects all syntax errors in the file, then compiles it to
 // collect warnings and the first evaluation error.
 pub fn check_source(src string, filename string, opts CompileOptions) CheckResult {
-	return check_parsed(parse_source(src, filename), filename, opts)
+	return check_parsed(parse_source(src, filename), opts)
 }
 
 // compile_file reads and compiles a .vcss file.

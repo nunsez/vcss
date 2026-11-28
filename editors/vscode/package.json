@@ -2,7 +2,16 @@
   "name": "vcss",
   "displayName": "vcss",
   "description": "vcss language support",
+  "repository": "https://github.com/vcss-lang/vcss",
+  "homepage": "https://github.com/vcss-lang/vcss",
+  "keywords": [
+    "vcss",
+    "scss",
+    "css",
+    "preprocessor"
+  ],
   "version": "0.1.0",
+  "license": "MIT",
   "publisher": "vcss",
   "engines": {
     "vscode": "^1.70.0"
@@ -34,11 +43,5 @@
   ],
   "categories": [
     "Programming Languages"
-  ],
-  "keywords": [
-    "vcss",
-    "scss",
-    "css",
-    "preprocessor"
   ]
 }

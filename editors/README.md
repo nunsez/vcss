@@ -50,5 +50,5 @@ v -prod -o vcss-lsp ./cmd/lsp
 
 and put it on `PATH`. Alternatively, embed the LSP in `vcss` with
 `-d langserver` and change the Helix server entry to `command = "vcss"` with
-`args = ["lsp"]`. Formatting is available with `:format` (the LSP uses two
-spaces, matching `indent` in `languages.toml`).
+`args = ["lsp"]`. Formatting is available with `:format` (the LSP uses tabs,
+matching `vcss fmt`).

@@ -59,6 +59,12 @@ pub:
 	message  string
 }
 
+// msg renders the warning in the same `path:line:col: warning: message`
+// format used by the CLI.
+pub fn (w CompileWarning) msg() string {
+	return '${sanitize_snippet(w.path)}:${w.span.line}:${w.span.col}: warning: ${w.message}'
+}
+
 // sanitize_snippet makes control characters visible so source text cannot
 // inject ANSI escapes into terminal/CI logs.
 fn sanitize_snippet(s string) string {

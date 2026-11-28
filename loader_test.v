@@ -392,8 +392,8 @@ fn test_warn_from_module_is_collected() {
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "part.vcss";\n')
 	res := compile_file_result(main, CompileOptions{}) or { panic(err.msg()) }
-	assert res.warnings.len == 1
-	assert res.warnings[0].contains('module warning')
+	assert res.warning_items.len == 1
+	assert res.warning_items[0].message.contains('module warning')
 }
 
 fn test_module_css_source_map_uses_module_file() {

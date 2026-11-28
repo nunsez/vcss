@@ -407,11 +407,12 @@ fn compile_input(opts Options) !vcss.CompileResult {
 		opts.input
 	}
 	return vcss.compile_result(source, filename, vcss.CompileOptions{
-		root:       opts.root
-		no_io:      opts.no_io
-		flatten:    opts.flatten
-		source_map: opts.source_map
-		cache:      opts.cache
+		root:            opts.root
+		no_io:           opts.no_io
+		flatten:         opts.flatten
+		source_map:      opts.source_map
+		source_map_file: if opts.has_out && opts.out != '-' { os.base(opts.out) } else { '' }
+		cache:           opts.cache
 	})
 }
 
@@ -425,8 +426,8 @@ fn depfile(out string, deps []string) string {
 }
 
 fn emit_result(opts Options, result vcss.CompileResult) ! {
-	for warning in result.warnings {
-		eprintln(warning)
+	for warning in result.warning_items {
+		eprintln(warning.msg())
 	}
 	if opts.has_out && opts.out != '-' {
 		out_norm := normalized(opts.out)

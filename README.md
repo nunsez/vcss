@@ -63,15 +63,9 @@ vcss example.vcss
 ```
 
 ```css
-.m-sm {
-  margin: 4px;
-}
-.m-md {
-  margin: 8px;
-}
-.m-lg {
-  margin: 16px;
-}
+.m-sm { margin: 4px; }
+.m-md { margin: 8px; }
+.m-lg { margin: 16px; }
 .card {
   color: #06c;
   padding: 0 16px;
@@ -82,7 +76,8 @@ vcss example.vcss
 ```
 
 The output preserves nesting: v1 does not flatten selectors and does not
-process `&`. It is designed for native CSS Nesting.
+process `&`. It is designed for native CSS Nesting. A rule written on one line
+stays on one line; a rule written across lines stays multi-line.
 
 ## `@use`, `@forward`, and `@import`
 
@@ -153,8 +148,7 @@ negative cases by error category, loader tests, and CLI tests.
   mixin parameters, `@each` variables, `@include using` content parameters and
   `@forward` chains), completion and formatting. Use `vcss lsp` when `vcss` is
   built with `-d langserver`, or the standalone `vcss-lsp`.
-- npm wrapper in `npm/`; syntax highlighting for VS Code, Neovim, Zed, and
-  Helix in `editors/`.
+- Syntax highlighting for VS Code, Neovim, Zed, and Helix in `editors/`.
 
 ```sh
 vcss --flatten app.vcss -o app.css

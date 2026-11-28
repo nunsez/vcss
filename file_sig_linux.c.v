@@ -25,6 +25,7 @@ struct VcssStat {
 fn C.stat(path &char, buf voidptr) int
 
 // file_signature returns a cheap change detector for a file.
+// It assumes the platform C `struct stat` layout (glibc on Linux).
 pub fn file_signature(path string) string {
 	mut st := VcssStat{}
 	unsafe {

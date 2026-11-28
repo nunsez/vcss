@@ -60,7 +60,7 @@ struct SourceMapJson {
 
 // build_source_map creates a minimal standard source map for rule and
 // declaration starts. Raw CSS modules are intentionally unmapped.
-fn build_source_map(entries []SourceMapEntry, line_count int) string {
+fn build_source_map(entries []SourceMapEntry, line_count int, file string) string {
 	mut sources := []string{}
 	mut source_positions := map[string]int{}
 	for e in entries {
@@ -97,7 +97,7 @@ fn build_source_map(entries []SourceMapEntry, line_count int) string {
 	}
 	return json2.encode(SourceMapJson{
 		version:  3
-		file:     ''
+		file:     file
 		sources:  sources
 		names:    []
 		mappings: mapping_lines.join(';')

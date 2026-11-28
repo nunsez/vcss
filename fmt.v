@@ -6,6 +6,16 @@ import encoding.utf8
 // It only changes leading whitespace, so comments, selectors and values keep
 // their internal spacing.
 pub fn format_source(src string, filename string, indent string) !string {
+	if src.len > max_source_bytes {
+		return IError(CompileErrors{
+			errors: [CompileError{
+				path:     filename
+				span:     Span{ line: 1, col: 1 }
+				category: .io
+				message:  'input is too large (max ${max_source_bytes} bytes)'
+			}]
+		})
+	}
 	norm := normalize_source(src)
 	if !utf8.validate_str(norm) {
 		return IError(CompileErrors{
