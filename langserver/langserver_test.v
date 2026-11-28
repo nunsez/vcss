@@ -228,7 +228,7 @@ fn test_lsp_background_diagnostics_and_completion() {
 fn test_lsp_standalone_binary() {
 	dir := temp_test_dir('standalone')
 	defer { remove_test_dir(dir) }
-	bin := os.join_path(dir, 'vcss-ls')
+	bin := os.join_path(dir, 'vcss-lsp')
 	build := sh('${@VEXE} -o "${bin}" "${lsp_src_dir()}"')
 	assert build.exit_code == 0, build.output
 	mut p := os.new_process(bin)

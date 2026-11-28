@@ -45,7 +45,7 @@ well.
 The LSP server is enabled through `vcss-lsp`. Build the standalone binary:
 
 ```sh
-v -prod -o vcss-ls ./cmd/lsp
+v -prod -o vcss-lsp ./cmd/lsp
 ```
 
 and put it on `PATH`. Alternatively, embed the LSP in `vcss` with

@@ -8,7 +8,7 @@
 #
 # Build the standalone language server:
 #
-#   v -prod -o vcss-ls ./cmd/lsp
+#   v -prod -o vcss-lsp ./cmd/lsp
 #
 # Alternatively, embed the LSP in `vcss` and use `command = "vcss"` with
 # `args = ["lsp"]`:
@@ -16,7 +16,7 @@
 #   v -d langserver build -prod -o vcss ./cmd/cli
 
 [language-server.vcss-lsp]
-command = "vcss-ls"
+command = "vcss-lsp"
 
 [[language]]
 name = "vcss"

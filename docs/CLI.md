@@ -37,9 +37,9 @@ v -d langserver build -prod -o vcss ./cmd/cli
 or build the standalone language server:
 
 ```sh
-v -prod -o vcss-ls ./cmd/lsp
+v -prod -o vcss-lsp ./cmd/lsp
 ```
 
-`vcss-ls` speaks LSP over stdio directly and does not need a subcommand.
+`vcss-lsp` speaks LSP over stdio directly and does not need a subcommand.
 
 Exit codes: `0` success, `1` compile/I/O error, `2` usage error.
