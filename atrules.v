@@ -1,6 +1,6 @@
 module vcss
 
-// Group at-rules from §12: declarations directly inside them are only valid
+// Group at-rules from §8: declarations directly inside them are only valid
 // when a rule ancestor exists.
 const group_atrules = ['media', 'supports', 'container', 'layer', 'scope']!
 

@@ -9,6 +9,10 @@ fn sh(cmd string) os.Result {
 	return os.exec(['sh', '-c', cmd])
 }
 
+fn skip_posix_tests() bool {
+	return os.getenv('VCSS_SKIP_POSIX_TESTS') != ''
+}
+
 fn cli_src_dir() string {
 	return os.join_path(@VMODROOT, 'cmd', 'cli')
 }
@@ -111,6 +115,9 @@ fn wait_for_output(mut p os.Process, needle string) string {
 }
 
 fn test_lsp_background_diagnostics_and_completion() {
+	if skip_posix_tests() {
+		return
+	}
 	dir := temp_test_dir('bg')
 	defer { remove_test_dir(dir) }
 	bin := os.join_path(dir, 'vcss')
@@ -241,6 +248,9 @@ fn test_lsp_background_diagnostics_and_completion() {
 }
 
 fn test_lsp_standalone_binary() {
+	if skip_posix_tests() {
+		return
+	}
 	dir := temp_test_dir('standalone')
 	defer { remove_test_dir(dir) }
 	bin := os.join_path(dir, 'vcss-lsp')
@@ -550,6 +560,30 @@ fn test_lsp_diagnostics_publish_warnings() {
 		end := any_map(any_mget(r, 'end'))
 		assert any_int(any_mget(end, 'character')) > any_int(any_mget(start, 'character'))
 	}
+}
+
+fn test_lsp_module_error_points_at_include_site() {
+	dir := temp_test_dir('module-error')
+	part := os.join_path(dir, 'part.vcss')
+	os.write_file(part, '$ok: 1;\n.p { x: 1; }\n@error "boom";\n') or { panic(err.msg()) }
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(main, '@use "part.vcss";\n.a { color: red; }\n') or { panic(err.msg()) }
+	uri := path_to_uri(main)
+	text := os.read_file(main) or { panic(err.msg()) }
+	mut ws := vcss.new_workspace(vcss.CompileOptions{})
+	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut ws)
+	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
+	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
+	assert diags is []json2.Any
+	if diags is []json2.Any {
+		assert diags.len == 1
+		d := any_map(diags[0])
+		assert any_str(any_mget(d, 'message')).contains('part.vcss')
+		r := any_map(any_mget(d, 'range'))
+		start := any_map(any_mget(r, 'start'))
+		assert any_int(any_mget(start, 'line')) == 0
+	}
+	remove_test_dir(dir)
 }
 
 fn test_lsp_diagnostic_related_information() {

@@ -1,5 +1,6 @@
 module vcss
 
+import json2
 import os
 
 fn temp_root(name string) string {
@@ -379,8 +380,6 @@ fn test_module_mixin_global_accumulator_is_live() {
 	dir := temp_root('module-global-live')
 	write(os.join_path(dir, 'part.vcss'), '@use "vcss:list";\n$acc: [];\n@mixin add($v) { $acc: list.append($acc, $v) !global; }\n')
 	main := os.join_path(dir, 'main.vcss')
-	write(main, '@use "part.vcss";\n@use "vcss:list";\n@include part.add(a);\n@include part.add(b);\n.a { v: #{list.to_text(part.$acc, "-")}; }\n')
-	// The line above intentionally uses a wrong name; replace below with valid syntax.
 	write(main, '@use "part.vcss";\n@use "vcss:list";\n@include part.add(a);\n@include part.add(b);\n.a { v: #{list.to-text(part.$acc, "-")}; }\n')
 	out := compile_file(main) or { panic(err.msg()) }
 	assert out.contains('v: a-b;')
@@ -392,8 +391,8 @@ fn test_warn_from_module_is_collected() {
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "part.vcss";\n')
 	res := compile_file_result(main, CompileOptions{}) or { panic(err.msg()) }
-	assert res.warning_items.len == 1
-	assert res.warning_items[0].message.contains('module warning')
+	assert res.warnings.len == 1
+	assert res.warnings[0].message.contains('module warning')
 }
 
 fn test_module_css_source_map_uses_module_file() {
@@ -424,7 +423,8 @@ fn test_source_map_multiple_modules_and_raw_css() {
 	assert res.source_map.contains('index.vcss')
 	assert res.source_map.contains('main.vcss')
 	// Raw CSS is inserted verbatim and is intentionally not mapped.
-	assert !res.source_map.contains('raw.css')
+	decoded := json2.decode[SourceMapJson](res.source_map) or { panic(err.msg()) }
+	assert !decoded.sources.contains('raw.css')
 }
 
 fn test_inspect_module_exports() {

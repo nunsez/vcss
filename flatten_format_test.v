@@ -123,6 +123,17 @@ fn test_format_idempotent() {
 	assert once.contains('    x:y;')
 }
 
+fn test_format_continuations_and_comments() {
+	src := '$m: {\na: 1,\n};\n$l: [\n1,\n];\n.a {\ncolor:\nred;\n/* block */\n// line\n}\n'
+	out := format_source(src, '<stdin>', '  ')!
+	assert out.contains('  a: 1,')
+	assert out.contains('  1,')
+	assert out.contains('    red;')
+	assert out.contains('  /* block */')
+	assert out.contains('  // line')
+	assert format_source(out, '<stdin>', '  ')! == out
+}
+
 fn test_compile_result_deps() {
 	dir := os.join_path(os.temp_dir(), 'vcss-deps-${os.getpid()}')
 	os.rmdir_all(dir) or {}
@@ -193,7 +204,7 @@ fn test_single_line_rules_are_preserved() {
 	assert out == '.a-1 { x: y; }\n.a-2 { x: y; }\n'
 }
 
-fn test_streaming_matches_ast_path() {
+fn test_streaming_matches_plain_emitter() {
 	src := '$c: #06c;\n@mixin box($p: 4px) { padding: #{$p}; }\n@media (min-width: 40em) {\n  .a { @include box(8px); .b { color: #{$c}; } }\n}\n@each $i in [1..3] { .x-#{$i} { width: #{$i}px; } }\n'
 	stream := compile_result(src, '<stdin>', CompileOptions{})!
 	ast := compile_result(src, '<stdin>', CompileOptions{

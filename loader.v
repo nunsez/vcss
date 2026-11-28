@@ -2,24 +2,29 @@ module vcss
 
 import os
 
-fn (ctx &EvalCtx) base_dir() string {
-	if ctx.filename == '<stdin>' {
-		return os.getwd()
+// resolve_module_path resolves a @use/@forward path relative to the file that
+// contains it. `vcss:` paths and absolute paths are returned unchanged.
+pub fn resolve_module_path(base_file string, path string) string {
+	p := path.replace('\\', '/')
+	if p.starts_with('vcss:') {
+		return p
 	}
-	return os.dir(ctx.filename)
+	if os.is_abs_path(p) || (p.len >= 3 && p[1] == `:` && p[2] == `/`) {
+		return p
+	}
+	base := if base_file == '' || base_file == '<stdin>' {
+		os.getwd()
+	} else {
+		os.dir(base_file)
+	}
+	if base == '' || base == '.' {
+		return p
+	}
+	return os.norm_path(base.trim_right('/') + '/' + p)
 }
 
 fn (ctx &EvalCtx) resolve_load_path(p string) string {
-	path := p.replace('\\', '/')
-	if path.starts_with('/')
-		|| (path.len >= 3 && path[1] == `:` && path[2] == `/`) {
-		return path
-	}
-	base := ctx.base_dir()
-	if base == '' || base == '.' {
-		return path
-	}
-	return base.trim_right('/') + '/' + path
+	return resolve_module_path(ctx.filename, p)
 }
 
 fn (ctx &EvalCtx) path_within_root(p string) bool {

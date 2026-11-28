@@ -5,6 +5,18 @@ interpolation. One binary, zero dependencies, no Node.
 
 Language specification: [SPEC.md](SPEC.md).
 
+## Install
+
+Prebuilt binaries for macOS, Linux and Windows are published in
+[Releases](https://github.com/vcss-lang/vcss/releases).
+
+From source:
+
+```sh
+v install https://github.com/vcss-lang/vcss
+v build -prod -o vcss ./cmd/cli
+```
+
 ## Build
 
 ```sh
@@ -133,13 +145,13 @@ v test .
 The tests include a golden suite (`tests/golden/`), idempotence checks,
 negative cases by error category, loader tests, and CLI tests.
 
-## v1.x features
+## Features
 
 - `--flatten` — flat CSS and `&` support (BEM, `&:hover`, `& + &`).
 - Arithmetic `+ - * / %` in expressions with unit checks.
 - `@mixin` / `@include` with positional arguments and default values.
 - List slices and negative indexes: `$list[2..4]`, `$list[-1]`.
-- `vcss fmt` — idempotent formatting, `--verify` for CI.
+- `vcss fmt` — idempotent formatting; `-w` writes in place, `--verify` for CI.
 - `--deps`, `--deps=json`, `--debug`, `--watch`, `--check`.
 - `--source-map` (sidecar `<out>.map`).
 - `--root` and `--no-io` for safe compilation.

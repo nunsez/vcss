@@ -2,12 +2,54 @@ module vcss
 
 import math
 
-fn builtin_module(path string) ?Module {
-	names := match path {
+// builtin_modules returns the built-in module paths supported by vcss.
+pub fn builtin_modules() []string {
+	return ['vcss:list', 'vcss:map', 'vcss:math']
+}
+
+// builtin_functions returns the public function names of a built-in module.
+pub fn builtin_functions(path string) []string {
+	return match path {
 		'vcss:list' { ['length', 'get', 'join', 'append', 'to-text'] }
 		'vcss:map' { ['get'] }
 		'vcss:math' { ['round', 'floor', 'ceil', 'abs'] }
-		else { return none }
+		else { []string{} }
+	}
+}
+
+// builtin_signature returns the call signature of a built-in function.
+pub fn builtin_signature(path string, name string) string {
+	return match path {
+		'vcss:list' {
+			match name {
+				'length' { 'length($list)' }
+				'get' { 'get($list, $index, $default)' }
+				'join' { 'join($a, $b)' }
+				'append' { 'append($list, $value)' }
+				'to-text' { 'to-text($list, $sep)' }
+				else { '' }
+			}
+		}
+		'vcss:map' {
+			if name == 'get' { 'get($map, $key, $default)' } else { '' }
+		}
+		'vcss:math' {
+			match name {
+				'round' { 'round($n)' }
+				'floor' { 'floor($n)' }
+				'ceil' { 'ceil($n)' }
+				'abs' { 'abs($n)' }
+				else { '' }
+			}
+		}
+		else { '' }
+	}
+}
+
+fn builtin_module(path string) ?Module {
+	names := builtin_functions(path)
+	if names.len == 0 {
+		return none
 	}
 	mut exports := map[string]ModuleExport{}
 	for name in names {

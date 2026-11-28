@@ -658,7 +658,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 			}
 		}
 		if ctx.steps > max_eval_steps {
-			return ctx.err(node_span(n), .type_, 'evaluation step limit exceeded (max ${max_eval_steps})')
+			return ctx.err(node_span(n), .limit, 'evaluation step limit exceeded (max ${max_eval_steps})')
 		}
 		match n {
 			VarDecl {

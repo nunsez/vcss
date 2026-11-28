@@ -1,6 +1,7 @@
 module vcss
 
 import json2
+import os
 import strings
 
 const source_map_b64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
@@ -45,30 +46,70 @@ fn advance_pos(text string, mut pos MapPos) {
 			pos.line++
 			pos.col = 0
 		} else {
-			pos.col++
+			pos.col += if c > 0xFFFF { 2 } else { 1 }
 		}
 	}
 }
 
+fn utf16_col(line string, rune_col int) int {
+	mut n := 0
+	mut i := 0
+	for r in line.runes() {
+		if i >= rune_col {
+			break
+		}
+		n += if r > 0xFFFF { 2 } else { 1 }
+		i++
+	}
+	return n
+}
+
 struct SourceMapJson {
-	version  int
-	file     string
-	sources  []string
-	names    []string
-	mappings string
+	version         int
+	file            string
+	sources         []string
+	sources_content []string @[json: 'sourcesContent']
+	names           []string
+	mappings        string
+}
+
+fn source_key(source string) string {
+	return if source == '' { '<unknown>' } else { source }
+}
+
+fn map_source(source string, base_dir string) string {
+	if source == '<unknown>' || source == '<stdin>' || base_dir == '' {
+		return source
+	}
+	return os.path_rel(os.abs_path(base_dir), os.abs_path(source)) or { source }
 }
 
 // build_source_map creates a minimal standard source map for rule and
 // declaration starts. Raw CSS modules are intentionally unmapped.
-fn build_source_map(entries []SourceMapEntry, line_count int, file string) string {
+// `base_dir` relativizes source paths (usually the output directory).
+fn build_source_map(entries []SourceMapEntry, line_count int, file string, base_dir string) string {
 	mut sources := []string{}
+	mut originals := map[string]string{}
 	mut source_positions := map[string]int{}
 	for e in entries {
-		src := if e.source == '' { '<unknown>' } else { e.source }
+		orig := source_key(e.source)
+		src := map_source(orig, base_dir)
 		if src !in source_positions {
 			source_positions[src] = sources.len
 			sources << src
+			originals[src] = orig
 		}
+	}
+	mut contents := []string{len: sources.len}
+	mut source_lines := map[string][]string{}
+	for i, src in sources {
+		orig := originals[src]
+		if orig == '<unknown>' || orig == '<stdin>' {
+			continue
+		}
+		text := os.read_file(orig) or { '' }
+		contents[i] = text
+		source_lines[src] = text.split_into_lines()
 	}
 	mut out_lines := [][]string{len: line_count}
 	mut prev_src := 0
@@ -81,14 +122,20 @@ fn build_source_map(entries []SourceMapEntry, line_count int, file string) strin
 			current_line++
 			prev_gcol = 0
 		}
-		src := if e.source == '' { '<unknown>' } else { e.source }
+		src := map_source(source_key(e.source), base_dir)
 		si := source_positions[src]
+		mut scol := e.src_col
+		if lines := source_lines[src] {
+			if e.src_line >= 0 && e.src_line < lines.len {
+				scol = utf16_col(lines[e.src_line], e.src_col)
+			}
+		}
 		seg := vlq(e.gen_col - prev_gcol) + vlq(si - prev_src) +
-			vlq(e.src_line - prev_oline) + vlq(e.src_col - prev_ocol)
+			vlq(e.src_line - prev_oline) + vlq(scol - prev_ocol)
 		prev_gcol = e.gen_col
 		prev_src = si
 		prev_oline = e.src_line
-		prev_ocol = e.src_col
+		prev_ocol = scol
 		out_lines[current_line] << seg
 	}
 	mut mapping_lines := []string{len: line_count}
@@ -96,10 +143,11 @@ fn build_source_map(entries []SourceMapEntry, line_count int, file string) strin
 		mapping_lines[i] = out_lines[i].join(',')
 	}
 	return json2.encode(SourceMapJson{
-		version:  3
-		file:     file
-		sources:  sources
-		names:    []
-		mappings: mapping_lines.join(';')
+		version:         3
+		file:            file
+		sources:         sources
+		sources_content: contents
+		names:           []
+		mappings:        mapping_lines.join(';')
 	})
 }

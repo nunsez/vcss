@@ -35,6 +35,7 @@ css := vcss.compile_with_options(src, 'app.vcss', vcss.CompileOptions{
 | `indent` | optional CSS indentation unit; omitted = two spaces, `''` = no indentation |
 | `source_map` | generate a minimal source map |
 | `source_map_file` | value of the `file` field in the source map |
+| `source_map_base` | optional directory used to relativize `sources` (the CLI passes the output directory) |
 | `cache` | optional `ModuleCache` for incremental module reuse |
 
 ## Results and dependencies
@@ -44,13 +45,16 @@ res := vcss.compile_result(src, 'app.vcss', vcss.CompileOptions{})!
 println(res.css)
 for dep in res.deps { println(dep) }
 println(res.source_map)
-for w in res.warning_items { eprintln(w.msg()) }
+for w in res.warnings { eprintln(w.msg()) }
 ```
 
-`CompileResult` has `css`, `deps`, `source_map` and structured `warning_items`.
-Source maps cover parsed rules, declarations and at-rules. Raw CSS modules are
-intentionally unmapped. `CompileWarning.msg()` renders
-`path:line:col: warning: message`; the CLI prints every warning to stderr.
+`CompileResult` has `css`, `deps`, `source_map` and structured `warnings`.
+Source maps cover parsed rules, declarations and at-rules, include
+`sourcesContent`, and use UTF-16 columns as required by the source-map spec.
+Raw CSS modules are intentionally unmapped. When `source_map_base` is set,
+`sources` are relative to that directory; otherwise they are left as given.
+`CompileWarning.msg()` renders `path:line:col: warning: message`; the CLI prints
+every warning to stderr.
 
 For tooling that needs every syntax error instead of fail-fast compilation:
 
@@ -62,8 +66,8 @@ for w in check.warnings { println(w.msg()) }
 
 `check_source` parses all top-level chunks and returns all lexical/parse errors.
 If parsing succeeds, it compiles the file to collect `@warn` diagnostics and the
-first evaluation error. `Workspace.check_source` is the cached equivalent for
-long-lived sessions.
+first evaluation error. `Workspace.check_source` reuses the workspace module
+cache for long-lived sessions; it does not cache the parse of the open document.
 
 For tools that parse once and then run several operations, keep a
 `ParsedSource`:
@@ -102,9 +106,11 @@ exports := ws.inspect_module('tokens.vcss')!
 building block for LSP and watch-style tools. It is **not thread-safe**: use one
 workspace per goroutine/worker.
 
-- `compile`, `compile_file`, `inspect_module` share the evaluation cache.
+- `compile`, `compile_file`, `compile_parsed`, `inspect_module` share the evaluation cache.
 - `check_source` collects diagnostics for source text.
 - `check_parsed` checks an already parsed document.
+- `parse` and `source_index` parse in-memory text and build the tooling index.
+- `format_source` formats source text without touching the filesystem.
 - `source_index_file` returns cached module declarations, forwards and uses.
 - `invalidate(path)` drops cached state for one file.
 - `reset()` drops every cached module and parsed index.
@@ -136,7 +142,7 @@ counters; `invalidate(path)` drops entries for one file.
 
 ```v
 mut sources := vcss.new_source_cache()
-index := sources.load('tokens.vcss')!
+index := sources.load('tokens.vcss') or { panic(err.msg()) }
 sources.remove('tokens.vcss')
 sources.clear()
 ```
@@ -144,10 +150,10 @@ sources.clear()
 ## File signatures
 
 `vcss.file_signature(path)` returns a cheap change detector used by the
-module cache, `--watch` and the LSP. On macOS and Linux it uses nanosecond
-mtime, size and inode, so same-size edits within one second are detected.
-Other platforms fall back to second-resolution `stat`. The macOS/Linux
-implementations assume the platform C `struct stat` layout.
+module cache, `--watch` and the LSP. It combines `mtime`, size and inode from
+`os.stat`; for files modified in the last two seconds it also hashes the file
+contents, so same-size rapid edits are still detected. This implementation is
+portable across platforms and architectures (including ARM Linux and musl).
 
 ## Module exports (tooling)
 
@@ -159,8 +165,9 @@ println(exports.functions) // builtin functions, if any
 ```
 
 `inspect_module` loads a `.vcss` module or a `vcss:*` builtin and returns only
-public exports. `inspect_module_cached` accepts a shared `ModuleCache`. Both are
-intended for LSP/completion and build tooling.
+public exports. `ModuleExports.deps` lists the module files read while loading
+it. `inspect_module_cached` accepts a shared `ModuleCache`. Both are intended
+for LSP/completion and build tooling.
 
 ## Source declarations (tooling)
 
@@ -195,8 +202,10 @@ Scope-aware lookup helpers:
 
 ```v
 at := vcss.Span{line: 12, col: 5}
-decl := vcss.find_variable_at(decls, 'bg', at)!
-export := vcss.find_export_declaration(decls, .variable, 'brand')!
+decl := vcss.find_variable_at(decls, 'bg', at) or { panic(err.msg()) }
+export := vcss.find_export_declaration(decls, .variable, 'brand') or {
+	panic(err.msg())
+}
 ```
 
 `find_variable_at` expects 1-based line and column and returns the innermost
@@ -217,15 +226,34 @@ use tabs.
 println(vcss.version()) // from v.mod
 ```
 
+## Built-in module metadata
+
+```v
+for path in vcss.builtin_modules() {
+  println('${path}: ${vcss.builtin_functions(path)}')
+}
+println(vcss.builtin_signature('vcss:list', 'get'))
+```
+
 ## Errors
 
 ```v
 if err is vcss.CompileErrors {
   for e in err.errors {
     eprintln('${e.path}:${e.span.line}:${e.span.col}: ${e.message}')
+    println(e.snippet)
+    for inc in e.includes {
+      println('included from ${inc.path}:${inc.line}:${inc.col}')
+    }
   }
   for w in err.warnings {
     eprintln(w.msg())
   }
 }
 ```
+
+`CompileError` also exposes `category` (`ErrCategory`), `snippet`,
+`includes` and `includes_truncated`. `ErrCategory` values are `lexical`,
+`parse`, `structure`, `name`, `type_`, `io`, `limit`, `user` and
+`unsupported`. `CompileError.msg()` and `CompileWarning.msg()` sanitize control
+characters in paths and messages before printing.

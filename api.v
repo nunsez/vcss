@@ -18,6 +18,9 @@ pub:
 	source_map bool
 	// source_map_file is written to the `file` field of the source map.
 	source_map_file string
+	// source_map_base, when set, is used to make source paths in the map
+	// relative to this directory (usually the output directory).
+	source_map_base string
 	// cache, when set, reuses evaluated modules across compilations.
 	cache ?&ModuleCache
 }
@@ -36,10 +39,10 @@ fn compile_error(filename string, cat ErrCategory, msg string) IError {
 // CompileResult is the compiled CSS plus every file read through @use/@forward.
 pub struct CompileResult {
 pub:
-	css           string
-	deps          []string
-	source_map    string
-	warning_items []CompileWarning
+	css        string
+	deps       []string
+	source_map string
+	warnings   []CompileWarning
 }
 
 // compile compiles vcss source. `filename` is used for diagnostics and for
@@ -68,7 +71,7 @@ fn resolve_compile_root(filename string, opts CompileOptions) !string {
 // compile_result compiles and returns CSS plus the dependency graph.
 pub fn compile_result(src string, filename string, opts CompileOptions) !CompileResult {
 	root := resolve_compile_root(filename, opts)!
-	parsed := parse_source(src, filename)
+	parsed := parse_source_compile(src, filename)
 	return compile_parsed_with_root(parsed, opts, root)
 }
 
@@ -131,17 +134,18 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 	emitter.finish()
 	css := emitter.b.str()
 	if css.len > max_output_bytes {
-		return compile_error(filename, .io, 'output is too large (max ${max_output_bytes} bytes)')
+		return compile_error(filename, .limit, 'output is too large (max ${max_output_bytes} bytes)')
 	}
 	mut source_map := ''
 	if opts.source_map {
-		source_map = build_source_map(emitter.entries, emitter.pos.line + 1, opts.source_map_file)
+		source_map = build_source_map(emitter.entries, emitter.pos.line + 1, opts.source_map_file,
+			opts.source_map_base)
 	}
 	return CompileResult{
-		css:           css
-		deps:          ctx.deps
-		source_map:    source_map
-		warning_items: ctx.warning_items
+		css:        css
+		deps:       ctx.deps
+		source_map: source_map
+		warnings:   ctx.warning_items
 	}
 }
 
@@ -176,14 +180,14 @@ pub fn check_parsed(parsed ParsedSource, opts CompileOptions) CheckResult {
 		}
 	}
 	return CheckResult{
-		warnings: result.warning_items
+		warnings: result.warnings
 	}
 }
 
 // check_source collects all syntax errors in the file, then compiles it to
 // collect warnings and the first evaluation error.
 pub fn check_source(src string, filename string, opts CompileOptions) CheckResult {
-	return check_parsed(parse_source(src, filename), opts)
+	return check_parsed(parse_source_compile(src, filename), opts)
 }
 
 // compile_file reads and compiles a .vcss file.

@@ -50,29 +50,26 @@ pub mut:
 	uses         []SourceUse
 }
 
-// ParsedSource is a parsed document that can be indexed, checked or compiled
-// without reparsing. Lines are normalized (LF) and shared with the parser.
-pub struct ParsedSource {
-pub:
-	filename string
-	index    SourceIndex
-	errors   []CompileError
-	lines    []string
-mut:
-	chunks [][]Node
-}
-
 // parse_source parses src once and builds the tooling index. Syntax errors are
 // collected across all top-level chunks; valid chunks remain available for
 // compile_parsed/check_parsed.
 pub fn parse_source(src string, filename string) ParsedSource {
+	return parse_source_impl(src, filename, true)
+}
+
+// parse_source_compile parses src for compilation and skips the tooling index.
+fn parse_source_compile(src string, filename string) ParsedSource {
+	return parse_source_impl(src, filename, false)
+}
+
+fn parse_source_impl(src string, filename string, build_index bool) ParsedSource {
 	if src.len > max_source_bytes {
 		return ParsedSource{
 			filename: filename
 			errors:   [CompileError{
 				path:     filename
 				span:     Span{ line: 1, col: 1 }
-				category: .io
+				category: .limit
 				message:  'input is too large (max ${max_source_bytes} bytes)'
 			}]
 		}
@@ -90,27 +87,31 @@ pub fn parse_source(src string, filename string) ParsedSource {
 		}
 	}
 	lines := norm.split_into_lines()
-	mut offsets := []int{len: lines.len}
-	mut off := 0
-	for i, line in lines {
-		offsets[i] = off
-		off += line.len + 1
-	}
-	root_end := Span{
-		offset: norm.len
-		line:   if lines.len > 0 { lines.len } else { 1 }
-		col:    if lines.len > 0 { lines[lines.len - 1].runes().len + 1 } else { 1 }
-	}
-	root := SourceScope{
-		start: Span{
-			offset: 0
-			line:   1
-			col:    1
-		}
-		end:   root_end
-		depth: 0
-	}
 	mut out := SourceIndex{}
+	mut offsets := []int{}
+	mut root := SourceScope{}
+	if build_index {
+		offsets = []int{len: lines.len}
+		mut off := 0
+		for i, line in lines {
+			offsets[i] = off
+			off += line.len + 1
+		}
+		root_end := Span{
+			offset: norm.len
+			line:   if lines.len > 0 { lines.len } else { 1 }
+			col:    if lines.len > 0 { lines[lines.len - 1].runes().len + 1 } else { 1 }
+		}
+		root = SourceScope{
+			start: Span{
+				offset: 0
+				line:   1
+				col:    1
+			}
+			end:   root_end
+			depth: 0
+		}
+	}
 	mut errors := []CompileError{}
 	mut chunks := [][]Node{}
 	for chunk in split_top_level_chunks(norm) {
@@ -120,7 +121,9 @@ pub fn parse_source(src string, filename string) ParsedSource {
 		items, mut errs := parse_chunk(chunk, filename, lines)
 		errors << errs
 		chunks << items
-		collect_source_index(items, root, lines, offsets, mut out)
+		if build_index {
+			collect_source_index(items, root, lines, offsets, mut out)
+		}
 	}
 	if errors.len > 0 {
 		sort_errors(mut errors)

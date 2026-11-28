@@ -288,3 +288,13 @@ fn test_for_removed() {
 fn test_unknown_builtin_module() {
 	expect_err('@use "vcss:color";\n', 'unknown builtin module')
 }
+
+fn test_diagnostic_messages_strip_control_chars() {
+	msg := cerr('@error "boom \x1b[31mred";\n')
+	assert !msg.contains('\x1b')
+	res := compile_result('@warn "hi \x1b[31mred";\n', '<stdin>', CompileOptions{}) or {
+		panic(err.msg())
+	}
+	assert res.warnings.len == 1
+	assert !res.warnings[0].msg().contains('\x1b')
+}

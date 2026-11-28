@@ -8,6 +8,13 @@ authors = ["vcss contributors"]
 languages = ["languages/vcss"]
 capabilities = []
 
+[lib]
+kind = "Rust"
+version = "0.1.0"
+
+[language_servers.vcss-lsp]
+languages = ["vcss"]
+
 [grammars.vcss]
 repository = "https://github.com/vcss-lang/vcss"
 rev = "e0db64e4f055c32bad481136d631616d35484532"

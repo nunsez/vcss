@@ -1,11 +1,11 @@
 # Editor support
 
-- `vscode/` — VS Code language extension (`.vcss`): TextMate grammar and
-  language configuration.
-- `nvim/` — Vim/Neovim syntax file, filetype detection and a Tree-sitter query
-  stub.
+- `vscode/` — VS Code language extension (`.vcss`): TextMate grammar,
+  language configuration and an LSP client for `vcss-lsp`.
+- `nvim/` — Vim/Neovim syntax file, filetype detection and an LSP autostart
+  plugin for `vcss-lsp`.
 - `zed/` — Zed language extension: Tree-sitter grammar, highlighting,
-  brackets, indentation and outline queries.
+  brackets, indentation, outline queries and a `vcss-lsp` language server.
 - `helix/` — Helix `languages.toml` snippet and Tree-sitter queries for
   highlighting, indentation, textobjects and comment injection.
 
@@ -20,6 +20,38 @@ The grammar is **vcss-specific**, not the SCSS grammar. vcss deliberately does
 not support SCSS `//` comments, `@function`, `@while`, `@for`, `@extend`,
 `@at-root` or `@debug`; those directives are parsed but should be treated as
 unsupported by tooling.
+
+The extension starts `vcss-lsp` from `PATH`. Build it with:
+
+```sh
+v -prod -o vcss-lsp ./cmd/lsp
+```
+
+## Neovim
+
+Copy `editors/nvim/` into your runtimepath (for example with a plugin manager)
+and install `vcss-lsp` on `PATH`:
+
+```sh
+v -prod -o vcss-lsp ./cmd/lsp
+```
+
+The plugin starts the server on the `vcss` filetype. If you prefer a manual
+setup, add this to your config:
+
+```lua
+vim.lsp.start({
+  name = "vcss-lsp",
+  cmd = { "vcss-lsp" },
+  root_dir = vim.fn.getcwd(),
+})
+```
+
+## VS Code
+
+Open `editors/vscode`, run `npm install`, then press `F5` to launch the
+extension development host. The extension starts `vcss-lsp` from `PATH`.
+Package it with `vsce package` for distribution.
 
 ## Helix
 

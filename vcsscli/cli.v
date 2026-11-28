@@ -25,10 +25,10 @@ options:
   --no-io              disable file I/O for @use/@forward
   --flatten            output flat CSS with `&` support
   --check              compile only; exit 1 on error
-  --deps               print a Make/Ninja depfile instead of CSS
-  --deps=json          print the dependency graph as JSON
-  --debug              print the module graph to stderr
-  --watch              recompile when a dependency changes
+  --deps               print a Make/Ninja depfile (no CSS is written)
+  --deps=json          print the dependency graph as JSON (no CSS is written)
+  --debug              print dependency paths to stderr
+  --watch              recompile when a dependency changes (file input only)
   --source-map         write <out>.map (requires -o <path>)
   --filename <path>    virtual filename for stdin diagnostics/@use base
   -h, --help           show this help
@@ -36,7 +36,7 @@ options:
   --                   end of options; everything after is <input>
 
 subcommands:
-  fmt <path>           format a .vcss file (--verify)
+  fmt [options] <path> format a .vcss file (stdout by default; -w writes in place)
   lsp                  language server (build with -d langserver)
 
 notes:
@@ -228,6 +228,7 @@ fn parse_args(args []string) !Options {
 
 fn run_fmt(args []string) !int {
 	mut verify := false
+	mut write := false
 	mut input := ''
 	mut has_input := false
 	mut i := 0
@@ -238,8 +239,13 @@ fn run_fmt(args []string) !int {
 			i++
 			continue
 		}
+		if a == '-w' || a == '--write' {
+			write = true
+			i++
+			continue
+		}
 		if a == '-h' || a == '--help' {
-			print(help_text)
+			print(fmt_help_text)
 			return 0
 		}
 		if a.len > 1 && a.starts_with('-') && a != '-' {
@@ -254,6 +260,12 @@ fn run_fmt(args []string) !int {
 	}
 	if !has_input {
 		fail_usage('fmt requires <path> or -')!
+	}
+	if write && verify {
+		fail_usage('--write and --verify are mutually exclusive')!
+	}
+	if write && input == '-' {
+		fail_usage('--write requires a file path')!
 	}
 	src := if input == '-' {
 		read_stdin()
@@ -277,9 +289,15 @@ fn run_fmt(args []string) !int {
 		}
 		return 0
 	}
+	if write {
+		write_output(input, formatted)!
+		return 0
+	}
 	print(formatted)
 	return 0
 }
+
+const fmt_help_text = 'usage: vcss fmt [--verify] [-w|--write] <path>\n\narguments:\n  <path>               path to a .vcss file, or - for stdin\n\noptions:\n  --verify             exit 1 if the file is not formatted\n  -w, --write          write the formatted source back to <path>\n  -h, --help           show this help\n\nBy default the formatted source is printed to stdout.\n'
 
 fn version_string() string {
 	return vcss.version()
@@ -296,6 +314,17 @@ fn normalized(path string) string {
 	return os.norm_path(os.abs_path(path))
 }
 
+fn target_mode(path string) int {
+	if os.exists(path) {
+		st := os.stat(path) or { return 0o644 }
+		mode := int(st.mode) & 0o777
+		if mode != 0 {
+			return mode
+		}
+	}
+	return 0o644
+}
+
 fn write_output(path string, content string) ! {
 	if os.is_dir(path) {
 		return error('output path is a directory: ${path}')
@@ -310,6 +339,11 @@ fn write_output(path string, content string) ! {
 	write_new_file(tmp, content) or {
 		os.rm(tmp) or {}
 		return error('cannot write "${tmp}": ${err.msg()}')
+	}
+	mode := target_mode(path)
+	os.chmod(tmp, mode) or {
+		os.rm(tmp) or {}
+		return error('cannot set permissions on "${tmp}": ${err.msg()}')
 	}
 	os.rename(tmp, path) or {
 		// Windows fallback: rename does not replace an existing file.
@@ -380,6 +414,9 @@ fn run_inner(args []string) !int {
 			fail_usage('-o must not be the same file as <input>')!
 		}
 	}
+	if opts.watch && opts.input == '-' {
+		fail_usage('--watch requires a file input')!
+	}
 	if opts.watch {
 		mut watch_opts := opts
 		watch_opts.cache = vcss.new_module_cache()
@@ -412,6 +449,11 @@ fn compile_input(opts Options) !vcss.CompileResult {
 		flatten:         opts.flatten
 		source_map:      opts.source_map
 		source_map_file: if opts.has_out && opts.out != '-' { os.base(opts.out) } else { '' }
+		source_map_base: if opts.has_out && opts.out != '-' {
+			os.abs_path(os.dir(opts.out))
+		} else {
+			''
+		}
 		cache:           opts.cache
 	})
 }
@@ -426,7 +468,7 @@ fn depfile(out string, deps []string) string {
 }
 
 fn emit_result(opts Options, result vcss.CompileResult) ! {
-	for warning in result.warning_items {
+	for warning in result.warnings {
 		eprintln(warning.msg())
 	}
 	if opts.has_out && opts.out != '-' {
@@ -436,9 +478,6 @@ fn emit_result(opts Options, result vcss.CompileResult) ! {
 				fail_usage('-o must not overwrite a dependency: ${dep}')!
 			}
 		}
-	}
-	if opts.check {
-		return
 	}
 	if opts.debug {
 		for dep in result.deps {
@@ -451,9 +490,9 @@ fn emit_result(opts Options, result vcss.CompileResult) ! {
 		} else {
 			println(depfile(if opts.has_out { opts.out } else { '' }, result.deps))
 		}
-		if opts.has_out && opts.out != '-' {
-			write_output(opts.out, result.css)!
-		}
+		return
+	}
+	if opts.check {
 		return
 	}
 	if opts.has_out && opts.out != '-' {
@@ -521,12 +560,7 @@ fn collect_watch_paths(input string) []string {
 			if path.starts_with('vcss:') || path == '' {
 				continue
 			}
-			resolved := if path.starts_with('/') {
-				path
-			} else {
-				base := os.dir(file)
-				if base == '' { path } else { os.join_path(base, path) }
-			}
+			resolved := vcss.resolve_module_path(file, path)
 			if resolved !in seen {
 				paths << resolved
 			}

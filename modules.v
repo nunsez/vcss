@@ -360,7 +360,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		return ctx.err(span, .io, 'cannot read file "${resolved}": ${err.msg()}')
 	}
 	if ctx.registry.loaded_bytes + src.len > max_loaded_bytes {
-		return ctx.err(span, .io, 'total module size exceeds ${max_loaded_bytes} bytes')
+		return ctx.err(span, .limit, 'total module size exceeds ${max_loaded_bytes} bytes')
 	}
 	ctx.registry.loaded_bytes += src.len
 	ctx.add_dep(resolved)
@@ -464,7 +464,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		track_map:   child.track_source_map
 	}
 	if ctx.registry.loading.len >= max_module_depth {
-		return ctx.err(span, .structure, 'module nesting exceeds ${max_module_depth}')
+		return ctx.err(span, .limit, 'module nesting exceeds ${max_module_depth}')
 	}
 	ctx.registry.loading << key
 	emitter.emit_items(mut child, items, EvalOpts{

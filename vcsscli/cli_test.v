@@ -7,11 +7,18 @@ fn sh(cmd string) os.Result {
 	return os.exec(['sh', '-c', cmd])
 }
 
+fn skip_posix_tests() bool {
+	return os.getenv('VCSS_SKIP_POSIX_TESTS') != ''
+}
+
 fn cli_src_dir() string {
 	return os.join_path(@VMODROOT, 'cmd', 'cli')
 }
 
 fn test_cli() {
+	if skip_posix_tests() {
+		return
+	}
 	dir := os.join_path(os.temp_dir(), 'vcss-cli-${os.getpid()}')
 	os.rmdir_all(dir) or {}
 	os.mkdir_all(dir, os.MkdirParams{}) or { panic(err.msg()) }
@@ -94,16 +101,46 @@ fn test_cli() {
 	os.write_file(formatted, r12.output) or { panic(err.msg()) }
 	r14 := sh('"${bin}" fmt --verify "${formatted}"')
 	assert r14.exit_code == 0
+	fmt_write := os.join_path(dir, 'fmt-write.vcss')
+	os.write_file(fmt_write, '.a{\ncolor:red;\n}\n') or { panic(err.msg()) }
+	r14w := sh('"${bin}" fmt -w "${fmt_write}"')
+	assert r14w.exit_code == 0
+	assert (os.read_file(fmt_write) or { '' }).contains('\tcolor:red;')
+	r14v := sh('"${bin}" fmt --verify "${fmt_write}"')
+	assert r14v.exit_code == 0
+
+	// output files use normal permissions, not the 0600 temp-file mode
+	perm_out := os.join_path(dir, 'perm.css')
+	r_perm := sh('"${bin}" "${inp}" -o "${perm_out}"')
+	assert r_perm.exit_code == 0
+	perm_stat := os.stat(perm_out) or { panic(err.msg()) }
+	assert int(perm_stat.mode) & 0o777 == 0o644
 
 	// deps JSON and source map
 	r15 := sh('"${bin}" --deps=json "${inp}"')
 	assert r15.exit_code == 0
 	assert r15.output.contains('a.vcss')
+	deps_out := os.join_path(dir, 'deps.css')
+	r15b := sh('"${bin}" --deps -o "${deps_out}" "${inp}"')
+	assert r15b.exit_code == 0
+	assert !os.exists(deps_out)
+	r15c := sh('"${bin}" --check --deps "${inp}"')
+	assert r15c.exit_code == 0
+	assert r15c.output.contains('a.vcss')
 	map_out := os.join_path(dir, 'mapped.css')
 	r16 := sh('"${bin}" --source-map -o "${map_out}" "${inp}"')
 	assert r16.exit_code == 0
 	assert os.exists(map_out + '.map')
 	assert (os.read_file(map_out) or { '' }).contains('sourceMappingURL=')
+	map_text := os.read_file(map_out + '.map') or { '' }
+	assert map_text.contains('sourcesContent')
+	assert map_text.contains('"a.vcss"')
+	map_sub := os.join_path(dir, 'dist')
+	os.mkdir_all(map_sub) or { panic(err.msg()) }
+	map_sub_out := os.join_path(map_sub, 'out.css')
+	r16b := sh('"${bin}" --source-map -o "${map_sub_out}" "${inp}"')
+	assert r16b.exit_code == 0
+	assert (os.read_file(map_sub_out + '.map') or { '' }).contains('../a.vcss')
 
 	// --no-io and --root are enforced by the CLI
 	loaded := os.join_path(dir, 'loaded.vcss')
@@ -112,6 +149,8 @@ fn test_cli() {
 	assert r17.exit_code == 1
 	r18 := sh('"${bin}" --root "${dir}" "${loaded}"')
 	assert r18.exit_code == 0
+	r_watch_stdin := sh('"${bin}" --watch -')
+	assert r_watch_stdin.exit_code == 2
 	r19 := sh('"${bin}" "${loaded}" -o "${inp}"')
 	assert r19.exit_code == 2
 	assert (os.read_file(inp) or { '' }).contains('#06c')
@@ -124,6 +163,9 @@ fn test_run_returns_exit_codes() {
 }
 
 fn test_watch_picks_up_new_module_and_rebuilds() {
+	if skip_posix_tests() {
+		return
+	}
 	dir := os.join_path(os.temp_dir(), 'vcss-watch-${os.getpid()}')
 	os.rmdir_all(dir) or {}
 	os.mkdir_all(dir, os.MkdirParams{}) or { panic(err.msg()) }

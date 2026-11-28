@@ -1,6 +1,7 @@
 module langserver
 
 import json2
+import strconv
 import time
 import vcss
 
@@ -59,7 +60,31 @@ fn uri_path(uri string) string {
 	if p.starts_with('file://') {
 		p = p[7..]
 	}
-	return p.replace('%20', ' ')
+	p = uri_decode(p)
+	$if windows {
+		if p.len >= 3 && p[0] == `/` && p[2] == `:` {
+			p = p[1..]
+		}
+	}
+	return p
+}
+
+fn uri_decode(s string) string {
+	mut out := []u8{cap: s.len}
+	mut i := 0
+	for i < s.len {
+		if s[i] == `%` && i + 2 < s.len {
+			value := strconv.parse_int(s[i + 1..i + 3], 16, 8) or { -1 }
+			if value >= 0 {
+				out << u8(value)
+				i += 3
+				continue
+			}
+		}
+		out << s[i]
+		i++
+	}
+	return out.bytestr()
 }
 
 fn send_json(v json2.Any) {
@@ -251,11 +276,39 @@ fn diagnostic_item(doc Document, span vcss.Span, severity int, category vcss.Err
 fn diagnostics_payload(doc Document, uri string, version int, mut ws vcss.Workspace) string {
 	mut out := []json2.Any{}
 	check := ws.check_parsed(doc.parsed)
+	doc_path := doc.parsed.filename
 	for e in check.errors {
-		out << diagnostic_item(doc, e.span, 1, e.category, e.message, e.includes)
+		if e.path == doc_path || e.path == '' {
+			out << diagnostic_item(doc, e.span, 1, e.category, e.message, e.includes)
+			continue
+		}
+		// Errors from imported modules have a span in that module. Point at the
+		// include site in the open document instead of drawing the range on an
+		// unrelated line.
+		mut span := vcss.Span{
+			line: 1
+			col:  1
+		}
+		for inc in e.includes {
+			if inc.path == doc_path {
+				span = vcss.Span{
+					line: inc.line
+					col:  inc.col
+				}
+				break
+			}
+		}
+		out << diagnostic_item(doc, span, 1, e.category, '${e.path}: ${e.message}', e.includes)
 	}
 	for w in check.warnings {
-		out << diagnostic_item(doc, w.span, 2, w.category, w.message, [])
+		if w.path == doc_path || w.path == '' {
+			out << diagnostic_item(doc, w.span, 2, w.category, w.message, [])
+		} else {
+			out << diagnostic_item(doc, vcss.Span{
+				line: 1
+				col:  1
+			}, 2, w.category, '${w.path}: ${w.message}', [])
+		}
 	}
 	return diagnostics_json(uri, version, out)
 }
@@ -508,34 +561,7 @@ fn qualified_at(doc Document, line int, character int) LspQualified {
 }
 
 fn builtin_signature(ns string, name string) string {
-	match ns {
-		'list' {
-			match name {
-				'length' { return 'length($list)' }
-				'get' { return 'get($list, $index, $default)' }
-				'join' { return 'join($a, $b)' }
-				'append' { return 'append($list, $value)' }
-				'to-text' { return 'to-text($list, $sep)' }
-				else {}
-			}
-		}
-		'map' {
-			if name == 'get' {
-				return 'get($map, $key, $default)'
-			}
-		}
-		'math' {
-			match name {
-				'round' { return 'round($n)' }
-				'floor' { return 'floor($n)' }
-				'ceil' { return 'ceil($n)' }
-				'abs' { return 'abs($n)' }
-				else {}
-			}
-		}
-		else {}
-	}
-	return ''
+	return vcss.builtin_signature('vcss:${ns}', name)
 }
 
 fn module_hover(doc Document, line int, character int) string {
@@ -601,13 +627,7 @@ fn cached_exports(path string, mut cache map[string]LspExportEntry, module_cache
 }
 
 fn builtin_functions(ns string) []string {
-	match ns {
-		'list' { return ['length', 'get', 'join', 'append', 'to-text'] }
-		'map' { return ['get'] }
-		'math' { return ['round', 'floor', 'ceil', 'abs'] }
-		else {}
-	}
-	return []
+	return vcss.builtin_functions('vcss:${ns}')
 }
 
 fn whole_document(text string) map[string]json2.Any {

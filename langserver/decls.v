@@ -2,6 +2,7 @@ module langserver
 
 import json2
 import os
+import strings
 import vcss
 
 const max_forward_depth = 32
@@ -33,14 +34,7 @@ fn resolve_relative_path(base_path string, rel string) string {
 	if rel == '' || rel.starts_with('vcss:') {
 		return ''
 	}
-	if os.is_abs_path(rel) {
-		return os.norm_path(rel)
-	}
-	base := os.dir(base_path)
-	if base == '' {
-		return os.norm_path(rel)
-	}
-	return os.norm_path(os.join_path(base, rel))
+	return vcss.resolve_module_path(base_path, rel)
 }
 
 fn resolve_module_member(path string, name string, kind vcss.DeclarationKind, mut cache vcss.SourceCache) ?ResolvedDeclaration {
@@ -219,13 +213,29 @@ fn declaration_location(path string, decl vcss.SourceDeclaration) map[string]jso
 
 fn path_to_uri(path string) string {
 	p := path.replace('\\', '/')
-	if p.starts_with('//') {
-		return 'file:' + p
+	encoded := uri_encode_path(p)
+	if encoded.starts_with('//') {
+		return 'file:' + encoded
 	}
-	if p.starts_with('/') {
-		return 'file://' + p
+	if encoded.starts_with('/') {
+		return 'file://' + encoded
 	}
-	return 'file:///' + p
+	return 'file:///' + encoded
+}
+
+fn uri_encode_path(path string) string {
+	mut out := strings.Builder{}
+	for b in path.bytes() {
+		if (b >= `A` && b <= `Z`) || (b >= `a` && b <= `z`) || (b >= `0` && b <= `9`)
+			|| b == `/` || b == `:` || b == `-` || b == `.` || b == `_` || b == `~`
+			|| b == `@` || b == `+` || b == `,` || b == `;` || b == `=` || b == `!`
+			|| b == `$` || b == `&` || b == `'` || b == `(` || b == `)` || b == `*` {
+			out.write_u8(b)
+		} else {
+			out.write_string('%' + b.hex())
+		}
+	}
+	return out.str()
 }
 
 fn cursor_on_namespace(doc Document, line int, character int, q LspQualified) bool {

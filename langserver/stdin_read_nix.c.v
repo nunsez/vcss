@@ -4,13 +4,15 @@ fn C.read(fd i32, buf &char, count int) int
 
 fn read_stdin_exact(n int) !string {
 	mut out := []u8{cap: n}
+	buf_len := if n < 65536 { n } else { 65536 }
+	mut buf := []u8{len: buf_len}
 	for out.len < n {
-		mut b := u8(0)
-		got := C.read(0, &char(&b), 1)
+		want := if n - out.len < buf.len { n - out.len } else { buf.len }
+		got := C.read(0, &char(buf.data), want)
 		if got <= 0 {
 			return error('unexpected end of stdin')
 		}
-		out << b
+		out << buf[..got]
 	}
 	return out.bytestr()
 }

@@ -124,7 +124,8 @@ with `_` or `-` and are not exported.
 
 ```vcss
 /* index.vcss */
-@forward "tokens.vcss" show $brand, button as t-*;
+@forward "tokens.vcss" show $brand, button;
+@forward "tokens.vcss" as t-*;
 ```
 
 `@forward` supports `show`, `hide`, `as prefix-*`, `with (...)`, transitive
@@ -142,20 +143,23 @@ Builtin modules: `vcss:list`, `vcss:map`, `vcss:math`.
 ```
 
 `@warn` does not stop compilation: the message is collected in
-`CompileResult.warning_items` (and `CheckResult.warnings`) and the CLI prints it
+`CompileResult.warnings` (and `CheckResult.warnings`) and the CLI prints it
 to stderr. `@error` stops compilation with a normal diagnostic. Both accept
 interpolation.
 
 ## Formatting
 
 ```sh
-vcss fmt styles.vcss
+vcss fmt styles.vcss        # print to stdout
+vcss fmt -w styles.vcss     # rewrite in place
 vcss fmt --verify styles.vcss
 vcss fmt - < styles.vcss
 ```
 
-The formatter only changes structural indentation; it preserves comments,
-selectors and value spacing. The formatter always uses tabs.
+The formatter only changes leading whitespace; it preserves comments,
+selectors and value spacing. Braces, brackets and parentheses open a
+continuation level, so multi-line maps, lists and wrapped arguments stay
+aligned. The formatter always uses tabs.
 
 
 ## Output formatting

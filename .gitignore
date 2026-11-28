@@ -19,7 +19,7 @@
 *.iml
 
 # ENV
-.env
+/.env
 
 # Web assets and local databases
 *.db
@@ -28,8 +28,8 @@
 # directory per module. Add them here if they should stay out of the repo.
 
 # Local tool cache
-.imp/
-ci
+/.imp/
+/ci
 
 # Generated benchmark input
 bench/large.vcss

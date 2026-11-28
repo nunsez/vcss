@@ -4,7 +4,7 @@ import math
 import os
 import strings
 
-// Value is a runtime value (§6). There are no booleans: comparisons only live
+// Value is a runtime value (§5). There are no booleans: comparisons only live
 // inside @if / @else if.
 type Value = VNumber | VText | VList | VMap
 

@@ -216,7 +216,7 @@ is not allowed. `@if` does not create a scope.
 ```
 
 `@warn` does not stop compilation; the message is added to
-`CompileResult.warning_items` (and `CheckResult.warnings`) and printed by the
+`CompileResult.warnings` (and `CheckResult.warnings`) and printed by the
 CLI to stderr. `@error` stops compilation with a source position.
 
 ### 7.7 Built-in modules
@@ -283,7 +283,8 @@ A `.css` input is exit code 2; raw CSS is included via `@use`.
 ## 10. Errors and limits
 
 An error contains a path, line, column, category, and snippet. Categories:
-`lexical`, `syntax`, `name`, `type_`, `structure`, `io`, `limit`, `unsupported`.
+`lexical`, `parse`, `structure`, `name`, `type_`, `io`, `limit`, `user`,
+`unsupported`.
 
 | limit | value |
 |---|---|

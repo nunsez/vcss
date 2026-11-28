@@ -1,8 +1,8 @@
 $brand: #06c;
 
 .card {
-  border-radius: 8px;
-  &__title { font-weight: 600; }
-  &--wide { width: 100%; }
-  &:hover { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }
+	border-radius: 8px;
+	&__title { font-weight: 600; }
+	&--wide { width: 100%; }
+	&:hover { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }
 }

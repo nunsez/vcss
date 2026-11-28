@@ -19,7 +19,7 @@ fn (mut p Parser) limit_error(span Span, msg string) {
 	if p.aborted {
 		return
 	}
-	p.error(span, msg)
+	p.error_cat(span, .limit, msg)
 	p.aborted = true
 }
 

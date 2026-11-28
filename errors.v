@@ -7,6 +7,7 @@ pub enum ErrCategory {
 	name
 	type_
 	io
+	limit
 	user
 	unsupported
 }
@@ -18,8 +19,9 @@ pub fn (c ErrCategory) str() string {
 		.parse { 'parse' }
 		.structure { 'structure' }
 		.name { 'name' }
-		.type_ { 'type' }
+		.type_ { 'type_' }
 		.io { 'io' }
+		.limit { 'limit' }
 		.user { 'user' }
 		.unsupported { 'unsupported' }
 	}
@@ -62,7 +64,7 @@ pub:
 // msg renders the warning in the same `path:line:col: warning: message`
 // format used by the CLI.
 pub fn (w CompileWarning) msg() string {
-	return '${sanitize_snippet(w.path)}:${w.span.line}:${w.span.col}: warning: ${w.message}'
+	return '${sanitize_snippet(w.path)}:${w.span.line}:${w.span.col}: warning: ${sanitize_snippet(w.message)}'
 }
 
 // sanitize_snippet makes control characters visible so source text cannot
@@ -113,10 +115,10 @@ fn snippet_view(s string, col int) (string, int) {
 	return disp, caret
 }
 
-// msg renders the diagnostic in the format from §12.
+// msg renders the diagnostic in the format from §10.
 pub fn (e CompileError) msg() string {
 	mut b := []string{}
-	b << '${sanitize_snippet(e.path)}:${e.span.line}:${e.span.col}: error: ${e.message}'
+	b << '${sanitize_snippet(e.path)}:${e.span.line}:${e.span.col}: error: ${sanitize_snippet(e.message)}'
 	if e.snippet != '' {
 		disp, caret_col := snippet_view(e.snippet, e.span.col)
 		line_no := '${e.span.line}'
@@ -125,7 +127,7 @@ pub fn (e CompileError) msg() string {
 		b << '${' '.repeat(w)} | ${' '.repeat(caret_col - 1)}^'
 	}
 	for f in e.includes {
-		b << '   included from ${f.path}:${f.line}:${f.col}'
+		b << '   included from ${sanitize_snippet(f.path)}:${f.line}:${f.col}'
 	}
 	if e.includes_truncated {
 		b << '   included from ...'
