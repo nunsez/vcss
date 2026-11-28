@@ -15,7 +15,6 @@
 (float_value) @number
 (unit) @type
 (important) @keyword
-(important_value) @keyword
 (variable_flag) @keyword
 (container_name) @variable.parameter
 
