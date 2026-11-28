@@ -147,8 +147,8 @@ negative cases by error category, loader tests, and CLI tests.
 - `--root` and `--no-io` for safe compilation.
 - `vcss lsp` — diagnostics, hover, definition, completion, formatting
   (built with `-d langserver`).
-- npm wrapper in `npm/`; syntax highlighting for VS Code, Neovim, and Zed in
-  `editors/`.
+- npm wrapper in `npm/`; syntax highlighting for VS Code, Neovim, Zed, and
+  Helix in `editors/`.
 
 ```sh
 vcss --flatten app.vcss -o app.css

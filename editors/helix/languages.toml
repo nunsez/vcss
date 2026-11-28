@@ -1,0 +1,29 @@
+# vcss language support for Helix.
+#
+# Merge this file into ~/.config/helix/languages.toml (or append its contents),
+# copy runtime/queries/vcss/ to ~/.config/helix/runtime/queries/vcss/, then run:
+#
+#   hx --grammar fetch
+#   hx --grammar build
+#
+# The `vcss` binary must be built with `-d langserver` for the LSP server:
+#
+#   v -d langserver build -prod -o vcss ./cmd/cli
+
+[language-server.vcss-lsp]
+command = "vcss"
+args = ["lsp"]
+
+[[language]]
+name = "vcss"
+scope = "source.vcss"
+injection-regex = "vcss"
+file-types = ["vcss"]
+block-comment-tokens = { start = "/*", end = "*/" }
+language-servers = ["vcss-lsp"]
+indent = { tab-width = 2, unit = "  " }
+grammar = "vcss"
+
+[[grammar]]
+name = "vcss"
+source = { git = "https://github.com/vcss-lang/vcss", rev = "e0db64e4f055c32bad481136d631616d35484532", subpath = "editors/zed/grammar" }

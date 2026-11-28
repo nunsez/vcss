@@ -49,6 +49,8 @@
   unsupported SCSS directives are marked invalid.
 - Zed grammar scanner now skips `#{...}` interpolation when distinguishing
   pseudo-class selectors from declarations.
+- Helix support: `languages.toml` snippet with `vcss-lsp`, plus Tree-sitter
+  highlighting, indentation, textobjects and comment injection queries.
 
 ## 0.1.0
 

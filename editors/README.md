@@ -6,6 +6,8 @@
   stub.
 - `zed/` — Zed language extension: Tree-sitter grammar, highlighting,
   brackets, indentation and outline queries.
+- `helix/` — Helix `languages.toml` snippet and Tree-sitter queries for
+  highlighting, indentation, textobjects and comment injection.
 
 ## Zed
 
@@ -18,3 +20,28 @@ The grammar is **vcss-specific**, not the SCSS grammar. vcss deliberately does
 not support SCSS `//` comments, `@function`, `@while`, `@for`, `@extend`,
 `@at-root` or `@debug`; those directives are parsed but should be treated as
 unsupported by tooling.
+
+## Helix
+
+Helix has no extension mechanism, so the language is installed into the user
+config:
+
+1. Append `editors/helix/languages.toml` to `~/.config/helix/languages.toml`.
+2. Copy `editors/helix/runtime/queries/vcss/` to
+   `~/.config/helix/runtime/queries/vcss/`.
+3. Build the grammar:
+
+   ```sh
+   hx --grammar fetch
+   hx --grammar build
+   ```
+
+4. Verify with `hx --health vcss`.
+
+Helix reuses the Zed Tree-sitter grammar through the `subpath` field in
+`languages.toml`; after changing `editors/zed/grammar/`, update `rev` there as
+well.
+
+The LSP server is enabled through `vcss-lsp`: build `vcss` with
+`-d langserver` and put it on `PATH`. Formatting is available with `:format`
+(the LSP uses two spaces, matching `indent` in `languages.toml`).
