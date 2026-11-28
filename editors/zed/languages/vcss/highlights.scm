@@ -16,6 +16,7 @@
 (unit) @type
 (important) @keyword
 (important_value) @keyword
+(variable_flag) @keyword
 
 ; Selectors
 (class_name) @type
@@ -36,6 +37,14 @@
 ; At-rules
 (at_keyword) @keyword
 
+(media_statement "@media" @keyword)
+(supports_statement "@supports" @keyword)
+(container_statement "@container" @keyword)
+(layer_statement "@layer" @keyword)
+(scope_statement "@scope" @keyword)
+(page_statement "@page" @keyword)
+(keyframes_statement "@keyframes" @keyword)
+
 (use_statement "@use" @keyword)
 (forward_statement "@forward" @keyword)
 (mixin_statement "@mixin" @keyword)
@@ -48,6 +57,8 @@
 (each_statement "@each" @keyword)
 (warn_statement "@warn" @keyword)
 (error_statement "@error" @keyword)
+
+["and" "or" "not" "only"] @keyword.operator
 (function_statement "@function" @keyword)
 (return_statement "@return" @keyword)
 (extend_statement "@extend" @keyword)

@@ -16,6 +16,7 @@
 (property_name) @variable.other.member
 (important) @keyword
 (important_value) @keyword
+(variable_flag) @keyword
 (unit) @type
 
 ; Selectors
@@ -41,6 +42,14 @@
 
 ; At-rules
 (at_keyword) @keyword
+
+(media_statement "@media" @keyword)
+(supports_statement "@supports" @keyword)
+(container_statement "@container" @keyword)
+(layer_statement "@layer" @keyword)
+(scope_statement "@scope" @keyword)
+(page_statement "@page" @keyword)
+(keyframes_statement "@keyframes" @keyword)
 
 "@use" @keyword.control.import
 "@forward" @keyword.control.import

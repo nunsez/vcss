@@ -5,7 +5,7 @@ endif
 syn case match
 
 syn region vcssComment start="/\*" end="\*/" contains=@Spell
-syn region vcssString start=/"/ skip=/\\"/ end=/"/
+syn region vcssString start=/"/ skip=/\\"/ end=/"/ contains=vcssInterpolation
 syn region vcssString start=/'/ skip=/\\'/ end=/'/ contains=vcssInterpolation
 syn region vcssInterpolation start=/#{/ end=/}/ contains=vcssVariable,vcssModule,vcssFunction,vcssNumber,vcssOperator
 
@@ -24,8 +24,8 @@ syn match vcssKeyword /\b\(true\|false\|null\|and\|or\|not\|in\|using\|as\|with\
 syn match vcssColor /#[0-9a-fA-F]\{3,8}\>/
 syn match vcssNumber /[+-]\?\d\+\(\.\d\+\)\=\([eE][+-]\?\d\+\)\=\(%\|[A-Za-z]\+\)\=/
 
-syn match vcssProperty /\%(^\|[;{]\)\s*\zs[A-Za-z-][A-Za-z0-9-]*\ze\s*:/
-syn match vcssCustomProperty /\%(^\|[;{]\)\s*\zs--[A-Za-z-][A-Za-z0-9-]*\ze\s*:/
+syn match vcssProperty /\%(^\|[;{,]\)\s*\zs[A-Za-z-][A-Za-z0-9-]*\ze\s*:/
+syn match vcssCustomProperty /\%(^\|[;{,]\)\s*\zs--[A-Za-z-][A-Za-z0-9-]*\ze\s*:/
 
 syn match vcssParent /&/
 syn match vcssClass /\.[A-Za-z_-][A-Za-z0-9_-]*/

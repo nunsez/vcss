@@ -121,6 +121,10 @@
             "named": true
           },
           {
+            "type": "interpolated_unit",
+            "named": true
+          },
+          {
             "type": "interpolation",
             "named": true
           },
@@ -150,6 +154,14 @@
           },
           {
             "type": "string_value",
+            "named": true
+          },
+          {
+            "type": "unary_expression",
+            "named": true
+          },
+          {
+            "type": "url_value",
             "named": true
           },
           {
@@ -233,6 +245,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -289,7 +305,15 @@
           "named": true
         },
         {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
           "type": "universal_selector",
+          "named": true
+        },
+        {
+          "type": "url_value",
           "named": true
         },
         {
@@ -312,6 +336,14 @@
       "required": true,
       "types": [
         {
+          "type": "adjacent_sibling_selector",
+          "named": true
+        },
+        {
+          "type": "attribute_selector",
+          "named": true
+        },
+        {
           "type": "binary_expression",
           "named": true
         },
@@ -324,7 +356,19 @@
           "named": true
         },
         {
+          "type": "child_selector",
+          "named": true
+        },
+        {
+          "type": "class_selector",
+          "named": true
+        },
+        {
           "type": "color_value",
+          "named": true
+        },
+        {
+          "type": "descendant_selector",
           "named": true
         },
         {
@@ -333,6 +377,10 @@
         },
         {
           "type": "grid_value",
+          "named": true
+        },
+        {
+          "type": "id_selector",
           "named": true
         },
         {
@@ -348,6 +396,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -360,6 +412,10 @@
           "named": true
         },
         {
+          "type": "namespace_selector",
+          "named": true
+        },
+        {
           "type": "nesting_selector",
           "named": true
         },
@@ -368,7 +424,19 @@
           "named": true
         },
         {
+          "type": "placeholder",
+          "named": true
+        },
+        {
           "type": "plain_value",
+          "named": true
+        },
+        {
+          "type": "pseudo_class_selector",
+          "named": true
+        },
+        {
+          "type": "pseudo_element_selector",
           "named": true
         },
         {
@@ -376,7 +444,27 @@
           "named": true
         },
         {
+          "type": "sibling_selector",
+          "named": true
+        },
+        {
           "type": "string_value",
+          "named": true
+        },
+        {
+          "type": "tag_name",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "universal_selector",
+          "named": true
+        },
+        {
+          "type": "url_value",
           "named": true
         },
         {
@@ -412,6 +500,10 @@
         },
         {
           "type": "feature_query",
+          "named": true
+        },
+        {
+          "type": "identifier",
           "named": true
         },
         {
@@ -577,6 +669,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -633,7 +729,15 @@
           "named": true
         },
         {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
           "type": "universal_selector",
+          "named": true
+        },
+        {
+          "type": "url_value",
           "named": true
         },
         {
@@ -688,6 +792,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -720,6 +828,14 @@
           "named": true
         },
         {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
+          "named": true
+        },
+        {
           "type": "variable",
           "named": true
         },
@@ -744,6 +860,10 @@
         },
         {
           "type": "feature_query",
+          "named": true
+        },
+        {
+          "type": "identifier",
           "named": true
         },
         {
@@ -790,7 +910,15 @@
           "named": true
         },
         {
+          "type": "container_statement",
+          "named": true
+        },
+        {
           "type": "content_statement",
+          "named": true
+        },
+        {
+          "type": "custom_property_declaration",
           "named": true
         },
         {
@@ -834,7 +962,15 @@
           "named": true
         },
         {
+          "type": "keyframe_block",
+          "named": true
+        },
+        {
           "type": "keyframes_statement",
+          "named": true
+        },
+        {
+          "type": "layer_statement",
           "named": true
         },
         {
@@ -847,6 +983,10 @@
         },
         {
           "type": "namespace_statement",
+          "named": true
+        },
+        {
+          "type": "page_statement",
           "named": true
         },
         {
@@ -940,6 +1080,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -969,6 +1113,14 @@
         },
         {
           "type": "string_value",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
           "named": true
         },
         {
@@ -1193,6 +1345,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -1225,11 +1381,66 @@
           "named": true
         },
         {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
+          "named": true
+        },
+        {
           "type": "variable",
           "named": true
         },
         {
           "type": "vcss_list_value",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "container_statement",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "binary_query",
+          "named": true
+        },
+        {
+          "type": "block",
+          "named": true
+        },
+        {
+          "type": "feature_query",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "interpolation",
+          "named": true
+        },
+        {
+          "type": "keyword_query",
+          "named": true
+        },
+        {
+          "type": "parenthesized_query",
+          "named": true
+        },
+        {
+          "type": "selector_query",
+          "named": true
+        },
+        {
+          "type": "unary_query",
           "named": true
         }
       ]
@@ -1245,6 +1456,109 @@
       "types": [
         {
           "type": "arguments",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "custom_property_declaration",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "binary_expression",
+          "named": true
+        },
+        {
+          "type": "call_expression",
+          "named": true
+        },
+        {
+          "type": "color_value",
+          "named": true
+        },
+        {
+          "type": "float_value",
+          "named": true
+        },
+        {
+          "type": "grid_value",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "important",
+          "named": true
+        },
+        {
+          "type": "integer_value",
+          "named": true
+        },
+        {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
+          "type": "interpolation",
+          "named": true
+        },
+        {
+          "type": "list_value",
+          "named": true
+        },
+        {
+          "type": "map_value",
+          "named": true
+        },
+        {
+          "type": "nesting_selector",
+          "named": true
+        },
+        {
+          "type": "parenthesized_value",
+          "named": true
+        },
+        {
+          "type": "plain_value",
+          "named": true
+        },
+        {
+          "type": "property_name",
+          "named": true
+        },
+        {
+          "type": "range_expression",
+          "named": true
+        },
+        {
+          "type": "string_value",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
+          "named": true
+        },
+        {
+          "type": "variable",
+          "named": true
+        },
+        {
+          "type": "variable_flag",
+          "named": true
+        },
+        {
+          "type": "vcss_list_value",
           "named": true
         }
       ]
@@ -1291,6 +1605,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -1320,6 +1638,14 @@
         },
         {
           "type": "string_value",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
           "named": true
         },
         {
@@ -1374,6 +1700,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -1410,7 +1740,19 @@
           "named": true
         },
         {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
+          "named": true
+        },
+        {
           "type": "variable",
+          "named": true
+        },
+        {
+          "type": "variable_flag",
           "named": true
         },
         {
@@ -1557,6 +1899,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -1586,6 +1932,14 @@
         },
         {
           "type": "string_value",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
           "named": true
         },
         {
@@ -1655,6 +2009,10 @@
             "named": true
           },
           {
+            "type": "interpolated_unit",
+            "named": true
+          },
+          {
             "type": "interpolation",
             "named": true
           },
@@ -1684,6 +2042,14 @@
           },
           {
             "type": "string_value",
+            "named": true
+          },
+          {
+            "type": "unary_expression",
+            "named": true
+          },
+          {
+            "type": "url_value",
             "named": true
           },
           {
@@ -1749,6 +2115,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -1778,6 +2148,14 @@
         },
         {
           "type": "string_value",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
           "named": true
         },
         {
@@ -1836,6 +2214,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -1856,6 +2238,10 @@
           "named": true
         },
         {
+          "type": "placeholder",
+          "named": true
+        },
+        {
           "type": "plain_value",
           "named": true
         },
@@ -1865,6 +2251,14 @@
         },
         {
           "type": "string_value",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
           "named": true
         },
         {
@@ -1923,6 +2317,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -1952,6 +2350,14 @@
         },
         {
           "type": "string_value",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
           "named": true
         },
         {
@@ -2021,6 +2427,10 @@
             "named": true
           },
           {
+            "type": "interpolated_unit",
+            "named": true
+          },
+          {
             "type": "interpolation",
             "named": true
           },
@@ -2050,6 +2460,14 @@
           },
           {
             "type": "string_value",
+            "named": true
+          },
+          {
+            "type": "unary_expression",
+            "named": true
+          },
+          {
+            "type": "url_value",
             "named": true
           },
           {
@@ -2099,6 +2517,10 @@
             "named": true
           },
           {
+            "type": "interpolated_unit",
+            "named": true
+          },
+          {
             "type": "interpolation",
             "named": true
           },
@@ -2128,6 +2550,14 @@
           },
           {
             "type": "string_value",
+            "named": true
+          },
+          {
+            "type": "unary_expression",
+            "named": true
+          },
+          {
+            "type": "url_value",
             "named": true
           },
           {
@@ -2224,6 +2654,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -2253,6 +2687,14 @@
         },
         {
           "type": "string_value",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
           "named": true
         },
         {
@@ -2342,6 +2784,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -2371,6 +2817,14 @@
         },
         {
           "type": "string_value",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
           "named": true
         },
         {
@@ -2500,6 +2954,10 @@
             "named": true
           },
           {
+            "type": "interpolated_unit",
+            "named": true
+          },
+          {
             "type": "interpolation",
             "named": true
           },
@@ -2529,6 +2987,14 @@
           },
           {
             "type": "string_value",
+            "named": true
+          },
+          {
+            "type": "unary_expression",
+            "named": true
+          },
+          {
+            "type": "url_value",
             "named": true
           },
           {
@@ -2610,6 +3076,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -2654,7 +3124,15 @@
           "named": true
         },
         {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
           "type": "unary_query",
+          "named": true
+        },
+        {
+          "type": "url_value",
           "named": true
         },
         {
@@ -2711,6 +3189,25 @@
     }
   },
   {
+    "type": "interpolated_unit",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "interpolation",
+          "named": true
+        },
+        {
+          "type": "unit",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "keyframe_block",
     "named": true,
     "fields": {},
@@ -2746,7 +3243,50 @@
       "required": false,
       "types": [
         {
+          "type": "content_statement",
+          "named": true
+        },
+        {
+          "type": "each_statement",
+          "named": true
+        },
+        {
+          "type": "error_statement",
+          "named": true
+        },
+        {
+          "type": "if_statement",
+          "named": true
+        },
+        {
+          "type": "include_statement",
+          "named": true
+        },
+        {
           "type": "keyframe_block",
+          "named": true
+        },
+        {
+          "type": "warn_statement",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "keyframes_name",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "interpolation",
           "named": true
         }
       ]
@@ -2770,6 +3310,53 @@
         },
         {
           "type": "keyframes_name",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "layer_statement",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "binary_query",
+          "named": true
+        },
+        {
+          "type": "block",
+          "named": true
+        },
+        {
+          "type": "feature_query",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "interpolation",
+          "named": true
+        },
+        {
+          "type": "keyword_query",
+          "named": true
+        },
+        {
+          "type": "parenthesized_query",
+          "named": true
+        },
+        {
+          "type": "selector_query",
+          "named": true
+        },
+        {
+          "type": "unary_query",
           "named": true
         }
       ]
@@ -2816,6 +3403,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -2845,6 +3436,14 @@
         },
         {
           "type": "string_value",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
           "named": true
         },
         {
@@ -2899,6 +3498,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -2931,6 +3534,14 @@
           "named": true
         },
         {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
+          "named": true
+        },
+        {
           "type": "variable",
           "named": true
         },
@@ -2959,6 +3570,10 @@
         },
         {
           "type": "feature_query",
+          "named": true
+        },
+        {
+          "type": "identifier",
           "named": true
         },
         {
@@ -3109,6 +3724,81 @@
     }
   },
   {
+    "type": "page_statement",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "adjacent_sibling_selector",
+          "named": true
+        },
+        {
+          "type": "attribute_selector",
+          "named": true
+        },
+        {
+          "type": "block",
+          "named": true
+        },
+        {
+          "type": "child_selector",
+          "named": true
+        },
+        {
+          "type": "class_selector",
+          "named": true
+        },
+        {
+          "type": "descendant_selector",
+          "named": true
+        },
+        {
+          "type": "id_selector",
+          "named": true
+        },
+        {
+          "type": "namespace_selector",
+          "named": true
+        },
+        {
+          "type": "nesting_selector",
+          "named": true
+        },
+        {
+          "type": "placeholder",
+          "named": true
+        },
+        {
+          "type": "pseudo_class_selector",
+          "named": true
+        },
+        {
+          "type": "pseudo_element_selector",
+          "named": true
+        },
+        {
+          "type": "sibling_selector",
+          "named": true
+        },
+        {
+          "type": "string_value",
+          "named": true
+        },
+        {
+          "type": "tag_name",
+          "named": true
+        },
+        {
+          "type": "universal_selector",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "parameter",
     "named": true,
     "fields": {
@@ -3149,6 +3839,10 @@
             "named": true
           },
           {
+            "type": "interpolated_unit",
+            "named": true
+          },
+          {
             "type": "interpolation",
             "named": true
           },
@@ -3178,6 +3872,14 @@
           },
           {
             "type": "string_value",
+            "named": true
+          },
+          {
+            "type": "unary_expression",
+            "named": true
+          },
+          {
+            "type": "url_value",
             "named": true
           },
           {
@@ -3222,7 +3924,7 @@
     "named": true,
     "fields": {},
     "children": {
-      "multiple": false,
+      "multiple": true,
       "required": true,
       "types": [
         {
@@ -3231,6 +3933,10 @@
         },
         {
           "type": "feature_query",
+          "named": true
+        },
+        {
+          "type": "identifier",
           "named": true
         },
         {
@@ -3297,6 +4003,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -3326,6 +4036,14 @@
         },
         {
           "type": "string_value",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
           "named": true
         },
         {
@@ -3395,11 +4113,11 @@
           "named": true
         },
         {
-          "type": "important_value",
+          "type": "integer_value",
           "named": true
         },
         {
-          "type": "integer_value",
+          "type": "interpolated_unit",
           "named": true
         },
         {
@@ -3432,6 +4150,14 @@
         },
         {
           "type": "string_value",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
           "named": true
         },
         {
@@ -3674,6 +4400,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -3703,6 +4433,14 @@
         },
         {
           "type": "string_value",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
           "named": true
         },
         {
@@ -3757,6 +4495,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -3786,6 +4528,14 @@
         },
         {
           "type": "string_value",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
           "named": true
         },
         {
@@ -4147,7 +4897,15 @@
           "named": true
         },
         {
+          "type": "container_statement",
+          "named": true
+        },
+        {
           "type": "content_statement",
+          "named": true
+        },
+        {
+          "type": "custom_property_declaration",
           "named": true
         },
         {
@@ -4199,6 +4957,10 @@
           "named": true
         },
         {
+          "type": "layer_statement",
+          "named": true
+        },
+        {
           "type": "media_statement",
           "named": true
         },
@@ -4208,6 +4970,10 @@
         },
         {
           "type": "namespace_statement",
+          "named": true
+        },
+        {
+          "type": "page_statement",
           "named": true
         },
         {
@@ -4266,6 +5032,10 @@
           "named": true
         },
         {
+          "type": "identifier",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -4289,16 +5059,130 @@
     }
   },
   {
+    "type": "tag_name",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "interpolation",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "to",
     "named": true,
     "fields": {}
+  },
+  {
+    "type": "unary_expression",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "binary_expression",
+          "named": true
+        },
+        {
+          "type": "call_expression",
+          "named": true
+        },
+        {
+          "type": "color_value",
+          "named": true
+        },
+        {
+          "type": "float_value",
+          "named": true
+        },
+        {
+          "type": "grid_value",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "important",
+          "named": true
+        },
+        {
+          "type": "integer_value",
+          "named": true
+        },
+        {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
+          "type": "interpolation",
+          "named": true
+        },
+        {
+          "type": "list_value",
+          "named": true
+        },
+        {
+          "type": "map_value",
+          "named": true
+        },
+        {
+          "type": "nesting_selector",
+          "named": true
+        },
+        {
+          "type": "parenthesized_value",
+          "named": true
+        },
+        {
+          "type": "plain_value",
+          "named": true
+        },
+        {
+          "type": "range_expression",
+          "named": true
+        },
+        {
+          "type": "string_value",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
+          "named": true
+        },
+        {
+          "type": "variable",
+          "named": true
+        },
+        {
+          "type": "vcss_list_value",
+          "named": true
+        }
+      ]
+    }
   },
   {
     "type": "unary_query",
     "named": true,
     "fields": {},
     "children": {
-      "multiple": false,
+      "multiple": true,
       "required": true,
       "types": [
         {
@@ -4307,6 +5191,10 @@
         },
         {
           "type": "feature_query",
+          "named": true
+        },
+        {
+          "type": "identifier",
           "named": true
         },
         {
@@ -4336,6 +5224,25 @@
     "type": "universal_selector",
     "named": true,
     "fields": {}
+  },
+  {
+    "type": "url_value",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "interpolation",
+          "named": true
+        },
+        {
+          "type": "string_value",
+          "named": true
+        }
+      ]
+    }
   },
   {
     "type": "use_statement",
@@ -4382,6 +5289,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -4414,6 +5325,14 @@
           "named": true
         },
         {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
+          "named": true
+        },
+        {
           "type": "variable",
           "named": true
         },
@@ -4423,6 +5342,11 @@
         }
       ]
     }
+  },
+  {
+    "type": "variable_flag",
+    "named": true,
+    "fields": {}
   },
   {
     "type": "vcss_list_value",
@@ -4465,6 +5389,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -4494,6 +5422,14 @@
         },
         {
           "type": "string_value",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
           "named": true
         },
         {
@@ -4548,6 +5484,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -4577,6 +5517,14 @@
         },
         {
           "type": "string_value",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
           "named": true
         },
         {
@@ -4635,6 +5583,10 @@
           "named": true
         },
         {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
           "type": "interpolation",
           "named": true
         },
@@ -4667,6 +5619,14 @@
           "named": true
         },
         {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
+          "named": true
+        },
+        {
           "type": "variable",
           "named": true
         },
@@ -4679,6 +5639,14 @@
   },
   {
     "type": "!=",
+    "named": false
+  },
+  {
+    "type": "!default",
+    "named": false
+  },
+  {
+    "type": "!global",
     "named": false
   },
   {
@@ -4786,6 +5754,10 @@
     "named": false
   },
   {
+    "type": "@container",
+    "named": false
+  },
+  {
     "type": "@content",
     "named": false
   },
@@ -4838,6 +5810,10 @@
     "named": false
   },
   {
+    "type": "@layer",
+    "named": false
+  },
+  {
     "type": "@media",
     "named": false
   },
@@ -4847,6 +5823,10 @@
   },
   {
     "type": "@namespace",
+    "named": false
+  },
+  {
+    "type": "@page",
     "named": false
   },
   {
@@ -4939,10 +5919,6 @@
     "named": true
   },
   {
-    "type": "important_value",
-    "named": true
-  },
-  {
     "type": "in",
     "named": false
   },
@@ -4954,10 +5930,6 @@
     "type": "js_comment",
     "named": true,
     "extra": true
-  },
-  {
-    "type": "keyframes_name",
-    "named": true
   },
   {
     "type": "keyword_query",
@@ -5000,10 +5972,6 @@
     "named": true
   },
   {
-    "type": "tag_name",
-    "named": true
-  },
-  {
     "type": "through",
     "named": false
   },
@@ -5014,6 +5982,10 @@
   {
     "type": "unit",
     "named": true
+  },
+  {
+    "type": "url(",
+    "named": false
   },
   {
     "type": "using",

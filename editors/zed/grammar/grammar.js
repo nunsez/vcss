@@ -18,6 +18,7 @@ module.exports = grammar(CSS, {
 
   conflicts: $ => [
     [$.declaration, $._value],
+    [$._query, $._value],
     [$.grid_value, $.vcss_list_value],
     [$.declaration, $.rule_set],
   ],
@@ -30,6 +31,11 @@ module.exports = grammar(CSS, {
       $.forward_statement,
       $.mixin_statement,
       $.include_statement,
+      $.container_statement,
+      $.layer_statement,
+      $.scope_statement,
+      $.page_statement,
+      $.custom_property_declaration,
       $.function_statement,
       $.return_statement,
       $.extend_statement,
@@ -48,6 +54,12 @@ module.exports = grammar(CSS, {
       original,
       $.mixin_statement,
       $.include_statement,
+      $.container_statement,
+      $.layer_statement,
+      $.scope_statement,
+      $.page_statement,
+      $.custom_property_declaration,
+      $.keyframe_block,
       $.function_statement,
       $.return_statement,
       $.extend_statement,
@@ -84,6 +96,18 @@ module.exports = grammar(CSS, {
 
     // Declarations
 
+    // Custom properties get their own declaration rule and a distinct
+    // token: otherwise a map value like `--x: { a: b }` is parsed as a
+    // selector followed by a block.
+    custom_property_declaration: $ => prec(20, seq(
+      alias(token(prec(2, seq('--', /[a-zA-Z-][a-zA-Z0-9-]*/))), $.property_name),
+      ':',
+      $._value,
+      repeat(seq(optional(','), $._value)),
+      optional(choice($.important, $.variable_flag)),
+      ';',
+    )),
+
     declaration: $ => prec(10, seq(
       alias(
         choice($.identifier, $.variable, $._concatenated_identifier),
@@ -92,15 +116,18 @@ module.exports = grammar(CSS, {
       ':',
       $._value,
       repeat(seq(optional(','), $._value)),
-      optional($.important),
+      optional(choice($.important, $.variable_flag)),
       ';',
     )),
+
+    variable_flag: _ => choice('!default', '!global'),
 
     // Media queries
 
     _query: ($, original) => choice(
       original,
       prec(-1, $.interpolation),
+      prec(-1, $._concatenated_identifier),
     ),
 
     // Property Values
@@ -108,16 +135,110 @@ module.exports = grammar(CSS, {
     _value: ($, original) => choice(
       original,
       prec(1, $.interpolation),
+      prec(2, $.interpolated_unit),
+      prec(2, $.unary_expression),
+      prec(2, $.map_value),
+      prec(1, $.url_value),
       prec(-1, choice(
         $.nesting_selector,
         $._concatenated_identifier,
         $.list_value,
         $.vcss_list_value,
-        $.map_value,
         $.range_expression,
       )),
       $.variable,
     ),
+
+    container_statement: $ => seq(
+      '@container',
+      sep1(',', $._query),
+      $.block,
+    ),
+
+    layer_statement: $ => seq(
+      '@layer',
+      optional(sep1(',', $._query)),
+      choice(';', $.block),
+    ),
+
+    // @scope is present in newer tree-sitter-css releases; define it here so
+    // the grammar also generates against tree-sitter-css 0.23.x.
+    scope_statement: $ => seq(
+      '@scope',
+      optional(seq(
+        '(',
+        $._selector,
+        ')',
+        optional(seq('to', '(', $._selector, ')')),
+      )),
+      $.block,
+    ),
+
+    page_statement: $ => seq(
+      '@page',
+      optional(sep1(',', $._selector)),
+      $.block,
+    ),
+
+    // The '%' unit must win over the '%' modulo operator when it directly
+    // follows a number (100% vs 7 % 3).
+    unit: _ => token.immediate(prec(1, /[a-zA-Z%]+/)),
+
+    // Keyframe selectors may be comma separated (0%, 50%, 100%).
+    keyframe_block: ($, original) => seq(
+      sep1(',', choice($.from, $.to, $.integer_value)),
+      $.block,
+    ),
+
+    // Keyframe names may be interpolated or concatenated in vcss. Inside a
+    // mixin, a keyframes block may contain @content and other vcss directives.
+    keyframe_block_list: ($, original) => seq(
+      '{',
+      repeat(choice(
+        $.keyframe_block,
+        $.content_statement,
+        $.include_statement,
+        $.each_statement,
+        $.if_statement,
+        $.warn_statement,
+        $.error_statement,
+      )),
+      '}',
+    ),
+
+    keyframes_statement: ($, original) => seq(
+      choice(
+        '@keyframes',
+        alias(/@[-a-z]+keyframes/, $.at_keyword),
+      ),
+      alias(choice($.identifier, $._concatenated_identifier), $.keyframes_name),
+      $.keyframe_block_list,
+    ),
+
+    // Pseudo-element names may be interpolated or concatenated in vcss.
+    pseudo_element_selector: ($, original) => seq(
+      optional($._selector),
+      '::',
+      alias(choice($.identifier, $._concatenated_identifier), $.tag_name),
+      optional(alias($.pseudo_element_arguments, $.arguments)),
+    ),
+
+    // Interpolation followed immediately by a unit, e.g. #{$value}%.
+    interpolated_unit: $ => prec(2, seq(
+      $.interpolation,
+      $.unit,
+    )),
+
+    // Interpolation inside url() is treated as raw URL text.
+    url_value: $ => prec(1, seq(
+      'url(',
+      repeat(choice(
+        $.interpolation,
+        $.string_value,
+        /[^)#]+/,
+      )),
+      ')',
+    )),
 
     use_statement: $ => seq(
       '@use',
@@ -130,7 +251,7 @@ module.exports = grammar(CSS, {
     forward_statement: $ => seq(
       '@forward',
       $._value,
-      optional(seq('as', $.identifier, token.immediate('-'), '*')),
+      optional(seq('as', alias($._forward_prefix, $.identifier), token.immediate('-'), '*')),
       optional(seq('show', sep1(',', $.forward_name))),
       optional(seq('hide', sep1(',', $.forward_name))),
       optional(seq('with', $.config)),
@@ -139,12 +260,17 @@ module.exports = grammar(CSS, {
 
     forward_name: $ => choice(
       $.variable,
-      seq($.identifier, optional(seq('as', $.identifier, token.immediate('-'), '*'))),
+      seq($.identifier, optional(seq('as', alias($._forward_prefix, $.identifier), token.immediate('-'), '*'))),
     ),
+
+    // A forward prefix may contain hyphens, but must stop before the final
+    // "-*" marker. Using `identifier` here would greedily consume the hyphen.
+    _forward_prefix: _ => token(prec(1, /[a-zA-Z_-](?:[a-zA-Z0-9_-]*[a-zA-Z0-9_])?/)),
 
     config: $ => seq(
       '(',
       sep1(',', seq($.variable, ':', $._value)),
+      optional(','),
       ')',
     ),
 
@@ -177,6 +303,7 @@ module.exports = grammar(CSS, {
     _include_arguments: $ => seq(
       token.immediate('('),
       sep1(',', alias($._include_argument, $.argument)),
+      optional(','),
       token.immediate(')'),
     ),
 
@@ -192,7 +319,7 @@ module.exports = grammar(CSS, {
       $.block,
     ),
 
-    parameters: $ => seq('(', sep1(',', $.parameter), ')'),
+    parameters: $ => seq('(', sep1(',', $.parameter), optional(','), ')'),
 
     parameter: $ => seq(
       $.variable,
@@ -204,7 +331,11 @@ module.exports = grammar(CSS, {
 
     return_statement: $ => seq('@return', $._value, ';'),
 
-    extend_statement: $ => seq('@extend', choice($._value, $.class_selector), ';'),
+    extend_statement: $ => seq(
+      '@extend',
+      choice($._value, $.class_selector, $.placeholder),
+      ';',
+    ),
 
     error_statement: $ => seq('@error', $._value, ';'),
 
@@ -212,7 +343,11 @@ module.exports = grammar(CSS, {
 
     debug_statement: $ => seq('@debug', $._value, ';'),
 
-    at_root_statement: $ => seq('@at-root', $._value, $.block),
+    at_root_statement: $ => seq(
+      '@at-root',
+      choice($._selector, $._value),
+      $.block,
+    ),
 
     if_statement: $ => seq(
       '@if',
@@ -259,26 +394,49 @@ module.exports = grammar(CSS, {
 
     binary_expression: $ => prec.left(seq(
       $._value,
-      choice('+', '-', '*', '/', '==', '<', '>', '!=', '<=', '>='),
+      choice(
+        '+', '-', '*', '/', '%', '==', '<', '>', '!=', '<=', '>=',
+        token(prec(1, 'and')),
+        token(prec(1, 'or')),
+      ),
+      $._value,
+    )),
+
+    unary_expression: $ => prec(2, seq(
+      token(prec(1, 'not')),
       $._value,
     )),
 
     list_value: $ => seq(
       '(',
       sep2(',', $._value),
+      optional(','),
       ')',
     ),
 
     vcss_list_value: $ => seq(
       '[',
       sep1(',', $._value),
+      optional(','),
       ']',
     ),
 
     map_value: $ => seq(
       '{',
-      sep1(',', seq($._value, ':', $._value)),
+      sep1(',', seq($._map_key, ':', $._value)),
+      optional(','),
       '}',
+    ),
+
+    // Map keys are numbers or text. Do not use `$._value` here: its
+    // `plain_value` token also matches ':' and would swallow the separator.
+    _map_key: $ => choice(
+      $.variable,
+      $.string_value,
+      $.color_value,
+      $.integer_value,
+      $.float_value,
+      $.identifier,
     ),
 
     range_expression: $ => prec.left(seq($._value, '..', $._value)),

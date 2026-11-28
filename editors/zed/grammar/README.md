@@ -27,11 +27,13 @@ To regenerate the parser, install `tree-sitter-cli` and `tree-sitter-css`,
 then run:
 
 ```sh
-npm install --no-save tree-sitter-cli tree-sitter-css
+npm install --no-save tree-sitter-cli tree-sitter-css@0.23.2
 npx tree-sitter generate
 ```
 
-`tree-sitter-css` must be resolvable by `grammar.js`.
+`tree-sitter-css@0.23.2` must be resolvable by `grammar.js`. Newer releases
+switched to ESM and no longer load through the CommonJS `require` in
+`grammar.js` without changes.
 
 `src/scanner.c` is based on the upstream scanner, but the pseudo-class and
 descendant-operator lookahead skips `#{...}` interpolation. Without this,
