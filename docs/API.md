@@ -16,12 +16,11 @@ css := vcss.compile(src, 'app.vcss')!
 
 ```v
 css := vcss.compile_with_options(src, 'app.vcss', vcss.CompileOptions{
-  root: 'styles'
-  no_io: false
-  flatten: true
-  indent: '  '
-  source_map: true
-  source_map_file: 'app.css'
+	no_io: false
+	flatten: true
+	indent: '  '
+	source_map: true
+	source_map_file: 'app.css'
 })!
 ```
 
@@ -32,7 +31,7 @@ css := vcss.compile_with_options(src, 'app.vcss', vcss.CompileOptions{
 | `root` | restrict file modules to this directory |
 | `no_io` | disable file modules; `vcss:*` still works |
 | `flatten` | flatten nesting and resolve `&` |
-| `indent` | optional CSS indentation unit; omitted = two spaces, `''` = no indentation |
+| `indent` | CSS indentation unit; defaults to two spaces, `''` disables indentation |
 | `source_map` | generate a minimal source map |
 | `source_map_file` | value of the `file` field in the source map |
 | `source_map_base` | optional directory used to relativize `sources` (the CLI passes the output directory) |
@@ -51,7 +50,8 @@ for w in res.warnings { eprintln(w.msg()) }
 `CompileResult` has `css`, `deps`, `source_map` and structured `warnings`.
 Source maps cover parsed rules, declarations and at-rules, include
 `sourcesContent`, and use UTF-16 columns as required by the source-map spec.
-Raw CSS modules are intentionally unmapped. When `source_map_base` is set,
+The in-memory document is included even when it is not on disk; raw CSS modules
+are intentionally unmapped. When `source_map_base` is set,
 `sources` are relative to that directory; otherwise they are left as given.
 `CompileWarning.msg()` renders `path:line:col: warning: message`; the CLI prints
 every warning to stderr.
@@ -75,13 +75,13 @@ For tools that parse once and then run several operations, keep a
 ```v
 parsed := vcss.parse_source(src, 'app.vcss')
 if parsed.errors.len > 0 { /* syntax diagnostics */ }
-css := vcss.compile_parsed(parsed, vcss.CompileOptions{})!
+css := vcss.compile_parsed_result(parsed, vcss.CompileOptions{})!
 check := vcss.check_parsed(parsed, vcss.CompileOptions{})
 ```
 
 `ParsedSource` stores the `filename`, the tooling `index`, all syntax `errors`,
-normalized `lines` and the parsed top-level chunks. `compile_parsed` and
-`check_parsed` reuse them without reparsing and use `parsed.filename` for
+normalized `lines` and the parsed top-level chunks. `compile_parsed_result`
+and `check_parsed` reuse them without reparsing and use `parsed.filename` for
 diagnostics and relative `@use` paths.
 
 File helpers:
@@ -92,10 +92,28 @@ css2 := vcss.compile_file_with_options('app.vcss', vcss.CompileOptions{})!
 res := vcss.compile_file_result('app.vcss', vcss.CompileOptions{})!
 ```
 
+## Dependency discovery
+
+`compile_result` returns exact dependencies after a successful compilation.
+Incremental rebuilders also need the graph when compilation fails, for example
+while a `@use` target does not exist yet:
+
+```v
+deps := vcss.collect_dependencies(src, 'app.vcss', vcss.CompileOptions{})
+```
+
+`collect_dependencies` walks `@use` and `@forward` with the real parser, so
+comments, `with (...)` and multi-line directives are handled correctly. Built-in
+`vcss:*` modules are skipped, raw CSS modules are listed but not parsed, missing
+files are kept so a watcher can wait for them, and parse errors do not abort the
+walk. The result is deduplicated and starts with `filename` unless it is stdin.
+It never evaluates the document, so it is cheap and safe to call on every
+change.
+
 ## Workspace (long-lived sessions)
 
 ```v
-mut ws := vcss.new_workspace(vcss.CompileOptions{})
+ws := vcss.new_workspace(vcss.CompileOptions{})
 first := ws.compile_file('app.vcss')!
 second := ws.compile_file('app.vcss')!
 println(ws.cache_hits())
@@ -112,8 +130,9 @@ workspace per goroutine/worker.
 - `parse` and `source_index` parse in-memory text and build the tooling index.
 - `format_source` formats source text without touching the filesystem.
 - `source_index_file` returns cached module declarations, forwards and uses.
-- `invalidate(path)` drops cached state for one file.
-- `reset()` drops every cached module and parsed index.
+- `invalidate(path)` drops cached state for one file; `reset()` drops every
+  cached module and parsed index. Both need a mutable workspace; every other
+  method accepts an immutable one.
 - `module_cache()`, `cache_hits()` and `cache_misses()` expose cache state.
 
 ## Incremental module cache
@@ -174,16 +193,16 @@ for LSP/completion and build tooling.
 ```v
 index := vcss.source_index(src, 'app.vcss')
 for d in index.declarations {
-  println('${d.kind} ${d.name} at ${d.span.line}:${d.span.col}')
-  println('${d.scope.depth} ${d.scope.start.line}..${d.scope.end.line}')
-  println(d.doc)
-  println(d.signature)
+	println('${d.kind} ${d.name} at ${d.span.line}:${d.span.col}')
+	println('${d.scope.depth} ${d.scope.start.line}..${d.scope.end.line}')
+	println(d.doc)
+	println(d.signature)
 }
 for f in index.forwards {
-  println('${f.path} prefix=${f.prefix} show=${f.show} hide=${f.hide}')
+	println('${f.path} prefix=${f.prefix} show=${f.show} hide=${f.hide}')
 }
 for u in index.uses {
-  println('${u.namespace} -> ${u.path}')
+	println('${u.namespace} -> ${u.path}')
 }
 ```
 
@@ -230,7 +249,7 @@ println(vcss.version()) // from v.mod
 
 ```v
 for path in vcss.builtin_modules() {
-  println('${path}: ${vcss.builtin_functions(path)}')
+	println('${path}: ${vcss.builtin_functions(path)}')
 }
 println(vcss.builtin_signature('vcss:list', 'get'))
 ```
@@ -239,21 +258,23 @@ println(vcss.builtin_signature('vcss:list', 'get'))
 
 ```v
 if err is vcss.CompileErrors {
-  for e in err.errors {
-    eprintln('${e.path}:${e.span.line}:${e.span.col}: ${e.message}')
-    println(e.snippet)
-    for inc in e.includes {
-      println('included from ${inc.path}:${inc.line}:${inc.col}')
-    }
-  }
-  for w in err.warnings {
-    eprintln(w.msg())
-  }
+	for e in err.errors {
+		eprintln('${e.path}:${e.span.line}:${e.span.col}: ${e.message}')
+		println(e.snippet)
+		for inc in e.includes {
+			println('included from ${inc.path}:${inc.line}:${inc.col}')
+		}
+	}
+	for w in err.warnings {
+		eprintln(w.msg())
+	}
 }
 ```
 
 `CompileError` also exposes `category` (`ErrCategory`), `snippet`,
 `includes` and `includes_truncated`. `ErrCategory` values are `lexical`,
 `parse`, `structure`, `name`, `type_`, `io`, `limit`, `user` and
-`unsupported`. `CompileError.msg()` and `CompileWarning.msg()` sanitize control
+`unsupported`. `category.str()` returns the internal name; tooling should use
+`category.diagnostic_code()`, which spells `type_` as `type` and matches the
+LSP `code` field. `CompileError.msg()` and `CompileWarning.msg()` sanitize control
 characters in paths and messages before printing.

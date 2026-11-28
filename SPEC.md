@@ -163,9 +163,9 @@ $acc: [] !global;       /* write to the current module root */
 
 ```vcss
 @mixin button($bg: #333, $fg: #fff) {
-  background: #{$bg};
-  color: #{$fg};
-  @content;
+	background: #{$bg};
+	color: #{$fg};
+	@content;
 }
 
 .btn { @include button; }
@@ -284,7 +284,8 @@ A `.css` input is exit code 2; raw CSS is included via `@use`.
 
 An error contains a path, line, column, category, and snippet. Categories:
 `lexical`, `parse`, `structure`, `name`, `type_`, `io`, `limit`, `user`,
-`unsupported`.
+`unsupported`. Tooling uses `ErrCategory.diagnostic_code()`, which spells
+`type_` as `type`; the LSP `code` field carries this value.
 
 | limit | value |
 |---|---|
@@ -318,26 +319,23 @@ Explicit errors, not silent passthrough:
 
 ## 12. Architecture
 
-| file | role |
-|---|---|
-| `lexer.v` | tokens |
-| `parser.v` | AST, chunked parsing |
-| `ast.v` | nodes and values |
-| `eval.v` | context, scopes, expressions |
-| `stream.v` | streaming emitter, scopes, `@content` |
-| `modules.v` | `@use`, `@forward`, registry, exports |
-| `builtins.v` | `vcss:list/map/math` |
-| `flatten.v` | `--flatten` |
-| `source_map.v` | source map |
-| `fmt.v` | formatter |
-| `api.v` | public API |
-| `workspace.v` | long-lived sessions, shared caches |
-| `declarations.v` | tooling source index, `parse_source` |
-| `source_cache.v` | cached tooling indexes |
-| `errors.v` | diagnostics |
-| `vcsscli/` | CLI: arguments, compilation, watch, formatter |
-| `langserver/` | LSP server (enabled with `-d langserver`) |
-| `cmd/cli/` | thin launcher |
+The compiler is a pipeline of small modules with one job each:
+
+1. **Source normalization** strips the BOM, normalizes line endings and
+   validates UTF-8.
+2. **Chunking** splits the file into top-level statements, so the parser,
+   evaluator and emitter work one statement at a time. Tokens and the AST of
+   the whole file are never alive at once.
+3. **Lexing and parsing** turn a chunk into tokens and an AST. The tooling
+   parser also builds a source index (declarations, scopes, `@use`/`@forward`)
+   in the same pass.
+4. **Evaluation** owns scopes, expressions, values and the module registry.
+   `@use`/`@forward` load modules, apply configuration and cache results.
+5. **Emission** streams CSS through one emitter that handles indentation,
+   nesting, `--flatten`, `@content` and source-map positions.
+6. **Tooling** layers build on the same core: the public API, the long-lived
+   `Workspace` (shared module and index caches), the CLI and the LSP. The core
+   never depends on the CLI or the LSP.
 
 Memory: chunked parsing and a streaming emitter; the AST is not kept in full.
 Modules are cached in `ModuleRegistry` and emitted once. Recursive module

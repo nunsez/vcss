@@ -32,7 +32,7 @@ fn test_parsed_source_indexes_uses_and_compiles_once() {
 	parsed := parse_source('$a: red;\n.x { color: #{$a}; }\n', 'test.vcss')
 	assert parsed.errors.len == 0
 	assert parsed.index.declarations.len == 1
-	result := compile_parsed(parsed, CompileOptions{}) or {
+	result := compile_parsed_result(parsed, CompileOptions{}) or {
 		panic(err.msg())
 	}
 	assert result.css.contains('color: red')
@@ -61,4 +61,10 @@ fn test_source_cache_reloads_changed_file() {
 	os.write_file(path, '$b: 1;\n$c: 2;\n') or { panic(err.msg()) }
 	second := cache.load(path) or { panic('second load failed') }
 	assert second.declarations.len == 2
+}
+
+fn test_diagnostic_code_is_stable_for_tooling() {
+	assert ErrCategory.type_.str() == 'type_'
+	assert ErrCategory.type_.diagnostic_code() == 'type'
+	assert ErrCategory.parse.diagnostic_code() == 'parse'
 }

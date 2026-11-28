@@ -87,7 +87,9 @@ fn map_source(source string, base_dir string) string {
 // build_source_map creates a minimal standard source map for rule and
 // declaration starts. Raw CSS modules are intentionally unmapped.
 // `base_dir` relativizes source paths (usually the output directory).
-fn build_source_map(entries []SourceMapEntry, line_count int, file string, base_dir string) string {
+// `root_source` and `root_text` supply the in-memory document, so its
+// `sourcesContent` entry is exact even when the file is not on disk.
+fn build_source_map(entries []SourceMapEntry, line_count int, file string, base_dir string, root_source string, root_text string) string {
 	mut sources := []string{}
 	mut originals := map[string]string{}
 	mut source_positions := map[string]int{}
@@ -104,6 +106,11 @@ fn build_source_map(entries []SourceMapEntry, line_count int, file string, base_
 	mut source_lines := map[string][]string{}
 	for i, src in sources {
 		orig := originals[src]
+		if orig == root_source {
+			contents[i] = root_text
+			source_lines[src] = root_text.split_into_lines()
+			continue
+		}
 		if orig == '<unknown>' || orig == '<stdin>' {
 			continue
 		}

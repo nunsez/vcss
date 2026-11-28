@@ -23,8 +23,8 @@ $brand: #06c;
 $sizes: [4px, 8px, 16px];
 
 .btn {
-  color: #{$brand};
-  &:hover { opacity: 0.8; }
+	color: #{$brand};
+	&:hover { opacity: 0.8; }
 }
 ```
 

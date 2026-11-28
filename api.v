@@ -11,9 +11,9 @@ pub:
 	no_io bool
 	// flatten converts nested rules and `&` into flat CSS.
 	flatten bool
-	// indent is the CSS indentation unit. When omitted, two spaces are used;
+	// indent is the CSS indentation unit. It defaults to two spaces;
 	// `indent: ''` disables indentation.
-	indent ?string
+	indent string = '  '
 	// source_map requests a minimal standard source map.
 	source_map bool
 	// source_map_file is written to the `file` field of the source map.
@@ -75,8 +75,8 @@ pub fn compile_result(src string, filename string, opts CompileOptions) !Compile
 	return compile_parsed_with_root(parsed, opts, root)
 }
 
-// compile_parsed compiles an already parsed source without reparsing it.
-pub fn compile_parsed(parsed ParsedSource, opts CompileOptions) !CompileResult {
+// compile_parsed_result compiles an already parsed source without reparsing it.
+pub fn compile_parsed_result(parsed ParsedSource, opts CompileOptions) !CompileResult {
 	root := resolve_compile_root(parsed.filename, opts)!
 	return compile_parsed_with_root(parsed, opts, root)
 }
@@ -114,7 +114,7 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 		cache:             opts.cache
 	}
 	ctx.add_dep(filename)
-	indent_unit := opts.indent or { '  ' }
+	indent_unit := opts.indent
 	ctx.indent_unit = indent_unit
 	mut emitter := Emitter{
 		indent_unit: indent_unit
@@ -139,7 +139,7 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 	mut source_map := ''
 	if opts.source_map {
 		source_map = build_source_map(emitter.entries, emitter.pos.line + 1, opts.source_map_file,
-			opts.source_map_base)
+			opts.source_map_base, filename, parsed.lines.join('\n'))
 	}
 	return CompileResult{
 		css:        css
@@ -163,7 +163,7 @@ pub fn check_parsed(parsed ParsedSource, opts CompileOptions) CheckResult {
 			errors: parsed.errors
 		}
 	}
-	result := compile_parsed(parsed, opts) or {
+	result := compile_parsed_result(parsed, opts) or {
 		if err is CompileErrors {
 			return CheckResult{
 				errors:   err.errors

@@ -210,6 +210,8 @@ fn diagnostic_token_width(runes []rune, start int) int {
 enum LspTaskKind {
 	diagnostics
 	completion
+	hover
+	definition
 }
 
 struct LspTask {
@@ -254,7 +256,7 @@ fn diagnostic_item(doc Document, span vcss.Span, severity int, category vcss.Err
 		'range':    diagnostic_range(doc.runes, span)
 		'severity': severity
 		'source':   'vcss'
-		'code':     category.str()
+		'code':     category.diagnostic_code()
 		'message':  message
 	}
 	if includes.len > 0 {
@@ -426,7 +428,7 @@ fn completion_payload(doc Document, uri string, line int, character int, mut ws 
 	return json2.encode(items)
 }
 
-fn process_task(task LspTask, mut ws vcss.Workspace, mut export_cache map[string]LspExportEntry, results chan LspResult) {
+fn process_task(task LspTask, mut ws vcss.Workspace, mut export_cache map[string]LspExportEntry, mut source_cache vcss.SourceCache, results chan LspResult) {
 	match task.kind {
 		.diagnostics {
 			payload := diagnostics_payload(task.doc, task.uri, task.version, mut ws)
@@ -445,12 +447,43 @@ fn process_task(task LspTask, mut ws vcss.Workspace, mut export_cache map[string
 				payload: payload
 			}
 		}
+		.hover {
+			hover := hover_text(task.doc, task.uri, task.line, task.character, mut source_cache)
+			payload := if hover != '' {
+				json2.encode(map[string]json2.Any{
+					'contents': map[string]json2.Any{
+						'kind':  'markdown'
+						'value': hover
+					}
+				})
+			} else {
+				'null'
+			}
+			results <- LspResult{
+				kind:    .hover
+				id_json: task.id_json
+				payload: payload
+			}
+		}
+		.definition {
+			payload := if loc := definition_result(task.doc, task.uri, task.line, task.character, mut source_cache) {
+				json2.encode(loc)
+			} else {
+				'null'
+			}
+			results <- LspResult{
+				kind:    .definition
+				id_json: task.id_json
+				payload: payload
+			}
+		}
 	}
 }
 
 fn lsp_worker(tasks chan LspTask, results chan LspResult) {
 	mut ws := vcss.new_workspace(vcss.CompileOptions{})
 	mut export_cache := map[string]LspExportEntry{}
+	mut source_cache := vcss.new_source_cache()
 	for {
 		task := <-tasks
 		if task.kind == .diagnostics {
@@ -465,16 +498,16 @@ fn lsp_worker(tasks chan LspTask, results chan LspResult) {
 						if next.kind == .diagnostics {
 							latest = next
 						} else {
-							process_task(next, mut ws, mut export_cache, results)
+							process_task(next, mut ws, mut export_cache, mut source_cache, results)
 						}
 					} else {
 						break
 					}
 				}
 			}
-			process_task(latest, mut ws, mut export_cache, results)
+			process_task(latest, mut ws, mut export_cache, mut source_cache, results)
 		} else {
-			process_task(task, mut ws, mut export_cache, results)
+			process_task(task, mut ws, mut export_cache, mut source_cache, results)
 		}
 	}
 }
@@ -646,7 +679,7 @@ fn whole_document(text string) map[string]json2.Any {
 	}
 }
 
-fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut source_cache vcss.SourceCache, mut doc_cache DocumentCache, tasks chan LspTask, server_version string) bool {
+fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut doc_cache DocumentCache, tasks chan LspTask, server_version string) bool {
 	match msg.method {
 		'initialize' {
 			if id := msg.id {
@@ -729,21 +762,15 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				td := any_map(any_get(params, 'textDocument'))
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
-				text := docs[uri] or { '' }
-				line := any_int(any_mget(pos, 'line'))
-				character := any_int(any_mget(pos, 'character'))
 				version := versions[uri] or { 0 }
-				doc := doc_cache.document(uri, text, version)
-				hover := hover_text(doc, uri, line, character, mut source_cache)
-				if hover != '' {
-					send_response(id, map[string]json2.Any{
-						'contents': map[string]json2.Any{
-							'kind':  'markdown'
-							'value': hover
-						}
-					})
-				} else {
-					send_response(id, json2.Any(json2.Null{}))
+				doc := doc_cache.document(uri, docs[uri] or { '' }, version)
+				tasks <- LspTask{
+					kind:      .hover
+					id_json:   json2.encode(id)
+					uri:       uri
+					doc:       doc
+					line:      any_int(any_mget(pos, 'line'))
+					character: any_int(any_mget(pos, 'character'))
 				}
 			}
 		}
@@ -753,15 +780,15 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				td := any_map(any_get(params, 'textDocument'))
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
-				text := docs[uri] or { '' }
-				line := any_int(any_mget(pos, 'line'))
-				character := any_int(any_mget(pos, 'character'))
 				version := versions[uri] or { 0 }
-				doc := doc_cache.document(uri, text, version)
-				if loc := definition_result(doc, uri, line, character, mut source_cache) {
-					send_response(id, loc)
-				} else {
-					send_response(id, json2.Any(json2.Null{}))
+				doc := doc_cache.document(uri, docs[uri] or { '' }, version)
+				tasks <- LspTask{
+					kind:      .definition
+					id_json:   json2.encode(id)
+					uri:       uri
+					doc:       doc
+					line:      any_int(any_mget(pos, 'line'))
+					character: any_int(any_mget(pos, 'character'))
 				}
 			}
 		}
@@ -814,7 +841,6 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 pub fn run(version string) {
 	mut docs := map[string]string{}
 	mut versions := map[string]int{}
-	mut source_cache := vcss.new_source_cache()
 	mut doc_cache := new_document_cache()
 	input := chan string{cap: 64}
 	tasks := chan LspTask{cap: 128}
@@ -828,7 +854,7 @@ pub fn run(version string) {
 				if body == '' {
 					running = false
 				} else if msg := json2.decode[RpcIn](body) {
-					if handle_lsp_message(msg, mut docs, mut versions, mut source_cache, mut doc_cache, tasks, version) {
+					if handle_lsp_message(msg, mut docs, mut versions, mut doc_cache, tasks, version) {
 						running = false
 					}
 				}
@@ -840,7 +866,7 @@ pub fn run(version string) {
 							send_raw_notification('textDocument/publishDiagnostics', res.payload)
 						}
 					}
-					.completion {
+					.completion, .hover, .definition {
 						send_raw_response(res.id_json, res.payload)
 					}
 				}

@@ -554,3 +554,32 @@ fn test_workspace_reuses_modules_and_exports() {
 	exports := ws.inspect_module(os.join_path(dir, 'part.vcss')) or { panic(err.msg()) }
 	assert 'x' in exports.variables
 }
+
+fn test_collect_dependencies_uses_the_parser() {
+	dir := temp_root('collect-deps')
+	write(os.join_path(dir, 'tokens.vcss'), '$brand: #06c;\n')
+	write(os.join_path(dir, 'reset.css'), '.reset { x: y; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main,
+		'/* @use "commented.vcss"; */\n@use "tokens.vcss";\n@use\n  "reset.css";\n@use "missing.vcss";\n')
+	src := os.read_file(main) or { panic(err.msg()) }
+	deps := collect_dependencies(src, main, CompileOptions{})
+	assert deps[0] == main
+	assert os.join_path(dir, 'tokens.vcss') in deps
+	assert os.join_path(dir, 'reset.css') in deps
+	assert os.join_path(dir, 'missing.vcss') in deps
+	assert os.join_path(dir, 'commented.vcss') !in deps
+}
+
+fn test_collect_dependencies_transitive_and_no_io() {
+	dir := temp_root('collect-transitive')
+	write(os.join_path(dir, 'a.vcss'), '@use "b.vcss";\n')
+	write(os.join_path(dir, 'b.vcss'), '.b { x: y; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "a.vcss";\n')
+	src := os.read_file(main) or { panic(err.msg()) }
+	deps := collect_dependencies(src, main, CompileOptions{})
+	assert deps == [main, os.join_path(dir, 'a.vcss'), os.join_path(dir, 'b.vcss')]
+	only_root := collect_dependencies(src, main, CompileOptions{ no_io: true })
+	assert only_root == [main]
+}

@@ -10,7 +10,7 @@ fn test_source_map_is_structural_json() {
 		src_line: 1
 		src_col:  0
 	}]
-	text := build_source_map(entries, 2, 'out.css', '')
+	text := build_source_map(entries, 2, 'out.css', '', '', '')
 	decoded := json2.decode[SourceMapJson](text) or { panic(err.msg()) }
 	assert decoded.version == 3
 	assert decoded.file == 'out.css'
@@ -18,6 +18,30 @@ fn test_source_map_is_structural_json() {
 	assert decoded.sources_content == ['']
 	assert decoded.names.len == 0
 	assert decoded.mappings.len > 0
+}
+
+fn test_source_map_includes_root_content() {
+	entries := [SourceMapEntry{
+		gen_line: 1
+		gen_col:  0
+		source:   'app.vcss'
+		src_line: 0
+		src_col:  0
+	}]
+	text := build_source_map(entries, 2, 'out.css', '', 'app.vcss', '.a { b: c; }')
+	decoded := json2.decode[SourceMapJson](text) or { panic(err.msg()) }
+	assert decoded.sources_content == ['.a { b: c; }']
+}
+
+fn test_source_map_in_memory_compile_has_sources_content() {
+	src := '$x: 1px;\n.a { w: #{$x}; }\n'
+	res := compile_result(src, 'app.vcss', CompileOptions{
+		source_map: true
+	})!
+	decoded := json2.decode[SourceMapJson](res.source_map) or { panic(err.msg()) }
+	assert decoded.sources == ['app.vcss']
+	assert decoded.sources_content.len == 1
+	assert decoded.sources_content[0].contains('.a { w:')
 }
 
 fn test_source_map_utf16_columns() {

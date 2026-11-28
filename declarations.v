@@ -52,7 +52,7 @@ pub mut:
 
 // parse_source parses src once and builds the tooling index. Syntax errors are
 // collected across all top-level chunks; valid chunks remain available for
-// compile_parsed/check_parsed.
+// compile_parsed_result/check_parsed.
 pub fn parse_source(src string, filename string) ParsedSource {
 	return parse_source_impl(src, filename, true)
 }

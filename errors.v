@@ -27,6 +27,13 @@ pub fn (c ErrCategory) str() string {
 	}
 }
 
+// diagnostic_code returns the stable machine-readable code used by tooling,
+// such as the LSP `code` field. It differs from str() only for `type_`, which
+// is spelled `type` on the wire.
+pub fn (c ErrCategory) diagnostic_code() string {
+	return if c == .type_ { 'type' } else { c.str() }
+}
+
 pub struct IncludeFrame {
 pub:
 	path string

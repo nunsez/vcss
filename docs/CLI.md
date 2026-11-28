@@ -14,7 +14,7 @@ vcss [options] <input>
 | `--deps` | print a Make/Ninja depfile (no CSS is written) |
 | `--deps=json` | print dependencies as JSON (no CSS is written) |
 | `--debug` | print dependency paths to stderr |
-| `--watch` | recompile when a dependency changes; requires a file input (not `-`), uses an in-memory module cache, adaptive 50–200 ms polling and watches missing modules |
+| `--watch` | recompile when a dependency changes; requires a file input (not `-`), uses an in-memory module cache, adaptive 50–200 ms polling, and discovers dependencies with the parser so missing modules are watched too |
 | `--source-map` | write `<out>.map` (requires `-o`); raw CSS modules are unmapped |
 | `--filename <path>` | virtual filename for stdin |
 | `-h, --help` | help |
@@ -27,11 +27,13 @@ vcss fmt <path>             # print formatted source to stdout
 vcss fmt -w <path>          # format the file in place
 vcss fmt --verify <path>    # exit 1 if the file is not formatted
 vcss fmt - < styles.vcss    # read from stdin
+vcss fmt --filename styles.vcss - < styles.vcss
 vcss lsp                    # only when built with -d langserver
 ```
 
 `fmt -w` and `fmt --verify` are mutually exclusive. `fmt -w -` is rejected
-because stdin has no file to rewrite.
+because stdin has no file to rewrite. `--filename` gives stdin a virtual name
+for diagnostics, and `--` ends option parsing so a path may start with `-`.
 
 `lsp` is not part of the default `vcss` build. Either embed it:
 

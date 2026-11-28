@@ -8,7 +8,19 @@ permissions:
   contents: write
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vlang/setup-v@v1
+        with:
+          # Pin the exact compiler commit used for the 0.1.0 release.
+          version: '952e09c'
+      - name: Gate
+        run: v ci.vsh ci
+
   build:
+    needs: test
     strategy:
       matrix:
         include:
@@ -25,6 +37,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: vlang/setup-v@v1
+        with:
+          # Pin the exact compiler commit used for the 0.1.0 release.
+          version: '952e09c'
       - run: v -d langserver build -prod -o vcss${{ matrix.ext }} ./cmd/cli
       - run: v -prod -o vcss-lsp${{ matrix.ext }} ./cmd/lsp
       - name: Stage artifacts

@@ -110,10 +110,6 @@ fn (ctx &EvalCtx) module_export_mixin(ns string, name string, span Span) !MixinD
 	}
 }
 
-fn cache_file_sig(path string) string {
-	return file_signature(path)
-}
-
 fn module_cache_key(ctx &EvalCtx, key string, config_sig string) string {
 	return '${key}|${config_sig}|${ctx.root}|${ctx.no_io}|${ctx.flatten}|${ctx.indent_unit}|${ctx.track_source_map}'
 }
@@ -121,7 +117,7 @@ fn module_cache_key(ctx &EvalCtx, key string, config_sig string) string {
 fn module_dep_sigs(paths []string) map[string]string {
 	mut out := map[string]string{}
 	for path in paths {
-		out[path] = cache_file_sig(path)
+		out[path] = file_signature(path)
 	}
 	return out
 }
@@ -216,7 +212,7 @@ fn (mut c ModuleCache) get(key string) ?Module {
 		return none
 	}
 	for path, sig in entry.mod.dep_sigs {
-		if cache_file_sig(path) != sig {
+		if file_signature(path) != sig {
 			c.entries.delete(key)
 			c.misses++
 			return none
@@ -384,7 +380,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 			config_sig: config_sig
 			cache_key:  cache_key
 			dep_sigs:   {
-				resolved: cache_file_sig(resolved)
+				resolved: file_signature(resolved)
 			}
 			cacheable:  true
 		}

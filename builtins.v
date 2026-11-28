@@ -2,61 +2,123 @@ module vcss
 
 import math
 
+struct BuiltinFunction {
+pub:
+	name      string
+	signature string
+}
+
+struct BuiltinModuleDef {
+pub:
+	path      string
+	functions []BuiltinFunction
+}
+
+const builtin_defs = [
+	BuiltinModuleDef{
+		path:      'vcss:list'
+		functions: [
+			BuiltinFunction{
+				name:      'length'
+				signature: 'length($list)'
+			},
+			BuiltinFunction{
+				name:      'get'
+				signature: 'get($list, $index, $default)'
+			},
+			BuiltinFunction{
+				name:      'join'
+				signature: 'join($a, $b)'
+			},
+			BuiltinFunction{
+				name:      'append'
+				signature: 'append($list, $value)'
+			},
+			BuiltinFunction{
+				name:      'to-text'
+				signature: 'to-text($list, $sep)'
+			},
+		]
+	},
+	BuiltinModuleDef{
+		path:      'vcss:map'
+		functions: [
+			BuiltinFunction{
+				name:      'get'
+				signature: 'get($map, $key, $default)'
+			},
+		]
+	},
+	BuiltinModuleDef{
+		path:      'vcss:math'
+		functions: [
+			BuiltinFunction{
+				name:      'round'
+				signature: 'round($n)'
+			},
+			BuiltinFunction{
+				name:      'floor'
+				signature: 'floor($n)'
+			},
+			BuiltinFunction{
+				name:      'ceil'
+				signature: 'ceil($n)'
+			},
+			BuiltinFunction{
+				name:      'abs'
+				signature: 'abs($n)'
+			},
+		]
+	},
+]!
+
+fn builtin_def(path string) ?BuiltinModuleDef {
+	for def in builtin_defs {
+		if def.path == path {
+			return def
+		}
+	}
+	return none
+}
+
 // builtin_modules returns the built-in module paths supported by vcss.
 pub fn builtin_modules() []string {
-	return ['vcss:list', 'vcss:map', 'vcss:math']
+	mut out := []string{cap: builtin_defs.len}
+	for def in builtin_defs {
+		out << def.path
+	}
+	return out
 }
 
 // builtin_functions returns the public function names of a built-in module.
 pub fn builtin_functions(path string) []string {
-	return match path {
-		'vcss:list' { ['length', 'get', 'join', 'append', 'to-text'] }
-		'vcss:map' { ['get'] }
-		'vcss:math' { ['round', 'floor', 'ceil', 'abs'] }
-		else { []string{} }
+	def := builtin_def(path) or { return []string{} }
+	mut out := []string{cap: def.functions.len}
+	for f in def.functions {
+		out << f.name
 	}
+	return out
 }
 
 // builtin_signature returns the call signature of a built-in function.
 pub fn builtin_signature(path string, name string) string {
-	return match path {
-		'vcss:list' {
-			match name {
-				'length' { 'length($list)' }
-				'get' { 'get($list, $index, $default)' }
-				'join' { 'join($a, $b)' }
-				'append' { 'append($list, $value)' }
-				'to-text' { 'to-text($list, $sep)' }
-				else { '' }
-			}
+	def := builtin_def(path) or { return '' }
+	for f in def.functions {
+		if f.name == name {
+			return f.signature
 		}
-		'vcss:map' {
-			if name == 'get' { 'get($map, $key, $default)' } else { '' }
-		}
-		'vcss:math' {
-			match name {
-				'round' { 'round($n)' }
-				'floor' { 'floor($n)' }
-				'ceil' { 'ceil($n)' }
-				'abs' { 'abs($n)' }
-				else { '' }
-			}
-		}
-		else { '' }
 	}
+	return ''
 }
 
 fn builtin_module(path string) ?Module {
-	names := builtin_functions(path)
-	if names.len == 0 {
-		return none
-	}
+	def := builtin_def(path) or { return none }
 	mut exports := map[string]ModuleExport{}
-	for name in names {
-		exports[name] = ModuleExport(ExportFunction{
-			name:         name
+	for f in def.functions {
+		exports[f.name] = ModuleExport(ExportFunction{
+			name:         f.name
 			module_key:   path
-			builtin_name: name
+			builtin_name: f.name
 		})
 	}
 	return Module{

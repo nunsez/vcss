@@ -13,7 +13,8 @@ Prebuilt binaries for macOS, Linux and Windows are published in
 From source:
 
 ```sh
-v install https://github.com/vcss-lang/vcss
+git clone https://github.com/vcss-lang/vcss
+cd vcss
 v build -prod -o vcss ./cmd/cli
 ```
 
@@ -58,15 +59,15 @@ $names: [sm, md, lg];
 $sizes: [4px, 8px, 16px];
 
 @each $i, $name in $names {
-  .m-#{$name} { margin: #{$sizes[$i]}; }
+	.m-#{$name} { margin: #{$sizes[$i]}; }
 }
 
 .card {
-  color: #{$brand};
-  padding: 0 16px;
-  @media (min-width: 40em) {
-    padding: 0 24px;
-  }
+	color: #{$brand};
+	padding: 0 16px;
+	@media (min-width: 40em) {
+		padding: 0 24px;
+	}
 }
 ```
 
@@ -169,4 +170,4 @@ vcss --check app.vcss
 vcss fmt --verify app.vcss
 ```
 
-More: [docs/](docs/), [examples](examples/).
+More: [docs/](docs/), [examples](examples/), [CONTRIBUTING.md](CONTRIBUTING.md).

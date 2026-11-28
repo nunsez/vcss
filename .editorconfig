@@ -6,3 +6,6 @@ trim_trailing_whitespace = true
 
 [*.v]
 indent_style = tab
+
+[*.vcss]
+indent_style = tab

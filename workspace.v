@@ -32,22 +32,22 @@ pub fn new_workspace(opts CompileOptions) &Workspace {
 }
 
 // compile compiles an in-memory document using the workspace cache.
-pub fn (mut w Workspace) compile(src string, filename string) !CompileResult {
+pub fn (w &Workspace) compile(src string, filename string) !CompileResult {
 	return compile_result(src, filename, w.opts)
 }
 
 // compile_parsed compiles an already parsed document using the workspace cache.
-pub fn (mut w Workspace) compile_parsed(parsed ParsedSource) !CompileResult {
-	return compile_parsed(parsed, w.opts)
+pub fn (w &Workspace) compile_parsed(parsed ParsedSource) !CompileResult {
+	return compile_parsed_result(parsed, w.opts)
 }
 
 // parse parses a document and builds its tooling index.
-pub fn (mut w Workspace) parse(src string, filename string) ParsedSource {
+pub fn (w &Workspace) parse(src string, filename string) ParsedSource {
 	return parse_source(src, filename)
 }
 
 // source_index returns the tooling index for source text.
-pub fn (mut w Workspace) source_index(src string, filename string) SourceIndex {
+pub fn (w &Workspace) source_index(src string, filename string) SourceIndex {
 	return source_index(src, filename)
 }
 
@@ -57,12 +57,12 @@ pub fn (w &Workspace) format_source(src string, filename string, indent string) 
 }
 
 // check_source collects all syntax errors plus warnings for diagnostics.
-pub fn (mut w Workspace) check_source(src string, filename string) CheckResult {
+pub fn (w &Workspace) check_source(src string, filename string) CheckResult {
 	return check_source(src, filename, w.opts)
 }
 
 // check_parsed checks an already parsed document without reparsing it.
-pub fn (mut w Workspace) check_parsed(parsed ParsedSource) CheckResult {
+pub fn (w &Workspace) check_parsed(parsed ParsedSource) CheckResult {
 	return check_parsed(parsed, w.opts)
 }
 
@@ -72,12 +72,12 @@ pub fn (mut w Workspace) source_index_file(path string) !SourceIndex {
 }
 
 // compile_file reads and compiles a file using the workspace cache.
-pub fn (mut w Workspace) compile_file(path string) !CompileResult {
+pub fn (w &Workspace) compile_file(path string) !CompileResult {
 	return compile_file_result(path, w.opts)
 }
 
 // inspect_module returns public exports of a module using the workspace cache.
-pub fn (mut w Workspace) inspect_module(path string) !ModuleExports {
+pub fn (w &Workspace) inspect_module(path string) !ModuleExports {
 	return inspect_module_cached(path, w.cache)
 }
 

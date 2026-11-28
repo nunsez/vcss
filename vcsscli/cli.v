@@ -230,26 +230,48 @@ fn run_fmt(args []string) !int {
 	mut verify := false
 	mut write := false
 	mut input := ''
+	mut virtual_filename := ''
 	mut has_input := false
+	mut end_flags := false
 	mut i := 0
 	for i < args.len {
 		a := args[i]
-		if a == '--verify' {
-			verify = true
-			i++
-			continue
-		}
-		if a == '-w' || a == '--write' {
-			write = true
-			i++
-			continue
-		}
-		if a == '-h' || a == '--help' {
-			print(fmt_help_text)
-			return 0
-		}
-		if a.len > 1 && a.starts_with('-') && a != '-' {
-			fail_usage('unknown fmt option "${a}"')!
+		if !end_flags {
+			if a == '--' {
+				end_flags = true
+				i++
+				continue
+			}
+			if a == '--verify' {
+				verify = true
+				i++
+				continue
+			}
+			if a == '-w' || a == '--write' {
+				write = true
+				i++
+				continue
+			}
+			if a == '--filename' {
+				if i + 1 >= args.len {
+					fail_usage('option --filename requires a value')!
+				}
+				virtual_filename = args[i + 1]
+				i += 2
+				continue
+			}
+			if a.starts_with('--filename=') {
+				virtual_filename = a['--filename='.len..]
+				i++
+				continue
+			}
+			if a == '-h' || a == '--help' {
+				print(fmt_help_text)
+				return 0
+			}
+			if a.len > 1 && a.starts_with('-') && a != '-' {
+				fail_usage('unknown fmt option "${a}"')!
+			}
 		}
 		if has_input {
 			fail_usage('unexpected extra argument "${a}"')!
@@ -277,8 +299,14 @@ fn run_fmt(args []string) !int {
 			})
 		}
 	}
-	filename := if input == '-' { '<stdin>' } else { input }
-	formatted := vcss.format_source(src, filename, '\t') or {
+	source_name := if input != '-' {
+		input
+	} else if virtual_filename != '' {
+		virtual_filename
+	} else {
+		'<stdin>'
+	}
+	formatted := vcss.format_source(src, source_name, '\t') or {
 		eprintln(err.msg())
 		return 1
 	}
@@ -297,7 +325,7 @@ fn run_fmt(args []string) !int {
 	return 0
 }
 
-const fmt_help_text = 'usage: vcss fmt [--verify] [-w|--write] <path>\n\narguments:\n  <path>               path to a .vcss file, or - for stdin\n\noptions:\n  --verify             exit 1 if the file is not formatted\n  -w, --write          write the formatted source back to <path>\n  -h, --help           show this help\n\nBy default the formatted source is printed to stdout.\n'
+const fmt_help_text = 'usage: vcss fmt [options] <path>\n\narguments:\n  <path>               path to a .vcss file, or - for stdin\n\noptions:\n  --verify             exit 1 if the file is not formatted\n  -w, --write          write the formatted source back to <path>\n  --filename <path>    virtual filename for stdin diagnostics\n  -h, --help           show this help\n  --                   end of options; everything after is <path>\n\nBy default the formatted source is printed to stdout.\n'
 
 fn version_string() string {
 	return vcss.version()
@@ -514,17 +542,13 @@ fn run_once(opts Options) ! {
 	emit_result(opts, result)!
 }
 
-fn file_sig(path string) string {
-	return vcss.file_signature(path)
-}
-
 fn wait_for_change(paths []string, last map[string]string) {
 	mut interval_ms := 50
 	mut idle_ms := 0
 	for {
 		time.sleep(interval_ms * time.millisecond)
 		for path in paths {
-			if file_sig(path) != last[path] {
+			if vcss.file_signature(path) != last[path] {
 				return
 			}
 		}
@@ -535,39 +559,14 @@ fn wait_for_change(paths []string, last map[string]string) {
 	}
 }
 
-fn collect_watch_paths(input string) []string {
-	mut seen := map[string]bool{}
-	mut paths := []string{}
-	mut stack := [input]
-	for stack.len > 0 {
-		file := stack.pop()
-		if file == '' || file == '-' || file in seen {
-			continue
-		}
-		seen[file] = true
-		paths << file
-		text := os.read_file(file) or { continue }
-		for line in text.split_into_lines() {
-			t := line.trim_space()
-			if !t.starts_with('@use ') && !t.starts_with('@forward ') {
-				continue
-			}
-			q := if t.contains('"') { '"' } else { "'" }
-			first := t.index(q) or { continue }
-			rest := t[first + 1..]
-			second := rest.index(q) or { continue }
-			path := rest[..second]
-			if path.starts_with('vcss:') || path == '' {
-				continue
-			}
-			resolved := vcss.resolve_module_path(file, path)
-			if resolved !in seen {
-				paths << resolved
-			}
-			if os.file_ext(resolved).to_lower() == '.vcss' {
-				stack << resolved
-			}
-		}
+fn collect_watch_paths(opts Options) []string {
+	src := os.read_file(opts.input) or { return [opts.input] }
+	paths := vcss.collect_dependencies(src, opts.input, vcss.CompileOptions{
+		root:  opts.root
+		no_io: opts.no_io
+	})
+	if paths.len == 0 {
+		return [opts.input]
 	}
 	return paths
 }
@@ -578,11 +577,11 @@ fn run_watch(opts Options) {
 		result := compile_input(opts) or {
 			eprintln(err.msg())
 			if opts.input != '-' {
-				paths = collect_watch_paths(opts.input)
+				paths = collect_watch_paths(opts)
 			}
 			mut last := map[string]string{}
 			for path in paths {
-				last[path] = file_sig(path)
+				last[path] = vcss.file_signature(path)
 			}
 			wait_for_change(paths, last)
 			continue
@@ -594,7 +593,7 @@ fn run_watch(opts Options) {
 		}
 		mut last := map[string]string{}
 		for path in paths {
-			last[path] = file_sig(path)
+			last[path] = vcss.file_signature(path)
 		}
 		wait_for_change(paths, last)
 	}

@@ -119,7 +119,6 @@ pub:
 	span      Span
 }
 
-// Range bounds are numbers or variable references (§6).
 struct CallExpr {
 pub:
 	namespace string
@@ -128,6 +127,7 @@ pub:
 	span      Span
 }
 
+// Range bounds are numbers or variable references (§6).
 type RangeBound = NumberVal | RefExpr
 
 struct RangeVal {

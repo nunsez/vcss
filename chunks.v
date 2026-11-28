@@ -27,6 +27,19 @@ fn rune_len_at(src string, i int) int {
 	return 4
 }
 
+// is_escaped_at reports whether the byte at idx is escaped, that is whether it
+// is preceded by an odd number of backslashes. `\#{` is a literal, while
+// `\\#{` starts an interpolation.
+fn is_escaped_at(src string, idx int) bool {
+	mut backslashes := 0
+	mut j := idx - 1
+	for j >= 0 && src[j] == `\\` {
+		backslashes++
+		j--
+	}
+	return backslashes % 2 == 1
+}
+
 fn next_keeps_block(src string, i int) bool {
 	mut j := i + 1
 	for j < src.len && (src[j] == ` ` || src[j] == `\t` || src[j] == `\n` || src[j] == `\r`) {
@@ -118,7 +131,7 @@ fn split_top_level_chunks(src string) []SourceChunk {
 			i++
 			continue
 		}
-		if c == `{` && i > 0 && src[i - 1] == `#` {
+		if c == `{` && i > 0 && src[i - 1] == `#` && !is_escaped_at(src, i - 1) {
 			interp_depth = 1
 			i++
 			col++
