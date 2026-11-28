@@ -154,6 +154,63 @@ fn test_cli() {
 	r19 := sh('"${bin}" "${loaded}" -o "${inp}"')
 	assert r19.exit_code == 2
 	assert (os.read_file(inp) or { '' }).contains('#06c')
+
+	// warnings are kept when a hard error follows
+	warn_bad := os.join_path(dir, 'warn-bad.vcss')
+	os.write_file(warn_bad, '@warn "careful";\n@error "boom";\n') or { panic(err.msg()) }
+	r_warn_bad := sh('"${bin}" "${warn_bad}"')
+	assert r_warn_bad.exit_code == 1
+	assert r_warn_bad.output.contains('warning: careful')
+	assert r_warn_bad.output.contains('error: boom')
+
+	// --deps works on sources that do not compile
+	deps_bad := os.join_path(dir, 'deps-bad.vcss')
+	os.write_file(deps_bad, '@use "missing.vcss";\n') or { panic(err.msg()) }
+	r_deps_bad := sh('"${bin}" --deps "${deps_bad}"')
+	assert r_deps_bad.exit_code == 0
+	assert r_deps_bad.output.contains('missing.vcss')
+	r_deps_bad_json := sh('"${bin}" --deps=json "${deps_bad}"')
+	assert r_deps_bad_json.exit_code == 0
+	assert r_deps_bad_json.output.contains('missing.vcss')
+	r_deps_bad_check := sh('"${bin}" --check --deps "${deps_bad}"')
+	assert r_deps_bad_check.exit_code == 1
+	assert r_deps_bad_check.output.contains('missing.vcss')
+
+	// --deps respects --root
+	root_dir := os.join_path(dir, 'root')
+	os.mkdir_all(root_dir, os.MkdirParams{}) or { panic(err.msg()) }
+	rooted := os.join_path(root_dir, 'main.vcss')
+	os.write_file(rooted, '@use "../outside.vcss";\n') or { panic(err.msg()) }
+	r_deps_root := sh('"${bin}" --deps --root "${root_dir}" "${rooted}"')
+	assert r_deps_root.exit_code == 0
+	assert !r_deps_root.output.contains('outside.vcss')
+
+	// --filename is stdin-only
+	r_filename := sh('"${bin}" --filename virtual.vcss "${inp}"')
+	assert r_filename.exit_code == 2
+	assert r_filename.output.contains('--filename')
+
+	// fmt usage errors show fmt-specific help
+	r_fmt_usage := sh('"${bin}" fmt --nope')
+	assert r_fmt_usage.exit_code == 2
+	assert r_fmt_usage.output.contains('usage: vcss fmt')
+
+	// source maps are optional when no CSS is written
+	r_sm_check := sh('"${bin}" --check --source-map "${inp}"')
+	assert r_sm_check.exit_code == 0
+	r_sm_deps := sh('"${bin}" --deps --source-map "${inp}"')
+	assert r_sm_deps.exit_code == 0
+
+	// root & is rejected without --flatten too
+	root_amp := os.join_path(dir, 'root-amp.vcss')
+	os.write_file(root_amp, '& { color: red; }\n') or { panic(err.msg()) }
+	r_root_amp := sh('"${bin}" "${root_amp}"')
+	assert r_root_amp.exit_code == 1
+	assert r_root_amp.output.contains('not allowed at the root')
+}
+
+fn test_depfile_escapes_make_specials() {
+	assert depfile('out file.css', ['a b.vcss', 'a#b.vcss', 'a$b.vcss']) == 'out\\ file.css: a\\ b.vcss a\\#b.vcss a$$b.vcss'
 }
 
 fn test_run_returns_exit_codes() {

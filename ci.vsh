@@ -3,15 +3,17 @@
 import os
 import x.imp
 
-// const exe = $if windows { '.exe' } $else { '' }
-
 fn main() {
 	os.chdir(@VMODROOT) or {
 		eprintln('cannot enter ${@VMODROOT}: ${err}')
 		exit(1)
 	}
-	// vcss_cli := os.join_path('bin', 'vcss{exe}')
 	mut ctx := imp.new()
+	ctx.add_flow(
+		id:   'versions'
+		help: 'check manifest versions and grammar revisions'
+		flow: cmd('v', 'run', 'scripts/check_versions.vsh')
+	)
 	ctx.add_flow(
 		id:   'fmt'
 		help: 'fail if anything is unformatted'
@@ -48,8 +50,9 @@ fn main() {
 	)
 	ctx.add_flow(
 		id:   'ci'
-		help: 'the fast gate: fmt, vet, test'
+		help: 'the fast gate: versions, fmt, vet, test'
 		pre:  [
+			imp.FlowDep{ id: 'versions' },
 			imp.FlowDep{ id: 'fmt' },
 			imp.FlowDep{ id: 'vet' },
 			imp.FlowDep{ id: 'test' },
@@ -58,8 +61,9 @@ fn main() {
 	)
 	ctx.add_flow(
 		id:   'all'
-		help: 'the full gate: fmt, vet, test, build'
+		help: 'the full gate: versions, fmt, vet, test, build'
 		pre:  [
+			imp.FlowDep{ id: 'versions' },
 			imp.FlowDep{ id: 'fmt' },
 			imp.FlowDep{ id: 'vet' },
 			imp.FlowDep{ id: 'test' },

@@ -133,6 +133,17 @@ fn first_parent_ref_index(s string) int {
 			i++
 			continue
 		}
+		if c == `/` && i + 1 < s.len && s[i + 1] == `*` {
+			i += 2
+			for i + 1 < s.len {
+				if s[i] == `*` && s[i + 1] == `/` {
+					i += 2
+					break
+				}
+				i++
+			}
+			continue
+		}
 		if c == `[` {
 			bracket++
 			i++

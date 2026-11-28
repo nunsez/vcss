@@ -3,7 +3,8 @@ module vcss
 import os
 
 // SourceCache caches parsed source indexes for module files. Entries are
-// invalidated by file signature (mtime + size + inode). It is not thread-safe.
+// invalidated by file signature (mtime, size, inode and a short-lived content
+// hash). It is not thread-safe.
 pub struct SourceCache {
 mut:
 	entries map[string]SourceCacheEntry

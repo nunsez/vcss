@@ -36,7 +36,8 @@ fn compile_error(filename string, cat ErrCategory, msg string) IError {
 	})
 }
 
-// CompileResult is the compiled CSS plus every file read through @use/@forward.
+// CompileResult is the compiled CSS plus the root file and every module file
+// read through @use/@forward.
 pub struct CompileResult {
 pub:
 	css        string

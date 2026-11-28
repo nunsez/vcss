@@ -1,5 +1,6 @@
 module vcss
 
+// ErrCategory is the stable diagnostic category used by the CLI and tooling.
 pub enum ErrCategory {
 	lexical
 	parse
@@ -34,6 +35,7 @@ pub fn (c ErrCategory) diagnostic_code() string {
 	return if c == .type_ { 'type' } else { c.str() }
 }
 
+// IncludeFrame is one `included from` location attached to a diagnostic.
 pub struct IncludeFrame {
 pub:
 	path string
@@ -176,11 +178,14 @@ pub fn (e CompileErrors) code() int {
 	return 1
 }
 
-// msg renders all diagnostics.
+// msg renders all errors followed by all warnings.
 pub fn (e CompileErrors) msg() string {
 	mut parts := []string{}
 	for err in e.errors {
 		parts << err.msg()
+	}
+	for warning in e.warnings {
+		parts << warning.msg()
 	}
 	return parts.join('\n')
 }

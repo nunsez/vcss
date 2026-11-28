@@ -196,19 +196,30 @@ fn hover_markdown(decl vcss.SourceDeclaration, path string) string {
 	return lines.join('\n')
 }
 
-fn declaration_range(decl vcss.SourceDeclaration) map[string]json2.Any {
-	if decl.kind == .mixin {
-		return lsp_range_width(decl.name_span.line - 1, decl.name_span.col - 1,
-			decl.name.runes().len)
+fn declaration_range(decl vcss.SourceDeclaration, lines []string) map[string]json2.Any {
+	span := if decl.kind == .mixin { decl.name_span } else { decl.span }
+	line_idx := if span.line > 0 { span.line - 1 } else { 0 }
+	mut line_runes := []rune{}
+	if line_idx >= 0 && line_idx < lines.len {
+		line_runes = lines[line_idx].runes()
 	}
-	return lsp_range_width(decl.span.line - 1, decl.span.col - 1, 1 + decl.name.runes().len)
+	width := if decl.kind == .mixin { decl.name.runes().len } else { 1 + decl.name.runes().len }
+	start_rune := if span.col > 0 { span.col - 1 } else { 0 }
+	start := rune_to_utf16_col(line_runes, start_rune)
+	end := rune_to_utf16_col(line_runes, start_rune + width)
+	return lsp_range_width(line_idx, start, end - start)
 }
 
-fn declaration_location(path string, decl vcss.SourceDeclaration) map[string]json2.Any {
+fn declaration_location(path string, decl vcss.SourceDeclaration, lines []string) map[string]json2.Any {
 	return map[string]json2.Any{
 		'uri':   path_to_uri(path)
-		'range': declaration_range(decl)
+		'range': declaration_range(decl, lines)
 	}
+}
+
+fn declaration_location_file(path string, decl vcss.SourceDeclaration) map[string]json2.Any {
+	lines := os.read_file(path) or { '' }.split_into_lines()
+	return declaration_location(path, decl, lines)
 }
 
 fn path_to_uri(path string) string {
@@ -315,7 +326,7 @@ fn definition_result(doc Document, uri string, line int, character int, mut cach
 		path := module_path_for_namespace(doc.parsed.index, uri, q.ns) or { return none }
 		kind := if q.is_var { vcss.DeclarationKind.variable } else { vcss.DeclarationKind.mixin }
 		if res := resolve_module_member(path, q.member, kind, mut cache) {
-			return declaration_location(res.path, res.decl)
+			return declaration_location_file(res.path, res.decl)
 		}
 		return none
 	}
@@ -323,12 +334,12 @@ fn definition_result(doc Document, uri string, line int, character int, mut cach
 		if r.namespace != '' {
 			path := module_path_for_namespace(doc.parsed.index, uri, r.namespace) or { return none }
 			if res := resolve_module_member(path, r.name, .mixin, mut cache) {
-				return declaration_location(res.path, res.decl)
+				return declaration_location_file(res.path, res.decl)
 			}
 			return none
 		}
 		if decl := vcss.find_export_declaration(doc.parsed.index.declarations, .mixin, r.name) {
-			return declaration_location(uri_path(uri), decl)
+			return declaration_location(uri_path(uri), decl, doc.lines)
 		}
 		return none
 	}
@@ -339,7 +350,7 @@ fn definition_result(doc Document, uri string, line int, character int, mut cach
 			col:  character + 1
 		}
 		if decl := vcss.find_variable_at(doc.parsed.index.declarations, name, at) {
-			return declaration_location(uri_path(uri), decl)
+			return declaration_location(uri_path(uri), decl, doc.lines)
 		}
 	}
 	return none

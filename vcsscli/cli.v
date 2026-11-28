@@ -48,6 +48,7 @@ notes:
 struct CliError {
 	code    int
 	message string
+	usage   string
 }
 
 fn (e CliError) msg() string {
@@ -84,16 +85,23 @@ fn fail_usage(msg string) ! {
 	return CliError{
 		code:    2
 		message: msg
+		usage:   usage
+	}
+}
+
+fn fail_fmt_usage(msg string) ! {
+	return CliError{
+		code:    2
+		message: msg
+		usage:   fmt_help_text
 	}
 }
 
 fn report_error(err IError) int {
 	if err is CliError {
+		eprintln('vcss: ${err.msg()}')
 		if err.code == 2 {
-			eprintln('vcss: ${err.msg()}')
-			eprintln(usage)
-		} else {
-			eprintln('vcss: ${err.msg()}')
+			eprintln(if err.usage != '' { err.usage } else { usage })
 		}
 		return err.code
 	}
@@ -254,7 +262,7 @@ fn run_fmt(args []string) !int {
 			}
 			if a == '--filename' {
 				if i + 1 >= args.len {
-					fail_usage('option --filename requires a value')!
+					fail_fmt_usage('option --filename requires a value')!
 				}
 				virtual_filename = args[i + 1]
 				i += 2
@@ -270,24 +278,27 @@ fn run_fmt(args []string) !int {
 				return 0
 			}
 			if a.len > 1 && a.starts_with('-') && a != '-' {
-				fail_usage('unknown fmt option "${a}"')!
+				fail_fmt_usage('unknown fmt option "${a}"')!
 			}
 		}
 		if has_input {
-			fail_usage('unexpected extra argument "${a}"')!
+			fail_fmt_usage('unexpected extra argument "${a}"')!
 		}
 		input = a
 		has_input = true
 		i++
 	}
 	if !has_input {
-		fail_usage('fmt requires <path> or -')!
+		fail_fmt_usage('fmt requires <path> or -')!
 	}
 	if write && verify {
-		fail_usage('--write and --verify are mutually exclusive')!
+		fail_fmt_usage('--write and --verify are mutually exclusive')!
 	}
 	if write && input == '-' {
-		fail_usage('--write requires a file path')!
+		fail_fmt_usage('--write requires a file path')!
+	}
+	if virtual_filename != '' && input != '-' {
+		fail_fmt_usage('--filename is only valid with stdin (-)')!
 	}
 	src := if input == '-' {
 		read_stdin()
@@ -424,6 +435,9 @@ fn run_inner(args []string) !int {
 	if !opts.has_input {
 		fail_usage('missing <input>')!
 	}
+	if opts.filename != '' && opts.input != '-' {
+		fail_usage('--filename is only valid with stdin (-)')!
+	}
 	if opts.input != '-'
 		&& os.file_ext(opts.input).to_lower() != '.vcss' {
 		fail_usage('input must be a .vcss file (or - for stdin); .css files are included via @use, not compiled')!
@@ -431,7 +445,8 @@ fn run_inner(args []string) !int {
 	if opts.has_out && opts.out == '' {
 		fail_usage('option -o requires a non-empty path')!
 	}
-	if opts.source_map && (!opts.has_out || opts.out == '-') {
+	if opts.source_map && !opts.check && !opts.deps && !opts.deps_json
+		&& (!opts.has_out || opts.out == '-') {
 		fail_usage('--source-map requires -o <path>')!
 	}
 	if opts.has_root && opts.root == '' {
@@ -451,16 +466,27 @@ fn run_inner(args []string) !int {
 		run_watch(watch_opts)
 		return 0
 	}
+	if (opts.deps || opts.deps_json) && !opts.check {
+		run_deps(opts)!
+		return 0
+	}
+	if opts.deps || opts.deps_json {
+		run_deps(opts)!
+		mut check_opts := opts
+		check_opts.deps = false
+		check_opts.deps_json = false
+		run_once(check_opts)!
+		return 0
+	}
 	run_once(opts)!
 	return 0
 }
 
-fn compile_input(opts Options) !vcss.CompileResult {
-	mut source := ''
-	if opts.input == '-' {
-		source = read_stdin()
+fn input_source(opts Options) !(string, string) {
+	source := if opts.input == '-' {
+		read_stdin()
 	} else {
-		source = os.read_file(opts.input) or {
+		os.read_file(opts.input) or {
 			return error('cannot read "${opts.input}": ${err.msg()}')
 		}
 	}
@@ -471,6 +497,11 @@ fn compile_input(opts Options) !vcss.CompileResult {
 	} else {
 		opts.input
 	}
+	return source, filename
+}
+
+fn compile_input(opts Options) !vcss.CompileResult {
+	source, filename := input_source(opts)!
 	return vcss.compile_result(source, filename, vcss.CompileOptions{
 		root:            opts.root
 		no_io:           opts.no_io
@@ -486,13 +517,41 @@ fn compile_input(opts Options) !vcss.CompileResult {
 	})
 }
 
+fn dep_escape(path string) string {
+	mut out := path.replace('$', '$$')
+	out = out.replace('#', '\\#')
+	out = out.replace(' ', '\\ ')
+	return out
+}
+
 fn depfile(out string, deps []string) string {
 	mut parts := []string{}
 	for dep in deps {
-		parts << dep.replace(' ', '\\ ')
+		parts << dep_escape(dep)
 	}
-	target := if out != '' && out != '-' { out } else { '-' }
+	target := if out != '' && out != '-' { dep_escape(out) } else { '-' }
 	return '${target}: ${parts.join(' ')}'
+}
+
+fn run_deps(opts Options) ! {
+	if opts.root != '' && !os.is_dir(opts.root) {
+		return error('--root is not a directory: ${opts.root}')
+	}
+	source, filename := input_source(opts)!
+	deps := vcss.collect_dependencies(source, filename, vcss.CompileOptions{
+		root:  opts.root
+		no_io: opts.no_io
+	})
+	if opts.debug {
+		for dep in deps {
+			eprintln('dep: ${dep}')
+		}
+	}
+	if opts.deps_json {
+		println(json2.encode(deps, escape_unicode: true, time_as_unix: true))
+	} else {
+		println(depfile(if opts.has_out { opts.out } else { '' }, deps))
+	}
 }
 
 fn emit_result(opts Options, result vcss.CompileResult) ! {
@@ -526,9 +585,15 @@ fn emit_result(opts Options, result vcss.CompileResult) ! {
 	if opts.has_out && opts.out != '-' {
 		if opts.source_map {
 			map_path := opts.out + '.map'
+			map_existed := os.exists(map_path)
 			write_output(map_path, result.source_map)!
 			css := result.css + '/*# sourceMappingURL=${os.base(map_path)} */\n'
-			write_output(opts.out, css)!
+			write_output(opts.out, css) or {
+				if !map_existed {
+					os.rm(map_path) or {}
+				}
+				return err
+			}
 		} else {
 			write_output(opts.out, result.css)!
 		}
@@ -575,7 +640,7 @@ fn run_watch(opts Options) {
 	mut paths := [opts.input]
 	for {
 		result := compile_input(opts) or {
-			eprintln(err.msg())
+			_ := report_error(err)
 			if opts.input != '-' {
 				paths = collect_watch_paths(opts)
 			}

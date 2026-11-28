@@ -106,8 +106,9 @@ By default output keeps nesting. Use `--flatten` to emit flat CSS and resolve `&
 }
 ```
 
-`&` is rejected at the root. Group at-rules (`@media`, `@supports`,
-`@container`, `@layer`, `@scope`) are bubbled out of their parent rule.
+`&` is rejected at the root in both default and `--flatten` modes. Group
+at-rules (`@media`, `@supports`, `@container`, `@layer`, `@scope`) are bubbled
+out of their parent rule.
 
 ## Modules
 

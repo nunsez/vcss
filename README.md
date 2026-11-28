@@ -88,9 +88,10 @@ vcss example.vcss
 }
 ```
 
-The output preserves nesting: v1 does not flatten selectors and does not
-process `&`. It is designed for native CSS Nesting. A rule written on one line
-stays on one line; a rule written across lines stays multi-line.
+The output preserves nesting: v1 keeps nested selectors and resolves `&` only
+when `--flatten` is used. `&` is allowed inside a rule and rejected at the root.
+It is designed for native CSS Nesting. A rule written on one line stays on one
+line; a rule written across lines stays multi-line.
 
 ## `@use`, `@forward`, and `@import`
 
@@ -101,8 +102,8 @@ stays on one line; a rule written across lines stays multi-line.
 - `@use "reset.css"` is a raw CSS module, inserted once without parsing.
 - `@forward "x.vcss"` re-exports a module for barrel files.
   `show`, `hide`, `as prefix-*`, and `with (...)` are supported.
-- `@import` is plain CSS passthrough. vcss **does not read the disk** and does
-  not check the position of `@import`.
+- `@import` is plain CSS passthrough. vcss emits it verbatim and does not
+  resolve, load, or reorder it.
 
 ```vcss
 /* tokens.vcss */

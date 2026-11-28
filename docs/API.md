@@ -48,6 +48,8 @@ for w in res.warnings { eprintln(w.msg()) }
 ```
 
 `CompileResult` has `css`, `deps`, `source_map` and structured `warnings`.
+`deps` starts with the root file (unless the root is stdin) followed by every
+module read through `@use`/`@forward`.
 Source maps cover parsed rules, declarations and at-rules, include
 `sourcesContent`, and use UTF-16 columns as required by the source-map spec.
 The in-memory document is included even when it is not on disk; raw CSS modules
@@ -75,7 +77,8 @@ For tools that parse once and then run several operations, keep a
 ```v
 parsed := vcss.parse_source(src, 'app.vcss')
 if parsed.errors.len > 0 { /* syntax diagnostics */ }
-css := vcss.compile_parsed_result(parsed, vcss.CompileOptions{})!
+res := vcss.compile_parsed_result(parsed, vcss.CompileOptions{})!
+css := res.css
 check := vcss.check_parsed(parsed, vcss.CompileOptions{})
 ```
 
@@ -106,9 +109,12 @@ deps := vcss.collect_dependencies(src, 'app.vcss', vcss.CompileOptions{})
 comments, `with (...)` and multi-line directives are handled correctly. Built-in
 `vcss:*` modules are skipped, raw CSS modules are listed but not parsed, missing
 files are kept so a watcher can wait for them, and parse errors do not abort the
-walk. The result is deduplicated and starts with `filename` unless it is stdin.
-It never evaluates the document, so it is cheap and safe to call on every
-change.
+walk. `CompileOptions.root` is enforced; paths outside the root are skipped. The
+result is deduplicated and starts with `filename` unless it is stdin. It never
+evaluates the document, so it is cheap and safe to call on every change.
+
+`resolve_module_path(base_file, path)` exposes the same relative-path resolution
+used by `@use` and `@forward`. It does not check existence or `--root`.
 
 ## Workspace (long-lived sessions)
 
@@ -124,15 +130,16 @@ exports := ws.inspect_module('tokens.vcss')!
 building block for LSP and watch-style tools. It is **not thread-safe**: use one
 workspace per goroutine/worker.
 
-- `compile`, `compile_file`, `compile_parsed`, `inspect_module` share the evaluation cache.
+- `compile`, `compile_file`, `compile_parsed_result`, `inspect_module` share the evaluation cache.
+- `compile_parsed` is a compatibility alias for `compile_parsed_result`.
 - `check_source` collects diagnostics for source text.
 - `check_parsed` checks an already parsed document.
 - `parse` and `source_index` parse in-memory text and build the tooling index.
 - `format_source` formats source text without touching the filesystem.
 - `source_index_file` returns cached module declarations, forwards and uses.
 - `invalidate(path)` drops cached state for one file; `reset()` drops every
-  cached module and parsed index. Both need a mutable workspace; every other
-  method accepts an immutable one.
+  cached module and parsed index. Both need a mutable workspace, as does
+  `source_index_file`; every other method accepts an immutable one.
 - `module_cache()`, `cache_hits()` and `cache_misses()` expose cache state.
 
 ## Incremental module cache
@@ -149,11 +156,12 @@ cache.clear()
 ```
 
 `ModuleCache` reuses evaluated modules across compilations. Entries are
-invalidated by `mtime + size` of the module and all of its dependencies, by
-configuration (`with`), and by emitter options (`flatten`, `indent`,
-`source_map`, `root`, `no_io`). Modules that use `!global` are not cached,
-because their root is mutable. `clear()` drops all entries and resets the
-counters; `invalidate(path)` drops entries for one file.
+invalidated by `file_signature` (mtime, size, inode and a short-lived content
+hash) of the module and all of its dependencies, by configuration (`with`), and
+by emitter options (`flatten`, `indent`, `source_map`, `root`, `no_io`). Modules
+that use `!global` are not cached, because their root is mutable. `clear()` drops
+all entries and resets the counters; `invalidate(path)` drops entries for one
+file.
 
 ## Source cache
 
@@ -277,4 +285,5 @@ if err is vcss.CompileErrors {
 `unsupported`. `category.str()` returns the internal name; tooling should use
 `category.diagnostic_code()`, which spells `type_` as `type` and matches the
 LSP `code` field. `CompileError.msg()` and `CompileWarning.msg()` sanitize control
-characters in paths and messages before printing.
+characters in paths and messages before printing. `CompileErrors.msg()` renders
+every error followed by every warning.

@@ -262,6 +262,9 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 	prelude := ctx.resolve_tokens(n.prelude, false)!
 	selector := tokens_text_strip_first(prelude)
 	ctx.check_selector_text(selector, n.span)!
+	if !e.flatten && opts.rule_depth == 0 && has_parent_ref(selector) {
+		return ctx.err(n.span, .structure, '`&` is not allowed at the root')
+	}
 	child := EvalOpts{
 		rule_depth: opts.rule_depth + 1
 		container:  'rule'

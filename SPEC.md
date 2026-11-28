@@ -240,10 +240,10 @@ CLI to stderr. `@error` stops compilation with a source position.
 
 ## 8. Selectors, `&`, and output
 
-- By default, nesting is preserved; `&` is allowed in nested rules.
+- By default, nesting is preserved; `&` is allowed in nested rules and is an
+  error at the root.
 - `--flatten`:
   - joins selectors and resolves `&` (`&__title`, `&:hover`, `& + &`);
-  - `&` at the root is an error;
   - group at-rules (`@media`, `@supports`, `@container`, `@layer`, `@scope`)
     are bubbled out of the parent rule.
 - Empty blocks are not emitted.
@@ -257,7 +257,7 @@ CLI to stderr. `@error` stops compilation with a source position.
 
 ```
 vcss [options] <input>
-vcss fmt [--verify] <path>
+vcss fmt [--verify | -w] <path>
 vcss lsp          # only when built with -d langserver
 ```
 
@@ -268,15 +268,17 @@ vcss lsp          # only when built with -d langserver
 | `--no-io` | disable file modules; `vcss:*` still works |
 | `--flatten` | flat CSS + `&` |
 | `--check` | check only |
-| `--deps`, `--deps=json` | dependency graph |
+| `--deps`, `--deps=json` | dependency graph; works on broken sources |
 | `--debug` | module graph to stderr |
-| `--watch` | rebuild on mtime+size changes |
-| `--source-map` | `<out>.map` (requires `-o`) |
-| `--filename <path>` | name for stdin |
+| `--watch` | rebuild on `file_signature` changes |
+| `--source-map` | `<out>.map` (requires `-o` when writing CSS) |
+| `--filename <path>` | name for stdin only |
 | `-h`, `-V` | help/version |
 
 Exit codes: `0` success, `1` compile/I/O error, `2` usage error.
 A `.css` input is exit code 2; raw CSS is included via `@use`.
+`--deps`/`--deps=json` build the graph without compiling, so they also succeed
+when the source has syntax errors or missing modules.
 
 ---
 
@@ -341,5 +343,5 @@ Memory: chunked parsing and a streaming emitter; the AST is not kept in full.
 Modules are cached in `ModuleRegistry` and emitted once. Recursive module
 loading is limited to depth 128. `Workspace` reuses `ModuleCache` across
 compilations in LSP and watch. `ModuleCache` reuses modules across compilations
-(`--watch`, API), invalidating by mtime+size, configuration, and emitter
+(`--watch`, API), invalidating by `file_signature`, configuration, and emitter
 options.

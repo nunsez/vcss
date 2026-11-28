@@ -1,7 +1,6 @@
 module vcss
 
-// atrules.v is a name table only; it does not affect parsing or the AST shape
-// (see §4).
+// atrules.v is a name table only; it does not affect parsing or the AST shape.
 
 // Group at-rules from §8: declarations directly inside them are only valid
 // when a rule ancestor exists.

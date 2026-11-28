@@ -583,3 +583,18 @@ fn test_collect_dependencies_transitive_and_no_io() {
 	only_root := collect_dependencies(src, main, CompileOptions{ no_io: true })
 	assert only_root == [main]
 }
+
+fn test_collect_dependencies_respects_root() {
+	dir := temp_root('collect-root')
+	root := os.join_path(dir, 'root')
+	os.mkdir_all(root, os.MkdirParams{}) or { panic(err.msg()) }
+	write(os.join_path(root, 'inside.vcss'), '.inside { x: y; }\n')
+	write(os.join_path(dir, 'outside.vcss'), '.outside { x: y; }\n')
+	main := os.join_path(root, 'main.vcss')
+	write(main, '@use "inside.vcss";\n@use "../outside.vcss";\n')
+	src := os.read_file(main) or { panic(err.msg()) }
+	deps := collect_dependencies(src, main, CompileOptions{ root: root })
+	assert deps[0] == main
+	assert os.join_path(root, 'inside.vcss') in deps
+	assert os.join_path(dir, 'outside.vcss') !in deps
+}

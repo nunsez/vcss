@@ -1,6 +1,7 @@
 module langserver
 
 import json2
+import os
 import strconv
 import time
 import vcss
@@ -139,6 +140,7 @@ fn lsp_range(line int, col int) map[string]json2.Any {
 	return lsp_range_width(line, col, 1)
 }
 
+// lsp_range_width builds a range from UTF-16 columns.
 fn lsp_range_width(line int, col int, width int) map[string]json2.Any {
 	return map[string]json2.Any{
 		'start': map[string]json2.Any{
@@ -152,12 +154,55 @@ fn lsp_range_width(line int, col int, width int) map[string]json2.Any {
 	}
 }
 
+fn utf16_width(r rune) int {
+	return if r > 0xFFFF { 2 } else { 1 }
+}
+
+// utf16_to_rune_col converts an LSP UTF-16 column to a rune index.
+fn utf16_to_rune_col(line []rune, utf16_col int) int {
+	if utf16_col <= 0 {
+		return 0
+	}
+	mut units := 0
+	for i, r in line {
+		width := utf16_width(r)
+		if units + width > utf16_col {
+			return i
+		}
+		units += width
+		if units == utf16_col {
+			return i + 1
+		}
+	}
+	return line.len
+}
+
+// rune_to_utf16_col converts a rune index to an LSP UTF-16 column.
+fn rune_to_utf16_col(line []rune, rune_col int) int {
+	mut units := 0
+	for i, r in line {
+		if i >= rune_col {
+			break
+		}
+		units += utf16_width(r)
+	}
+	return units
+}
+
+fn utf16_to_rune_col_at(runes [][]rune, line int, utf16_col int) int {
+	if line < 0 || line >= runes.len {
+		return utf16_col
+	}
+	return utf16_to_rune_col(runes[line], utf16_col)
+}
+
 fn diagnostic_range(runes [][]rune, span vcss.Span) map[string]json2.Any {
 	line := if span.line > 0 { span.line - 1 } else { 0 }
 	mut col := if span.col > 0 { span.col - 1 } else { 0 }
 	mut width := 1
+	mut line_runes := []rune{}
 	if line >= 0 && line < runes.len {
-		line_runes := runes[line]
+		line_runes = runes[line]
 		if line_runes.len == 0 {
 			col = 0
 		} else {
@@ -167,7 +212,27 @@ fn diagnostic_range(runes [][]rune, span vcss.Span) map[string]json2.Any {
 			width = diagnostic_token_width(line_runes, col)
 		}
 	}
-	return lsp_range_width(line, col, width)
+	start := rune_to_utf16_col(line_runes, col)
+	end := rune_to_utf16_col(line_runes, col + width)
+	return lsp_range_width(line, start, end - start)
+}
+
+// lsp_range_for_source converts a rune-based source position to an LSP range.
+fn lsp_range_for_source(path string, line int, col int, width int) map[string]json2.Any {
+	line_idx := line - 1
+	lines := os.read_file(path) or { '' }.split_into_lines()
+	if line_idx < 0 || line_idx >= lines.len {
+		return lsp_range_width(if line_idx < 0 { 0 } else { line_idx }, if col > 0 {
+			col - 1
+		} else {
+			0
+		}, width)
+	}
+	runes := lines[line_idx].runes()
+	start_rune := if col > 0 { col - 1 } else { 0 }
+	start := rune_to_utf16_col(runes, start_rune)
+	end := rune_to_utf16_col(runes, start_rune + width)
+	return lsp_range_width(line_idx, start, end - start)
 }
 
 fn diagnostic_token_width(runes []rune, start int) int {
@@ -265,7 +330,7 @@ fn diagnostic_item(doc Document, span vcss.Span, severity int, category vcss.Err
 			related << json2.Any(map[string]json2.Any{
 				'location': map[string]json2.Any{
 					'uri':   path_to_uri(inc.path)
-					'range': lsp_range_width(inc.line - 1, inc.col - 1, 1)
+					'range': lsp_range_for_source(inc.path, inc.line, inc.col, 1)
 				}
 				'message':  'included from'
 			})
@@ -440,7 +505,8 @@ fn process_task(task LspTask, mut ws vcss.Workspace, mut export_cache map[string
 			}
 		}
 		.completion {
-			payload := completion_payload(task.doc, task.uri, task.line, task.character, mut ws, mut export_cache)
+			character := utf16_to_rune_col_at(task.doc.runes, task.line, task.character)
+			payload := completion_payload(task.doc, task.uri, task.line, character, mut ws, mut export_cache)
 			results <- LspResult{
 				kind:    .completion
 				id_json: task.id_json
@@ -448,7 +514,8 @@ fn process_task(task LspTask, mut ws vcss.Workspace, mut export_cache map[string
 			}
 		}
 		.hover {
-			hover := hover_text(task.doc, task.uri, task.line, task.character, mut source_cache)
+			character := utf16_to_rune_col_at(task.doc.runes, task.line, task.character)
+			hover := hover_text(task.doc, task.uri, task.line, character, mut source_cache)
 			payload := if hover != '' {
 				json2.encode(map[string]json2.Any{
 					'contents': map[string]json2.Any{
@@ -466,7 +533,8 @@ fn process_task(task LspTask, mut ws vcss.Workspace, mut export_cache map[string
 			}
 		}
 		.definition {
-			payload := if loc := definition_result(task.doc, task.uri, task.line, task.character, mut source_cache) {
+			character := utf16_to_rune_col_at(task.doc.runes, task.line, task.character)
+			payload := if loc := definition_result(task.doc, task.uri, task.line, character, mut source_cache) {
 				json2.encode(loc)
 			} else {
 				'null'
@@ -666,7 +734,11 @@ fn builtin_functions(ns string) []string {
 fn whole_document(text string) map[string]json2.Any {
 	lines := text.split_into_lines()
 	last := if lines.len > 0 { lines.len - 1 } else { 0 }
-	last_len := if lines.len > 0 { lines[last].runes().len } else { 0 }
+	last_len := if lines.len > 0 {
+		rune_to_utf16_col(lines[last].runes(), lines[last].runes().len)
+	} else {
+		0
+	}
 	return map[string]json2.Any{
 		'start': map[string]json2.Any{
 			'line':      0

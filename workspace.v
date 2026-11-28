@@ -36,9 +36,14 @@ pub fn (w &Workspace) compile(src string, filename string) !CompileResult {
 	return compile_result(src, filename, w.opts)
 }
 
-// compile_parsed compiles an already parsed document using the workspace cache.
-pub fn (w &Workspace) compile_parsed(parsed ParsedSource) !CompileResult {
+// compile_parsed_result compiles an already parsed document using the workspace cache.
+pub fn (w &Workspace) compile_parsed_result(parsed ParsedSource) !CompileResult {
 	return compile_parsed_result(parsed, w.opts)
+}
+
+// compile_parsed is an alias for compile_parsed_result.
+pub fn (w &Workspace) compile_parsed(parsed ParsedSource) !CompileResult {
+	return w.compile_parsed_result(parsed)
 }
 
 // parse parses a document and builds its tooling index.

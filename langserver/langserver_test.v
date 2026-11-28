@@ -617,3 +617,16 @@ fn test_lsp_completion_uses_parsed_declarations() {
 	assert '$fake' !in labels
 	assert '@include m' in labels
 }
+
+fn test_lsp_utf16_positions() {
+	line := '.a😀 { color: $missing; }'.runes()
+	assert rune_to_utf16_col(line, 13) == 14
+	assert utf16_to_rune_col(line, 14) == 13
+	assert utf16_to_rune_col_at([line], 0, 14) == 13
+	doc := doc_for('.a😀 { color: $missing; }\n', 'file:///tmp/vcss-lsp-utf16.vcss')
+	range := diagnostic_range(doc.runes, vcss.Span{ line: 1, col: 14 })
+	start := any_map(any_mget(range, 'start'))
+	assert any_int(any_mget(start, 'character')) == 14
+	end := any_map(any_mget(whole_document('a😀\n'), 'end'))
+	assert any_int(any_mget(end, 'character')) == 3
+}

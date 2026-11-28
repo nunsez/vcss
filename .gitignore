@@ -12,6 +12,12 @@
 /bin/
 /dist/
 
+# Editor/tooling build output
+node_modules/
+target/
+.vscode-test/
+*.vsix
+
 # Ignore common editor/system specific metadata
 .DS_Store
 .idea/

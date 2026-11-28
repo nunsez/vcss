@@ -36,6 +36,11 @@ fn test_bem_concat() {
 	expect_err('.a { &__el { x: y; } }\n', 'concatenation')
 }
 
+fn test_root_parent_ref_rejected() {
+	expect_err('& { color: red; }\n', 'not allowed at the root')
+	expect_err('@media (x: y) { & { color: red; } }\n', 'not allowed at the root')
+}
+
 fn test_arith_with_spaces() {
 	expect_err('$a: 1;\n.x { w: #{$a - 12px}; }\n', 'different units')
 }

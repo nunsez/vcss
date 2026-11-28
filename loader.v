@@ -33,8 +33,8 @@ fn (ctx &EvalCtx) resolve_load_path(p string) string {
 // are compared in slash form because Windows uses `\` natively while --root is
 // usually written with `/`; the comparison is case-insensitive on Windows,
 // where the filesystem is.
-fn (ctx &EvalCtx) path_within_root(p string) bool {
-	if ctx.root == '' {
+fn path_within_root(root string, p string) bool {
+	if root == '' {
 		return true
 	}
 	candidate := os.to_slash(if os.exists(p) {
@@ -42,36 +42,48 @@ fn (ctx &EvalCtx) path_within_root(p string) bool {
 	} else {
 		os.norm_path(os.abs_path(p))
 	})
-	root := os.to_slash(os.norm_path(ctx.root)).trim_right('/')
+	base := os.to_slash(os.norm_path(root)).trim_right('/')
 	$if windows {
 		c := candidate.to_lower()
-		r := root.to_lower()
+		r := base.to_lower()
 		return c == r || c.starts_with(r + '/')
 	}
-	return candidate == root || candidate.starts_with(root + '/')
+	return candidate == base || candidate.starts_with(base + '/')
+}
+
+fn (ctx &EvalCtx) path_within_root(p string) bool {
+	return path_within_root(ctx.root, p)
 }
 
 // collect_dependencies returns the dependency graph of a document without
-// compiling it. Paths are resolved exactly like `@use`/`@forward`: built-in
-// `vcss:*` modules are skipped, missing files are kept so watch tools can wait
-// for them, and raw CSS modules are listed without being parsed. The result is
-// deduplicated and starts with `filename` unless it is stdin. Parse errors are
-// tolerated: the graph is best-effort, which is what incremental rebuilders
-// need after a failed compilation.
+// compiling it. Paths are resolved like `@use`/`@forward`: built-in `vcss:*`
+// modules are skipped, missing files are kept so watch tools can wait for them,
+// and raw CSS modules are listed without being parsed. `root` is enforced:
+// paths outside it are skipped. The result is deduplicated and starts with
+// `filename` unless it is stdin. Parse errors are tolerated: the graph is
+// best-effort, which is what incremental rebuilders need after a failed
+// compilation.
 pub fn collect_dependencies(src string, filename string, opts CompileOptions) []string {
 	mut out := []string{}
 	mut seen := map[string]bool{}
 	mut queued := map[string]bool{}
 	mut texts := map[string]string{}
 	mut queue := []string{}
-	root := if filename == '' { '<stdin>' } else { filename }
-	if root != '<stdin>' {
-		seen[root] = true
-		out << root
+	root := if opts.root != '' && os.is_dir(opts.root) {
+		os.real_path(opts.root)
+	} else if opts.root != '' {
+		os.norm_path(os.abs_path(opts.root))
+	} else {
+		''
 	}
-	queued[root] = true
-	queue << root
-	texts[root] = src
+	start := if filename == '' { '<stdin>' } else { filename }
+	if start != '<stdin>' {
+		seen[start] = true
+		out << start
+	}
+	queued[start] = true
+	queue << start
+	texts[start] = src
 	if opts.no_io {
 		return out
 	}
@@ -96,6 +108,9 @@ pub fn collect_dependencies(src string, filename string, opts CompileOptions) []
 				continue
 			}
 			resolved := resolve_module_path(current, ref)
+			if !path_within_root(root, resolved) {
+				continue
+			}
 			if resolved !in seen {
 				seen[resolved] = true
 				out << resolved
