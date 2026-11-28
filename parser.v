@@ -210,7 +210,13 @@ fn (mut p Parser) parse_block_items() []Node {
 	return body
 }
 
-fn (mut p Parser) parse_block() []Node {
+struct ParsedBlock {
+	body  []Node
+	open  Span
+	close Span
+}
+
+fn (mut p Parser) parse_block() ParsedBlock {
 	mut pending := []Node{}
 	for p.peek().kind == .comment {
 		c := p.advance()
@@ -220,12 +226,20 @@ fn (mut p Parser) parse_block() []Node {
 		})
 	}
 	if !p.expect_punct('{') {
-		return pending
+		return ParsedBlock{
+			body: pending
+		}
 	}
+	open := p.tokens[p.i - 1].span
 	body := p.parse_block_items()
+	close := p.tokens[p.i - 1].span
 	mut out := pending
 	out << body
-	return out
+	return ParsedBlock{
+		body:  out
+		open:  open
+		close: close
+	}
 }
 
 fn (mut p Parser) parse_var_decl() Node {
@@ -628,7 +642,7 @@ fn (mut p Parser) parse_dangling_else(at Token) []Node {
 fn (mut p Parser) parse_if(at Token) []Node {
 	mut branches := []IfBranch{}
 	cond := p.parse_condition()
-	body := p.parse_block()
+	body := p.parse_block().body
 	branches << IfBranch{
 		span: at.span
 		cond: cond
@@ -666,7 +680,7 @@ fn (mut p Parser) parse_if(at Token) []Node {
 			}
 			p.advance()
 			c := p.parse_condition()
-			b := p.parse_block()
+			b := p.parse_block().body
 			mut bb := pending
 			bb << b
 			branches << IfBranch{
@@ -676,7 +690,7 @@ fn (mut p Parser) parse_if(at Token) []Node {
 			}
 		} else {
 			saw_else = true
-			b := p.parse_block()
+			b := p.parse_block().body
 			mut bb := pending
 			bb << b
 			branches << IfBranch{
@@ -696,14 +710,22 @@ fn (mut p Parser) parse_if(at Token) []Node {
 
 fn (mut p Parser) parse_each(at Token) Node {
 	p.skip_comments()
+	dollar1 := p.peek()
 	p.expect_punct('$')
+	name_tok1 := p.peek()
 	name1 := p.expect_ident()
 	mut names := [name1]
+	mut name_spans := [name_tok1.span]
+	mut dollar_spans := [dollar1.span]
 	p.skip_comments()
 	if p.peek().kind == .punct && p.peek().text == ',' {
 		p.advance()
+		dollar2 := p.peek()
 		p.expect_punct('$')
+		name_tok2 := p.peek()
 		names << p.expect_ident()
+		name_spans << name_tok2.span
+		dollar_spans << dollar2.span
 	}
 	p.skip_comments()
 	t := p.peek()
@@ -717,12 +739,16 @@ fn (mut p Parser) parse_each(at Token) Node {
 		p.error_cat(p.peek().span, .unsupported,
 			'arithmetic is only allowed in expressions; use calc() for CSS values')
 	}
-	body := p.parse_block()
+	block := p.parse_block()
 	return EachDir{
-		span:   at.span
-		names:  names
-		source: source
-		body:   body
+		span:         at.span
+		body_start:   block.open
+		end_span:     block.close
+		names:        names
+		name_spans:   name_spans
+		dollar_spans: dollar_spans
+		source:       source
+		body:         block.body
 	}
 }
 
@@ -741,6 +767,7 @@ fn (mut p Parser) parse_mixin(at Token) Node {
 				p.advance()
 				break
 			}
+			dollar_tok := p.peek()
 			p.expect_punct('$')
 			param_tok := p.peek()
 			param_name := p.expect_ident()
@@ -762,6 +789,7 @@ fn (mut p Parser) parse_mixin(at Token) Node {
 			}
 			params << MixinParam{
 				name:        param_name
+				dollar_span: dollar_tok.span
 				default:     default
 				has_default: has_default
 				span:        param_tok.span
@@ -779,14 +807,16 @@ fn (mut p Parser) parse_mixin(at Token) Node {
 			break
 		}
 	}
-	body := p.parse_block()
+	block := p.parse_block()
 	return MixinDir{
-		span:   at.span
-		source: p.filename
-		lines:  p.lines
-		name:   name
-		params: params
-		body:   body
+		span:       at.span
+		body_start: block.open
+		end_span:   block.close
+		source:     p.filename
+		lines:      p.lines
+		name:       name
+		params:     params
+		body:       block.body
 	}
 }
 
@@ -805,16 +835,26 @@ fn (mut p Parser) parse_include(at Token) Node {
 	args := p.parse_call_args('@include arguments')
 	p.skip_comments()
 	mut using := []string{}
+	mut using_spans := []Span{}
+	mut using_dollar_spans := []Span{}
 	if p.peek().kind == .ident && p.peek().text == 'using' {
 		p.advance()
 		p.skip_comments()
-		using = p.parse_using_list()
+		parsed_using := p.parse_using_list()
+		using = parsed_using.names
+		using_spans = parsed_using.name_spans
+		using_dollar_spans = parsed_using.dollar_spans
 	}
 	p.skip_comments()
 	mut content := []Node{}
 	mut has_content := false
+	mut content_start := Span{}
+	mut content_end := Span{}
 	if p.peek().kind == .punct && p.peek().text == '{' {
-		content = p.parse_block()
+		block := p.parse_block()
+		content = block.body
+		content_start = block.open
+		content_end = block.close
 		has_content = true
 	} else {
 		if using.len > 0 {
@@ -823,13 +863,17 @@ fn (mut p Parser) parse_include(at Token) Node {
 		p.consume_semicolon()
 	}
 	return IncludeDir{
-		span:        at.span
-		namespace:   namespace
-		name:        name
-		args:        args
-		content:     content
-		has_content: has_content
-		using:       using
+		span:               at.span
+		content_start:      content_start
+		content_end:        content_end
+		namespace:          namespace
+		name:               name
+		args:               args
+		content:            content
+		has_content:        has_content
+		using:              using
+		using_spans:        using_spans
+		using_dollar_spans: using_dollar_spans
 	}
 }
 
@@ -871,8 +915,16 @@ fn (mut p Parser) parse_call_args(what string) []Expr {
 	return args
 }
 
-fn (mut p Parser) parse_using_list() []string {
+struct ParsedUsing {
+	names        []string
+	name_spans   []Span
+	dollar_spans []Span
+}
+
+fn (mut p Parser) parse_using_list() ParsedUsing {
 	mut names := []string{}
+	mut name_spans := []Span{}
+	mut dollar_spans := []Span{}
 	mut seen := map[string]bool{}
 	p.expect_punct('(')
 	for {
@@ -881,6 +933,7 @@ fn (mut p Parser) parse_using_list() []string {
 			p.advance()
 			break
 		}
+		dollar_tok := p.peek()
 		p.expect_punct('$')
 		t := p.peek()
 		name := p.expect_ident()
@@ -889,6 +942,8 @@ fn (mut p Parser) parse_using_list() []string {
 		}
 		seen[name] = true
 		names << name
+		name_spans << t.span
+		dollar_spans << dollar_tok.span
 		p.skip_comments()
 		if p.peek().kind == .punct && p.peek().text == ',' {
 			p.advance()
@@ -901,7 +956,11 @@ fn (mut p Parser) parse_using_list() []string {
 		p.error(p.peek().span, 'expected "," or ")" in content parameters')
 		break
 	}
-	return names
+	return ParsedUsing{
+		names:        names
+		name_spans:   name_spans
+		dollar_spans: dollar_spans
+	}
 }
 
 struct PreludeScan {
@@ -1012,13 +1071,17 @@ fn (mut p Parser) parse_generic_at(at Token, name string) Node {
 	scan := p.scan_prelude(false, 'unexpected end of file in at-rule')
 	prelude := unsafe { p.tokens[start_idx..scan.end_idx] }
 	if scan.ended == 'block' {
+		body_start := p.tokens[p.i - 1].span
 		body := p.parse_block_items()
+		end_span := p.tokens[p.i - 1].span
 		return AtRule{
-			span:     at.span
-			name:     name
-			prelude:  prelude
-			has_body: true
-			body:     body
+			span:       at.span
+			body_start: body_start
+			end_span:   end_span
+			name:       name
+			prelude:    prelude
+			has_body:   true
+			body:       body
 		}
 	}
 	return AtRule{
@@ -1038,15 +1101,19 @@ fn (mut p Parser) parse_prelude_item() Node {
 		if prelude.len == 0 {
 			p.error(first.span, 'expected selector before "{"')
 		}
+		body_start := p.tokens[p.i - 1].span
 		body := p.parse_block_items()
+		end_span := p.tokens[p.i - 1].span
 		close_line := if p.i > 0 { p.tokens[p.i - 1].span.line } else { first.span.line }
 		return Rule{
-			span:    first.span
-			layout:  Layout{
+			span:       first.span
+			body_start: body_start
+			end_span:   end_span
+			layout:     Layout{
 				mode: if first.span.line == close_line { .inline } else { .multiline }
 			}
-			prelude: prelude
-			body:    body
+			prelude:    prelude
+			body:       body
 		}
 	}
 	if scan.ended == 'rbrace' && !scan.has_colon {

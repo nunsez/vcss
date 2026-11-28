@@ -112,6 +112,10 @@ fn read_message() ?string {
 }
 
 fn lsp_range(line int, col int) map[string]json2.Any {
+	return lsp_range_width(line, col, 1)
+}
+
+fn lsp_range_width(line int, col int, width int) map[string]json2.Any {
 	return map[string]json2.Any{
 		'start': map[string]json2.Any{
 			'line':      line
@@ -119,7 +123,7 @@ fn lsp_range(line int, col int) map[string]json2.Any {
 		}
 		'end':   map[string]json2.Any{
 			'line':      line
-			'character': col + 1
+			'character': col + width
 		}
 	}
 }
@@ -323,23 +327,7 @@ fn lsp_reader(input chan string) {
 }
 
 fn word_at(text string, line int, character int) string {
-	lines := text.split_into_lines()
-	if line < 0 || line >= lines.len {
-		return ''
-	}
-	runes := lines[line].runes()
-	if character < 0 || character > runes.len {
-		return ''
-	}
-	mut start := character
-	for (start > 0) && (lsp_is_ident_char(runes[start - 1]) || runes[start - 1] == `$`) {
-		start--
-	}
-	mut end := character
-	for (end < runes.len) && (lsp_is_ident_char(runes[end]) || runes[end] == `$`) {
-		end++
-	}
-	return runes[start..end].string()
+	return word_bounds_at(text, line, character).word
 }
 
 fn variable_at(text string, line int, character int) string {
@@ -353,6 +341,7 @@ fn variable_at(text string, line int, character int) string {
 struct LspQualified {
 	ns     string
 	member string
+	is_var bool
 }
 
 fn qualified_at(text string, line int, character int) LspQualified {
@@ -365,33 +354,45 @@ fn qualified_at(text string, line int, character int) LspQualified {
 		return LspQualified{}
 	}
 	mut start := character
-	for start > 0 && lsp_is_ident_char(runes[start - 1]) {
+	for start > 0 && (lsp_is_ident_char(runes[start - 1]) || runes[start - 1] == `$`) {
 		start--
 	}
 	mut end := character
-	for end < runes.len && lsp_is_ident_char(runes[end]) {
+	for end < runes.len && (lsp_is_ident_char(runes[end]) || runes[end] == `$`) {
 		end++
 	}
-	if start > 0 && runes[start - 1] == `.` {
-		mut ns_end := start - 1
+	word := runes[start..end].string()
+	mut member := word
+	mut member_start := start
+	mut is_var := false
+	if word.starts_with('$') {
+		is_var = true
+		member = word[1..]
+	} else if start > 0 && runes[start - 1] == `$` {
+		is_var = true
+		member_start = start - 1
+	}
+	if member_start > 0 && runes[member_start - 1] == `.` {
+		mut ns_end := member_start - 1
 		mut ns_start := ns_end
 		for ns_start > 0 && lsp_is_ident_char(runes[ns_start - 1]) {
 			ns_start--
 		}
 		return LspQualified{
 			ns:     runes[ns_start..ns_end].string()
-			member: runes[start..end].string()
+			member: member
+			is_var: is_var
 		}
 	}
 	if end < runes.len && runes[end] == `.` {
-		mut member_start := end + 1
-		mut member_end := member_start
-		for member_end < runes.len && lsp_is_ident_char(runes[member_end]) {
-			member_end++
+		mut next_start := end + 1
+		mut next_end := next_start
+		for next_end < runes.len && lsp_is_ident_char(runes[next_end]) {
+			next_end++
 		}
 		return LspQualified{
 			ns:     runes[start..end].string()
-			member: runes[member_start..member_end].string()
+			member: runes[next_start..next_end].string()
 		}
 	}
 	return LspQualified{}
@@ -610,7 +611,7 @@ fn whole_document(text string) map[string]json2.Any {
 	}
 }
 
-fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, tasks chan LspTask, server_version string) bool {
+fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut decl_cache ModuleDeclCache, mut doc_cache DocumentDeclCache, tasks chan LspTask, server_version string) bool {
 	match msg.method {
 		'initialize' {
 			if id := msg.id {
@@ -678,6 +679,14 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				debounce: true
 			}
 		}
+		'textDocument/didClose' {
+			params := msg.params or { return false }
+			td := any_map(any_get(params, 'textDocument'))
+			uri := any_str(any_mget(td, 'uri'))
+			docs.delete(uri)
+			versions.delete(uri)
+			doc_cache.remove(uri)
+		}
 		'textDocument/hover' {
 			if id := msg.id {
 				params := msg.params or { return false }
@@ -687,26 +696,18 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				text := docs[uri] or { '' }
 				line := any_int(any_mget(pos, 'line'))
 				character := any_int(any_mget(pos, 'character'))
-				name := variable_at(text, line, character)
-				if name != '' {
+				version := versions[uri] or { 0 }
+				decls := doc_cache.declarations(uri, text, version)
+				hover := hover_text(text, uri, line, character, decls, mut decl_cache)
+				if hover != '' {
 					send_response(id, map[string]json2.Any{
 						'contents': map[string]json2.Any{
 							'kind':  'markdown'
-							'value': 'vcss variable `\$${name}`'
+							'value': hover
 						}
 					})
 				} else {
-					hover := module_hover(text, line, character)
-					if hover != '' {
-						send_response(id, map[string]json2.Any{
-							'contents': map[string]json2.Any{
-								'kind':  'markdown'
-								'value': hover
-							}
-						})
-					} else {
-						send_response(id, json2.Any(json2.Null{}))
-					}
+					send_response(id, json2.Any(json2.Null{}))
 				}
 			}
 		}
@@ -717,22 +718,11 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
 				text := docs[uri] or { '' }
-				name := variable_at(text, any_int(any_mget(pos, 'line')), any_int(any_mget(pos, 'character')))
-				mut found := false
-				mut loc := map[string]json2.Any{}
-				if name != '' {
-					for ln, line in text.split_into_lines() {
-						if idx := line.index('$' + name + ':') {
-							loc = map[string]json2.Any{
-								'uri':   uri
-								'range': lsp_range(ln, idx)
-							}
-							found = true
-							break
-						}
-					}
-				}
-				if found {
+				line := any_int(any_mget(pos, 'line'))
+				character := any_int(any_mget(pos, 'character'))
+				version := versions[uri] or { 0 }
+				decls := doc_cache.declarations(uri, text, version)
+				if loc := definition_result(text, uri, line, character, decls, mut decl_cache) {
 					send_response(id, loc)
 				} else {
 					send_response(id, json2.Any(json2.Null{}))
@@ -786,6 +776,8 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 pub fn run(version string) {
 	mut docs := map[string]string{}
 	mut versions := map[string]int{}
+	mut decl_cache := new_module_decl_cache()
+	mut doc_cache := new_document_decl_cache()
 	input := chan string{cap: 64}
 	tasks := chan LspTask{cap: 128}
 	results := chan LspResult{cap: 64}
@@ -798,7 +790,7 @@ pub fn run(version string) {
 				if body == '' {
 					running = false
 				} else if msg := json2.decode[RpcIn](body) {
-					if handle_lsp_message(msg, mut docs, mut versions, tasks, version) {
+					if handle_lsp_message(msg, mut docs, mut versions, mut decl_cache, mut doc_cache, tasks, version) {
 						running = false
 					}
 				}

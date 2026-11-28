@@ -213,11 +213,13 @@ pub:
 
 pub struct Rule {
 pub:
-	span    Span
-	source  string
-	layout  Layout
-	prelude []Token
-	body    []Node
+	span       Span
+	body_start Span
+	end_span   Span
+	source     string
+	layout     Layout
+	prelude    []Token
+	body       []Node
 }
 
 pub struct Declaration {
@@ -245,12 +247,14 @@ pub:
 
 pub struct AtRule {
 pub:
-	span     Span
-	source   string
-	name     string
-	prelude  []Token
-	has_body bool
-	body     []Node
+	span       Span
+	body_start Span
+	end_span   Span
+	source     string
+	name       string
+	prelude    []Token
+	has_body   bool
+	body       []Node
 }
 
 pub struct ConfigEntry {
@@ -303,10 +307,14 @@ pub:
 
 pub struct EachDir {
 pub:
-	span   Span
-	names  []string
-	source Expr
-	body   []Node
+	span         Span
+	body_start   Span
+	end_span     Span
+	names        []string
+	name_spans   []Span
+	dollar_spans []Span
+	source       Expr
+	body         []Node
 }
 
 pub struct WarnDir {
@@ -326,6 +334,7 @@ pub:
 pub struct MixinParam {
 pub:
 	name        string
+	dollar_span Span
 	default     Expr
 	has_default bool
 	span        Span
@@ -334,6 +343,8 @@ pub:
 pub struct MixinDir {
 pub mut:
 	span       Span
+	body_start Span
+	end_span   Span
 	source     string
 	lines      []string
 	name       string
@@ -346,13 +357,17 @@ pub mut:
 
 pub struct IncludeDir {
 pub:
-	span        Span
-	namespace   string
-	name        string
-	args        []Expr
-	content     []Node
-	has_content bool
-	using       []string
+	span               Span
+	content_start      Span
+	content_end        Span
+	namespace          string
+	name               string
+	args               []Expr
+	content            []Node
+	has_content        bool
+	using              []string
+	using_spans        []Span
+	using_dollar_spans []Span
 }
 
 pub struct ContentDir {

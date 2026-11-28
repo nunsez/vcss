@@ -55,11 +55,11 @@ fn json_escape(s string) string {
 // declaration starts. Raw CSS modules are intentionally unmapped.
 fn build_source_map(entries []SourceMapEntry, line_count int) string {
 	mut sources := []string{}
-	mut source_index := map[string]int{}
+	mut source_positions := map[string]int{}
 	for e in entries {
 		src := if e.source == '' { '<unknown>' } else { e.source }
-		if src !in source_index {
-			source_index[src] = sources.len
+		if src !in source_positions {
+			source_positions[src] = sources.len
 			sources << src
 		}
 	}
@@ -75,7 +75,7 @@ fn build_source_map(entries []SourceMapEntry, line_count int) string {
 			prev_gcol = 0
 		}
 		src := if e.source == '' { '<unknown>' } else { e.source }
-		si := source_index[src]
+		si := source_positions[src]
 		seg := vlq(e.gen_col - prev_gcol) + vlq(si - prev_src) +
 			vlq(e.src_line - prev_oline) + vlq(e.src_col - prev_ocol)
 		prev_gcol = e.gen_col

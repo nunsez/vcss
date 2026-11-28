@@ -1,0 +1,531 @@
+module vcss
+
+// DeclarationKind identifies a navigable declaration in vcss source.
+pub enum DeclarationKind {
+	variable
+	mixin
+	parameter
+	loop_variable
+	content_parameter
+}
+
+// SourceDeclaration is a navigable declaration together with its lexical
+// scope. It is intended for tooling such as the LSP.
+pub struct SourceDeclaration {
+pub:
+	kind      DeclarationKind
+	name      string
+	span      Span
+	name_span Span
+	doc       string
+	signature string
+	scope     SourceScope
+}
+
+// SourceScope is the lexical range in which a declaration is visible.
+// `depth` is 0 for top-level declarations and increases for nested blocks.
+pub struct SourceScope {
+pub:
+	start Span
+	end   Span
+	depth int
+}
+
+// SourceIndex is the tooling index of one source file.
+pub struct SourceIndex {
+pub mut:
+	declarations []SourceDeclaration
+	forwards     []SourceForward
+}
+
+// source_index parses src once and returns its declarations and @forward
+// directives. Doc comments are the `/* ... */` blocks directly above a
+// declaration; a blank line breaks the association.
+pub fn source_index(src string, filename string) SourceIndex {
+	norm := normalize_source(src)
+	lines := norm.split_into_lines()
+	mut offsets := []int{len: lines.len}
+	mut off := 0
+	for i, line in lines {
+		offsets[i] = off
+		off += line.len + 1
+	}
+	root_end := Span{
+		offset: norm.len
+		line:   if lines.len > 0 { lines.len } else { 1 }
+		col:    if lines.len > 0 { lines[lines.len - 1].runes().len + 1 } else { 1 }
+	}
+	root := SourceScope{
+		start: Span{
+			offset: 0
+			line:   1
+			col:    1
+		}
+		end:   root_end
+		depth: 0
+	}
+	mut out := SourceIndex{}
+	for chunk in split_top_level_chunks(norm) {
+		if chunk.text.trim_space() == '' {
+			continue
+		}
+		items, _ := parse_chunk(chunk, filename, lines)
+		collect_source_index(items, root, lines, offsets, mut out)
+	}
+	return out
+}
+
+// source_declarations returns the navigable declarations of src.
+pub fn source_declarations(src string, filename string) []SourceDeclaration {
+	return source_index(src, filename).declarations
+}
+
+fn collect_source_index(nodes []Node, scope SourceScope, lines []string, offsets []int, mut out SourceIndex) {
+	mut pending := []CommentNode{}
+	for node in nodes {
+		match node {
+			CommentNode {
+				if pending.len > 0 {
+					last := pending[pending.len - 1]
+					last_end := last.span.line + last.text.count('\n')
+					if node.span.line > last_end + 1 {
+						pending.clear()
+					}
+				}
+				pending << node
+			}
+			VarDecl {
+				doc := doc_comment(pending, node.span.line)
+				out.declarations << make_source_declaration(.variable, node.name, node.span, doc,
+					lines, offsets, scope)
+				pending.clear()
+			}
+			MixinDir {
+				doc := doc_comment(pending, node.span.line)
+				out.declarations << make_source_declaration(.mixin, node.name, node.span, doc, lines,
+					offsets, scope)
+				pending.clear()
+				mixin_scope := SourceScope{
+					start: node.span
+					end:   scope_end(node.end_span, scope)
+					depth: scope.depth + 1
+				}
+				for param in node.params {
+					out.declarations << make_parameter_declaration(param, mixin_scope, lines)
+				}
+				collect_source_index(node.body, mixin_scope, lines, offsets, mut out)
+			}
+			Rule {
+				pending.clear()
+				if node.body_start.line > 0 {
+					body_scope := SourceScope{
+						start: node.body_start
+						end:   scope_end(node.end_span, scope)
+						depth: scope.depth + 1
+					}
+					collect_source_index(node.body, body_scope, lines, offsets, mut out)
+				}
+			}
+			AtRule {
+				pending.clear()
+				if node.has_body && node.body_start.line > 0 {
+					body_scope := SourceScope{
+						start: node.body_start
+						end:   scope_end(node.end_span, scope)
+						depth: scope.depth + 1
+					}
+					collect_source_index(node.body, body_scope, lines, offsets, mut out)
+				}
+			}
+			IfDir {
+				pending.clear()
+				for branch in node.branches {
+					collect_source_index(branch.body, scope, lines, offsets, mut out)
+				}
+			}
+			EachDir {
+				pending.clear()
+				if node.body_start.line > 0 {
+					each_scope := SourceScope{
+						start: node.body_start
+						end:   scope_end(node.end_span, scope)
+						depth: scope.depth + 1
+					}
+					for i, name in node.names {
+						if i < node.dollar_spans.len && i < node.name_spans.len {
+							out.declarations << make_loop_declaration(name, node.dollar_spans[i],
+								node.name_spans[i], each_scope)
+						}
+					}
+					collect_source_index(node.body, each_scope, lines, offsets, mut out)
+				} else {
+					collect_source_index(node.body, scope, lines, offsets, mut out)
+				}
+			}
+			IncludeDir {
+				pending.clear()
+				if node.has_content && node.content_start.line > 0 {
+					content_scope := SourceScope{
+						start: node.content_start
+						end:   scope_end(node.content_end, scope)
+						depth: scope.depth + 1
+					}
+					for i, name in node.using {
+						if i < node.using_dollar_spans.len && i < node.using_spans.len {
+							out.declarations << make_content_parameter(name, node.using_dollar_spans[i],
+								node.using_spans[i], content_scope)
+						}
+					}
+					collect_source_index(node.content, content_scope, lines, offsets, mut out)
+				} else {
+					collect_source_index(node.content, scope, lines, offsets, mut out)
+				}
+			}
+			ForwardDir {
+				pending.clear()
+				mut show := []string{}
+				mut hide := []string{}
+				for name in node.show {
+					show << name.name
+				}
+				for name in node.hide {
+					hide << name.name
+				}
+				out.forwards << SourceForward{
+					path:   node.path
+					prefix: node.prefix
+					show:   show
+					hide:   hide
+				}
+			}
+			else {
+				pending.clear()
+			}
+		}
+	}
+}
+
+fn scope_end(end_span Span, parent SourceScope) Span {
+	if end_span.line > 0 {
+		return end_span
+	}
+	return parent.end
+}
+
+fn doc_comment(pending []CommentNode, decl_line int) string {
+	if pending.len == 0 {
+		return ''
+	}
+	last := pending[pending.len - 1]
+	last_end := last.span.line + last.text.count('\n')
+	if decl_line != last_end + 1 {
+		return ''
+	}
+	mut parts := []string{}
+	for c in pending {
+		doc := clean_doc_comment(c.text)
+		if doc != '' {
+			parts << doc
+		}
+	}
+	return parts.join('\n')
+}
+
+fn clean_doc_comment(text string) string {
+	mut body := text
+	if body.starts_with('/*') {
+		body = body[2..]
+	}
+	if body.ends_with('*/') {
+		body = body[..body.len - 2]
+	}
+	mut lines := []string{}
+	for line in body.split_into_lines() {
+		mut l := line.trim_space()
+		if l.starts_with('*') {
+			l = l[1..].trim_space()
+		}
+		lines << l
+	}
+	mut start := 0
+	mut end := lines.len
+	for start < end && lines[start] == '' {
+		start++
+	}
+	for end > start && lines[end - 1] == '' {
+		end--
+	}
+	return lines[start..end].join('\n')
+}
+
+fn make_source_declaration(kind DeclarationKind, name string, span Span, doc string, lines []string, offsets []int, scope SourceScope) SourceDeclaration {
+	return SourceDeclaration{
+		kind:      kind
+		name:      name
+		span:      span
+		name_span: source_name_span(kind, name, span, lines, offsets)
+		doc:       doc
+		signature: source_signature(kind, span.line, lines)
+		scope:     scope
+	}
+}
+
+fn make_parameter_declaration(param MixinParam, scope SourceScope, lines []string) SourceDeclaration {
+	return SourceDeclaration{
+		kind:      .parameter
+		name:      param.name
+		span:      param.dollar_span
+		name_span: param.span
+		signature: parameter_signature(param.dollar_span, lines)
+		scope:     scope
+	}
+}
+
+fn make_loop_declaration(name string, dollar_span Span, name_span Span, scope SourceScope) SourceDeclaration {
+	return SourceDeclaration{
+		kind:      .loop_variable
+		name:      name
+		span:      dollar_span
+		name_span: name_span
+		signature: '$' + name
+		scope:     scope
+	}
+}
+
+fn make_content_parameter(name string, dollar_span Span, name_span Span, scope SourceScope) SourceDeclaration {
+	return SourceDeclaration{
+		kind:      .content_parameter
+		name:      name
+		span:      dollar_span
+		name_span: name_span
+		signature: '$' + name
+		scope:     scope
+	}
+}
+
+fn parameter_signature(start Span, lines []string) string {
+	if start.line < 1 || start.line > lines.len {
+		return ''
+	}
+	mut out := ''
+	mut depth := 0
+	mut quote := u8(0)
+	for i := start.line - 1; i < lines.len && i < start.line + 3; i++ {
+		runes := lines[i].runes()
+		mut j := if i == start.line - 1 { start.col - 1 } else { 0 }
+		if j < 0 {
+			j = 0
+		}
+		if j > runes.len {
+			j = runes.len
+		}
+		for j < runes.len {
+			c := runes[j]
+			if quote != 0 {
+				out += c.str()
+				if c == `\\` && j + 1 < runes.len {
+					j++
+					out += runes[j].str()
+				} else if c == rune(quote) {
+					quote = 0
+				}
+				j++
+				continue
+			}
+			if c == `"` || c == `'` {
+				quote = u8(c)
+			} else if c == `(` || c == `[` || c == `{` {
+				depth++
+			} else if c == `)` {
+				if depth == 0 {
+					return out.trim_space()
+				}
+				depth--
+			} else if c == `]` || c == `}` {
+				if depth > 0 {
+					depth--
+				}
+			} else if c == `,` && depth == 0 {
+				return out.trim_space()
+			}
+			out += c.str()
+			j++
+		}
+		out += ' '
+	}
+	return out.trim_space()
+}
+
+fn span_cmp(a Span, b Span) int {
+	if a.line != b.line {
+		return a.line - b.line
+	}
+	return a.col - b.col
+}
+
+// find_export_declaration returns a top-level variable or mixin declaration.
+pub fn find_export_declaration(decls []SourceDeclaration, kind DeclarationKind, name string) ?SourceDeclaration {
+	for d in decls {
+		if d.kind == kind && d.name == name && d.scope.depth == 0 {
+			return d
+		}
+	}
+	return none
+}
+
+// find_variable_at returns the variable, mixin parameter, @each variable or
+// content parameter visible at `at` (1-based line and column).
+pub fn find_variable_at(decls []SourceDeclaration, name string, at Span) ?SourceDeclaration {
+	mut best := SourceDeclaration{}
+	mut found := false
+	for d in decls {
+		if d.kind != .variable && d.kind != .parameter && d.kind != .loop_variable
+			&& d.kind != .content_parameter {
+			continue
+		}
+		if d.name != name {
+			continue
+		}
+		on_declaration := at.line == d.span.line && at.line == d.name_span.line
+			&& at.col >= d.span.col && at.col < d.name_span.col + d.name.runes().len
+		if !on_declaration {
+			if span_cmp(at, d.scope.start) < 0 || span_cmp(at, d.scope.end) > 0 {
+				continue
+			}
+		}
+		if span_cmp(d.span, at) > 0 {
+			continue
+		}
+		if !found || d.scope.depth > best.scope.depth
+			|| (d.scope.depth == best.scope.depth && span_cmp(d.span, best.span) > 0) {
+			best = d
+			found = true
+		}
+	}
+	if found {
+		return best
+	}
+	return none
+}
+
+fn source_name_span(kind DeclarationKind, name string, span Span, lines []string, offsets []int) Span {
+	if span.line < 1 || span.line > lines.len {
+		return span
+	}
+	line := lines[span.line - 1]
+	line_start := offsets[span.line - 1]
+	mut from := span.offset - line_start
+	mut needle := name
+	if kind == .variable {
+		needle = '$' + name
+	} else {
+		from += 6
+	}
+	if idx := line.index_after(needle, from) {
+		mut start := idx
+		if kind == .variable {
+			start++
+		}
+		col := line[..start].runes().len + 1
+		return Span{
+			offset: line_start + start
+			line:   span.line
+			col:    col
+		}
+	}
+	if kind == .variable {
+		return Span{
+			offset: span.offset + 1
+			line:   span.line
+			col:    span.col + 1
+		}
+	}
+	return span
+}
+
+fn source_signature(kind DeclarationKind, start_line int, lines []string) string {
+	if start_line < 1 || start_line > lines.len {
+		return ''
+	}
+	mut parts := []string{}
+	mut i := start_line - 1
+	mut budget := 4
+	for i < lines.len && budget > 0 {
+		mut l := lines[i].trim_space()
+		mut stop := false
+		if idx := signature_terminator(l, kind) {
+			if kind == .mixin {
+				l = l[..idx].trim_space()
+			} else {
+				l = l[..idx + 1].trim_space()
+			}
+			stop = true
+		}
+		if l != '' {
+			parts << l
+		}
+		if stop {
+			break
+		}
+		i++
+		budget--
+	}
+	return parts.join(' ')
+}
+
+fn signature_terminator(line string, kind DeclarationKind) ?int {
+	terminator := if kind == .mixin { u8(`{`) } else { u8(`;`) }
+	mut quote := u8(0)
+	mut parens := 0
+	mut i := 0
+	for i < line.len {
+		c := line[i]
+		if quote != 0 {
+			if c == `\\` {
+				i += 2
+				continue
+			}
+			if c == quote {
+				quote = 0
+			}
+			i++
+			continue
+		}
+		if c == `"` || c == `'` {
+			quote = c
+			i++
+			continue
+		}
+		if c == `/` && i + 1 < line.len && line[i + 1] == `*` {
+			i += 2
+			for i + 1 < line.len && !(line[i] == `*` && line[i + 1] == `/`) {
+				i++
+			}
+			i += 2
+			continue
+		}
+		if c == `(` {
+			parens++
+		} else if c == `)` && parens > 0 {
+			parens--
+		} else if c == terminator && parens == 0 {
+			return i
+		}
+		i++
+	}
+	return none
+}
+
+// SourceForward is a `@forward` directive as seen by tooling.
+pub struct SourceForward {
+pub:
+	path   string
+	prefix string
+	show   []string
+	hide   []string
+}
+
+// source_forwards returns the `@forward` directives of src.
+pub fn source_forwards(src string, filename string) []SourceForward {
+	return source_index(src, filename).forwards
+}
