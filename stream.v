@@ -595,10 +595,16 @@ fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad 
 		using:       n.using
 	}
 	if def.module_key != '' {
-		mod := ctx.registry.modules[def.module_key]
-		ctx.mixins = mod.mixins
-		ctx.uses = mod.uses
-		ctx.module_key = def.module_key
+		// Switch to the scope of the module that defines the mixin. `uses` is
+		// captured when the mixin is defined, so this works even while the
+		// defining module is still being rendered and not yet registered.
+		ctx.uses = def.uses
+		if def.module_key != ctx.module_key {
+			if mod := ctx.registry.modules[def.module_key] {
+				ctx.mixins = mod.mixins
+			}
+			ctx.module_key = def.module_key
+		}
 	}
 	if def.source != '' {
 		ctx.filename = def.source

@@ -251,6 +251,25 @@ fn test_module_mixin_uses_module_scope() {
 	assert out.contains('color: red;')
 }
 
+fn test_mixin_used_inside_its_own_module_sees_module_namespaces() {
+	dir := temp_root('use-mixin-self-scope')
+	write(os.join_path(dir, 'config.vcss'), '$n: 1;\n')
+	write(os.join_path(dir, 'lib.vcss'), '@use "config.vcss" as cfg;\n\n@mixin m() {\n\t.x {\n\t\tc: #{cfg.$n};\n\t}\n}\n\n.y {\n\t@include m();\n}\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "lib.vcss";\n')
+	out := compile_file(main) or { panic(err.msg()) }
+	assert out.contains('c: 1;')
+}
+
+fn test_mixin_used_inside_its_own_module_sees_sibling_mixins() {
+	dir := temp_root('use-mixin-self-sibling')
+	write(os.join_path(dir, 'part.vcss'), '$c: red;\n@mixin inner { color: #{$c}; }\n@mixin outer { @include inner; }\n.a { @include outer; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "part.vcss";\n')
+	out := compile_file(main) or { panic(err.msg()) }
+	assert out.contains('color: red;')
+}
+
 fn use_err(path string) string {
 	compile_file(path) or { return err.msg() }
 	return ''
