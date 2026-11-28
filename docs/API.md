@@ -62,6 +62,20 @@ If parsing succeeds, it compiles the file to collect `@warn` diagnostics and the
 first evaluation error. `Workspace.check` is the cached equivalent for long-lived
 sessions.
 
+For tools that parse once and then run several operations, keep a
+`ParsedSource`:
+
+```v
+parsed := vcss.parse_source(src, 'app.vcss')
+if parsed.errors.len > 0 { /* syntax diagnostics */ }
+css := vcss.compile_parsed(parsed, 'app.vcss', vcss.CompileOptions{})!
+check := vcss.check_parsed(parsed, 'app.vcss', vcss.CompileOptions{})
+```
+
+`ParsedSource` contains the tooling `index`, all syntax `errors`, normalized
+`lines` and the parsed top-level chunks. `compile_parsed` and `check_parsed`
+reuse them without reparsing.
+
 File helpers:
 
 ```v
@@ -79,9 +93,11 @@ println(ws.cache_hits())
 exports := ws.inspect_module('tokens.vcss')!
 ```
 
-`Workspace` owns a `ModuleCache` and is the in-process building block for
-LSP and watch-style tools. `compile`, `compile_file` and `inspect_module`
-share the same cache.
+`Workspace` owns a `ModuleCache` and a `SourceCache` and is the in-process
+building block for LSP and watch-style tools. `compile`, `compile_file` and
+`inspect_module` share the evaluation cache; `diagnose` checks an already
+parsed document, and `source_index` returns cached module declarations,
+forwards and uses.
 
 ## Incremental module cache
 
@@ -132,11 +148,15 @@ for d in index.declarations {
 for f in index.forwards {
   println('${f.path} prefix=${f.prefix} show=${f.show} hide=${f.hide}')
 }
+for u in index.uses {
+  println('${u.namespace} -> ${u.path}')
+}
 ```
 
-`source_index` parses the source once and returns both declarations and
-`@forward` directives. `source_declarations` and `source_forwards` are thin
-wrappers for callers that only need one side.
+`source_index` parses the source once and returns declarations, `@forward` and
+`@use` directives. `source_declarations` and `source_forwards` are thin
+wrappers for callers that only need one side. `SourceCache` caches module
+indexes by file signature.
 
 Declarations cover variables, mixins, mixin parameters, `@each` variables and
 `@include ... using (...)` content parameters, with their immediate

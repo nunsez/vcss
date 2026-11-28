@@ -11,102 +11,20 @@ struct ResolvedDeclaration {
 	decl vcss.SourceDeclaration
 }
 
-struct ModuleSource {
-	signature    string
-	declarations []vcss.SourceDeclaration
-	forwards     []vcss.SourceForward
-}
-
-struct ModuleDeclCache {
-mut:
-	entries map[string]ModuleSource
-}
-
-fn new_module_decl_cache() ModuleDeclCache {
-	return ModuleDeclCache{
-		entries: map[string]ModuleSource{}
-	}
-}
-
-struct DocumentDeclEntry {
-	version      int
-	hash         int
-	declarations []vcss.SourceDeclaration
-}
-
-struct DocumentDeclCache {
-mut:
-	entries map[string]DocumentDeclEntry
-}
-
-fn new_document_decl_cache() DocumentDeclCache {
-	return DocumentDeclCache{
-		entries: map[string]DocumentDeclEntry{}
-	}
-}
-
-fn (mut c DocumentDeclCache) declarations(uri string, text string, version int) []vcss.SourceDeclaration {
-	hash := text.hash()
-	if entry := c.entries[uri] {
-		if entry.version == version && entry.hash == hash {
-			return entry.declarations
-		}
-	}
-	declarations := vcss.source_declarations(text, uri_path(uri))
-	c.entries[uri] = DocumentDeclEntry{
-		version:      version
-		hash:         hash
-		declarations: declarations
-	}
-	return declarations
-}
-
-fn (mut c DocumentDeclCache) remove(uri string) {
-	c.entries.delete(uri)
-}
-
-fn (mut c ModuleDeclCache) load(path string) ?ModuleSource {
-	key := os.norm_path(path)
-	signature := vcss.file_signature(path)
-	if signature == 'missing' {
-		c.entries.delete(key)
-		return none
-	}
-	if entry := c.entries[key] {
-		if entry.signature == signature {
-			return entry
-		}
-		c.entries.delete(key)
-	}
-	src := os.read_file(path) or { return none }
-	index := vcss.source_index(src, path)
-	entry := ModuleSource{
-		signature:    signature
-		declarations: index.declarations
-		forwards:     index.forwards
-	}
-	c.entries[key] = entry
-	return entry
-}
-
 struct MixinRef {
 	namespace string
 	name      string
 }
 
-fn module_path_for_namespace(text string, uri string, ns string) ?string {
-	for entry in collect_namespaces(text) {
-		if entry.ns != ns {
+fn module_path_for_namespace(index vcss.SourceIndex, uri string, ns string) ?string {
+	for use in index.uses {
+		if use.namespace != ns {
 			continue
 		}
-		if entry.path.starts_with('vcss:') {
+		if use.path.starts_with('vcss:') {
 			return none
 		}
-		base := os.dir(uri_path(uri))
-		if base == '' {
-			return entry.path
-		}
-		return os.join_path(base, entry.path)
+		return resolve_relative_path(uri_path(uri), use.path)
 	}
 	return none
 }
@@ -125,12 +43,12 @@ fn resolve_relative_path(base_path string, rel string) string {
 	return os.norm_path(os.join_path(base, rel))
 }
 
-fn resolve_module_member(path string, name string, kind vcss.DeclarationKind, mut cache ModuleDeclCache) ?ResolvedDeclaration {
+fn resolve_module_member(path string, name string, kind vcss.DeclarationKind, mut cache vcss.SourceCache) ?ResolvedDeclaration {
 	mut visited := map[string]bool{}
 	return resolve_module_member_inner(path, name, kind, mut cache, mut visited, 0)
 }
 
-fn resolve_module_member_inner(path string, name string, kind vcss.DeclarationKind, mut cache ModuleDeclCache, mut visited map[string]bool, depth int) ?ResolvedDeclaration {
+fn resolve_module_member_inner(path string, name string, kind vcss.DeclarationKind, mut cache vcss.SourceCache, mut visited map[string]bool, depth int) ?ResolvedDeclaration {
 	if depth > max_forward_depth {
 		return none
 	}
@@ -180,12 +98,11 @@ struct WordBounds {
 	word  string
 }
 
-fn word_bounds_at(text string, line int, character int) WordBounds {
-	lines := text.split_into_lines()
-	if line < 0 || line >= lines.len {
+fn word_bounds_at(doc Document, line int, character int) WordBounds {
+	if line < 0 || line >= doc.runes.len {
 		return WordBounds{}
 	}
-	runes := lines[line].runes()
+	runes := doc.runes[line]
 	if character < 0 || character > runes.len {
 		return WordBounds{}
 	}
@@ -204,16 +121,15 @@ fn word_bounds_at(text string, line int, character int) WordBounds {
 	}
 }
 
-fn mixin_ref_at(text string, line int, character int) ?MixinRef {
-	bounds := word_bounds_at(text, line, character)
+fn mixin_ref_at(doc Document, line int, character int) ?MixinRef {
+	bounds := word_bounds_at(doc, line, character)
 	if bounds.word == '' {
 		return none
 	}
-	lines := text.split_into_lines()
-	if line < 0 || line >= lines.len {
+	if line < 0 || line >= doc.runes.len {
 		return none
 	}
-	runes := lines[line].runes()
+	runes := doc.runes[line]
 	if bounds.end < runes.len && runes[bounds.end] == `.` {
 		return none
 	}
@@ -312,27 +228,26 @@ fn path_to_uri(path string) string {
 	return 'file:///' + p
 }
 
-fn cursor_on_namespace(text string, line int, character int, q LspQualified) bool {
+fn cursor_on_namespace(doc Document, line int, character int, q LspQualified) bool {
 	if q.ns == '' {
 		return false
 	}
-	bounds := word_bounds_at(text, line, character)
+	bounds := word_bounds_at(doc, line, character)
 	if bounds.word == '' {
 		return false
 	}
-	lines := text.split_into_lines()
-	if line < 0 || line >= lines.len {
+	if line < 0 || line >= doc.runes.len {
 		return false
 	}
-	runes := lines[line].runes()
+	runes := doc.runes[line]
 	return bounds.word == q.ns && bounds.end < runes.len && runes[bounds.end] == `.`
 }
 
-fn qualified_hover(text string, uri string, q LspQualified, mut cache ModuleDeclCache) ?string {
+fn qualified_hover(doc Document, uri string, q LspQualified, mut cache vcss.SourceCache) ?string {
 	if q.ns == '' {
 		return none
 	}
-	path := module_path_for_namespace(text, uri, q.ns) or { return none }
+	path := module_path_for_namespace(doc.parsed.index, uri, q.ns) or { return none }
 	kind := if q.is_var { vcss.DeclarationKind.variable } else { vcss.DeclarationKind.mixin }
 	if res := resolve_module_member(path, q.member, kind, mut cache) {
 		return hover_markdown(res.decl, res.path)
@@ -340,80 +255,80 @@ fn qualified_hover(text string, uri string, q LspQualified, mut cache ModuleDecl
 	return none
 }
 
-fn mixin_hover(text string, uri string, r MixinRef, decls []vcss.SourceDeclaration, mut cache ModuleDeclCache) ?string {
+fn mixin_hover(doc Document, uri string, r MixinRef, mut cache vcss.SourceCache) ?string {
 	if r.namespace != '' {
-		path := module_path_for_namespace(text, uri, r.namespace) or { return none }
+		path := module_path_for_namespace(doc.parsed.index, uri, r.namespace) or { return none }
 		if res := resolve_module_member(path, r.name, .mixin, mut cache) {
 			return hover_markdown(res.decl, res.path)
 		}
 		return none
 	}
-	if decl := vcss.find_export_declaration(decls, .mixin, r.name) {
+	if decl := vcss.find_export_declaration(doc.parsed.index.declarations, .mixin, r.name) {
 		return hover_markdown(decl, '')
 	}
 	return none
 }
 
-fn hover_text(text string, uri string, line int, character int, decls []vcss.SourceDeclaration, mut cache ModuleDeclCache) string {
-	q := qualified_at(text, line, character)
-	if q.ns != '' && !cursor_on_namespace(text, line, character, q) {
-		if hover := qualified_hover(text, uri, q, mut cache) {
+fn hover_text(doc Document, uri string, line int, character int, mut cache vcss.SourceCache) string {
+	q := qualified_at(doc, line, character)
+	if q.ns != '' && !cursor_on_namespace(doc, line, character, q) {
+		if hover := qualified_hover(doc, uri, q, mut cache) {
 			return hover
 		}
-		return module_hover(text, line, character)
+		return module_hover(doc, line, character)
 	}
-	if r := mixin_ref_at(text, line, character) {
-		if hover := mixin_hover(text, uri, r, decls, mut cache) {
+	if r := mixin_ref_at(doc, line, character) {
+		if hover := mixin_hover(doc, uri, r, mut cache) {
 			return hover
 		}
 	}
-	name := variable_at(text, line, character)
+	name := variable_at(doc, line, character)
 	if name != '' {
 		at := vcss.Span{
 			line: line + 1
 			col:  character + 1
 		}
-		if decl := vcss.find_variable_at(decls, name, at) {
+		if decl := vcss.find_variable_at(doc.parsed.index.declarations, name, at) {
 			return hover_markdown(decl, '')
 		}
 		return 'vcss variable `\$${name}`'
 	}
-	return module_hover(text, line, character)
+	return module_hover(doc, line, character)
 }
 
-fn definition_result(text string, uri string, line int, character int, decls []vcss.SourceDeclaration, mut cache ModuleDeclCache) ?map[string]json2.Any {
-	q := qualified_at(text, line, character)
+fn definition_result(doc Document, uri string, line int, character int, mut cache vcss.SourceCache) ?map[string]json2.Any {
+	q := qualified_at(doc, line, character)
 	if q.ns != '' {
-		if cursor_on_namespace(text, line, character, q) {
+		if cursor_on_namespace(doc, line, character, q) {
 			return none
 		}
-		path := module_path_for_namespace(text, uri, q.ns) or { return none }
+		path := module_path_for_namespace(doc.parsed.index, uri, q.ns) or { return none }
 		kind := if q.is_var { vcss.DeclarationKind.variable } else { vcss.DeclarationKind.mixin }
 		if res := resolve_module_member(path, q.member, kind, mut cache) {
 			return declaration_location(res.path, res.decl)
 		}
 		return none
 	}
-	if r := mixin_ref_at(text, line, character) {
+	if r := mixin_ref_at(doc, line, character) {
 		if r.namespace != '' {
-			path := module_path_for_namespace(text, uri, r.namespace) or { return none }
+			path := module_path_for_namespace(doc.parsed.index, uri, r.namespace) or { return none }
 			if res := resolve_module_member(path, r.name, .mixin, mut cache) {
 				return declaration_location(res.path, res.decl)
 			}
 			return none
 		}
-		if decl := vcss.find_export_declaration(decls, .mixin, r.name) {
+		if decl := vcss.find_export_declaration(doc.parsed.index.declarations, .mixin, r.name) {
 			return declaration_location(uri_path(uri), decl)
 		}
 		return none
 	}
-	name := variable_at(text, line, character)
+	name := variable_at(doc, line, character)
 	if name != '' {
 		at := vcss.Span{
 			line: line + 1
 			col:  character + 1
 		}
-		if decl := vcss.find_variable_at(decls, name, at) {
+		if decl := vcss.find_variable_at(doc.parsed.index.declarations, name, at) {
 			return declaration_location(uri_path(uri), decl)
 		}
 	}

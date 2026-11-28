@@ -28,6 +28,16 @@
 
 ### Tooling
 
+- Added `vcss.parse_source` / `compile_parsed` / `check_parsed` for parse-once
+  tooling, plus `SourceIndex.uses` and `SourceCache`.
+- LSP keeps one parsed document per version and shares it between diagnostics,
+  hover, definition and completion.
+- `publishDiagnostics` now includes the document version and
+  `relatedInformation` for `included from` frames.
+- Completion is built from `SourceIndex` declarations/uses with scope
+  filtering instead of ad-hoc line scanners.
+- Warnings collected before an evaluation error are attached to
+  `CompileErrors.warnings`.
 - LSP completion for module namespaces, builtin functions, mixins and
   directives, including `ns.$var` / `ns.mixin` from actual module exports.
 - LSP hover for modules and builtin functions.

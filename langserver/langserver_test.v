@@ -17,8 +17,16 @@ fn lsp_src_dir() string {
 	return os.join_path(@VMODROOT, 'cmd', 'lsp')
 }
 
-fn decls_for(text string, uri string) []vcss.SourceDeclaration {
-	return vcss.source_declarations(text, uri_path(uri))
+fn doc_for(text string, uri string) Document {
+	return new_document(uri, text, 0, text.hash())
+}
+
+fn hover_at(text string, uri string, line int, character int, mut cache vcss.SourceCache) string {
+	return hover_text(doc_for(text, uri), uri, line, character, mut cache)
+}
+
+fn definition_at(text string, uri string, line int, character int, mut cache vcss.SourceCache) ?map[string]json2.Any {
+	return definition_result(doc_for(text, uri), uri, line, character, mut cache)
 }
 
 fn temp_test_dir(prefix string) string {
@@ -33,26 +41,33 @@ fn remove_test_dir(dir string) {
 }
 
 fn test_lsp_module_completions() {
-	ns := collect_namespaces('@use "tokens.vcss";\n@use "vcss:list" as l;\n@forward "theme.vcss";\n')
+	index := vcss.source_index('@use "tokens.vcss";\n@use "vcss:list" as l;\n@forward "theme.vcss";\n', 'test.vcss')
 	mut names := []string{}
-	for n in ns {
-		names << n.ns
+	for use in index.uses {
+		names << use.namespace
 	}
 	assert 'tokens' in names
 	assert 'l' in names
 	assert 'theme' !in names
 	assert builtin_functions('list').len == 5
 	assert builtin_functions('unknown').len == 0
-	assert 'button' in collect_mixins('@mixin button($bg: #333) { color: red; }\n')
+	mixin_index := vcss.source_index('@mixin button($bg: #333) { color: red; }\n', 'test.vcss')
+	mut mixins := []string{}
+	for decl in mixin_index.declarations {
+		if decl.kind == .mixin {
+			mixins << decl.name
+		}
+	}
+	assert 'button' in mixins
 }
 
 fn test_lsp_hover_for_modules_and_builtins() {
 	text := '@use "tokens.vcss";\n.a { color: #{tokens.$brand}; }'
-	assert module_hover(text, 1, 15).contains('tokens.vcss')
+	assert module_hover(doc_for(text, 'file:///tmp/vcss-hover.vcss'), 1, 15).contains('tokens.vcss')
 	builtin := '@use "vcss:list";\n.a { v: #{list.length($l)}; }'
-	assert module_hover(builtin, 1, 11).contains('vcss module `list`')
-	assert module_hover(builtin, 1, 16).contains('length($list)')
-	q := qualified_at(builtin, 1, 16)
+	assert module_hover(doc_for(builtin, 'file:///tmp/vcss-hover.vcss'), 1, 11).contains('vcss module `list`')
+	assert module_hover(doc_for(builtin, 'file:///tmp/vcss-hover.vcss'), 1, 16).contains('length($list)')
+	q := qualified_at(doc_for(builtin, 'file:///tmp/vcss-hover.vcss'), 1, 16)
 	assert q.ns == 'list'
 	assert q.member == 'length'
 }
@@ -263,17 +278,17 @@ fn test_lsp_standalone_binary() {
 fn test_lsp_hover_and_definition_for_local_declarations() {
 	text := '/* Brand color */\n$brand: #06c;\n\n/* Button */\n@mixin button($bg: #333) {\n  color: $bg;\n}\n.a {\n  color: #{$brand};\n  @include button(#333);\n}\n'
 	uri := 'file:///tmp/vcss-lsp-local.vcss'
-	mut cache := new_module_decl_cache()
-	assert hover_text(text, uri, 8, 15, decls_for(text, uri), mut cache).contains('Brand color')
-	assert hover_text(text, uri, 9, 12, decls_for(text, uri), mut cache).contains('Button')
-	loc := definition_result(text, uri, 8, 15, decls_for(text, uri), mut cache) or { panic('no variable definition') }
+	mut cache := vcss.new_source_cache()
+	assert hover_at(text, uri, 8, 15, mut cache).contains('Brand color')
+	assert hover_at(text, uri, 9, 12, mut cache).contains('Button')
+	loc := definition_at(text, uri, 8, 15, mut cache) or { panic('no variable definition') }
 	range := any_map(any_mget(loc, 'range'))
 	start := any_map(any_mget(range, 'start'))
 	assert any_int(any_mget(start, 'line')) == 1
 	assert any_int(any_mget(start, 'character')) == 0
 	end := any_map(any_mget(range, 'end'))
 	assert any_int(any_mget(end, 'character')) == 6
-	mixin_loc := definition_result(text, uri, 9, 12, decls_for(text, uri), mut cache) or { panic('no mixin definition') }
+	mixin_loc := definition_at(text, uri, 9, 12, mut cache) or { panic('no mixin definition') }
 	mixin_range := any_map(any_mget(mixin_loc, 'range'))
 	mixin_start := any_map(any_mget(mixin_range, 'start'))
 	assert any_int(any_mget(mixin_start, 'line')) == 4
@@ -281,7 +296,7 @@ fn test_lsp_hover_and_definition_for_local_declarations() {
 }
 
 fn test_lsp_qualified_variable() {
-	q := qualified_at('@use "t.vcss";\n.a { x: #{$t.$brand}; }\n', 1, 15)
+	q := qualified_at(doc_for('@use "t.vcss";\n.a { x: #{$t.$brand}; }\n', 'file:///tmp/vcss-qualified.vcss'), 1, 15)
 	assert q.ns == 't'
 	assert q.member == 'brand'
 	assert q.is_var
@@ -297,10 +312,10 @@ fn test_lsp_definition_follows_forward_chain() {
 	os.write_file(index, '@forward "base.vcss" as p-*;\n') or { panic(err.msg()) }
 	text := '@use "index.vcss";\n.a { color: #{$index.$p-brand}; }\n'
 	uri := path_to_uri(main)
-	mut cache := new_module_decl_cache()
+	mut cache := vcss.new_source_cache()
 	col := text.split_into_lines()[1].index('$p-brand') or { panic('no member') }
-	assert hover_text(text, uri, 1, col + 1, decls_for(text, uri), mut cache).contains('Base brand')
-	loc := definition_result(text, uri, 1, col + 1, decls_for(text, uri), mut cache) or { panic('no forwarded definition') }
+	assert hover_at(text, uri, 1, col + 1, mut cache).contains('Base brand')
+	loc := definition_at(text, uri, 1, col + 1, mut cache) or { panic('no forwarded definition') }
 	assert any_str(any_mget(loc, 'uri')).ends_with('base.vcss')
 }
 
@@ -314,12 +329,12 @@ fn test_lsp_forward_show_hide_limits_definition() {
 	os.write_file(index, '@forward "base.vcss" show $a;\n') or { panic(err.msg()) }
 	text := '@use "index.vcss";\n.a { x: #{$index.$a}; y: #{$index.$b}; }\n'
 	uri := path_to_uri(main)
-	mut cache := new_module_decl_cache()
+	mut cache := vcss.new_source_cache()
 	line := text.split_into_lines()[1]
 	a_col := line.index('$a') or { panic('no a') }
 	b_col := line.index('$b') or { panic('no b') }
-	assert definition_result(text, uri, 1, a_col + 1, decls_for(text, uri), mut cache) != none
-	assert definition_result(text, uri, 1, b_col + 1, decls_for(text, uri), mut cache) == none
+	assert definition_at(text, uri, 1, a_col + 1, mut cache) != none
+	assert definition_at(text, uri, 1, b_col + 1, mut cache) == none
 }
 
 fn test_lsp_module_mixin_hover_and_definition() {
@@ -332,10 +347,10 @@ fn test_lsp_module_mixin_hover_and_definition() {
 	}
 	text := '@use "parts.vcss";\n.a { @include parts.primary(#06c); }\n'
 	uri := path_to_uri(main)
-	mut cache := new_module_decl_cache()
+	mut cache := vcss.new_source_cache()
 	col := text.split_into_lines()[1].index('primary') or { panic('no mixin') }
-	assert hover_text(text, uri, 1, col + 1, decls_for(text, uri), mut cache).contains('Primary button')
-	loc := definition_result(text, uri, 1, col + 1, decls_for(text, uri), mut cache) or { panic('no module mixin definition') }
+	assert hover_at(text, uri, 1, col + 1, mut cache).contains('Primary button')
+	loc := definition_at(text, uri, 1, col + 1, mut cache) or { panic('no module mixin definition') }
 	assert any_str(any_mget(loc, 'uri')).ends_with('parts.vcss')
 	range := any_map(any_mget(loc, 'range'))
 	start := any_map(any_mget(range, 'start'))
@@ -350,7 +365,7 @@ fn test_lsp_forward_cycle_returns_none() {
 	b := os.join_path(dir, 'b.vcss')
 	os.write_file(a, '@forward "b.vcss";\n') or { panic(err.msg()) }
 	os.write_file(b, '@forward "a.vcss";\n') or { panic(err.msg()) }
-	mut cache := new_module_decl_cache()
+	mut cache := vcss.new_source_cache()
 	assert resolve_module_member(a, 'missing', .variable, mut cache) == none
 }
 
@@ -359,7 +374,7 @@ fn test_module_decl_cache_invalidates_by_signature() {
 	defer { remove_test_dir(dir) }
 	file := os.join_path(dir, 'mod.vcss')
 	os.write_file(file, '/* A */\n$a: 1;\n') or { panic(err.msg()) }
-	mut cache := new_module_decl_cache()
+	mut cache := vcss.new_source_cache()
 	first := cache.load(file) or { panic('first load failed') }
 	assert first.declarations[0].name == 'a'
 	second := cache.load(file) or { panic('second load failed') }
@@ -372,11 +387,11 @@ fn test_module_decl_cache_invalidates_by_signature() {
 fn test_lsp_hover_and_definition_for_mixin_parameters() {
 	text := '@mixin m($bg: #333, $fg: white) {\n  color: $bg;\n  .x { background: $fg; }\n}\n$bg: red;\n.a { color: $bg; }\n'
 	uri := 'file:///tmp/vcss-lsp-params.vcss'
-	mut cache := new_module_decl_cache()
+	mut cache := vcss.new_source_cache()
 	lines := text.split_into_lines()
 	bg_col := lines[1].index('$bg') or { panic('no bg usage') }
-	assert hover_text(text, uri, 1, bg_col + 1, decls_for(text, uri), mut cache).contains('mixin parameter')
-	loc := definition_result(text, uri, 1, bg_col + 1, decls_for(text, uri), mut cache) or {
+	assert hover_at(text, uri, 1, bg_col + 1, mut cache).contains('mixin parameter')
+	loc := definition_at(text, uri, 1, bg_col + 1, mut cache) or {
 		panic('no parameter definition')
 	}
 	range := any_map(any_mget(loc, 'range'))
@@ -384,7 +399,7 @@ fn test_lsp_hover_and_definition_for_mixin_parameters() {
 	assert any_int(any_mget(start, 'line')) == 0
 	assert any_int(any_mget(start, 'character')) == lines[0].index('$bg') or { -1 }
 	fg_col := lines[2].index('$fg') or { panic('no fg usage') }
-	fg_loc := definition_result(text, uri, 2, fg_col + 1, decls_for(text, uri), mut cache) or {
+	fg_loc := definition_at(text, uri, 2, fg_col + 1, mut cache) or {
 		panic('no second parameter definition')
 	}
 	fg_range := any_map(any_mget(fg_loc, 'range'))
@@ -392,7 +407,7 @@ fn test_lsp_hover_and_definition_for_mixin_parameters() {
 	assert any_int(any_mget(fg_start, 'line')) == 0
 	assert any_int(any_mget(fg_start, 'character')) == lines[0].index('$fg') or { -1 }
 	top_col := lines[5].index('$bg') or { panic('no top-level usage') }
-	top_loc := definition_result(text, uri, 5, top_col + 1, decls_for(text, uri), mut cache) or {
+	top_loc := definition_at(text, uri, 5, top_col + 1, mut cache) or {
 		panic('no top-level definition')
 	}
 	top_range := any_map(any_mget(top_loc, 'range'))
@@ -403,11 +418,11 @@ fn test_lsp_hover_and_definition_for_mixin_parameters() {
 fn test_lsp_hover_and_definition_for_each_variables() {
 	text := '@each $item, $i in $items {\n  .x-#{$i} { color: $item; }\n}\n.a { color: $item; }\n'
 	uri := 'file:///tmp/vcss-lsp-each.vcss'
-	mut cache := new_module_decl_cache()
+	mut cache := vcss.new_source_cache()
 	lines := text.split_into_lines()
 	item_col := lines[1].index('$item') or { panic('no item usage') }
-	assert hover_text(text, uri, 1, item_col + 1, decls_for(text, uri), mut cache).contains('@each variable')
-	loc := definition_result(text, uri, 1, item_col + 1, decls_for(text, uri), mut cache) or {
+	assert hover_at(text, uri, 1, item_col + 1, mut cache).contains('@each variable')
+	loc := definition_at(text, uri, 1, item_col + 1, mut cache) or {
 		panic('no @each definition')
 	}
 	range := any_map(any_mget(loc, 'range'))
@@ -415,7 +430,7 @@ fn test_lsp_hover_and_definition_for_each_variables() {
 	assert any_int(any_mget(start, 'line')) == 0
 	assert any_int(any_mget(start, 'character')) == lines[0].index('$item') or { -1 }
 	i_col := lines[1].index('$i') or { panic('no i usage') }
-	i_loc := definition_result(text, uri, 1, i_col + 1, decls_for(text, uri), mut cache) or {
+	i_loc := definition_at(text, uri, 1, i_col + 1, mut cache) or {
 		panic('no second @each definition')
 	}
 	i_range := any_map(any_mget(i_loc, 'range'))
@@ -424,36 +439,36 @@ fn test_lsp_hover_and_definition_for_each_variables() {
 	i_decl_col := lines[0].index(', $i') or { panic('no second @each declaration') } + 2
 	assert any_int(any_mget(i_start, 'character')) == i_decl_col
 	outside_col := lines[3].index('$item') or { panic('no outside usage') }
-	assert definition_result(text, uri, 3, outside_col + 1, decls_for(text, uri), mut cache) == none
+	assert definition_at(text, uri, 3, outside_col + 1, mut cache) == none
 }
 
 fn test_document_decl_cache_by_version_and_hash() {
-	mut cache := new_document_decl_cache()
+	mut cache := new_document_cache()
 	uri := 'file:///tmp/vcss-doc-cache.vcss'
-	first := cache.declarations(uri, '$a: 1;\n', 1)
+	first := cache.document(uri, '$a: 1;\n', 1).parsed.index.declarations
 	assert first.len == 1
 	assert first[0].name == 'a'
-	second := cache.declarations(uri, '$a: 1;\n', 1)
+	second := cache.document(uri, '$a: 1;\n', 1).parsed.index.declarations
 	assert second.len == 1
 	assert second[0].name == 'a'
-	changed := cache.declarations(uri, '$b: 2;\n', 1)
+	changed := cache.document(uri, '$b: 2;\n', 1).parsed.index.declarations
 	assert changed.len == 1
 	assert changed[0].name == 'b'
-	bumped := cache.declarations(uri, '$c: 3;\n', 2)
+	bumped := cache.document(uri, '$c: 3;\n', 2).parsed.index.declarations
 	assert bumped.len == 1
 	assert bumped[0].name == 'c'
 	cache.remove(uri)
-	assert cache.declarations(uri, '$d: 4;\n', 3).len == 1
+	assert cache.document(uri, '$d: 4;\n', 3).parsed.index.declarations.len == 1
 }
 
 fn test_lsp_hover_and_definition_for_include_using() {
 	text := '@include m using ($x, $y) {\n  .a { v: #{$x}; w: #{$y}; }\n}\n.b { v: #{$x}; }\n'
 	uri := 'file:///tmp/vcss-lsp-using.vcss'
-	mut cache := new_module_decl_cache()
+	mut cache := vcss.new_source_cache()
 	lines := text.split_into_lines()
 	x_col := lines[1].index('$x') or { panic('no x usage') }
-	assert hover_text(text, uri, 1, x_col + 1, decls_for(text, uri), mut cache).contains('content parameter')
-	loc := definition_result(text, uri, 1, x_col + 1, decls_for(text, uri), mut cache) or {
+	assert hover_at(text, uri, 1, x_col + 1, mut cache).contains('content parameter')
+	loc := definition_at(text, uri, 1, x_col + 1, mut cache) or {
 		panic('no content parameter definition')
 	}
 	range := any_map(any_mget(loc, 'range'))
@@ -461,7 +476,7 @@ fn test_lsp_hover_and_definition_for_include_using() {
 	assert any_int(any_mget(start, 'line')) == 0
 	assert any_int(any_mget(start, 'character')) == lines[0].index('$x') or { -1 }
 	y_col := lines[1].index('$y') or { panic('no y usage') }
-	y_loc := definition_result(text, uri, 1, y_col + 1, decls_for(text, uri), mut cache) or {
+	y_loc := definition_at(text, uri, 1, y_col + 1, mut cache) or {
 		panic('no second content parameter definition')
 	}
 	y_range := any_map(any_mget(y_loc, 'range'))
@@ -469,17 +484,17 @@ fn test_lsp_hover_and_definition_for_include_using() {
 	assert any_int(any_mget(y_start, 'line')) == 0
 	assert any_int(any_mget(y_start, 'character')) == lines[0].index('$y') or { -1 }
 	outside_col := lines[3].index('$x') or { panic('no outside usage') }
-	assert definition_result(text, uri, 3, outside_col + 1, decls_for(text, uri), mut cache) == none
+	assert definition_at(text, uri, 3, outside_col + 1, mut cache) == none
 }
 
 fn test_lsp_content_arguments_resolve_mixin_locals() {
 	text := '@mixin m($a: 1) {\n  @content($a);\n}\n@include m(2) using ($x) {\n  .a { v: #{$x}; }\n}\n'
 	uri := 'file:///tmp/vcss-lsp-content-args.vcss'
-	mut cache := new_module_decl_cache()
+	mut cache := vcss.new_source_cache()
 	lines := text.split_into_lines()
 	a_col := lines[1].index('$a') or { panic('no content argument') }
-	assert hover_text(text, uri, 1, a_col + 1, decls_for(text, uri), mut cache).contains('mixin parameter')
-	loc := definition_result(text, uri, 1, a_col + 1, decls_for(text, uri), mut cache) or {
+	assert hover_at(text, uri, 1, a_col + 1, mut cache).contains('mixin parameter')
+	loc := definition_at(text, uri, 1, a_col + 1, mut cache) or {
 		panic('no mixin parameter definition')
 	}
 	range := any_map(any_mget(loc, 'range'))
@@ -492,8 +507,9 @@ fn test_lsp_diagnostics_collect_all_syntax_errors() {
 	text := '$x: ;\n$y: ;\n'
 	uri := 'file:///tmp/vcss-lsp-all-errors.vcss'
 	mut ws := vcss.new_workspace(vcss.CompileOptions{})
-	payload := diagnostics_payload(text, 'test.vcss', uri, mut ws)
+	payload := diagnostics_payload(doc_for(text, uri), 'test.vcss', uri, 1, mut ws)
 	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
+	assert any_int(any_mget(params, 'version')) == 1
 	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
 	assert diags is []json2.Any
 	if diags is []json2.Any {
@@ -519,7 +535,7 @@ fn test_lsp_diagnostics_publish_warnings() {
 	text := '@warn "deprecated";\n$brand: red;\n'
 	uri := 'file:///tmp/vcss-lsp-warnings.vcss'
 	mut ws := vcss.new_workspace(vcss.CompileOptions{})
-	payload := diagnostics_payload(text, 'test.vcss', uri, mut ws)
+	payload := diagnostics_payload(doc_for(text, uri), 'test.vcss', uri, 1, mut ws)
 	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
 	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
 	assert diags is []json2.Any
@@ -534,4 +550,36 @@ fn test_lsp_diagnostics_publish_warnings() {
 		end := any_map(any_mget(r, 'end'))
 		assert any_int(any_mget(end, 'character')) > any_int(any_mget(start, 'character'))
 	}
+}
+
+fn test_lsp_diagnostic_related_information() {
+	uri := 'file:///tmp/vcss-lsp-related.vcss'
+	doc := doc_for('$x: ;\n', uri)
+	item := diagnostic_item(doc, vcss.Span{ line: 1, col: 1 }, 1, .parse, 'bad declaration',
+		[vcss.IncludeFrame{ path: '/tmp/base.vcss', line: 2, col: 3 }])
+	m := any_map(item)
+	related := any_mget(m, 'relatedInformation')
+	assert related is []json2.Any
+	if related is []json2.Any {
+		assert related.len == 1
+		location := any_map(any_mget(any_map(related[0]), 'location'))
+		assert any_str(any_mget(location, 'uri')).contains('base.vcss')
+	}
+}
+
+fn test_lsp_completion_uses_parsed_declarations() {
+	text := '// $fake: red;\n$real: 1;\n@mixin m() {}\n'
+	uri := 'file:///tmp/vcss-lsp-completion.vcss'
+	doc := doc_for(text, uri)
+	mut ws := vcss.new_workspace(vcss.CompileOptions{})
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 0, 0, mut ws, mut exports)
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	mut labels := []string{}
+	for item in items {
+		labels << any_str(any_mget(any_map(item), 'label'))
+	}
+	assert '$real' in labels
+	assert '$fake' !in labels
+	assert '@include m' in labels
 }
