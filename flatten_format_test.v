@@ -186,6 +186,13 @@ fn test_empty_declaration_keeps_space_after_colon() {
 	assert cc(out) == out
 }
 
+fn test_css_text_as_a_value() {
+	src := "$t: {\n\ta: 'color-mix(in srgb, white 80%, var(--p))',\n};\n:root {\n\t@each $name, $v in $t {\n\t\t--#{$name}: #{$v};\n\t}\n}\n@mixin r($v) {\n\tborder-radius: #{$v};\n}\n.x { @include r('var(--r)'); }\n"
+	out := cc(src)
+	assert out.contains('--a: color-mix(in srgb, white 80%, var(--p));')
+	assert out.contains('border-radius: var(--r);')
+}
+
 fn test_arithmetic_spacing_grid_rem_negative() {
 	src := '$base: 4px;\n$spacing: [$base * 2, $base * 3, $base * 4];\n$cols: 12;\n$gutter: 16px;\n.grid { width: #{$cols * 8.333}%; margin: #{-$gutter}; }\n@each $i, $v in $spacing { .s-#{$i} { padding: #{$v}; } }\n'
 	out := cc(src)

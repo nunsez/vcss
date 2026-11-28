@@ -40,6 +40,10 @@ Non-goals: minifier, autoprefixer, CSS validator, full Sass replacement.
 - A string value keeps its CSS escapes. Unquoted interpolation decodes them,
   so `$s: "a \"b\""` interpolates as `a "b"`, while `"#{$s}"` stays
   `"a \"b\""`. `\#{` is never decoded.
+- A string cannot contain a raw newline: CSS rejects an unescaped newline
+  inside a string. Two CSS forms work instead: a line continuation (`\` then a
+  newline, dropped when the value is interpolated) and the `\a` escape (a real
+  newline in the value).
 - Interpolation: `#{expr}` in selectors, properties, values, strings, `url()`,
   and at-rule preludes. Interpolation is forbidden in `@use`/`@forward` paths.
 - Numbers: integers/fractions, units (`px`, `%`, `rem`, ...).
@@ -97,6 +101,39 @@ To serialize a list, use `list.to-text($list, $sep)`.
 Arithmetic (`+ - * / %`) is allowed in expressions, not in CSS values.
 `+`/`-` require matching units; `*` requires at least one unitless operand;
 division by zero is an error; `%` works on unitless integers.
+
+### CSS text as a value
+
+In a CSS position (declaration value, selector, at-rule prelude) text is
+emitted verbatim, so it needs no wrapper:
+
+```vcss
+.x { width: calc(1rem + 2vw); }
+```
+
+An expression position (variable declaration, map value, list item, mixin
+argument, condition) accepts an expression only. CSS text there is a quoted
+string, and `#{}` removes the quotes when the value is used:
+
+```vcss
+$theme-derived: {
+	primary-bg-subtle: 'color-mix(in srgb, white 80%, var(--bs-primary))',
+	primary-border-subtle: 'color-mix(in srgb, white 60%, var(--bs-primary))'
+};
+
+:root {
+	@each $name, $value in $theme-derived {
+		--bs-#{$name}: #{$value};
+	}
+}
+
+@include radius('var(--bs-radius)');
+```
+
+A text value never takes part in arithmetic (`$theme-derived[primary-bg-subtle]
++ 1px` is an error) and `list.to-text` serializes it as is. There is no separate
+raw-CSS literal: one quoted string covers both data and CSS text, so the
+language keeps one kind of text literal.
 
 ---
 

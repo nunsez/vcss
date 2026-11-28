@@ -22,6 +22,40 @@ $name: primary;
 
 `\#{` is an escape and is emitted literally.
 
+## CSS text as a value
+
+In a declaration value, a selector or an at-rule prelude, text is emitted
+verbatim, so nothing has to be wrapped:
+
+```vcss
+.x { width: calc(1rem + 2vw); }
+```
+
+A variable declaration, a map value, a list item and a mixin argument take an
+expression, so CSS text there is a quoted string. `#{}` removes the quotes when
+the value is used:
+
+```vcss
+$theme-derived: {
+	primary-bg-subtle: 'color-mix(in srgb, white 80%, var(--bs-primary))',
+	primary-border-subtle: 'color-mix(in srgb, white 60%, var(--bs-primary))'
+};
+
+:root {
+	@each $name, $value in $theme-derived {
+		--bs-#{$name}: #{$value};
+	}
+}
+
+@include radius('var(--bs-radius)');
+```
+
+Use `'...'` for text that contains `"` and `"..."` for text that contains `'`;
+there is no need to escape either one. A text value is not a number: arithmetic
+on it is an error. A quoted string cannot hold a raw newline (CSS forbids it in
+a string); use `\a` for a newline in the value, or a backslash before the
+newline to continue the source line.
+
 ## Conditions and loops
 
 ```vcss
