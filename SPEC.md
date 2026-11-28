@@ -250,7 +250,9 @@ CLI to stderr. `@error` stops compilation with a source position.
   - joins selectors and resolves `&` (`&__title`, `&:hover`, `& + &`);
   - group at-rules (`@media`, `@supports`, `@container`, `@layer`, `@scope`)
     are bubbled out of the parent rule.
-- Empty blocks are not emitted.
+- Empty blocks are not emitted. An empty declaration keeps the space after
+  the colon (`--x: ;`): `--x:;` has no value token and is not a valid CSS
+  declaration.
 - Format: always two spaces in the output; `.vcss` sources are formatted with
   tabs (`vcss fmt`).
 - Simple rules preserve the author's layout (one-line/multi-line).

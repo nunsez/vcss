@@ -41,11 +41,8 @@ fn segments_text(mut ctx EvalCtx, segments []StringSeg) !string {
 fn inline_declaration_text(n Declaration) string {
 	mut b := strings.Builder{}
 	b.write_string(tokens_text_strip_first(n.prelude))
-	b.write_u8(`:`)
-	if n.value.len > 0 {
-		b.write_u8(` `)
-		b.write_string(tokens_text_strip_first(n.value))
-	}
+	b.write_string(': ')
+	b.write_string(tokens_text_strip_first(n.value))
 	b.write_u8(`;`)
 	return b.str()
 }
@@ -108,11 +105,10 @@ fn (mut e Emitter) write_tokens(tokens []Token, strip_first bool) {
 
 fn (mut e Emitter) write_declaration(decl Declaration) {
 	e.write_tokens(decl.prelude, true)
-	e.write(':')
-	if decl.value.len > 0 {
-		e.write(' ')
-		e.write_tokens(decl.value, true)
-	}
+	// Always a space after the colon: an empty custom property is `--x: ;`,
+	// because `--x:;` has no value token and is not a valid declaration.
+	e.write(': ')
+	e.write_tokens(decl.value, true)
 	e.write(';')
 }
 
