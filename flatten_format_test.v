@@ -193,6 +193,60 @@ fn test_css_text_as_a_value() {
 	assert out.contains('border-radius: var(--r);')
 }
 
+fn test_text_value_continues_on_the_next_line() {
+	src := '$font: \'system-ui,\'\n\t\' "Segoe UI", sans-serif\';\n$t: {\n\ta: \'color-mix(in srgb, white 80%,\'\n\t\t\' var(--p))\',\n};\n.x { font-family: #{$font}; v: #{$t[a]}; }\n'
+	out := cc(src)
+	assert out.contains('font-family: system-ui, "Segoe UI", sans-serif;')
+	assert out.contains('v: color-mix(in srgb, white 80%, var(--p));')
+}
+
+fn test_text_value_continuation_keeps_interpolation() {
+	src := "$x: 2;\n$t: 'a #{$x}'\n\t'b';\n.y { v: #{$t}; }\n"
+	assert cc(src).contains('v: a 2b;')
+}
+
+fn test_text_value_continuation_in_arguments_and_conditions() {
+	src := "@mixin m($v) { x: #{$v}; }\n.a { @include m('ab'\n\t'cd'); }\n@if 'a'\n\t'b' == 'ab' { .c { y: z; } }\n"
+	out := cc(src)
+	assert out.contains('x: abcd;')
+	assert out.contains('.c { y: z; }')
+}
+
+fn test_text_value_continuation_requires_a_newline() {
+	dir := os.join_path(os.temp_dir(), 'vcss-cont-${os.getpid()}')
+	os.rmdir_all(dir) or {}
+	os.mkdir_all(dir, os.MkdirParams{}) or { panic(err.msg()) }
+	same := os.join_path(dir, 'same.vcss')
+	os.write_file(same, "$v: 'a' 'b';\n") or { panic(err.msg()) }
+	if _ := compile_file(same) {
+		assert false, 'same-line adjacency must not concatenate'
+	} else {
+		assert err.msg().contains('expected')
+	}
+	// A directive path is a single literal, not an expression.
+	path := os.join_path(dir, 'path.vcss')
+	os.write_file(path, "@use 'a'\n\t'b';\n") or { panic(err.msg()) }
+	if _ := compile_file(path) {
+		assert false, 'a directive path must not continue on the next line'
+	} else {
+		assert err.msg().contains('expected')
+	}
+}
+
+fn test_format_text_value_continuation() {
+	src := '$font: \'system-ui,\'\n\t\' "Segoe UI", sans-serif\';\n$t: {\n\ta: \'x\'\n\t\' y\',\n};\n'
+	out := format_source(src, '<stdin>', '\t')!
+	assert out.contains('$font: \'system-ui,\'\n\t\' "Segoe UI", sans-serif\';')
+	assert out.contains("\ta: 'x'\n\t\t' y',")
+	assert format_source(out, '<stdin>', '\t')! == out
+	// A comment between the parts stays with the continued value.
+	commented := "$f: 'a'\n\t/* c */\n\t'b';\n"
+	c_out := format_source(commented, '<stdin>', '\t')!
+	assert c_out == "$f: 'a'\n\t/* c */\n\t'b';\n"
+	// Same-line adjacency is left alone: the formatter never joins or splits.
+	assert format_source(".x { content: 'a'  'b'; }\n", '<stdin>', '\t')! == ".x { content: 'a'  'b'; }\n"
+}
+
 fn test_arithmetic_spacing_grid_rem_negative() {
 	src := '$base: 4px;\n$spacing: [$base * 2, $base * 3, $base * 4];\n$cols: 12;\n$gutter: 16px;\n.grid { width: #{$cols * 8.333}%; margin: #{-$gutter}; }\n@each $i, $v in $spacing { .s-#{$i} { padding: #{$v}; } }\n'
 	out := cc(src)

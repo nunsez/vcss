@@ -1260,14 +1260,7 @@ fn (mut p Parser) parse_primary() Expr {
 		}
 		.str_lit {
 			p.advance()
-			segs, errs := split_segments_source(t.inner, t.inner_span, p.filename, p.lines)
-			p.errors << errs
-			quote := if t.text.len > 0 { t.text[0..1] } else { '"' }
-			return StringLit{
-				segments: segs
-				quote:    quote
-				span:     t.span
-			}
+			return p.parse_string_lit(t)
 		}
 		.ident {
 			if p.peek_ahead(1).kind == .punct && p.peek_ahead(1).text == '.'
@@ -1612,14 +1605,7 @@ fn (mut p Parser) parse_map_key() Expr {
 		}
 		.str_lit {
 			p.advance()
-			segs, errs := split_segments_source(t.inner, t.inner_span, p.filename, p.lines)
-			p.errors << errs
-			quote := if t.text.len > 0 { t.text[0..1] } else { '"' }
-			return StringLit{
-				segments: segs
-				quote:    quote
-				span:     t.span
-			}
+			return p.parse_string_lit(t)
 		}
 		.hash {
 			p.advance()
@@ -1808,6 +1794,50 @@ fn expr_span(e Expr) Span {
 		RangeVal { e.span }
 		ArithExpr { e.span }
 		InvalidExpr { e.span }
+	}
+}
+
+// parse_string_lit builds a text literal from t and appends the literals that
+// continue it. A literal that starts on a new line continues the previous one,
+// so a long value can be wrapped. Same-line adjacency stays an error: in a CSS
+// position `'a' 'b'` is two CSS strings, so one spelling would mean two
+// different things depending on where it appears.
+fn (mut p Parser) parse_string_lit(t Token) StringLit {
+	mut segs, mut errs := split_segments_source(t.inner, t.inner_span, p.filename, p.lines)
+	for {
+		more := p.continuation_string() or { break }
+		more_segs, more_errs := split_segments_source(more.inner, more.inner_span, p.filename,
+			p.lines)
+		segs << more_segs
+		errs << more_errs
+	}
+	p.errors << errs
+	quote := if t.text.len > 0 { t.text[0..1] } else { '"' }
+	return StringLit{
+		segments: segs
+		quote:    quote
+		span:     t.span
+	}
+}
+
+// continuation_string consumes comments and returns the next token when it is a
+// string literal that starts on a new line.
+fn (mut p Parser) continuation_string() ?Token {
+	mut newline := false
+	for {
+		t := p.peek()
+		if t.kind == .comment {
+			newline = newline || t.pre_ws.contains('\n')
+			p.advance()
+			continue
+		}
+		if t.kind != .str_lit {
+			return none
+		}
+		if !newline && !t.pre_ws.contains('\n') {
+			return none
+		}
+		return p.advance()
 	}
 }
 

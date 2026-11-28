@@ -44,6 +44,11 @@ Non-goals: minifier, autoprefixer, CSS validator, full Sass replacement.
   inside a string. Two CSS forms work instead: a line continuation (`\` then a
   newline, dropped when the value is interpolated) and the `\a` escape (a real
   newline in the value).
+- A string literal that starts on a new line after another string literal
+  continues it: the parts form one value. The parts must be on different lines.
+  Same-line adjacency is not concatenation, because in a CSS position
+  `'a' 'b'` is two CSS strings: one spelling would mean two different things
+  depending on where it appears, so it stays an error in an expression.
 - Interpolation: `#{expr}` in selectors, properties, values, strings, `url()`,
   and at-rule preludes. Interpolation is forbidden in `@use`/`@forward` paths.
 - Numbers: integers/fractions, units (`px`, `%`, `rem`, ...).
@@ -128,6 +133,21 @@ $theme-derived: {
 }
 
 @include radius('var(--bs-radius)');
+```
+
+A long value continues on the next line: a string literal that starts on a new
+line after another one continues it.
+
+```vcss
+$font: 'system-ui,'
+	' "Segoe UI", sans-serif';
+
+$theme-derived: {
+	primary-bg-subtle: 'color-mix(in srgb, white 80%,'
+		' var(--bs-primary))',
+	primary-border-subtle: 'color-mix(in srgb, white 60%,'
+		' var(--bs-primary))'
+};
 ```
 
 A text value never takes part in arithmetic (`$theme-derived[primary-bg-subtle]
@@ -291,7 +311,8 @@ CLI to stderr. `@error` stops compilation with a source position.
   the colon (`--x: ;`): `--x:;` has no value token and is not a valid CSS
   declaration.
 - Format: always two spaces in the output; `.vcss` sources are formatted with
-  tabs (`vcss fmt`).
+  tabs (`vcss fmt`). A continued text value gets one indent level, and a comment
+  between its parts stays with it.
 - Simple rules preserve the author's layout (one-line/multi-line).
 
 ### Header directives

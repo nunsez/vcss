@@ -54,6 +54,8 @@ pub fn format_source(src string, filename string, indent string) !string {
 	mut comment_base := []string{len: n + 1}
 	mut line_has_sig := []bool{len: n + 1}
 	mut line_last_token := []string{len: n + 1}
+	mut line_first_str := []bool{len: n + 1}
+	mut line_last_str := []bool{len: n + 1}
 	for t in toks {
 		if t.kind == .eof {
 			break
@@ -87,8 +89,20 @@ pub fn format_source(src string, filename string, indent string) !string {
 		}
 		if !line_has_sig[t.span.line] {
 			line_has_sig[t.span.line] = true
+			line_first_str[t.span.line] = t.kind == .str_lit
 		}
 		line_last_token[t.span.line] = t.text
+		line_last_str[t.span.line] = t.kind == .str_lit
+	}
+	// last_sig[ln] is the last line at or before ln that holds a real token, so
+	// a comment line between two parts of a value does not break the lookup.
+	mut last_sig := []int{len: n + 1}
+	for ln := 1; ln <= n; ln++ {
+		last_sig[ln] = if line_has_sig[ln] { ln } else { last_sig[ln - 1] }
+	}
+	mut next_sig := []int{len: n + 2}
+	for ln := n; ln >= 1; ln-- {
+		next_sig[ln] = if line_has_sig[ln] { ln } else { next_sig[ln + 1] }
 	}
 	mut out := []string{}
 	mut depth := 0
@@ -105,7 +119,15 @@ pub fn format_source(src string, filename string, indent string) !string {
 			if content == '' {
 				out << ''
 			} else {
-				out << indent.repeat(depth) + content
+				// A comment between two parts of a continued text value stays
+				// with that value.
+				mut level := depth
+				prev := last_sig[ln - 1]
+				next := next_sig[ln + 1]
+				if prev > 0 && next > 0 && line_last_str[prev] && line_first_str[next] {
+					level++
+				}
+				out << indent.repeat(level) + content
 			}
 			depth += opens[ln] - closes[ln]
 			if depth < 0 {
@@ -122,11 +144,18 @@ pub fn format_source(src string, filename string, indent string) !string {
 		if line_depth < 0 {
 			line_depth = 0
 		}
-		if ln > 1 && !in_comment[ln] && leading_closes[ln] == 0
-			&& opens[ln - 1] - closes[ln - 1] <= 0 {
-			last := line_last_token[ln - 1]
-			if last == ':' || last in ['+', '-', '*', '/', '%', '==', '!=', '<', '>', '<=', '>='] {
+		if ln > 1 && leading_closes[ln] == 0 && opens[ln - 1] - closes[ln - 1] <= 0 {
+			prev := last_sig[ln - 1]
+			// A text literal continued on the next line gets one level, so the
+			// formatter and the parser agree on where a value continues.
+			if line_first_str[ln] && prev > 0 && line_last_str[prev] {
 				line_depth++
+			} else if !in_comment[ln] {
+				last := line_last_token[ln - 1]
+				if last == ':' || last in ['+', '-', '*', '/', '%', '==', '!=', '<', '>', '<=',
+					'>='] {
+					line_depth++
+				}
 			}
 		}
 		out << indent.repeat(line_depth) + content

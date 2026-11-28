@@ -50,11 +50,30 @@ $theme-derived: {
 @include radius('var(--bs-radius)');
 ```
 
+A long value continues on the next line — a string literal that starts on a new
+line after another one continues it:
+
+```vcss
+$font: 'system-ui,'
+	' "Segoe UI", sans-serif';
+
+$theme-derived: {
+	primary-bg-subtle: 'color-mix(in srgb, white 80%,'
+		' var(--bs-primary))',
+	primary-border-subtle: 'color-mix(in srgb, white 60%,'
+		' var(--bs-primary))'
+};
+```
+
 Use `'...'` for text that contains `"` and `"..."` for text that contains `'`;
 there is no need to escape either one. A text value is not a number: arithmetic
 on it is an error. A quoted string cannot hold a raw newline (CSS forbids it in
 a string); use `\a` for a newline in the value, or a backslash before the
 newline to continue the source line.
+
+Two literals on the same line are not concatenated: in a CSS position
+`'a' 'b'` is two CSS strings, so `$v: 'a' 'b';` stays a syntax error instead of
+meaning one thing here and another there.
 
 ## Conditions and loops
 
@@ -216,7 +235,8 @@ vcss fmt - < styles.vcss
 The formatter only changes leading whitespace; it preserves comments,
 selectors and value spacing. Braces, brackets and parentheses open a
 continuation level, so multi-line maps, lists and wrapped arguments stay
-aligned. The formatter always uses tabs.
+aligned. A continued text value also opens one level, and a comment between its
+parts stays with it. The formatter always uses tabs.
 
 
 ## Output formatting
