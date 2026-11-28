@@ -10,6 +10,7 @@ vcss [options] <input>
 | `--root <dir>` | restrict file modules to `<dir>` |
 | `--no-io` | disable file modules; `vcss:*` still works |
 | `--flatten` | emit flat CSS and resolve `&` |
+| `--no-flatten` | keep nested CSS (the default); a `@vcss:` header directive in a file still wins for that file |
 | `--check` | compile only; exit 1 on error |
 | `--deps` | print a Make/Ninja depfile (no CSS is written; works on broken sources) |
 | `--deps=json` | print dependencies as JSON (no CSS is written; works on broken sources) |
@@ -54,3 +55,35 @@ Exit codes: `0` success, `1` compile/I/O error, `2` usage error.
 `--deps` and `--deps=json` build the graph with the parser without compiling,
 so they also work when the source has syntax errors or missing modules. Add
 `--check` to validate as well.
+
+## Header directives
+
+A `.vcss` file may start with directive comments that override the build
+defaults for that file only:
+
+```vcss
+/* @vcss: flatten */
+.card {
+	&__title { font-weight: bold; }
+}
+```
+
+Grammar: `/* @vcss: name */` or `/* @vcss: name = value */`. Directives are
+read only from the file header (before the first non-comment content); a
+directive anywhere else is ignored with a warning. Unknown or malformed
+directives warn and are ignored, so a file written for a newer release still
+compiles. Directives never reach the CSS output.
+
+`--flatten` / `--no-flatten` set the default; a directive overrides that
+default for its own file, including files pulled in with `@use`. A module
+without a directive inherits the mode of the file that includes it, so a
+component keeps one output mode together with its helpers. A mixin body is
+emitted with the mode of the file that includes it, not of the file that
+defines it. Available directives:
+
+| directive | meaning |
+|---|---|
+| `flatten` | flatten nesting and resolve `&` for this file |
+| `no-flatten` | keep nesting for this file |
+
+`flatten = true` and `flatten = false` are equivalent to the two forms above.

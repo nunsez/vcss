@@ -20,6 +20,11 @@ fn main() {
 		flow: cmd('v', 'fmt', '-verify', '.')
 	)
 	ctx.add_flow(
+		id:   'fmt-vcss'
+		help: 'fail if any .vcss source is unformatted'
+		flow: vcss_fmt_flow
+	)
+	ctx.add_flow(
 		id:   'vet'
 		help: 'vet the whole module, warnings are errors'
 		flow: cmd('v', 'vet', '-W', '.')
@@ -54,6 +59,7 @@ fn main() {
 		pre:  [
 			imp.FlowDep{ id: 'versions' },
 			imp.FlowDep{ id: 'fmt' },
+			imp.FlowDep{ id: 'fmt-vcss' },
 			imp.FlowDep{ id: 'vet' },
 			imp.FlowDep{ id: 'test' },
 		]
@@ -65,6 +71,7 @@ fn main() {
 		pre:  [
 			imp.FlowDep{ id: 'versions' },
 			imp.FlowDep{ id: 'fmt' },
+			imp.FlowDep{ id: 'fmt-vcss' },
 			imp.FlowDep{ id: 'vet' },
 			imp.FlowDep{ id: 'test' },
 			imp.FlowDep{ id: 'build' },
@@ -77,6 +84,30 @@ fn main() {
 
 fn cmd(args ...string) imp.FlowFn {
 	return cmd_seq([args])
+}
+
+// vcss_fmt_flow builds the CLI once and runs `fmt --verify` over every .vcss
+// source in the repository. Sources use tabs; the formatter enforces that.
+fn vcss_fmt_flow(_ imp.Flow) ! {
+	bin := os.join_path(os.temp_dir(), 'vcss-ci-fmt-${os.getpid()}')
+	defer {
+		os.rm(bin) or {}
+	}
+	imp.system_args(['v', '-o', bin, './cmd/cli'])!
+	mut paths := []string{}
+	for dir in ['examples', 'tests/golden'] {
+		for name in os.ls(dir) or { []string{} } {
+			if name.ends_with('.vcss') {
+				paths << os.join_path(dir, name)
+			}
+		}
+	}
+	for path in paths {
+		res := os.exec([bin, 'fmt', '--verify', path])
+		if res.exit_code != 0 {
+			return error('${path} is not formatted')
+		}
+	}
 }
 
 fn cmd_seq(commands [][]string) imp.FlowFn {

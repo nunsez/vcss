@@ -24,6 +24,7 @@ options:
   --root <dir>         restrict @use/@forward to <dir>
   --no-io              disable file I/O for @use/@forward
   --flatten            output flat CSS with `&` support
+  --no-flatten         keep nested CSS (default)
   --check              compile only; exit 1 on error
   --deps               print a Make/Ninja depfile (no CSS is written)
   --deps=json          print the dependency graph as JSON (no CSS is written)
@@ -68,7 +69,7 @@ mut:
 	root       string
 	has_root   bool
 	no_io      bool
-	flatten    bool
+	flatten    ?bool
 	filename   string
 	check      bool
 	deps       bool
@@ -174,6 +175,11 @@ fn parse_args(args []string) !Options {
 			}
 			if a == '--flatten' {
 				o.flatten = true
+				i++
+				continue
+			}
+			if a == '--no-flatten' {
+				o.flatten = false
 				i++
 				continue
 			}
@@ -505,7 +511,7 @@ fn compile_input(opts Options) !vcss.CompileResult {
 	return vcss.compile_result(source, filename, vcss.CompileOptions{
 		root:            opts.root
 		no_io:           opts.no_io
-		flatten:         opts.flatten
+		flatten:         opts.flatten or { false }
 		source_map:      opts.source_map
 		source_map_file: if opts.has_out && opts.out != '-' { os.base(opts.out) } else { '' }
 		source_map_base: if opts.has_out && opts.out != '-' {

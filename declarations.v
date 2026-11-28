@@ -87,6 +87,7 @@ fn parse_source_impl(src string, filename string, build_index bool) ParsedSource
 		}
 	}
 	lines := norm.split_into_lines()
+	pragma, pragma_warnings := parse_pragma(norm, filename)
 	mut out := SourceIndex{}
 	mut offsets := []int{}
 	mut root := SourceScope{}
@@ -132,6 +133,8 @@ fn parse_source_impl(src string, filename string, build_index bool) ParsedSource
 		filename: filename
 		index:    out
 		errors:   errors
+		warnings: pragma_warnings
+		pragma:   pragma
 		lines:    lines
 		chunks:   chunks
 	}

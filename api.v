@@ -2,18 +2,16 @@ module vcss
 
 import os
 
-// CompileOptions controls compile-time I/O and limits.
+// CompileOptions controls compile-time I/O and limits. Fields are mutable so
+// header directives can overlay them for a single document.
 pub struct CompileOptions {
-pub:
+pub mut:
 	// root, when set, restricts @use/@forward to this directory (including subdirs).
 	root string
 	// no_io disables file modules; only the in-memory source is compiled.
 	no_io bool
 	// flatten converts nested rules and `&` into flat CSS.
 	flatten bool
-	// indent is the CSS indentation unit. It defaults to two spaces;
-	// `indent: ''` disables indentation.
-	indent string = '  '
 	// source_map requests a minimal standard source map.
 	source_map bool
 	// source_map_file is written to the `file` field of the source map.
@@ -82,6 +80,15 @@ pub fn compile_parsed_result(parsed ParsedSource, opts CompileOptions) !CompileR
 	return compile_parsed_with_root(parsed, opts, root)
 }
 
+// apply overlays the document's header directives on the compile options.
+// Directives override the defaults for this file only. Every Pragma field must
+// be applied here; a directive that is not a compile option simply has no line.
+fn (p Pragma) apply(mut opts CompileOptions) {
+	if v := p.flatten {
+		opts.flatten = v
+	}
+}
+
 fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root string) !CompileResult {
 	filename := parsed.filename
 	if parsed.errors.len > 0 {
@@ -89,14 +96,16 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 			errors: parsed.errors
 		})
 	}
+	mut resolved := opts
+	parsed.pragma.apply(mut resolved)
 	lines := parsed.lines
 	mut ctx := EvalCtx{
 		filename:          filename
 		lines:             lines
 		scopes:            [map[string]Value{}]
 		root:              root
-		no_io:             opts.no_io
-		flatten:           opts.flatten
+		no_io:             resolved.no_io
+		flatten:           resolved.flatten
 		mixins:            map[string]MixinDir{}
 		segment_cache:     map[string]CachedSegments{}
 		expr_cache:        map[string]CachedExpr{}
@@ -111,16 +120,16 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 		incoming_config:   map[string]Value{}
 		consumed_config:   map[string]bool{}
 		emit_module_css:   true
-		track_source_map:  opts.source_map
-		cache:             opts.cache
+		track_source_map:  resolved.source_map
+		cache:             resolved.cache
 	}
 	ctx.add_dep(filename)
-	indent_unit := opts.indent
+	indent_unit := '  '
 	ctx.indent_unit = indent_unit
 	mut emitter := Emitter{
 		indent_unit: indent_unit
-		flatten:     opts.flatten
-		track_map:   opts.source_map
+		flatten:     resolved.flatten
+		track_map:   resolved.source_map
 	}
 	for idx, items in parsed.chunks {
 		if idx > 0 && idx % 384 == 0 {
@@ -129,7 +138,9 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 		emitter.emit_items(mut ctx, items, EvalOpts{
 			container: 'root'
 		}, '') or {
-			return attach_warnings(err, ctx.warning_items)
+			mut failed_warnings := parsed.warnings.clone()
+			failed_warnings << ctx.warning_items
+			return attach_warnings(err, failed_warnings)
 		}
 	}
 	emitter.finish()
@@ -138,15 +149,17 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 		return compile_error(filename, .limit, 'output is too large (max ${max_output_bytes} bytes)')
 	}
 	mut source_map := ''
-	if opts.source_map {
-		source_map = build_source_map(emitter.entries, emitter.pos.line + 1, opts.source_map_file,
-			opts.source_map_base, filename, parsed.lines.join('\n'))
+	if resolved.source_map {
+		source_map = build_source_map(emitter.entries, emitter.pos.line + 1, resolved.source_map_file,
+			resolved.source_map_base, filename, parsed.lines.join('\n'))
 	}
+	mut warnings := parsed.warnings.clone()
+	warnings << ctx.warning_items
 	return CompileResult{
 		css:        css
 		deps:       ctx.deps
 		source_map: source_map
-		warnings:   ctx.warning_items
+		warnings:   warnings
 	}
 }
 
@@ -161,7 +174,8 @@ pub:
 pub fn check_parsed(parsed ParsedSource, opts CompileOptions) CheckResult {
 	if parsed.errors.len > 0 {
 		return CheckResult{
-			errors: parsed.errors
+			errors:   parsed.errors
+			warnings: parsed.warnings
 		}
 	}
 	result := compile_parsed_result(parsed, opts) or {

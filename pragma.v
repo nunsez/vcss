@@ -1,0 +1,226 @@
+module vcss
+
+// pragma_prefix is the literal prefix of a file-header directive comment.
+const pragma_prefix = '@vcss:'
+
+const pragma_malformed_message = 'malformed @vcss directive; expected `@vcss: name` or `@vcss: name = value`'
+
+// PragmaDirective is one parsed `/* @vcss: name [= value] */` comment.
+struct PragmaDirective {
+	name      string
+	value     string
+	has_value bool
+	offset    int
+}
+
+// parse_pragma reads per-file directives from the header of src. A directive is
+// a comment of the form `/* @vcss: name */` or `/* @vcss: name = value */` that
+// appears before the first non-comment content. A directive found later is
+// ignored with a warning, so a misplaced pragma is never silently active.
+fn parse_pragma(src string, filename string) (Pragma, []CompileWarning) {
+	mut p := Pragma{}
+	mut warnings := []CompileWarning{}
+	mut seen := map[string]bool{}
+	mut in_header := true
+	mut i := 0
+	for i < src.len {
+		c := src[i]
+		if c == ` ` || c == `\t` || c == `\n` || c == `\r` {
+			i++
+			continue
+		}
+		if c == `"` || c == `'` {
+			// Skip string contents: `"/* @vcss: x */"` is not a directive.
+			in_header = false
+			i = skip_pragma_string(src, i)
+			continue
+		}
+		if c == `/` && i + 1 < src.len && src[i + 1] == `*` {
+			rel := src[i + 2..].index('*/') or { -1 }
+			if rel < 0 {
+				// Unclosed comment: reported by the parser, nothing to read.
+				break
+			}
+			body := src[i + 2..i + 2 + rel]
+			next := i + 2 + rel + 2
+			trimmed := body.trim_space()
+			if !trimmed.starts_with(pragma_prefix) && trimmed.starts_with('@vcss') {
+				warnings << pragma_warning(src, filename, i, pragma_malformed_message)
+			} else if trimmed.starts_with(pragma_prefix) {
+				if d := parse_pragma_directive(body, i) {
+					if !in_header {
+						warnings << pragma_warning(src, filename, i, '@vcss directive must be at the top of the file; directive ignored')
+					} else {
+						key := if d.name.starts_with('no-') { d.name[3..] } else { d.name }
+						if seen[key] {
+							warnings << pragma_warning(src, filename, i, 'duplicate @vcss directive "${key}"; the last one wins')
+						}
+						seen[key] = true
+						if !p.set_from_directive(d, src, filename, mut warnings) {
+							warnings << pragma_warning(src, filename, i, 'unknown @vcss directive "${d.name}"; directive ignored')
+						}
+					}
+				} else {
+					warnings << pragma_warning(src, filename, i, pragma_malformed_message)
+				}
+			}
+			i = next
+			continue
+		}
+		in_header = false
+		i++
+	}
+	return p, warnings
+}
+
+// parse_pragma_directive parses the body of a directive comment. It returns
+// none when the body is not a syntactically valid directive.
+fn parse_pragma_directive(body string, offset int) ?PragmaDirective {
+	text := body.trim_space()
+	if !text.starts_with(pragma_prefix) {
+		return none
+	}
+	rest := text[pragma_prefix.len..].trim_space()
+	mut j := 0
+	for j < rest.len && is_pragma_name_byte(rest[j]) {
+		j++
+	}
+	name := rest[..j]
+	if name == '' || !is_pragma_name_start(name[0]) {
+		return none
+	}
+	after := rest[j..].trim_space()
+	if after == '' {
+		return PragmaDirective{
+			name:   name
+			offset: offset
+		}
+	}
+	if after[0] != `=` {
+		return none
+	}
+	value := pragma_unquote(after[1..].trim_space())
+	if value == '' {
+		return none
+	}
+	return PragmaDirective{
+		name:      name
+		value:     value
+		has_value: true
+		offset:    offset
+	}
+}
+
+// set_from_directive applies one directive to p and reports whether the name is
+// known. Values are validated by field type, so a new bool directive needs a
+// field in Pragma and a line in Pragma.apply. A directive of another type also
+// needs a matching `$if f.typ is ?T` branch here.
+fn (mut p Pragma) set_from_directive(d PragmaDirective, src string, filename string, mut warnings []CompileWarning) bool {
+	negated := d.name.starts_with('no-')
+	name := if negated { d.name[3..] } else { d.name }
+	mut found := false
+	$for f in Pragma.fields {
+		if f.name == name {
+			$if f.typ is ?bool {
+				if negated {
+					if d.has_value {
+						warnings << pragma_warning(src, filename, d.offset, 'directive "${d.name}" does not take a value; directive ignored')
+					} else {
+						p.$(f.name) = ?bool(false)
+					}
+				} else if value := pragma_bool_value(d.value) {
+					p.$(f.name) = ?bool(value)
+				} else {
+					warnings << pragma_warning(src, filename, d.offset, 'invalid value for directive "${d.name}": expected true or false; directive ignored')
+				}
+				found = true
+			}
+		}
+	}
+	return found
+}
+
+// pragma_bool_value parses a boolean directive value. A directive without a
+// value (`@vcss: flatten`) enables the option.
+fn pragma_bool_value(value string) ?bool {
+	match value {
+		'', 'true' { return true }
+		'false' { return false }
+		else { return none }
+	}
+}
+
+fn pragma_unquote(value string) string {
+	if value.len >= 2 {
+		first := value[0]
+		last := value[value.len - 1]
+		if (first == `"` && last == `"`) || (first == `'` && last == `'`) {
+			return value[1..value.len - 1]
+		}
+	}
+	return value
+}
+
+// is_pragma_comment reports whether a comment token is a `@vcss:` directive.
+// Directives are compile-time metadata and never reach the CSS output.
+fn is_pragma_comment(text string) bool {
+	if text.len < 4 || !text.starts_with('/*') || !text.ends_with('*/') {
+		return false
+	}
+	return text[2..text.len - 2].trim_space().starts_with(pragma_prefix)
+}
+
+fn is_pragma_name_start(b u8) bool {
+	return b >= `a` && b <= `z`
+}
+
+fn is_pragma_name_byte(b u8) bool {
+	return is_pragma_name_start(b) || (b >= `0` && b <= `9`) || b == `-`
+}
+
+// skip_pragma_string returns the offset just past the string starting at start.
+fn skip_pragma_string(src string, start int) int {
+	quote := src[start]
+	mut i := start + 1
+	for i < src.len {
+		c := src[i]
+		if c == `\\` {
+			i += 2
+			continue
+		}
+		if c == quote {
+			return i + 1
+		}
+		i++
+	}
+	return src.len
+}
+
+fn pragma_warning(src string, filename string, offset int, message string) CompileWarning {
+	return CompileWarning{
+		path:     filename
+		span:     pragma_span(src, offset)
+		category: .structure
+		message:  message
+	}
+}
+
+// pragma_span converts a byte offset into a 1-based line/column span.
+fn pragma_span(src string, offset int) Span {
+	end := if offset < src.len { offset } else { src.len }
+	mut line := 1
+	mut col := 1
+	for r in src[..end].runes() {
+		if r == `\n` {
+			line++
+			col = 1
+		} else if r != `\r` {
+			col++
+		}
+	}
+	return Span{
+		offset: offset
+		line:   line
+		col:    col
+	}
+}

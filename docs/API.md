@@ -18,7 +18,6 @@ css := vcss.compile(src, 'app.vcss')!
 css := vcss.compile_with_options(src, 'app.vcss', vcss.CompileOptions{
 	no_io: false
 	flatten: true
-	indent: '  '
 	source_map: true
 	source_map_file: 'app.css'
 })!
@@ -31,11 +30,27 @@ css := vcss.compile_with_options(src, 'app.vcss', vcss.CompileOptions{
 | `root` | restrict file modules to this directory |
 | `no_io` | disable file modules; `vcss:*` still works |
 | `flatten` | flatten nesting and resolve `&` |
-| `indent` | CSS indentation unit; defaults to two spaces, `''` disables indentation |
 | `source_map` | generate a minimal source map |
 | `source_map_file` | value of the `file` field in the source map |
 | `source_map_base` | optional directory used to relativize `sources` (the CLI passes the output directory) |
 | `cache` | optional `ModuleCache` for incremental module reuse |
+
+## Header directives
+
+`/* @vcss: ... */` directives from a document header are parsed into
+`ParsedSource.pragma` and applied on top of `CompileOptions` by `compile_result`
+and `check_parsed`, so they also affect LSP diagnostics. `Pragma` holds typed
+option values (`?bool`, `?string`, ...) and is not tied to `CompileOptions`:
+`Pragma.apply` maps directives to behaviour, so a directive may target any
+option, several options, or none. `Pragma.is_empty()` reports whether the
+document declares any directive. Directive diagnostics are returned in
+`ParsedSource.warnings`.
+
+```v
+parsed := vcss.parse_source('/* @vcss: flatten */\n.card { &__el { x: y; } }\n', 'app.vcss')
+assert !parsed.pragma.is_empty()
+css := vcss.compile_parsed_result(parsed, vcss.CompileOptions{})!
+```
 
 ## Results and dependencies
 
@@ -158,7 +173,7 @@ cache.clear()
 `ModuleCache` reuses evaluated modules across compilations. Entries are
 invalidated by `file_signature` (mtime, size, inode and a short-lived content
 hash) of the module and all of its dependencies, by configuration (`with`), and
-by emitter options (`flatten`, `indent`, `source_map`, `root`, `no_io`). Modules
+by emitter options (`flatten`, `source_map`, `root`, `no_io`). Modules
 that use `!global` are not cached, because their root is mutable. `clear()` drops
 all entries and resets the counters; `invalidate(path)` drops entries for one
 file.

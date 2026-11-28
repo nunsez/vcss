@@ -1,3 +1,4 @@
+/* @vcss: flatten */
 $brand: #06c;
 
 .card {

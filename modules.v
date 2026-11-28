@@ -391,6 +391,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		return mod
 	}
 	lines := norm.split_into_lines()
+	pragma, pragma_warnings := parse_pragma(norm, resolved)
 	mut items := []Node{}
 	for chunk in split_top_level_chunks(norm) {
 		if chunk.text.trim_space() == '' {
@@ -437,7 +438,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		scopes:            [root]
 		root:              ctx.root
 		no_io:             ctx.no_io
-		flatten:           ctx.flatten
+		flatten:           pragma.flatten or { ctx.flatten }
 		indent_unit:       ctx.indent_unit
 		mixins:            map[string]MixinDir{}
 		segment_cache:     map[string]CachedSegments{}
@@ -453,6 +454,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		track_source_map:  ctx.track_source_map
 		cache:             ctx.cache
 		deps_seen:         map[string]bool{}
+		warning_items:     pragma_warnings
 	}
 	mut emitter := Emitter{
 		indent_unit: child.indent_unit

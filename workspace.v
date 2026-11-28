@@ -20,7 +20,6 @@ pub fn new_workspace(opts CompileOptions) &Workspace {
 			root:            opts.root
 			no_io:           opts.no_io
 			flatten:         opts.flatten
-			indent:          opts.indent
 			source_map:      opts.source_map
 			source_map_file: opts.source_map_file
 			source_map_base: opts.source_map_base

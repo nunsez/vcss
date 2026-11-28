@@ -1145,8 +1145,11 @@ fn (ctx &EvalCtx) check_selector_text(text string, span Span) ! {
 		}
 		if c == `&` && in_bracket == 0 && !ctx.flatten {
 			if i + 1 < text.len && is_ident_char(rune(text[i + 1])) {
-				return ctx.err(span, .unsupported,
-					'`&` concatenation (BEM) requires --flatten')
+				mut msg := '`&` concatenation (BEM) requires --flatten or a `/* @vcss: flatten */` header directive'
+				if ctx.mixin_depth > 0 {
+					msg += '; this rule comes from a mixin, so flatten must be enabled in the file that includes it'
+				}
+				return ctx.err(span, .unsupported, msg)
 			}
 		}
 		i++

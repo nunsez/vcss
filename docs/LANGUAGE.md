@@ -110,6 +110,28 @@ By default output keeps nesting. Use `--flatten` to emit flat CSS and resolve `&
 at-rules (`@media`, `@supports`, `@container`, `@layer`, `@scope`) are bubbled
 out of their parent rule.
 
+## Header directives
+
+A file may start with directive comments that override the build defaults for
+that file only:
+
+```vcss
+/* @vcss: flatten */
+.card {
+	&__title { font-weight: bold; }
+}
+```
+
+`--flatten` / `--no-flatten` set the default for files without a directive; a
+directive overrides it for its own file, including files pulled in with `@use`,
+so one build can mix flat and nested files. A module without a directive
+inherits the mode of the file that includes it, so a component keeps one output
+mode together with its helpers. A mixin body follows the mode of the file that
+includes it, not of the file that defines it. Directives are read only from the
+file header
+and never reach the output. Available directives: `flatten`, `no-flatten` (also
+`flatten = true` / `flatten = false`).
+
 ## Modules
 
 ```vcss

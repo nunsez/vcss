@@ -26,7 +26,8 @@ Non-goals: minifier, autoprefixer, CSS validator, full Sass replacement.
 - The language is `.vcss` and stdin. A file with any other extension is **not
   parsed**: on `@use`/`@forward` it is inserted into the output as raw CSS once.
 - The default output preserves nesting (native CSS Nesting). `--flatten`
-  flattens selectors and resolves `&`.
+  flattens selectors and resolves `&`. A `/* @vcss: ... */` header directive
+  overrides the default for its own file.
 - Encoding is UTF-8. BOM is stripped; `\r\n`/`\r` are normalized to `\n`.
 - The scope is the module. The file root is the module root scope.
 
@@ -247,9 +248,24 @@ CLI to stderr. `@error` stops compilation with a source position.
   - group at-rules (`@media`, `@supports`, `@container`, `@layer`, `@scope`)
     are bubbled out of the parent rule.
 - Empty blocks are not emitted.
-- Format: 2 spaces by default; API `CompileOptions.indent` changes it
-  (`indent: ''` disables indentation).
+- Format: always two spaces in the output; `.vcss` sources are formatted with
+  tabs (`vcss fmt`).
 - Simple rules preserve the author's layout (one-line/multi-line).
+
+### Header directives
+
+- A file may declare directives in header comments, before the first
+  non-comment content: `/* @vcss: name */` or `/* @vcss: name = value */`.
+- Directives apply to the file they are written in, including when it is
+  pulled in with `@use`, so one output can mix flat and nested files. A module
+  without a directive inherits the mode of the file that includes it. A mixin
+  body follows the mode of the file that includes it, not of its definition.
+- `--flatten` / `--no-flatten` set the default for files without a directive;
+  a directive overrides that default for its own file.
+- Directives are never emitted to CSS. Unknown, malformed or misplaced
+  directives produce a warning and are ignored.
+- `flatten` / `no-flatten` (also `flatten = true` / `flatten = false`) are the
+  only directives. Directive values use `name = word|number|"string"`.
 
 ---
 
@@ -267,6 +283,7 @@ vcss lsp          # only when built with -d langserver
 | `--root <dir>` | restrict file modules |
 | `--no-io` | disable file modules; `vcss:*` still works |
 | `--flatten` | flat CSS + `&` |
+| `--no-flatten` | keep nesting (default); header directives still apply |
 | `--check` | check only |
 | `--deps`, `--deps=json` | dependency graph; works on broken sources |
 | `--debug` | module graph to stderr |

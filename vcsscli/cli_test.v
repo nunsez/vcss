@@ -207,6 +207,28 @@ fn test_cli() {
 	r_root_amp := sh('"${bin}" "${root_amp}"')
 	assert r_root_amp.exit_code == 1
 	assert r_root_amp.output.contains('not allowed at the root')
+
+	// header directives enable flatten per file; --no-flatten stays the default
+	pragma := os.join_path(dir, 'pragma.vcss')
+	os.write_file(pragma, '/* @vcss: flatten */\n.card {\n\t&__el { color: red; }\n}\n') or {
+		panic(err.msg())
+	}
+	r_pragma := sh('"${bin}" "${pragma}"')
+	assert r_pragma.exit_code == 0
+	assert r_pragma.output.contains('.card__el {')
+	assert !r_pragma.output.contains('@vcss')
+	r_pragma_off := sh('"${bin}" --no-flatten "${pragma}"')
+	assert r_pragma_off.exit_code == 0
+	assert r_pragma_off.output.contains('.card__el {')
+
+	nested := os.join_path(dir, 'nested.vcss')
+	os.write_file(nested, '.a {\n\t.b { color: red; }\n}\n') or { panic(err.msg()) }
+	r_nested := sh('"${bin}" --flatten "${nested}"')
+	assert r_nested.exit_code == 0
+	assert r_nested.output.contains('.a .b {')
+	r_nested_off := sh('"${bin}" --no-flatten "${nested}"')
+	assert r_nested_off.exit_code == 0
+	assert r_nested_off.output.contains('  .b { color: red; }')
 }
 
 fn test_depfile_escapes_make_specials() {

@@ -705,6 +705,10 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				}
 			}
 			CommentNode {
+				if is_pragma_comment(n.text) {
+					// Directives are compile-time metadata, never CSS.
+					continue
+				}
 				e.ensure_block()
 				if e.flatten && e.frames.len > 0 {
 					e.add_flat_entry(FlatEntry{
