@@ -1,6 +1,5 @@
 module vcss
 
-import encoding.utf8
 import os
 
 // CompileOptions controls compile-time I/O and limits.
@@ -55,11 +54,7 @@ pub fn compile_with_options(src string, filename string, opts CompileOptions) !s
 	return result.css
 }
 
-// compile_result compiles and returns CSS plus the dependency graph.
-pub fn compile_result(src string, filename string, opts CompileOptions) !CompileResult {
-	if src.len > max_source_bytes {
-		return compile_error(filename, .io, 'input is too large (max ${max_source_bytes} bytes)')
-	}
+fn resolve_compile_root(filename string, opts CompileOptions) !string {
 	mut root := opts.root
 	if root != '' {
 		if !os.is_dir(root) {
@@ -67,18 +62,29 @@ pub fn compile_result(src string, filename string, opts CompileOptions) !Compile
 		}
 		root = os.real_path(root)
 	}
-	norm := normalize_source(src)
-	if !utf8.validate_str(norm) {
+	return root
+}
+
+// compile_result compiles and returns CSS plus the dependency graph.
+pub fn compile_result(src string, filename string, opts CompileOptions) !CompileResult {
+	root := resolve_compile_root(filename, opts)!
+	parsed := parse_source(src, filename)
+	return compile_parsed_with_root(parsed, filename, opts, root)
+}
+
+// compile_parsed compiles an already parsed source without reparsing it.
+pub fn compile_parsed(parsed ParsedSource, filename string, opts CompileOptions) !CompileResult {
+	root := resolve_compile_root(filename, opts)!
+	return compile_parsed_with_root(parsed, filename, opts, root)
+}
+
+fn compile_parsed_with_root(parsed ParsedSource, filename string, opts CompileOptions, root string) !CompileResult {
+	if parsed.errors.len > 0 {
 		return IError(CompileErrors{
-			errors: [CompileError{
-				path:     filename
-				span:     Span{ line: 1, col: 1 }
-				category: .lexical
-				message:  'input is not valid UTF-8'
-			}]
+			errors: parsed.errors
 		})
 	}
-	lines := norm.split_into_lines()
+	lines := parsed.lines
 	mut ctx := EvalCtx{
 		filename:          filename
 		lines:             lines
@@ -104,8 +110,6 @@ pub fn compile_result(src string, filename string, opts CompileOptions) !Compile
 		cache:             opts.cache
 	}
 	ctx.add_dep(filename)
-	if filename != '<stdin>' && os.exists(filename) {
-	}
 	indent_unit := if !opts.indent_set && opts.indent == '' { '  ' } else { opts.indent }
 	ctx.indent_unit = indent_unit
 	mut emitter := Emitter{
@@ -113,24 +117,14 @@ pub fn compile_result(src string, filename string, opts CompileOptions) !Compile
 		flatten:     opts.flatten
 		track_map:   opts.source_map
 	}
-	for idx, chunk in split_top_level_chunks(norm) {
+	for idx, items in parsed.chunks {
 		if idx > 0 && idx % 384 == 0 {
 			gc_collect()
-		}
-		if chunk.text.trim_space() == '' {
-			continue
-		}
-		items, mut errs := parse_chunk(chunk, filename, lines)
-		if errs.len > 0 {
-			sort_errors(mut errs)
-			return IError(CompileErrors{
-				errors: errs
-			})
 		}
 		emitter.emit_items(mut ctx, items, EvalOpts{
 			container: 'root'
 		}, '') or {
-			return err
+			return attach_warnings(err, ctx.warning_items)
 		}
 	}
 	emitter.finish()
@@ -151,57 +145,25 @@ pub fn compile_result(src string, filename string, opts CompileOptions) !Compile
 	}
 }
 
-// CheckResult contains all diagnostics found by check_source.
+// CheckResult contains all diagnostics found by check_source/check_parsed.
 pub struct CheckResult {
 pub:
 	errors   []CompileError
 	warnings []CompileWarning
 }
 
-// check_source collects all syntax errors in the file, then compiles it to
-// collect warnings and the first evaluation error. Unlike compile_result it
-// does not stop after the first top-level chunk with syntax errors.
-pub fn check_source(src string, filename string, opts CompileOptions) CheckResult {
-	if src.len > max_source_bytes {
+// check_parsed checks an already parsed source without reparsing it.
+pub fn check_parsed(parsed ParsedSource, filename string, opts CompileOptions) CheckResult {
+	if parsed.errors.len > 0 {
 		return CheckResult{
-			errors: [CompileError{
-				path:     filename
-				span:     Span{ line: 1, col: 1 }
-				category: .io
-				message:  'input is too large (max ${max_source_bytes} bytes)'
-			}]
+			errors: parsed.errors
 		}
 	}
-	norm := normalize_source(src)
-	if !utf8.validate_str(norm) {
-		return CheckResult{
-			errors: [CompileError{
-				path:     filename
-				span:     Span{ line: 1, col: 1 }
-				category: .lexical
-				message:  'input is not valid UTF-8'
-			}]
-		}
-	}
-	lines := norm.split_into_lines()
-	mut errors := []CompileError{}
-	for chunk in split_top_level_chunks(norm) {
-		if chunk.text.trim_space() == '' {
-			continue
-		}
-		_, mut errs := parse_chunk(chunk, filename, lines)
-		errors << errs
-	}
-	if errors.len > 0 {
-		sort_errors(mut errors)
-		return CheckResult{
-			errors: errors
-		}
-	}
-	result := compile_result(src, filename, opts) or {
+	result := compile_parsed(parsed, filename, opts) or {
 		if err is CompileErrors {
 			return CheckResult{
-				errors: err.errors
+				errors:   err.errors
+				warnings: err.warnings
 			}
 		}
 		return CheckResult{
@@ -216,6 +178,12 @@ pub fn check_source(src string, filename string, opts CompileOptions) CheckResul
 	return CheckResult{
 		warnings: result.warning_items
 	}
+}
+
+// check_source collects all syntax errors in the file, then compiles it to
+// collect warnings and the first evaluation error.
+pub fn check_source(src string, filename string, opts CompileOptions) CheckResult {
+	return check_parsed(parse_source(src, filename), filename, opts)
 }
 
 // compile_file reads and compiles a .vcss file.

@@ -130,7 +130,30 @@ pub fn (e CompileError) msg() string {
 // CompileErrors aggregates diagnostics. It implements IError.
 pub struct CompileErrors {
 pub:
-	errors []CompileError
+	errors   []CompileError
+	warnings []CompileWarning
+}
+
+// attach_warnings preserves warnings collected before an evaluation error.
+fn attach_warnings(err IError, warnings []CompileWarning) IError {
+	if warnings.len == 0 {
+		return err
+	}
+	if err is CompileErrors {
+		mut all := err.warnings.clone()
+		all << warnings
+		return IError(CompileErrors{
+			errors:   err.errors
+			warnings: all
+		})
+	}
+	if err is CompileError {
+		return IError(CompileErrors{
+			errors:   [err]
+			warnings: warnings
+		})
+	}
+	return err
 }
 
 // code implements IError.
@@ -172,10 +195,12 @@ fn sort_errors(mut errs []CompileError) {
 // add_include appends an include frame to every diagnostic in the error.
 fn add_include(err IError, frame IncludeFrame) IError {
 	mut list := []CompileError{}
+	mut warnings := []CompileWarning{}
 	mut multi := false
 	if err is CompileErrors {
 		multi = true
 		list = err.errors.clone()
+		warnings = err.warnings
 	} else if err is CompileError {
 		list = [err]
 	} else {
@@ -202,7 +227,8 @@ fn add_include(err IError, frame IncludeFrame) IError {
 	}
 	if multi {
 		return CompileErrors{
-			errors: out
+			errors:   out
+			warnings: warnings
 		}
 	}
 	return out[0]

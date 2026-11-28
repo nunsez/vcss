@@ -469,7 +469,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		container: 'root'
 	}, '') or {
 		ctx.registry.loading.pop()
-		return err
+		return attach_warnings(err, child.warning_items)
 	}
 	emitter.finish()
 	for dep in child.deps {

@@ -1,5 +1,7 @@
 module vcss
 
+import encoding.utf8
+
 // DeclarationKind identifies a navigable declaration in vcss source.
 pub enum DeclarationKind {
 	variable
@@ -31,18 +33,58 @@ pub:
 	depth int
 }
 
+// SourceUse is a parsed @use directive as seen by tooling.
+pub struct SourceUse {
+pub:
+	path      string
+	namespace string
+	path_span Span
+}
+
 // SourceIndex is the tooling index of one source file.
 pub struct SourceIndex {
 pub mut:
 	declarations []SourceDeclaration
 	forwards     []SourceForward
+	uses         []SourceUse
 }
 
-// source_index parses src once and returns its declarations and @forward
-// directives. Doc comments are the `/* ... */` blocks directly above a
-// declaration; a blank line breaks the association.
-pub fn source_index(src string, filename string) SourceIndex {
+// ParsedSource is a parsed document that can be indexed, checked or compiled
+// without reparsing. Lines are normalized (LF) and shared with the parser.
+pub struct ParsedSource {
+pub:
+	index  SourceIndex
+	errors []CompileError
+	lines  []string
+mut:
+	chunks [][]Node
+}
+
+// parse_source parses src once and builds the tooling index. Syntax errors are
+// collected across all top-level chunks; valid chunks remain available for
+// compile_parsed/check_parsed.
+pub fn parse_source(src string, filename string) ParsedSource {
+	if src.len > max_source_bytes {
+		return ParsedSource{
+			errors: [CompileError{
+				path:     filename
+				span:     Span{ line: 1, col: 1 }
+				category: .io
+				message:  'input is too large (max ${max_source_bytes} bytes)'
+			}]
+		}
+	}
 	norm := normalize_source(src)
+	if !utf8.validate_str(norm) {
+		return ParsedSource{
+			errors: [CompileError{
+				path:     filename
+				span:     Span{ line: 1, col: 1 }
+				category: .lexical
+				message:  'input is not valid UTF-8'
+			}]
+		}
+	}
 	lines := norm.split_into_lines()
 	mut offsets := []int{len: lines.len}
 	mut off := 0
@@ -65,14 +107,33 @@ pub fn source_index(src string, filename string) SourceIndex {
 		depth: 0
 	}
 	mut out := SourceIndex{}
+	mut errors := []CompileError{}
+	mut chunks := [][]Node{}
 	for chunk in split_top_level_chunks(norm) {
 		if chunk.text.trim_space() == '' {
 			continue
 		}
-		items, _ := parse_chunk(chunk, filename, lines)
+		items, mut errs := parse_chunk(chunk, filename, lines)
+		errors << errs
+		chunks << items
 		collect_source_index(items, root, lines, offsets, mut out)
 	}
-	return out
+	if errors.len > 0 {
+		sort_errors(mut errors)
+	}
+	return ParsedSource{
+		index:  out
+		errors: errors
+		lines:  lines
+		chunks: chunks
+	}
+}
+
+// source_index parses src once and returns its declarations, @forward and @use
+// directives. Doc comments are the `/* ... */` blocks directly above a
+// declaration; a blank line breaks the association.
+pub fn source_index(src string, filename string) SourceIndex {
+	return parse_source(src, filename).index
 }
 
 // source_declarations returns the navigable declarations of src.
@@ -181,6 +242,14 @@ fn collect_source_index(nodes []Node, scope SourceScope, lines []string, offsets
 					collect_source_index(node.content, scope, lines, offsets, mut out)
 				}
 			}
+			UseDir {
+				pending.clear()
+				out.uses << SourceUse{
+					path:      node.path
+					namespace: use_namespace(node.path, node.namespace)
+					path_span: node.path_span
+				}
+			}
 			ForwardDir {
 				pending.clear()
 				mut show := []string{}
@@ -203,6 +272,17 @@ fn collect_source_index(nodes []Node, scope SourceScope, lines []string, offsets
 			}
 		}
 	}
+}
+
+fn use_namespace(path string, explicit string) string {
+	if explicit != '' {
+		return explicit
+	}
+	if path.starts_with('vcss:') {
+		return path[5..]
+	}
+	base := path.all_after_last('/')
+	return base.all_before_last('.')
 }
 
 fn scope_end(end_span Span, parent SourceScope) Span {

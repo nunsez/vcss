@@ -3,19 +3,20 @@ module vcss
 import os
 
 // Workspace is a long-lived, in-process compilation session.
-// It owns a ModuleCache, so repeated diagnostics/completion/watch rebuilds
-// reuse unchanged modules.
+// It owns a ModuleCache and SourceCache, so repeated diagnostics/completion/
+// watch rebuilds reuse unchanged modules and parsed indexes.
 pub struct Workspace {
 mut:
-	opts  CompileOptions
-	cache &ModuleCache
+	opts    CompileOptions
+	cache   &ModuleCache
+	sources SourceCache
 }
 
 // new_workspace creates a workspace. If opts.cache is set, it is reused.
 pub fn new_workspace(opts CompileOptions) &Workspace {
 	cache := opts.cache or { new_module_cache() }
 	return &Workspace{
-		opts:  CompileOptions{
+		opts:    CompileOptions{
 			root:       opts.root
 			no_io:      opts.no_io
 			flatten:    opts.flatten
@@ -24,7 +25,8 @@ pub fn new_workspace(opts CompileOptions) &Workspace {
 			source_map: opts.source_map
 			cache:      cache
 		}
-		cache: cache
+		cache:   cache
+		sources: new_source_cache()
 	}
 }
 
@@ -36,6 +38,16 @@ pub fn (mut w Workspace) compile(src string, filename string) !CompileResult {
 // check collects all syntax errors plus warnings for diagnostics.
 pub fn (mut w Workspace) check(src string, filename string) CheckResult {
 	return check_source(src, filename, w.opts)
+}
+
+// diagnose checks an already parsed document without reparsing it.
+pub fn (mut w Workspace) diagnose(parsed ParsedSource, filename string) CheckResult {
+	return check_parsed(parsed, filename, w.opts)
+}
+
+// source_index returns the cached tooling index for a module file.
+pub fn (mut w Workspace) source_index(path string) ?SourceIndex {
+	return w.sources.load(path)
 }
 
 // compile_file reads and compiles a file using the workspace cache.
