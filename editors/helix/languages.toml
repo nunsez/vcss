@@ -6,13 +6,17 @@
 #   hx --grammar fetch
 #   hx --grammar build
 #
-# The `vcss` binary must be built with `-d langserver` for the LSP server:
+# Build the standalone language server:
+#
+#   v -prod -o vcss-ls ./cmd/lsp
+#
+# Alternatively, embed the LSP in `vcss` and use `command = "vcss"` with
+# `args = ["lsp"]`:
 #
 #   v -d langserver build -prod -o vcss ./cmd/cli
 
 [language-server.vcss-lsp]
-command = "vcss"
-args = ["lsp"]
+command = "vcss-ls"
 
 [[language]]
 name = "vcss"

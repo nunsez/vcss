@@ -10,8 +10,11 @@ Language specification: [SPEC.md](SPEC.md).
 ```sh
 v build -prod -o vcss ./cmd/cli
 
-# with LSP:
+# with embedded LSP:
 v -d langserver build -prod -o vcss ./cmd/cli
+
+# standalone LSP:
+v -prod -o vcss-ls ./cmd/lsp
 ```
 
 ## Usage
@@ -145,10 +148,10 @@ negative cases by error category, loader tests, and CLI tests.
 - `--deps`, `--deps=json`, `--debug`, `--watch`, `--check`.
 - `--source-map` (sidecar `<out>.map`).
 - `--root` and `--no-io` for safe compilation.
-- `vcss lsp` — diagnostics, doc-comment hover, go-to-definition (including
-  mixin parameters, `@each` variables, `@include using` content parameters and
-  `@forward` chains), completion,
-  formatting (built with `-d langserver`).
+- `vcss lsp` / `vcss-ls` — diagnostics, doc-comment hover, go-to-definition
+  (including mixin parameters, `@each` variables, `@include using` content
+  parameters and `@forward` chains), completion and formatting. Use `vcss lsp`
+  when `vcss` is built with `-d langserver`, or the standalone `vcss-ls`.
 - npm wrapper in `npm/`; syntax highlighting for VS Code, Neovim, Zed, and
   Helix in `editors/`.
 

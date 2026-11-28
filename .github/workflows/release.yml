@@ -14,9 +14,14 @@ jobs:
       - run: v -d langserver build -prod -o vcss ./cmd/cli
       - run: v -d langserver build -prod -o vcss.exe ./cmd/cli
         if: runner.os == 'Windows'
+      - run: v -prod -o vcss-ls ./cmd/lsp
+      - run: v -prod -o vcss-ls.exe ./cmd/lsp
+        if: runner.os == 'Windows'
       - uses: actions/upload-artifact@v4
         with:
           name: vcss-${{ matrix.os }}
           path: |
             vcss
             vcss.exe
+            vcss-ls
+            vcss-ls.exe

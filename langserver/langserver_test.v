@@ -13,6 +13,10 @@ fn cli_src_dir() string {
 	return os.join_path(@VMODROOT, 'cmd', 'cli')
 }
 
+fn lsp_src_dir() string {
+	return os.join_path(@VMODROOT, 'cmd', 'lsp')
+}
+
 fn decls_for(text string, uri string) []vcss.SourceDeclaration {
 	return vcss.source_declarations(text, uri_path(uri))
 }
@@ -210,6 +214,41 @@ fn test_lsp_background_diagnostics_and_completion() {
 	p.stdin_write(lsp_frame({
 		'jsonrpc': '2.0'
 		'id':      3
+		'method':  'shutdown'
+		'params':  map[string]json2.Any{}
+	}))
+	p.stdin_write(lsp_frame({
+		'jsonrpc': '2.0'
+		'method':  'exit'
+		'params':  map[string]json2.Any{}
+	}))
+	p.wait()
+}
+
+fn test_lsp_standalone_binary() {
+	dir := temp_test_dir('standalone')
+	defer { remove_test_dir(dir) }
+	bin := os.join_path(dir, 'vcss-ls')
+	build := sh('${@VEXE} -o "${bin}" "${lsp_src_dir()}"')
+	assert build.exit_code == 0, build.output
+	mut p := os.new_process(bin)
+	p.set_redirect_stdio()
+	p.run()
+	defer {
+		p.signal_kill()
+	}
+	p.stdin_write(lsp_frame({
+		'jsonrpc': '2.0'
+		'id':      1
+		'method':  'initialize'
+		'params':  map[string]json2.Any{
+			'capabilities': map[string]json2.Any{}
+		}
+	}))
+	assert wait_for_output(mut p, 'capabilities').contains('capabilities')
+	p.stdin_write(lsp_frame({
+		'jsonrpc': '2.0'
+		'id':      2
 		'method':  'shutdown'
 		'params':  map[string]json2.Any{}
 	}))

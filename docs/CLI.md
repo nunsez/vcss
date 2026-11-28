@@ -28,10 +28,18 @@ vcss fmt --verify <path>
 vcss lsp          # only when built with -d langserver
 ```
 
-`lsp` is not part of the default build. To enable it:
+`lsp` is not part of the default `vcss` build. Either embed it:
 
 ```sh
 v -d langserver build -prod -o vcss ./cmd/cli
 ```
+
+or build the standalone language server:
+
+```sh
+v -prod -o vcss-ls ./cmd/lsp
+```
+
+`vcss-ls` speaks LSP over stdio directly and does not need a subcommand.
 
 Exit codes: `0` success, `1` compile/I/O error, `2` usage error.

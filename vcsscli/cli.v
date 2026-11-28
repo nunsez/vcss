@@ -4,7 +4,6 @@ import json2
 import os
 import rand
 import time
-import v.vmod
 import vcss
 
 $if langserver ? {
@@ -283,11 +282,7 @@ fn run_fmt(args []string) !int {
 }
 
 fn version_string() string {
-	m := vmod.decode(@VMOD_FILE) or { vmod.Manifest{} }
-	if m.version == '' {
-		return '0.1.0'
-	}
-	return m.version
+	return vcss.version()
 }
 
 fn read_stdin() string {

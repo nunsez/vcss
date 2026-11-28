@@ -44,6 +44,8 @@
 - New tooling API: `vcss.source_index` (declarations + `@forward` in one
   parse), `vcss.source_declarations`, `vcss.source_forwards`,
   `vcss.find_variable_at` and `vcss.find_export_declaration`.
+- Standalone `vcss-ls` binary from `cmd/lsp`; `vcss lsp` remains available
+  when `vcss` is built with `-d langserver`.
 - LSP export cache invalidated by mtime of all module dependencies.
 - LSP diagnostics reuse the same `ModuleCache`; warm didChange is now
   proportional to root-document parsing, not module re-evaluation.

@@ -42,6 +42,13 @@ Helix reuses the Zed Tree-sitter grammar through the `subpath` field in
 `languages.toml`; after changing `editors/zed/grammar/`, update `rev` there as
 well.
 
-The LSP server is enabled through `vcss-lsp`: build `vcss` with
-`-d langserver` and put it on `PATH`. Formatting is available with `:format`
-(the LSP uses two spaces, matching `indent` in `languages.toml`).
+The LSP server is enabled through `vcss-lsp`. Build the standalone binary:
+
+```sh
+v -prod -o vcss-ls ./cmd/lsp
+```
+
+and put it on `PATH`. Alternatively, embed the LSP in `vcss` with
+`-d langserver` and change the Helix server entry to `command = "vcss"` with
+`args = ["lsp"]`. Formatting is available with `:format` (the LSP uses two
+spaces, matching `indent` in `languages.toml`).
