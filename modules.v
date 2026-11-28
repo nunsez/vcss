@@ -201,6 +201,7 @@ fn clone_module(mod Module) Module {
 		dep_cache_keys: mod.dep_cache_keys.clone()
 		map_entries:    mod.map_entries.clone()
 		warnings:       mod.warnings.clone()
+		warning_items:  mod.warning_items.clone()
 		dep_sigs:       dep_sigs
 		cacheable:      mod.cacheable
 	}
@@ -228,6 +229,7 @@ fn (mut ctx EvalCtx) register_cached(mod Module) ! {
 	}
 	ctx.registry.modules[mod.key] = mod
 	ctx.warnings << mod.warnings
+	ctx.warning_items << mod.warning_items
 	for dep_key in mod.deps {
 		if dep_key.starts_with('vcss:') && dep_key !in ctx.registry.modules {
 			if builtin := builtin_module(dep_key) {
@@ -474,6 +476,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		ctx.add_dep(dep)
 	}
 	ctx.warnings << child.warnings
+	ctx.warning_items << child.warning_items
 	mut unconsumed := []string{}
 	for name in config.keys() {
 		if !(name in child.consumed_config) {
@@ -552,6 +555,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		dep_cache_keys: dep_cache_keys
 		map_entries:    emitter.entries
 		warnings:       child.warnings.clone()
+		warning_items:  child.warning_items.clone()
 		dep_sigs:       module_dep_sigs(cache_deps)
 		cacheable:      cacheable
 	}

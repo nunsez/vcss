@@ -44,11 +44,23 @@ for dep in res.deps { println(dep) }
 println(res.source_map)
 ```
 
-`CompileResult` has `css`, `deps`, `source_map` and `warnings`.
+`CompileResult` has `css`, `deps`, `source_map`, `warnings` and structured
+`warning_items`. Source maps cover parsed rules, declarations and at-rules. Raw
+CSS modules are intentionally unmapped. `@warn` messages are collected in both
+fields; the CLI prints `warnings` to stderr.
 
-Source maps cover parsed rules, declarations and at-rules. Raw CSS modules are
-intentionally unmapped. `@warn` messages are collected in `warnings`; the CLI
-prints them to stderr.
+For tooling that needs every syntax error instead of fail-fast compilation:
+
+```v
+check := vcss.check_source(src, 'app.vcss', vcss.CompileOptions{})
+for e in check.errors { println(e.msg()) }
+for w in check.warnings { println('${w.path}:${w.span.line}: ${w.message}') }
+```
+
+`check_source` parses all top-level chunks and returns all lexical/parse errors.
+If parsing succeeds, it compiles the file to collect `@warn` diagnostics and the
+first evaluation error. `Workspace.check` is the cached equivalent for long-lived
+sessions.
 
 File helpers:
 

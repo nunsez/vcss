@@ -128,6 +128,62 @@ fn lsp_range_width(line int, col int, width int) map[string]json2.Any {
 	}
 }
 
+fn diagnostic_range(text string, span vcss.Span) map[string]json2.Any {
+	lines := text.split_into_lines()
+	line := if span.line > 0 { span.line - 1 } else { 0 }
+	mut col := if span.col > 0 { span.col - 1 } else { 0 }
+	mut width := 1
+	if line >= 0 && line < lines.len {
+		runes := lines[line].runes()
+		if runes.len == 0 {
+			col = 0
+		} else {
+			if col >= runes.len {
+				col = runes.len - 1
+			}
+			width = diagnostic_token_width(runes, col)
+		}
+	}
+	return lsp_range_width(line, col, width)
+}
+
+fn diagnostic_token_width(runes []rune, start int) int {
+	c := runes[start]
+	if c == `$` || c == `@` {
+		mut end := start + 1
+		for end < runes.len && lsp_is_ident_char(runes[end]) {
+			end++
+		}
+		return if end > start + 1 { end - start } else { 1 }
+	}
+	if c == `"` || c == `'` {
+		mut end := start + 1
+		for end < runes.len {
+			if runes[end] == `\\` {
+				end += 2
+				continue
+			}
+			if runes[end] == c {
+				end++
+				break
+			}
+			end++
+		}
+		return end - start
+	}
+	if c == `/` && start + 1 < runes.len && runes[start + 1] == `*` {
+		return runes.len - start
+	}
+	if lsp_is_ident_char(c) {
+		mut end := start + 1
+		for end < runes.len && lsp_is_ident_char(runes[end]) {
+			end++
+		}
+		return end - start
+	}
+	return 1
+}
+
 enum LspTaskKind {
 	diagnostics
 	completion
@@ -170,22 +226,24 @@ fn diagnostics_json(uri string, diagnostics []json2.Any) string {
 	return json2.encode(params)
 }
 
+fn diagnostic_item(text string, span vcss.Span, severity int, category vcss.ErrCategory, message string) json2.Any {
+	return json2.Any(map[string]json2.Any{
+		'range':    diagnostic_range(text, span)
+		'severity': severity
+		'source':   'vcss'
+		'code':     category.str()
+		'message':  message
+	})
+}
+
 fn diagnostics_payload(text string, filename string, uri string, mut ws vcss.Workspace) string {
 	mut out := []json2.Any{}
-	_ := ws.compile(text, filename) or {
-		if err is vcss.CompileErrors {
-			for e in err.errors {
-				line := if e.span.line > 0 { e.span.line - 1 } else { 0 }
-				col := if e.span.col > 0 { e.span.col - 1 } else { 0 }
-				out << json2.Any(map[string]json2.Any{
-					'range':    lsp_range(line, col)
-					'severity': 1
-					'source':   'vcss'
-					'message':  e.message
-				})
-			}
-		}
-		return diagnostics_json(uri, out)
+	check := ws.check(text, filename)
+	for e in check.errors {
+		out << diagnostic_item(text, e.span, 1, e.category, e.message)
+	}
+	for w in check.warnings {
+		out << diagnostic_item(text, w.span, 2, w.category, w.message)
 	}
 	return diagnostics_json(uri, out)
 }

@@ -50,6 +50,15 @@ pub fn (e CompileError) code() int {
 	return 1
 }
 
+// CompileWarning is a non-fatal diagnostic produced by @warn.
+pub struct CompileWarning {
+pub:
+	path     string
+	span     Span
+	category ErrCategory
+	message  string
+}
+
 // sanitize_snippet makes control characters visible so source text cannot
 // inject ANSI escapes into terminal/CI logs.
 fn sanitize_snippet(s string) string {

@@ -33,6 +33,11 @@ pub fn (mut w Workspace) compile(src string, filename string) !CompileResult {
 	return compile_result(src, filename, w.opts)
 }
 
+// check collects all syntax errors plus warnings for diagnostics.
+pub fn (mut w Workspace) check(src string, filename string) CheckResult {
+	return check_source(src, filename, w.opts)
+}
+
 // compile_file reads and compiles a file using the workspace cache.
 pub fn (mut w Workspace) compile_file(path string) !CompileResult {
 	src := os.read_file(path) or { return error('cannot read "${path}": ${err.msg()}') }

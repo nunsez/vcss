@@ -36,10 +36,11 @@ fn compile_error(filename string, cat ErrCategory, msg string) IError {
 // CompileResult is the compiled CSS plus every file read through @use/@forward.
 pub struct CompileResult {
 pub:
-	css        string
-	deps       []string
-	source_map string
-	warnings   []string
+	css           string
+	deps          []string
+	source_map    string
+	warnings      []string
+	warning_items []CompileWarning
 }
 
 // compile compiles vcss source. `filename` is used for diagnostics and for
@@ -142,10 +143,78 @@ pub fn compile_result(src string, filename string, opts CompileOptions) !Compile
 		source_map = build_source_map(emitter.entries, emitter.pos.line + 1)
 	}
 	return CompileResult{
-		css:        css
-		deps:       ctx.deps
-		source_map: source_map
-		warnings:   ctx.warnings
+		css:           css
+		deps:          ctx.deps
+		source_map:    source_map
+		warnings:      ctx.warnings
+		warning_items: ctx.warning_items
+	}
+}
+
+// CheckResult contains all diagnostics found by check_source.
+pub struct CheckResult {
+pub:
+	errors   []CompileError
+	warnings []CompileWarning
+}
+
+// check_source collects all syntax errors in the file, then compiles it to
+// collect warnings and the first evaluation error. Unlike compile_result it
+// does not stop after the first top-level chunk with syntax errors.
+pub fn check_source(src string, filename string, opts CompileOptions) CheckResult {
+	if src.len > max_source_bytes {
+		return CheckResult{
+			errors: [CompileError{
+				path:     filename
+				span:     Span{ line: 1, col: 1 }
+				category: .io
+				message:  'input is too large (max ${max_source_bytes} bytes)'
+			}]
+		}
+	}
+	norm := normalize_source(src)
+	if !utf8.validate_str(norm) {
+		return CheckResult{
+			errors: [CompileError{
+				path:     filename
+				span:     Span{ line: 1, col: 1 }
+				category: .lexical
+				message:  'input is not valid UTF-8'
+			}]
+		}
+	}
+	lines := norm.split_into_lines()
+	mut errors := []CompileError{}
+	for chunk in split_top_level_chunks(norm) {
+		if chunk.text.trim_space() == '' {
+			continue
+		}
+		_, mut errs := parse_chunk(chunk, filename, lines)
+		errors << errs
+	}
+	if errors.len > 0 {
+		sort_errors(mut errors)
+		return CheckResult{
+			errors: errors
+		}
+	}
+	result := compile_result(src, filename, opts) or {
+		if err is CompileErrors {
+			return CheckResult{
+				errors: err.errors
+			}
+		}
+		return CheckResult{
+			errors: [CompileError{
+				path:     filename
+				span:     Span{ line: 1, col: 1 }
+				category: .io
+				message:  err.msg()
+			}]
+		}
+	}
+	return CheckResult{
+		warnings: result.warning_items
 	}
 }
 

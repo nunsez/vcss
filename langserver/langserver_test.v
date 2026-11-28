@@ -487,3 +487,51 @@ fn test_lsp_content_arguments_resolve_mixin_locals() {
 	assert any_int(any_mget(start, 'line')) == 0
 	assert any_int(any_mget(start, 'character')) == lines[0].index('$a') or { -1 }
 }
+
+fn test_lsp_diagnostics_collect_all_syntax_errors() {
+	text := '$x: ;\n$y: ;\n'
+	uri := 'file:///tmp/vcss-lsp-all-errors.vcss'
+	mut ws := vcss.new_workspace(vcss.CompileOptions{})
+	payload := diagnostics_payload(text, 'test.vcss', uri, mut ws)
+	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
+	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
+	assert diags is []json2.Any
+	if diags is []json2.Any {
+		assert diags.len >= 2
+		mut lines := []int{}
+		for d in diags {
+			m := any_map(d)
+			r := any_map(any_mget(m, 'range'))
+			start := any_map(any_mget(r, 'start'))
+			line := any_int(any_mget(start, 'line'))
+			if line !in lines {
+				lines << line
+			}
+			assert any_int(any_mget(m, 'severity')) == 1
+			assert any_str(any_mget(m, 'code')) != ''
+		}
+		assert 0 in lines
+		assert 1 in lines
+	}
+}
+
+fn test_lsp_diagnostics_publish_warnings() {
+	text := '@warn "deprecated";\n$brand: red;\n'
+	uri := 'file:///tmp/vcss-lsp-warnings.vcss'
+	mut ws := vcss.new_workspace(vcss.CompileOptions{})
+	payload := diagnostics_payload(text, 'test.vcss', uri, mut ws)
+	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
+	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
+	assert diags is []json2.Any
+	if diags is []json2.Any {
+		assert diags.len == 1
+		d := any_map(diags[0])
+		assert any_int(any_mget(d, 'severity')) == 2
+		assert any_str(any_mget(d, 'code')) == 'user'
+		assert any_str(any_mget(d, 'message')) == 'deprecated'
+		r := any_map(any_mget(d, 'range'))
+		start := any_map(any_mget(r, 'start'))
+		end := any_map(any_mget(r, 'end'))
+		assert any_int(any_mget(end, 'character')) > any_int(any_mget(start, 'character'))
+	}
+}

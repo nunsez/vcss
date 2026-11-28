@@ -47,6 +47,11 @@
 - Standalone `vcss-lsp` binary from `cmd/lsp`; `vcss lsp` remains available
   when `vcss` is built with `-d langserver`.
 - LSP export cache invalidated by mtime of all module dependencies.
+- LSP diagnostics now collect all syntax errors in the file, publish `@warn`
+  as severity 2, include the error category as `code`, and use token-length
+  ranges instead of single-character ranges.
+- Added `vcss.check_source` / `Workspace.check` and structured
+  `CompileWarning` / `CompileResult.warning_items` for tooling.
 - LSP diagnostics reuse the same `ModuleCache`; warm didChange is now
   proportional to root-document parsing, not module re-evaluation.
 - LSP runs diagnostics/completion in a background worker with debounce and

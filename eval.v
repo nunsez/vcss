@@ -118,6 +118,7 @@ pub mut:
 	dep_cache_keys map[string]string
 	map_entries    []SourceMapEntry
 	warnings       []string
+	warning_items  []CompileWarning
 	dep_sigs       map[string]string
 	cacheable      bool
 }
@@ -187,6 +188,7 @@ mut:
 	content_stack     []ContentFrame
 	content_depth     int
 	warnings          []string
+	warning_items     []CompileWarning
 	track_source_map  bool
 	cache             ?&ModuleCache
 	registry          &ModuleRegistry = unsafe { nil }
