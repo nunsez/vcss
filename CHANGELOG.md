@@ -38,6 +38,8 @@
   filtering instead of ad-hoc line scanners.
 - Warnings collected before an evaluation error are attached to
   `CompileErrors.warnings`.
+- String-heavy compiler paths now use `strings.Builder`; source maps are
+  encoded as structured JSON with `json2`.
 - LSP completion for module namespaces, builtin functions, mixins and
   directives, including `ns.$var` / `ns.mixin` from actual module exports.
 - LSP hover for modules and builtin functions.

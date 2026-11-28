@@ -2,6 +2,7 @@ module vcss
 
 import math
 import os
+import strings
 
 // Value is a runtime value (§6). There are no booleans: comparisons only live
 // inside @if / @else if.
@@ -385,20 +386,8 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 			})
 		}
 		StringLit {
-			mut s := ''
-			for seg in e.segments {
-				match seg {
-					StrText {
-						s += seg.text
-					}
-					StrExpr {
-						v := ctx.eval_expr(seg.expr)!
-						s += ctx.value_to_text(v, expr_span(seg.expr))!
-					}
-				}
-			}
 			return Value(VText{
-				text: s
+				text: segments_text(mut ctx, e.segments)!
 			})
 		}
 		ListVal {
@@ -956,22 +945,23 @@ fn (mut ctx EvalCtx) resolve_string_token(t Token) !string {
 	}
 	segs := cached.segs
 	quote := if t.text.len > 0 { t.text[0..1] } else { '"' }
-	mut b := quote
+	mut b := strings.Builder{}
+	b.write_string(quote)
 	for seg in segs {
 		match seg {
 			StrText {
-				b += seg.text
+				b.write_string(seg.text)
 			}
 			StrExpr {
 				v := ctx.eval_expr(seg.expr)!
 				s := ctx.value_to_text(v, expr_span(seg.expr))!
 				ctx.check_string_insert(s, quote, expr_span(seg.expr))!
-				b += s
+				b.write_string(s)
 			}
 		}
 	}
-	b += quote
-	return b
+	b.write_string(quote)
+	return b.str()
 }
 
 fn (mut ctx EvalCtx) resolve_url_token(t Token) !string {
@@ -982,22 +972,23 @@ fn (mut ctx EvalCtx) resolve_url_token(t Token) !string {
 		})
 	}
 	segs := cached.segs
-	mut b := 'url('
+	mut b := strings.Builder{}
+	b.write_string('url(')
 	for seg in segs {
 		match seg {
 			StrText {
-				b += seg.text
+				b.write_string(seg.text)
 			}
 			StrExpr {
 				v := ctx.eval_expr(seg.expr)!
 				s := ctx.value_to_text(v, expr_span(seg.expr))!
 				ctx.check_structure(s, expr_span(seg.expr))!
-				b += s
+				b.write_string(s)
 			}
 		}
 	}
-	b += ')'
-	return b
+	b.write_u8(`)`)
+	return b.str()
 }
 
 fn tokens_need_resolve(tokens []Token) bool {

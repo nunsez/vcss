@@ -1,6 +1,7 @@
 module vcss
 
 import encoding.utf8
+import strings
 
 // DeclarationKind identifies a navigable declaration in vcss source.
 pub enum DeclarationKind {
@@ -387,7 +388,7 @@ fn parameter_signature(start Span, lines []string) string {
 	if start.line < 1 || start.line > lines.len {
 		return ''
 	}
-	mut out := ''
+	mut out := strings.Builder{}
 	mut depth := 0
 	mut quote := u8(0)
 	for i := start.line - 1; i < lines.len && i < start.line + 3; i++ {
@@ -402,10 +403,10 @@ fn parameter_signature(start Span, lines []string) string {
 		for j < runes.len {
 			c := runes[j]
 			if quote != 0 {
-				out += c.str()
+				out.write_rune(c)
 				if c == `\\` && j + 1 < runes.len {
 					j++
-					out += runes[j].str()
+					out.write_rune(runes[j])
 				} else if c == rune(quote) {
 					quote = 0
 				}
@@ -418,7 +419,7 @@ fn parameter_signature(start Span, lines []string) string {
 				depth++
 			} else if c == `)` {
 				if depth == 0 {
-					return out.trim_space()
+					return out.str().trim_space()
 				}
 				depth--
 			} else if c == `]` || c == `}` {
@@ -426,14 +427,14 @@ fn parameter_signature(start Span, lines []string) string {
 					depth--
 				}
 			} else if c == `,` && depth == 0 {
-				return out.trim_space()
+				return out.str().trim_space()
 			}
-			out += c.str()
+			out.write_rune(c)
 			j++
 		}
-		out += ' '
+		out.write_u8(` `)
 	}
-	return out.trim_space()
+	return out.str().trim_space()
 }
 
 fn span_cmp(a Span, b Span) int {

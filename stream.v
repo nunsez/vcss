@@ -22,12 +22,32 @@ fn tokens_text_strip_first(tokens []Token) string {
 	return b.str()
 }
 
-fn inline_declaration_text(n Declaration) string {
-	mut s := tokens_text_strip_first(n.prelude) + ':'
-	if n.value.len > 0 {
-		s += ' ' + tokens_text_strip_first(n.value)
+fn segments_text(mut ctx EvalCtx, segments []StringSeg) !string {
+	mut b := strings.Builder{}
+	for seg in segments {
+		match seg {
+			StrText {
+				b.write_string(seg.text)
+			}
+			StrExpr {
+				v := ctx.eval_expr(seg.expr)!
+				b.write_string(ctx.value_to_text(v, expr_span(seg.expr))!)
+			}
+		}
 	}
-	return s + ';'
+	return b.str()
+}
+
+fn inline_declaration_text(n Declaration) string {
+	mut b := strings.Builder{}
+	b.write_string(tokens_text_strip_first(n.prelude))
+	b.write_u8(`:`)
+	if n.value.len > 0 {
+		b.write_u8(` `)
+		b.write_string(tokens_text_strip_first(n.value))
+	}
+	b.write_u8(`;`)
+	return b.str()
 }
 
 struct FlatEntry {
@@ -872,16 +892,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				}
 			}
 			WarnDir {
-				mut msg := ''
-				for seg in n.segments {
-					match seg {
-						StrText { msg += seg.text }
-						StrExpr {
-							v := ctx.eval_expr(seg.expr)!
-							msg += ctx.value_to_text(v, expr_span(seg.expr))!
-						}
-					}
-				}
+				msg := segments_text(mut ctx, n.segments)!
 				ctx.warnings << '${ctx.filename}:${n.span.line}:${n.span.col}: warning: ${msg}'
 				ctx.warning_items << CompileWarning{
 					path:     ctx.filename
@@ -891,18 +902,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				}
 			}
 			ErrorDir {
-				mut msg := ''
-				for seg in n.segments {
-					match seg {
-						StrText {
-							msg += seg.text
-						}
-						StrExpr {
-							v := ctx.eval_expr(seg.expr)!
-							msg += ctx.value_to_text(v, expr_span(seg.expr))!
-						}
-					}
-				}
+				msg := segments_text(mut ctx, n.segments)!
 				return ctx.err(n.span, .user, msg)
 			}
 			RawNode {

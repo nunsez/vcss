@@ -1,5 +1,8 @@
 module vcss
 
+import json2
+import strings
+
 const source_map_b64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 
 struct MapPos {
@@ -21,19 +24,19 @@ fn vlq(value int) string {
 	if value < 0 {
 		v = ((-value) << 1) | 1
 	}
-	mut out := ''
+	mut out := strings.Builder{}
 	for {
 		mut digit := v & 31
 		v >>= 5
 		if v > 0 {
 			digit |= 32
 		}
-		out += source_map_b64[digit..digit + 1]
+		out.write_u8(source_map_b64[digit])
 		if v == 0 {
 			break
 		}
 	}
-	return out
+	return out.str()
 }
 
 fn advance_pos(text string, mut pos MapPos) {
@@ -47,8 +50,12 @@ fn advance_pos(text string, mut pos MapPos) {
 	}
 }
 
-fn json_escape(s string) string {
-	return s.replace('\\', '\\\\').replace('"', '\\"')
+struct SourceMapJson {
+	version  int
+	file     string
+	sources  []string
+	names    []string
+	mappings string
 }
 
 // build_source_map creates a minimal standard source map for rule and
@@ -63,7 +70,7 @@ fn build_source_map(entries []SourceMapEntry, line_count int) string {
 			sources << src
 		}
 	}
-	mut out_lines := []string{len: line_count}
+	mut out_lines := [][]string{len: line_count}
 	mut prev_src := 0
 	mut prev_oline := 0
 	mut prev_ocol := 0
@@ -82,16 +89,17 @@ fn build_source_map(entries []SourceMapEntry, line_count int) string {
 		prev_src = si
 		prev_oline = e.src_line
 		prev_ocol = e.src_col
-		if out_lines[current_line] == '' {
-			out_lines[current_line] = seg
-		} else {
-			out_lines[current_line] += ',' + seg
-		}
+		out_lines[current_line] << seg
 	}
-	mut src_parts := []string{}
-	for s in sources {
-		src_parts << '"' + json_escape(s) + '"'
+	mut mapping_lines := []string{len: line_count}
+	for i in 0 .. line_count {
+		mapping_lines[i] = out_lines[i].join(',')
 	}
-	return '{"version":3,"file":"","sources":[' + src_parts.join(',') + '],"names":[],"mappings":"' +
-		out_lines.join(';') + '"}'
+	return json2.encode(SourceMapJson{
+		version:  3
+		file:     ''
+		sources:  sources
+		names:    []
+		mappings: mapping_lines.join(';')
+	})
 }

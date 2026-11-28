@@ -2,6 +2,7 @@ module vcss
 
 import encoding.utf8
 import os
+import strings
 
 fn module_default_namespace(path string) string {
 	if path.starts_with('vcss:') {
@@ -34,12 +35,15 @@ fn value_signature(v Value) string {
 fn config_signature(config map[string]Value) string {
 	mut keys := config.keys()
 	keys.sort()
-	mut out := ''
+	mut out := strings.Builder{}
 	for key in keys {
 		v := config[key] or { continue }
-		out += key + '=' + value_signature(v) + ';'
+		out.write_string(key)
+		out.write_u8(`=`)
+		out.write_string(value_signature(v))
+		out.write_u8(`;`)
 	}
-	return out
+	return out.str()
 }
 
 fn (mut ctx EvalCtx) eval_config_map(entries []ConfigEntry) !map[string]Value {
