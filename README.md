@@ -145,8 +145,10 @@ negative cases by error category, loader tests, and CLI tests.
 - `--deps`, `--deps=json`, `--debug`, `--watch`, `--check`.
 - `--source-map` (sidecar `<out>.map`).
 - `--root` and `--no-io` for safe compilation.
-- `vcss lsp` — diagnostics, hover, definition, completion, formatting
-  (built with `-d langserver`).
+- `vcss lsp` — diagnostics, doc-comment hover, go-to-definition (including
+  mixin parameters, `@each` variables, `@include using` content parameters and
+  `@forward` chains), completion,
+  formatting (built with `-d langserver`).
 - npm wrapper in `npm/`; syntax highlighting for VS Code, Neovim, Zed, and
   Helix in `editors/`.
 

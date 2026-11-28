@@ -31,6 +31,19 @@
 - LSP completion for module namespaces, builtin functions, mixins and
   directives, including `ns.$var` / `ns.mixin` from actual module exports.
 - LSP hover for modules and builtin functions.
+- LSP hover now includes doc comments and declaration signatures for variables
+  and mixins; module members resolve through `@forward` chains.
+- LSP hover and go-to-definition for mixin parameters, `@each` variables and
+  `@include ... using (...)` content parameters, with lexical scope and
+  shadowing.
+- LSP go-to-definition for variables, mixins and module members, following
+  `@forward` `show`/`hide`/`as` with cycle and depth protection.
+- LSP caches parsed module declarations/`@forward` directives and the current
+  open document; entries are invalidated by file signature or document
+  version/hash.
+- New tooling API: `vcss.source_index` (declarations + `@forward` in one
+  parse), `vcss.source_declarations`, `vcss.source_forwards`,
+  `vcss.find_variable_at` and `vcss.find_export_declaration`.
 - LSP export cache invalidated by mtime of all module dependencies.
 - LSP diagnostics reuse the same `ModuleCache`; warm didChange is now
   proportional to root-document parsing, not module re-evaluation.

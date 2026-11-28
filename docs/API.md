@@ -107,6 +107,42 @@ println(exports.functions) // builtin functions, if any
 `inspect_module` loads a `.vcss` module or a `vcss:*` builtin and returns only
 public exports. It is intended for LSP/completion and build tooling.
 
+## Source declarations (tooling)
+
+```v
+index := vcss.source_index(src, 'app.vcss')
+for d in index.declarations {
+  println('${d.kind} ${d.name} at ${d.span.line}:${d.span.col}')
+  println('${d.scope.depth} ${d.scope.start.line}..${d.scope.end.line}')
+  println(d.doc)
+  println(d.signature)
+}
+for f in index.forwards {
+  println('${f.path} prefix=${f.prefix} show=${f.show} hide=${f.hide}')
+}
+```
+
+`source_index` parses the source once and returns both declarations and
+`@forward` directives. `source_declarations` and `source_forwards` are thin
+wrappers for callers that only need one side.
+
+Declarations cover variables, mixins, mixin parameters, `@each` variables and
+`@include ... using (...)` content parameters, with their immediate
+`/* ... */` doc comments, declaration spans, name spans and lexical
+`SourceScope`. `SourceScope` contains `start`, `end` and `depth`; depth 0 means
+top level.
+
+Scope-aware lookup helpers:
+
+```v
+at := vcss.Span{line: 12, col: 5}
+decl := vcss.find_variable_at(decls, 'bg', at)!
+export := vcss.find_export_declaration(decls, .variable, 'brand')!
+```
+
+`find_variable_at` expects 1-based line and column and returns the innermost
+declaration visible at that point, honoring shadowing.
+
 ## Formatting
 
 ```v
