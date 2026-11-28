@@ -302,6 +302,88 @@ fn (ctx &EvalCtx) value_to_text(v Value, span Span) !string {
 	}
 }
 
+// decode_css_escapes resolves CSS escapes in a text value that is interpolated
+// into an unquoted position: `\` followed by up to six hex digits is that code
+// point, `\` followed by any other character is that character. The vcss-level
+// `\#{` escape is kept as is, so a literal `#` survives in the emitted CSS.
+fn decode_css_escapes(s string) string {
+	if !s.contains('\\') {
+		return s
+	}
+	runes := s.runes()
+	mut b := strings.Builder{}
+	mut i := 0
+	for i < runes.len {
+		r := runes[i]
+		if r != `\\` {
+			b.write_rune(r)
+			i++
+			continue
+		}
+		if i + 1 >= runes.len {
+			b.write_rune(rune(0xfffd))
+			break
+		}
+		if runes[i + 1] == `#` && i + 2 < runes.len && runes[i + 2] == `{` {
+			b.write_rune(r)
+			i++
+			continue
+		}
+		mut j := i + 1
+		mut hex := ''
+		for hex.len < 6 && j < runes.len && is_css_hex_digit(runes[j]) {
+			hex += runes[j].str()
+			j++
+		}
+		if hex != '' {
+			if j < runes.len && is_css_space(runes[j]) {
+				j += if runes[j] == `\r` && j + 1 < runes.len && runes[j + 1] == `\n` {
+					2
+				} else {
+					1
+				}
+			}
+			b.write_rune(css_escape_rune(hex.parse_int(16, 0) or { -1 }))
+			i = j
+			continue
+		}
+		next := runes[i + 1]
+		if is_css_newline(next) {
+			// A backslash before a newline is a line continuation.
+			i += if next == `\r` && i + 2 < runes.len && runes[i + 2] == `\n` {
+				3
+			} else {
+				2
+			}
+			continue
+		}
+		b.write_rune(next)
+		i += 2
+	}
+	return b.str()
+}
+
+fn is_css_hex_digit(r rune) bool {
+	return (r >= `0` && r <= `9`) || (r >= `a` && r <= `f`) || (r >= `A` && r <= `F`)
+}
+
+fn is_css_space(r rune) bool {
+	return r == ` ` || r == `\t` || r == `\n` || r == `\r` || r == rune(0x0c)
+}
+
+fn is_css_newline(r rune) bool {
+	return r == `\n` || r == `\r` || r == rune(0x0c)
+}
+
+// css_escape_rune maps an escape code point to a rune, replacing the code
+// points CSS does not allow with U+FFFD.
+fn css_escape_rune(cp i64) rune {
+	if cp <= 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) {
+		return rune(0xfffd)
+	}
+	return rune(int(cp))
+}
+
 fn values_equal(a Value, b Value) !bool {
 	match a {
 		VNumber {
@@ -1042,7 +1124,12 @@ fn (mut ctx EvalCtx) resolve_tokens(tokens []Token, check_value bool) ![]Token {
 			}
 			.interp {
 				v := ctx.eval_interp_token(t)!
-				text := ctx.value_to_text(v, t.span)!
+				mut text := ctx.value_to_text(v, t.span)!
+				if v is VText {
+					// Unquoted interpolation unquotes the value, so CSS escapes in a
+					// string become their characters: `#{"a \"b\""}` is `a "b"`.
+					text = decode_css_escapes(text)
+				}
 				if check_value {
 					ctx.check_structure(text, t.span)!
 				}

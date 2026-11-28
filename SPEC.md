@@ -37,6 +37,9 @@ Non-goals: minifier, autoprefixer, CSS validator, full Sass replacement.
 
 - Comments `/* ... */` are opaque to the scanner.
 - Strings: `"..."` and `'...'`; `\#{` is an escaped interpolation.
+- A string value keeps its CSS escapes. Unquoted interpolation decodes them,
+  so `$s: "a \"b\""` interpolates as `a "b"`, while `"#{$s}"` stays
+  `"a \"b\""`. `\#{` is never decoded.
 - Interpolation: `#{expr}` in selectors, properties, values, strings, `url()`,
   and at-rule preludes. Interpolation is forbidden in `@use`/`@forward` paths.
 - Numbers: integers/fractions, units (`px`, `%`, `rem`, ...).
