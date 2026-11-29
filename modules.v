@@ -20,6 +20,13 @@ fn default_namespace(path string) string {
 	return stem
 }
 
+fn with_trailing_newline(s string) string {
+	if s == '' || s.ends_with('\n') {
+		return s
+	}
+	return s + '\n'
+}
+
 fn is_private_name(name string) bool {
 	return name.starts_with('_') || name.starts_with('-')
 }
@@ -205,49 +212,86 @@ fn clone_module(mod Module) Module {
 		map_entries:    mod.map_entries.clone()
 		warning_items:  mod.warning_items.clone()
 		dep_sigs:       dep_sigs
+		dep_order:      mod.dep_order.clone()
 		cacheable:      mod.cacheable
 	}
 }
 
-fn (mut c ModuleCache) get(key string) ?Module {
-	entry := c.entries[key] or {
-		c.misses++
-		return none
-	}
+fn (mut c ModuleCache) peek(key string) ?Module {
+	entry := c.entries[key] or { return none }
 	for path, sig in entry.mod.dep_sigs {
 		if file_signature(path) != sig {
 			c.entries.delete(key)
-			c.misses++
 			return none
 		}
 	}
-	c.hits++
 	return clone_module(entry.mod)
+}
+
+fn (mut c ModuleCache) get(key string) ?Module {
+	mod := c.peek(key) or {
+		c.misses++
+		return none
+	}
+	c.hits++
+	return mod
+}
+
+// cached_closure_compatible reports whether a cached module and its transitive
+// dependencies can be reused in the current evaluation. A module cached with a
+// dependency loaded under a different `with (...)` configuration must be
+// reloaded: reusing it would silently mix configurations.
+fn (mut ctx EvalCtx) cached_closure_compatible(mod Module, mut seen map[string]bool) bool {
+	for dep_key, dep_cache_key in mod.dep_cache_keys {
+		if dep_key.starts_with('vcss:') {
+			// Builtins are stateless and have no cache entry of their own.
+			continue
+		}
+		if dep_key in ctx.registry.modules {
+			if ctx.registry.modules[dep_key].cache_key != dep_cache_key {
+				return false
+			}
+			continue
+		}
+		if dep_cache_key in seen {
+			continue
+		}
+		seen[dep_cache_key] = true
+		mut cache := ctx.cache or { return false }
+		dep_mod := cache.peek(dep_cache_key) or { return false }
+		if !ctx.cached_closure_compatible(dep_mod, mut seen) {
+			return false
+		}
+	}
+	return true
 }
 
 fn (mut ctx EvalCtx) register_cached(mod Module) ! {
 	if mod.key in ctx.registry.modules {
 		return
 	}
-	ctx.registry.modules[mod.key] = mod
-	ctx.warning_items << mod.warning_items
+	// Register dependencies first so registry order and warning order match a
+	// cold compile (children before parents). `mod.deps` is ordered; iterating
+	// the dep_cache_keys map directly would make the order nondeterministic.
 	for dep_key in mod.deps {
-		if dep_key.starts_with('vcss:') && dep_key !in ctx.registry.modules {
-			if builtin := builtin_module(dep_key) {
-				ctx.registry.modules[dep_key] = builtin
-			}
-		}
-	}
-	for dep_key, cache_key in mod.dep_cache_keys {
 		if dep_key in ctx.registry.modules {
 			continue
 		}
+		if dep_key.starts_with('vcss:') {
+			if builtin := builtin_module(dep_key) {
+				ctx.registry.modules[dep_key] = builtin
+			}
+			continue
+		}
+		cache_key := mod.dep_cache_keys[dep_key] or { continue }
 		if cache := ctx.cache {
 			if dep_mod := cache.get(cache_key) {
 				ctx.register_cached(dep_mod)!
 			}
 		}
 	}
+	ctx.registry.modules[mod.key] = mod
+	ctx.registry.order << mod.key
 }
 
 fn (mut c ModuleCache) put(key string, mod Module) {
@@ -320,7 +364,9 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 			return ctx.registry.modules[key]
 		}
 		mod := builtin_module(path) or {
-			return ctx.err(span, .io, 'unknown builtin module "${path}"')
+			supported := builtin_modules().join(', ')
+			return ctx.err(span, .io,
+				'unknown builtin module "${path}" (supported: ${supported})')
 		}
 		ctx.registry.modules[key] = mod
 		return mod
@@ -346,13 +392,21 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		return ctx.err(span, .io, 'module cycle detected: "${resolved}"')
 	}
 	cache_key := module_cache_key(ctx, key, config_sig)
-	if cache := ctx.cache {
-		if cached := cache.get(cache_key) {
-			for dep in cached.dep_sigs.keys() {
-				ctx.add_dep(dep)
+	if mut cache := ctx.cache {
+		if cached := cache.peek(cache_key) {
+			mut seen := map[string]bool{}
+			seen[cache_key] = true
+			if ctx.cached_closure_compatible(cached, mut seen) {
+				cache.hits++
+				for dep in cached.dep_order {
+					ctx.add_dep(dep)
+				}
+				ctx.register_cached(cached)!
+				return cached
 			}
-			ctx.register_cached(cached)!
-			return cached
+			cache.misses++
+		} else {
+			cache.misses++
 		}
 	}
 	src := os.read_file(resolved) or {
@@ -379,15 +433,17 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 			mixins:     map[string]MixinDir{}
 			uses:       map[string]string{}
 			exports:    map[string]ModuleExport{}
-			own_css:    norm
+			own_css:    with_trailing_newline(norm)
 			config_sig: config_sig
 			cache_key:  cache_key
 			dep_sigs:   {
 				resolved: file_signature(resolved)
 			}
+			dep_order:  [resolved]
 			cacheable:  true
 		}
 		ctx.registry.modules[key] = mod
+		ctx.registry.order << key
 		if cache := ctx.cache {
 			cache.put(cache_key, mod)
 		}
@@ -478,7 +534,6 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 	for dep in child.deps {
 		ctx.add_dep(dep)
 	}
-	ctx.warning_items << child.warning_items
 	mut unconsumed := []string{}
 	for name in config.keys() {
 		if !(name in child.consumed_config) {
@@ -527,6 +582,10 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		}
 	}
 	for dep in child.module_deps {
+		if dep.starts_with('vcss:') {
+			// Builtins are stateless and always safe to reuse.
+			continue
+		}
 		if dep_mod := ctx.registry.modules[dep] {
 			if !dep_mod.cacheable {
 				cacheable = false
@@ -537,6 +596,8 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 	}
 	mut cache_deps := child.deps.clone()
 	cache_deps << resolved
+	mut dep_order := [resolved]
+	dep_order << child.deps
 	mut dep_cache_keys := map[string]string{}
 	for dep in child.module_deps {
 		if dep_mod := ctx.registry.modules[dep] {
@@ -558,9 +619,11 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		map_entries:    emitter.entries
 		warning_items:  child.warning_items.clone()
 		dep_sigs:       module_dep_sigs(cache_deps)
+		dep_order:      dep_order
 		cacheable:      cacheable
 	}
 	ctx.registry.modules[key] = mod
+	ctx.registry.order << key
 	if cache := ctx.cache {
 		if mod.cacheable {
 			cache.put(cache_key, mod)
@@ -570,12 +633,28 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 	return mod
 }
 
+// all_warnings collects warnings exactly once: header directives first, then
+// each loaded module in deterministic registration order (children before
+// parents), then warnings produced by the root file itself. Warnings are owned
+// by the module whose evaluation produced them, so a cached module is never
+// replayed through its parents.
+fn (ctx &EvalCtx) all_warnings(parsed_warnings []CompileWarning) []CompileWarning {
+	mut out := parsed_warnings.clone()
+	for key in ctx.registry.order {
+		if mod := ctx.registry.modules[key] {
+			out << mod.warning_items
+		}
+	}
+	out << ctx.warning_items
+	return out
+}
+
 fn (mut e Emitter) emit_module_css(mut ctx EvalCtx, key string) ! {
 	if key in ctx.registry.emitted {
 		return
 	}
+	mod := ctx.registry.modules[key] or { return }
 	ctx.registry.emitted[key] = true
-	mod := ctx.registry.modules[key]
 	for dep in mod.deps {
 		e.emit_module_css(mut ctx, dep)!
 	}

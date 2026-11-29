@@ -25,13 +25,19 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            target: vcss-linux
+            target: vcss-linux-x86_64
             ext: ''
-          - os: macos-latest
-            target: vcss-macos
+          - os: ubuntu-24.04-arm
+            target: vcss-linux-aarch64
+            ext: ''
+          - os: macos-15-intel
+            target: vcss-macos-x86_64
+            ext: ''
+          - os: macos-15
+            target: vcss-macos-aarch64
             ext: ''
           - os: windows-latest
-            target: vcss-windows
+            target: vcss-windows-x86_64
             ext: '.exe'
     runs-on: ${{ matrix.os }}
     steps:

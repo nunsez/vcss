@@ -73,10 +73,16 @@ fn inline_declaration_text(n Declaration) string {
 }
 
 struct FlatEntry {
-	text   string
-	span   Span
-	source string
-	mark   bool
+	text    string
+	span    Span
+	source  string
+	mark    bool
+	entries []SourceMapEntry
+}
+
+struct RenderedAtRule {
+	text    string
+	entries []SourceMapEntry
 }
 
 struct FlatFrame {
@@ -169,12 +175,31 @@ fn (mut e Emitter) mark(span Span, source string) {
 
 fn (mut e Emitter) finish() {
 	for entry in e.root_direct {
-		if entry.mark {
-			e.mark(entry.span, entry.source)
-		}
-		e.write(entry.text)
+		e.write_flat_entry(entry)
 	}
 	e.root_direct.clear()
+}
+
+// write_flat_entry writes a buffered flat entry and rebases any source-map
+// entries collected while rendering it onto the final output position.
+fn (mut e Emitter) write_flat_entry(entry FlatEntry) {
+	if entry.mark {
+		e.mark(entry.span, entry.source)
+	}
+	base_line := e.pos.line
+	base_col := e.pos.col
+	e.write(entry.text)
+	if e.track_map {
+		for ent in entry.entries {
+			e.entries << SourceMapEntry{
+				gen_line: base_line + ent.gen_line
+				gen_col:  if ent.gen_line == 0 { base_col + ent.gen_col } else { ent.gen_col }
+				source:   ent.source
+				src_line: ent.src_line
+				src_col:  ent.src_col
+			}
+		}
+	}
 }
 
 fn (mut e Emitter) add_flat_entry(entry FlatEntry) {
@@ -207,10 +232,7 @@ fn (mut e Emitter) flush_current() {
 	}
 	if frame.selectors.len == 0 {
 		for entry in frame.entries {
-			if entry.mark {
-				e.mark(entry.span, entry.source)
-			}
-			e.write(entry.text)
+			e.write_flat_entry(entry)
 		}
 	} else {
 		e.mark(frame.span, frame.source)
@@ -218,10 +240,7 @@ fn (mut e Emitter) flush_current() {
 		e.write(frame.selectors.join(', '))
 		e.write(' {\n')
 		for entry in frame.entries {
-			if entry.mark {
-				e.mark(entry.span, entry.source)
-			}
-			e.write(entry.text)
+			e.write_flat_entry(entry)
 		}
 		e.write(frame.pad)
 		e.write('}\n')
@@ -405,12 +424,16 @@ fn (mut e Emitter) emit_inline_body(mut ctx EvalCtx, n Rule, child EvalOpts, pad
 	e.write('}\n')
 }
 
-fn (mut e Emitter) render_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad string) !string {
+fn (mut e Emitter) render_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad string) !RenderedAtRule {
 	mut temp := Emitter{
 		indent_unit: e.indent_unit
+		track_map:   e.track_map
 	}
 	temp.emit_atrule(mut ctx, n, opts, pad)!
-	return temp.b.str()
+	return RenderedAtRule{
+		text:    temp.b.str()
+		entries: temp.entries
+	}
 }
 
 fn (mut e Emitter) emit_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad string) ! {
@@ -455,20 +478,22 @@ fn (mut e Emitter) emit_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad str
 		at_pad := e.frames[e.frames.len - 1].pad
 		rendered := e.render_atrule(mut ctx, n, opts, at_pad + e.indent_unit)!
 		e.add_flat_entry(FlatEntry{
-			text:   rendered
-			span:   n.span
-			source: source
-			mark:   true
+			text:    rendered.text
+			span:    n.span
+			source:  source
+			mark:    true
+			entries: rendered.entries
 		})
 		return
 	}
 	if e.flatten && e.frames.len == 0 && !is_group {
 		rendered := e.render_atrule(mut ctx, n, opts, '')!
 		e.root_direct << FlatEntry{
-			text:   rendered
-			span:   n.span
-			source: source
-			mark:   true
+			text:    rendered.text
+			span:    n.span
+			source:  source
+			mark:    true
+			entries: rendered.entries
 		}
 		return
 	}
@@ -529,6 +554,11 @@ fn mixin_uses_content(items []Node) bool {
 			}
 			EachDir {
 				if mixin_uses_content(n.body) {
+					return true
+				}
+			}
+			IncludeDir {
+				if n.has_content && mixin_uses_content(n.content) {
 					return true
 				}
 			}
@@ -604,16 +634,18 @@ fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad 
 	old_mixins := ctx.mixins
 	old_uses := ctx.uses
 	old_module_key := ctx.module_key
+	parent_content_stack := ctx.content_stack.clone()
 	ctx.content_stack << ContentFrame{
-		body:        n.content
-		scopes:      old_scopes
-		filename:    old_filename
-		lines:       old_lines
-		mixins:      old_mixins
-		uses:        old_uses
-		module_key:  old_module_key
-		has_content: n.has_content
-		using:       n.using
+		body:                 n.content
+		scopes:               old_scopes
+		filename:             old_filename
+		lines:                old_lines
+		mixins:               old_mixins
+		uses:                 old_uses
+		module_key:           old_module_key
+		has_content:          n.has_content
+		using:                n.using
+		parent_content_stack: parent_content_stack
 	}
 	if def.module_key != '' {
 		// Switch to the scope of the module that defines the mixin. `uses` is
@@ -642,7 +674,7 @@ fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad 
 		return err
 	}
 	ctx.mixin_depth++
-	if ctx.mixin_depth > 32 {
+	if ctx.mixin_depth > max_mixin_depth {
 		ctx.mixin_depth--
 		ctx.content_stack.pop()
 		ctx.scopes = old_scopes
@@ -651,7 +683,7 @@ fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad 
 		ctx.mixins = old_mixins
 		ctx.uses = old_uses
 		ctx.module_key = old_module_key
-		return ctx.err(n.span, .structure, 'mixin nesting is too deep (max 32)')
+		return ctx.err(n.span, .structure, 'mixin nesting is too deep (max ${max_mixin_depth})')
 	}
 	e.emit_items(mut ctx, def.body, opts, pad) or {
 		ctx.mixin_depth--
@@ -884,9 +916,9 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 						values << ctx.eval_expr(arg)!
 					}
 					ctx.content_depth++
-					if ctx.content_depth > 32 {
+					if ctx.content_depth > max_content_depth {
 						ctx.content_depth--
-						return ctx.err(n.span, .structure, 'content nesting is too deep (max 32)')
+						return ctx.err(n.span, .structure, 'content nesting is too deep (max ${max_content_depth})')
 					}
 					old_scopes := ctx.scopes
 					old_filename := ctx.filename
@@ -904,7 +936,10 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 					}
 					ctx.filename = frame.filename
 					ctx.lines = frame.lines
+					old_content_stack := ctx.content_stack
+					ctx.content_stack = frame.parent_content_stack
 					e.emit_items(mut ctx, frame.body, opts, pad) or {
+						ctx.content_stack = old_content_stack
 						ctx.pop_scope()
 						ctx.scopes = old_scopes
 						ctx.filename = old_filename
@@ -915,6 +950,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 						ctx.content_depth--
 						return err
 					}
+					ctx.content_stack = old_content_stack
 					ctx.pop_scope()
 					ctx.scopes = old_scopes
 					ctx.filename = old_filename
@@ -937,22 +973,6 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 			ErrorDir {
 				msg := segments_text(mut ctx, n.segments)!
 				return ctx.err(n.span, .user, msg)
-			}
-			RawNode {
-				e.ensure_block()
-				if e.flatten && e.frames.len > 0 {
-					e.add_flat_entry(FlatEntry{
-						text: n.text
-						span: n.span
-					})
-				} else if e.flatten {
-					e.root_direct << FlatEntry{
-						text: n.text
-						span: n.span
-					}
-				} else {
-					e.write(n.text)
-				}
 			}
 		}
 	}

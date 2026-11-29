@@ -174,3 +174,9 @@ fn test_pragma_mixin_hint_points_at_including_file() {
 	out := compile_file(entry)!
 	assert out.contains('.card__el {')
 }
+
+fn test_pragma_inside_raw_literal_is_ignored() {
+	src := '$x: `/* @vcss: flatten */`;\n.a { &__b { x: y; } }\n'
+	_, warnings := parse_pragma(src, '<stdin>')
+	assert warnings.len == 0
+}

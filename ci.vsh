@@ -96,16 +96,24 @@ fn vcss_fmt_flow(_ imp.Flow) ! {
 	imp.system_args(['v', '-o', bin, './cmd/cli'])!
 	mut paths := []string{}
 	for dir in ['examples', 'tests/golden'] {
-		for name in os.ls(dir) or { []string{} } {
-			if name.ends_with('.vcss') {
-				paths << os.join_path(dir, name)
-			}
-		}
+		collect_vcss_sources(dir, mut paths)
 	}
+	paths.sort()
 	for path in paths {
 		res := os.exec([bin, 'fmt', '--verify', path])
 		if res.exit_code != 0 {
 			return error('${path} is not formatted')
+		}
+	}
+}
+
+fn collect_vcss_sources(dir string, mut paths []string) {
+	for name in os.ls(dir) or { []string{} } {
+		path := os.join_path(dir, name)
+		if os.is_dir(path) {
+			collect_vcss_sources(path, mut paths)
+		} else if name.ends_with('.vcss') {
+			paths << path
 		}
 	}
 }

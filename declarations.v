@@ -289,11 +289,7 @@ fn use_namespace(path string, explicit string) string {
 	if explicit != '' {
 		return explicit
 	}
-	if path.starts_with('vcss:') {
-		return path[5..]
-	}
-	base := path.all_after_last('/')
-	return base.all_before_last('.')
+	return module_default_namespace(path)
 }
 
 fn scope_end(end_span Span, parent SourceScope) Span {

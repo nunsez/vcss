@@ -46,7 +46,8 @@ A module-qualified variable works in CSS text without `#{}`:
 Both spellings share the same type rules: only a scalar (number or text) is
 substituted, a list or map is an error in either form. `$` takes the whole
 identifier, so `$name-suffix` is one variable — write `#{$name}-suffix` for a
-boundary. A `$` that is not followed by an identifier is plain text, so
+boundary. Identifiers are ASCII; Unicode is preserved in selectors, strings,
+comments and CSS text, but not in `$variable`, mixin or namespace names. A `$` that is not followed by an identifier is plain text, so
 `[href$=".pdf"]` passes through. In a string `$` stays literal; use `#{}`
 there. In `url()` a bare `$name` is an error; write `url(#{$name})` or put the
 literal `$` in a quoted string, `url("$name")`. `\#{` is an escape and is
@@ -191,8 +192,10 @@ CSS values do not accept arithmetic; use `calc()` there.
 
 Only positional arguments and defaults are supported. Arity is checked.
 Mixin bodies get their own scope and do not see caller-local variables.
-`@content` and `@content(args)` with `using (...)` are supported. Return values,
-dynamic names and nested mixin definitions are rejected.
+`@content` and `@content(args)` with `using (...)` are supported. A content
+block may forward `@content` through another `@include`; it resolves lexically
+to the enclosing mixin's caller. Return values, dynamic names and nested mixin
+definitions are rejected.
 
 ```vcss
 @mixin respond {

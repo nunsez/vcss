@@ -428,3 +428,11 @@ fn test_diagnostic_messages_strip_control_chars() {
 	assert res.warnings.len == 1
 	assert !res.warnings[0].msg().contains('\x1b')
 }
+
+fn test_deep_parentheses_is_a_limit_error() {
+	expect_err('$x: ' + '('.repeat(200) + '1' + ')'.repeat(200) + ';\n', 'expression nesting is too deep')
+}
+
+fn test_deep_unary_minus_is_a_limit_error() {
+	expect_err('$x: ' + '- '.repeat(200) + '1;\n', 'expression nesting is too deep')
+}

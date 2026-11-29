@@ -134,6 +134,7 @@ pub mut:
 	map_entries    []SourceMapEntry
 	warning_items  []CompileWarning
 	dep_sigs       map[string]string
+	dep_order      []string
 	cacheable      bool
 }
 
@@ -163,8 +164,9 @@ pub fn (mut c ModuleCache) clear() {
 	c.misses = 0
 }
 
-// invalidate drops cached entries that were loaded from path (and its
-// dependencies). It is a no-op when the path is not cached.
+// invalidate drops cached entries that were loaded from path. Dependents are
+// not deleted; the next cache hit revalidates the dependency closure and
+// reloads a dependent module when this entry is missing.
 pub fn (mut c ModuleCache) invalidate(path string) {
 	resolved := if os.exists(path) { os.real_path(path) } else { path }
 	prefix := '${resolved}|'
@@ -189,21 +191,23 @@ pub fn new_module_cache() &ModuleCache {
 struct ModuleRegistry {
 mut:
 	modules      map[string]Module
+	order        []string
 	loading      []string
 	emitted      map[string]bool
 	loaded_bytes int
 }
 
 struct ContentFrame {
-	body        []Node
-	scopes      []map[string]Value
-	filename    string
-	lines       []string
-	mixins      map[string]MixinDir
-	uses        map[string]string
-	module_key  string
-	has_content bool
-	using       []string
+	body                 []Node
+	scopes               []map[string]Value
+	filename             string
+	lines                []string
+	mixins               map[string]MixinDir
+	uses                 map[string]string
+	module_key           string
+	has_content          bool
+	using                []string
+	parent_content_stack []ContentFrame
 }
 
 struct EvalCtx {
@@ -626,8 +630,8 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 			if si > ei {
 				return ctx.err(e.span, .structure, 'range start must not be greater than its end')
 			}
-			if ei - si + 1 > 10000 {
-				return ctx.err(e.span, .structure, 'range is too long (max 10000 elements)')
+			if ei - si + 1 > max_range_items {
+				return ctx.err(e.span, .structure, 'range is too long (max ${max_range_items} elements)')
 			}
 			mut items := []Value{}
 			for k := si; k <= ei; k++ {
@@ -1194,16 +1198,16 @@ fn tokens_need_resolve(tokens []Token) bool {
 		if t.kind == .raw_lit {
 			return true
 		}
-		if t.kind == .url {
-			if _ := find_bare_url_var(t.inner) {
+		if t.kind == .interp {
+			return true
+		}
+		if t.kind == .str_lit || t.kind == .url {
+			if has_unescaped_interp(t.inner) {
 				return true
 			}
 		}
-		if t.kind == .interp || t.kind == .str_lit || t.kind == .url {
-			if t.kind != .str_lit && t.kind != .url {
-				return true
-			}
-			if has_unescaped_interp(t.inner) {
+		if t.kind == .url {
+			if _ := find_bare_url_var(t.inner) {
 				return true
 			}
 		}
@@ -1427,7 +1431,6 @@ fn node_span(n Node) Span {
 		ContentDir { return n.span }
 		UseDir { return n.span }
 		ForwardDir { return n.span }
-		RawNode { return n.span }
 		else { return Span{} }
 	}
 }

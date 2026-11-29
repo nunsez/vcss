@@ -205,7 +205,6 @@ type Node = Rule
 	| MixinDir
 	| IncludeDir
 	| ContentDir
-	| RawNode
 
 enum NodeLayout {
 	inline
@@ -382,10 +381,4 @@ struct ContentDir {
 pub:
 	span Span
 	args []Expr
-}
-
-struct RawNode {
-pub:
-	span Span
-	text string
 }

@@ -51,3 +51,13 @@ fn test_source_map_utf16_columns() {
 	advance_pos('a😀b', mut pos)
 	assert pos.col == 4
 }
+
+fn test_source_map_covers_flattened_nested_atrule_body() {
+	src := '.a {\n  @keyframes spin {\n    from { opacity: 0; }\n    to { opacity: 1; }\n  }\n}\n'
+	res := compile_result(src, 'app.vcss', flatten: true, source_map: true)!
+	decoded := json2.decode[SourceMapJson](res.source_map) or { panic(err.msg()) }
+	lines := decoded.mappings.split(';')
+	assert lines.len >= 4
+	assert lines[2] != ''
+	assert lines[3] != ''
+}

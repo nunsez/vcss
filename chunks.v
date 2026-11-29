@@ -2,7 +2,8 @@ module vcss
 
 // SourceChunk is one top-level statement together with its absolute position.
 // It lets the compiler parse/evaluate/emit one statement at a time instead of
-// keeping the tokens and AST of the whole file alive.
+// keeping the tokens of the whole file alive. The parsed AST of each chunk is
+// retained in ParsedSource for tooling and re-compilation.
 struct SourceChunk {
 	text   string
 	offset int
@@ -68,6 +69,7 @@ fn split_top_level_chunks(src string) []SourceChunk {
 	mut quote := u8(0)
 	mut in_comment := false
 	mut interp_depth := 0
+	mut in_raw := false
 	for i < src.len {
 		c := src[i]
 		if in_comment {
@@ -129,6 +131,44 @@ fn split_top_level_chunks(src string) []SourceChunk {
 				col++
 			}
 			i++
+			continue
+		}
+		if in_raw {
+			if c == `\\` {
+				i++
+				col++
+				if i < src.len {
+					if src[i] == `\n` {
+						line++
+						col = 1
+					} else if src[i] & 0xC0 != 0x80 {
+						col++
+					}
+					i += rune_len_at(src, i)
+				}
+				continue
+			}
+			if c == `\`` {
+				in_raw = false
+				i++
+				col++
+				continue
+			}
+			if c == `\n` {
+				line++
+				col = 1
+			} else if c & 0xC0 != 0x80 {
+				col++
+			}
+			i++
+			continue
+		}
+		if c == `\`` {
+			// Raw CSS text is opaque until its closing backtick: structural
+			// characters and comments inside it must not split the chunk.
+			in_raw = true
+			i++
+			col++
 			continue
 		}
 		if c == `{` && i > 0 && src[i - 1] == `#` && !is_escaped_at(src, i - 1) {

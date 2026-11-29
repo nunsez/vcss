@@ -13,6 +13,17 @@ fn flatten_error(filename string, span Span, msg string) IError {
 	})
 }
 
+fn flatten_limit_error(filename string, span Span, msg string) IError {
+	return IError(CompileErrors{
+		errors: [CompileError{
+			path:     filename
+			span:     span
+			category: .limit
+			message:  msg
+		}]
+	})
+}
+
 fn combine_selectors(parents []string, prelude []Token, span Span, filename string) ![]string {
 	text := tokens_text_strip_first(prelude).trim_space()
 	children := split_selector_list(text)
@@ -28,13 +39,24 @@ fn combine_selectors(parents []string, prelude []Token, span Span, filename stri
 		return children
 	}
 	mut out := []string{}
+	mut budget := ParentRefBudget{
+		left: max_selector_expansions
+	}
 	for child in children {
 		if has_parent_ref(child) {
-			out << expand_parent_refs(child, parents)
+			out << expand_parent_refs(child, parents, mut budget, 0, span, filename)!
 		} else {
 			for parent in parents {
 				out << '${parent} ${child}'
+				if out.len > max_selector_expansions {
+					return flatten_limit_error(filename, span,
+						'selector expansion is too large (max ${max_selector_expansions} selectors)')
+				}
 			}
+		}
+		if out.len > max_selector_expansions {
+			return flatten_limit_error(filename, span,
+				'selector expansion is too large (max ${max_selector_expansions} selectors)')
 		}
 	}
 	return out
@@ -168,15 +190,29 @@ fn has_parent_ref(s string) bool {
 	return first_parent_ref_index(s) >= 0
 }
 
-fn expand_parent_refs(s string, parents []string) []string {
+struct ParentRefBudget {
+mut:
+	left int
+}
+
+fn expand_parent_refs(s string, parents []string, mut budget ParentRefBudget, depth int, span Span,
+	filename string) ![]string {
 	idx := first_parent_ref_index(s)
 	if idx < 0 {
 		return [s]
 	}
+	if depth >= max_parent_refs {
+		return flatten_limit_error(filename, span, '`&` nesting is too deep (max ${max_parent_refs})')
+	}
 	mut out := []string{}
 	for parent in parents {
+		if budget.left <= 0 {
+			return flatten_limit_error(filename, span,
+				'selector expansion is too large (max ${max_selector_expansions} selectors)')
+		}
+		budget.left--
 		next := s[..idx] + parent + s[idx + 1..]
-		out << expand_parent_refs(next, parents)
+		out << expand_parent_refs(next, parents, mut budget, depth + 1, span, filename)!
 	}
 	return out
 }

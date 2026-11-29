@@ -235,6 +235,17 @@ fn test_lsp_background_diagnostics_and_completion() {
 	assert changed_out.contains('Changed')
 	p.stdin_write(lsp_frame({
 		'jsonrpc': '2.0'
+		'method':  'textDocument/didClose'
+		'params':  map[string]json2.Any{
+			'textDocument': map[string]json2.Any{
+				'uri': uri
+			}
+		}
+	}))
+	close_out := wait_for_output(mut p, '"diagnostics":[]')
+	assert close_out.contains('"diagnostics":[]')
+	p.stdin_write(lsp_frame({
+		'jsonrpc': '2.0'
 		'id':      3
 		'method':  'shutdown'
 		'params':  map[string]json2.Any{}

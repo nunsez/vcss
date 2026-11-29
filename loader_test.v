@@ -606,3 +606,76 @@ fn test_collect_dependencies_respects_root() {
 	assert os.join_path(root, 'inside.vcss') in deps
 	assert os.join_path(dir, 'outside.vcss') !in deps
 }
+
+fn warning_messages(warnings []CompileWarning) []string {
+	mut out := []string{}
+	for w in warnings {
+		out << w.message
+	}
+	return out
+}
+
+fn test_cache_revalidates_dependency_configuration() {
+	dir := temp_root('cache-config')
+	write(os.join_path(dir, 'b.vcss'), '$x: 1 !default;\n.b { v: $x; }\n')
+	write(os.join_path(dir, 'a.vcss'), '$a: 5;\n@use "b.vcss" with ($x: 2);\n.a { v: b.$x; }\n')
+	write(os.join_path(dir, 'w.vcss'), '@use "a.vcss";\n.w { v: a.$a; }\n')
+	write(os.join_path(dir, 'main.vcss'),
+		'@use "b.vcss" with ($x: 3);\n@use "a.vcss";\n.m { v: b.$x; }\n')
+	cache := new_module_cache()
+	_ := compile_file_result(os.join_path(dir, 'w.vcss'), cache: cache) or { panic(err.msg()) }
+	if _ := compile_file_result(os.join_path(dir, 'main.vcss'), cache: cache) {
+		assert false, 'expected a configuration conflict on a cache hit'
+	} else {
+		assert err.msg().contains('already loaded with a different configuration')
+	}
+}
+
+fn test_cache_invalidate_dependency_keeps_css() {
+	dir := temp_root('cache-invalidate')
+	write(os.join_path(dir, 'b.vcss'), '$b: blue;\n.b { color: $b; }\n')
+	write(os.join_path(dir, 'a.vcss'), '@use "b.vcss";\n$a: red;\n.a { color: b.$b; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "a.vcss";\n.main { color: a.$a; }\n')
+	cache := new_module_cache()
+	first := compile_file_result(main, cache: cache) or { panic(err.msg()) }
+	cache.invalidate(os.join_path(dir, 'b.vcss'))
+	second := compile_file_result(main, cache: cache) or { panic(err.msg()) }
+	assert first.css == second.css
+	assert second.css.contains('.b {')
+	assert first.deps == second.deps
+}
+
+fn test_cache_warnings_are_not_replayed() {
+	dir := temp_root('cache-warnings')
+	write(os.join_path(dir, 'b.vcss'), '@warn "from b";\n.b { x: y; }\n')
+	write(os.join_path(dir, 'a.vcss'), '@use "b.vcss";\n@warn "from a";\n.a { x: y; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "a.vcss";\n.main { x: y; }\n')
+	cache := new_module_cache()
+	first := compile_file_result(main, cache: cache) or { panic(err.msg()) }
+	second := compile_file_result(main, cache: cache) or { panic(err.msg()) }
+	assert warning_messages(first.warnings) == ['from b', 'from a']
+	assert warning_messages(second.warnings) == ['from b', 'from a']
+	assert first.deps == second.deps
+}
+
+fn test_raw_css_module_gets_a_trailing_newline() {
+	dir := temp_root('raw-newline')
+	write(os.join_path(dir, 'r.css'), '.raw { x: y; }')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "r.css";\n.a { b: c; }\n')
+	out := compile_file(main) or { panic(err.msg()) }
+	assert out == '.raw { x: y; }\n.a { b: c; }\n'
+}
+
+fn test_module_using_builtin_is_cacheable() {
+	dir := temp_root('builtin-cache')
+	write(os.join_path(dir, 'a.vcss'), '@use "vcss:list";\n$a: list.length([1, 2]);\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "a.vcss";\n.main { x: y; }\n')
+	cache := new_module_cache()
+	_ := compile_file_result(main, cache: cache) or { panic(err.msg()) }
+	_ := compile_file_result(main, cache: cache) or { panic(err.msg()) }
+	assert cache.hits() > 0
+}

@@ -299,3 +299,21 @@ fn test_format_modules_and_content() {
 	assert out.contains('  @content($a);')
 	assert out.contains('  .a { v: #{$x}; }')
 }
+
+fn test_flatten_parent_ref_depth_limit() {
+	src := '.a { ' + '& '.repeat(max_parent_refs + 1) + '{ x: y; } }\n'
+	if _ := compile(src, '<stdin>', flatten: true) {
+		assert false, 'expected a depth limit'
+	} else {
+		assert err.msg().contains('`&` nesting is too deep')
+	}
+}
+
+fn test_flatten_selector_expansion_limit() {
+	src := '.a, .b { ' + '& '.repeat(14) + '{ x: y; } }\n'
+	if _ := compile(src, '<stdin>', flatten: true) {
+		assert false, 'expected an expansion limit'
+	} else {
+		assert err.msg().contains('selector expansion is too large')
+	}
+}

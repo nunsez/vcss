@@ -35,6 +35,13 @@ fn parse_pragma(src string, filename string) (Pragma, []CompileWarning) {
 			i = skip_pragma_string(src, i)
 			continue
 		}
+		if c == `\`` {
+			// Raw CSS text is opaque: `/* @vcss: x */` inside backticks is not
+			// a directive and must not produce a misplaced-directive warning.
+			in_header = false
+			i = skip_pragma_raw(src, i)
+			continue
+		}
 		if c == `/` && i + 1 < src.len && src[i + 1] == `*` {
 			rel := src[i + 2..].index('*/') or { -1 }
 			if rel < 0 {
@@ -189,6 +196,23 @@ fn skip_pragma_string(src string, start int) int {
 			continue
 		}
 		if c == quote {
+			return i + 1
+		}
+		i++
+	}
+	return src.len
+}
+
+// skip_pragma_raw returns the offset just past the raw literal starting at start.
+fn skip_pragma_raw(src string, start int) int {
+	mut i := start + 1
+	for i < src.len {
+		c := src[i]
+		if c == `\\` {
+			i += 2
+			continue
+		}
+		if c == `\`` {
 			return i + 1
 		}
 		i++

@@ -1471,7 +1471,16 @@ fn (mut p Parser) parse_primary() Expr {
 	t := p.peek()
 	if (t.kind == .punct || t.kind == .ident) && t.text == '-' {
 		p.advance()
+		p.expr_depth++
+		if p.expr_depth > max_expr_depth {
+			p.expr_depth--
+			p.limit_error(t.span, 'expression nesting is too deep (max ${max_expr_depth})')
+			return InvalidExpr{
+				span: t.span
+			}
+		}
 		inner := p.parse_primary()
+		p.expr_depth--
 		return ArithExpr{
 			terms: [
 				Expr(NumberVal{
@@ -1546,6 +1555,14 @@ fn (mut p Parser) parse_primary() Expr {
 			}
 			if t.text == '(' {
 				p.advance()
+				p.expr_depth++
+				if p.expr_depth > max_expr_depth {
+					p.expr_depth--
+					p.limit_error(t.span, 'expression nesting is too deep (max ${max_expr_depth})')
+					return InvalidExpr{
+						span: t.span
+					}
+				}
 				inner_start := p.i
 				inner := p.parse_expr()
 				p.skip_comments()
@@ -1556,6 +1573,7 @@ fn (mut p Parser) parse_primary() Expr {
 				} else {
 					p.expect_punct(')')
 				}
+				p.expr_depth--
 				return inner
 			}
 			if t.text == '[' {

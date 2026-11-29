@@ -328,3 +328,22 @@ fn test_warn_in_unexecuted_branch_is_silent() {
 	res := compile_result('@if 1 == 2 { @warn "no"; }\n.a { x: y; }\n', '<stdin>')!
 	assert res.warnings.len == 0
 }
+
+fn test_content_forwarding_through_nested_include() {
+	src := '@mixin inner { .i { x: y; } @content; }\n@mixin outer { @include inner { @content; } }\n.a { @include outer { .c { z: w; } } }\n'
+	out := compile(src, '<stdin>') or { panic(err.msg()) }
+	assert out.contains('.i { x: y; }')
+	assert out.contains('.c { z: w; }')
+}
+
+fn test_content_forwarding_with_using() {
+	src := '@mixin inner { @content(1); }\n@mixin outer { @include inner using ($v) { @content($v); } }\n.a { @include outer using ($w) { .c { z: $w; } } }\n'
+	out := compile(src, '<stdin>') or { panic(err.msg()) }
+	assert out.contains('.c { z: 1; }')
+}
+
+fn test_content_forwarding_without_content_is_noop() {
+	src := '@mixin inner { @content; }\n@mixin outer { @include inner { @content; } }\n.a { @include outer; }\n'
+	out := compile(src, '<stdin>') or { panic(err.msg()) }
+	assert out == '.a {\n}\n'
+}

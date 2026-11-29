@@ -139,8 +139,7 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 		emitter.emit_items(mut ctx, items, EvalOpts{
 			container: .root
 		}, '') or {
-			mut failed_warnings := parsed.warnings.clone()
-			failed_warnings << ctx.warning_items
+			failed_warnings := ctx.all_warnings(parsed.warnings)
 			return attach_warnings(err, failed_warnings)
 		}
 	}
@@ -154,8 +153,7 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 		source_map = build_source_map(emitter.entries, emitter.pos.line + 1, resolved.source_map_file,
 			resolved.source_map_base, filename, parsed.lines.join('\n'))
 	}
-	mut warnings := parsed.warnings.clone()
-	warnings << ctx.warning_items
+	warnings := ctx.all_warnings(parsed.warnings)
 	return CompileResult{
 		css:        css
 		deps:       ctx.deps

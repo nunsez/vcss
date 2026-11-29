@@ -15,16 +15,10 @@ mut:
 // new_workspace creates a workspace. If opts.cache is set, it is reused.
 pub fn new_workspace(opts CompileOptions) &Workspace {
 	cache := opts.cache or { new_module_cache() }
+	mut resolved := opts
+	resolved.cache = cache
 	return &Workspace{
-		opts:    CompileOptions{
-			root:            opts.root
-			no_io:           opts.no_io
-			flatten:         opts.flatten
-			source_map:      opts.source_map
-			source_map_file: opts.source_map_file
-			source_map_base: opts.source_map_base
-			cache:           cache
-		}
+		opts:    resolved
 		cache:   cache
 		sources: new_source_cache()
 	}

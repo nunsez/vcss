@@ -827,6 +827,8 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			docs.delete(uri)
 			versions.delete(uri)
 			doc_cache.remove(uri)
+			// Clear stale diagnostics in the client when the document closes.
+			send_raw_notification('textDocument/publishDiagnostics', diagnostics_json(uri, 0, []json2.Any{}))
 		}
 		'textDocument/hover' {
 			if id := msg.id {

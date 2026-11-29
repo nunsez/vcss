@@ -51,11 +51,11 @@ css := vcss.compile(src, 'app.vcss', opts)!
 `/* @vcss: ... */` directives from a document header are parsed into
 `ParsedSource.pragma` and applied on top of `CompileOptions` by `compile_result`
 and `check_parsed`, so they also affect LSP diagnostics. `Pragma` holds typed
-option values (`?bool`, `?string`, ...) and is not tied to `CompileOptions`:
-`Pragma.apply` maps directives to behaviour, so a directive may target any
-option, several options, or none. `Pragma.is_empty()` reports whether the
-document declares any directive. Directive diagnostics are returned in
-`ParsedSource.warnings`.
+option values and is not tied to `CompileOptions`. The current directive is
+`flatten` (`@vcss: flatten` / `@vcss: no-flatten`); `Pragma.apply` maps it to
+`CompileOptions.flatten`. Adding another directive means adding a field and an
+`apply` branch. `Pragma.is_empty()` reports whether the document declares any
+directive. Directive diagnostics are returned in `ParsedSource.warnings`.
 
 ```v
 parsed := vcss.parse_source('/* @vcss: flatten */\n.card { &__el { x: y; } }\n', 'app.vcss')
@@ -75,7 +75,9 @@ for w in res.warnings { eprintln(w.msg()) }
 
 `CompileResult` has `css`, `deps`, `source_map` and structured `warnings`.
 `deps` starts with the root file (unless the root is stdin) followed by every
-module read through `@use`/`@forward`.
+module read through `@use`/`@forward`. Paths are normalized to absolute real
+paths; `collect_dependencies` and the CLI `--deps` preserve the input path form
+instead.
 Source maps cover parsed rules, declarations and at-rules, include
 `sourcesContent`, and use UTF-16 columns as required by the source-map spec.
 The in-memory document is included even when it is not on disk; raw CSS modules
@@ -187,7 +189,11 @@ hash) of the module and all of its dependencies, by configuration (`with`), and
 by emitter options (`flatten`, `source_map`, `root`, `no_io`). Modules
 that use `!global` are not cached, because their root is mutable. `clear()` drops
 all entries and resets the counters; `invalidate(path)` drops entries for one
-file.
+file. A cache hit also validates the transitive dependency closure: if a
+dependency was cached with a different `with (...)` configuration, or was
+invalidated, the dependent module is reloaded instead of being mixed with the
+current registry. Cache entries are returned as deep clones, so callers cannot
+mutate cached state; this costs one clone per hit/put but keeps the cache safe.
 
 ## Source cache
 
@@ -199,6 +205,9 @@ index := sources.load('tokens.vcss') or { panic(err.msg()) }
 sources.remove('tokens.vcss')
 sources.clear()
 ```
+
+`load` returns the cached index directly; treat its slices and maps as
+read-only. Mutating them would corrupt the cache for later callers.
 
 ## File signatures
 

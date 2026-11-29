@@ -29,6 +29,9 @@ Non-goals: minifier, autoprefixer, CSS validator, full Sass replacement.
   flattens selectors and resolves `&`. A `/* @vcss: ... */` header directive
   overrides the default for its own file.
 - Encoding is UTF-8. BOM is stripped; `\r\n`/`\r` are normalized to `\n`.
+- Identifiers are ASCII: letters, digits, `_` and `-`, with a letter, `_` or
+  `-` first. Unicode is preserved in selectors, strings, comments and CSS text,
+  but not in `$variable`, mixin or namespace names.
 - The scope is the module. The file root is the module root scope.
 
 ---
@@ -288,6 +291,8 @@ $acc: [] !global;       /* write to the current module root */
   - the `@content` body runs in the caller's scope;
   - arity must match; `using` without a block is an error.
 - A `@content` block passed to a mixin without `@content` is an error.
+- A content block may forward `@content` to another `@include`; the forwarded
+  `@content` resolves lexically to the enclosing mixin's caller.
 - Mixin/content nesting is limited to 32.
 - Qualified call: `@include ns.button`.
 
@@ -469,8 +474,10 @@ The compiler is a pipeline of small modules with one job each:
 1. **Source normalization** strips the BOM, normalizes line endings and
    validates UTF-8.
 2. **Chunking** splits the file into top-level statements, so the parser,
-   evaluator and emitter work one statement at a time. Tokens and the AST of
-   the whole file are never alive at once.
+   evaluator and emitter work one statement at a time. Tokens are per-chunk
+   and are dropped after parsing; the parsed AST is retained per chunk in
+   `ParsedSource` so a parsed document can be checked or compiled without
+   reparsing.
 3. **Lexing and parsing** turn a chunk into tokens and an AST. The tooling
    parser also builds a source index (declarations, scopes, `@use`/`@forward`)
    in the same pass.
@@ -482,8 +489,9 @@ The compiler is a pipeline of small modules with one job each:
    `Workspace` (shared module and index caches), the CLI and the LSP. The core
    never depends on the CLI or the LSP.
 
-Memory: chunked parsing and a streaming emitter; the AST is not kept in full.
-Modules are cached in `ModuleRegistry` and emitted once. Recursive module
+Memory: chunked lexing/parsing and a streaming emitter. Tokens are not
+retained; the parsed chunk ASTs are retained for the document. Modules are
+cached in `ModuleRegistry` and emitted once. Recursive module
 loading is limited to depth 128. `Workspace` reuses `ModuleCache` across
 compilations in LSP and watch. `ModuleCache` reuses modules across compilations
 (`--watch`, API), invalidating by `file_signature`, configuration, and emitter
