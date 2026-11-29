@@ -40,6 +40,10 @@ because stdin has no file to rewrite. `--filename` gives stdin a virtual name
 for diagnostics (and is rejected for file input), and `--` ends option parsing
 so a path may start with `-`.
 
+`fmt` normalizes line endings to LF, strips a UTF-8 BOM and guarantees a final
+newline. An empty file stays empty, so `fmt --verify` succeeds on it. Input
+without a final newline is rewritten, and `--verify` reports it as unformatted.
+
 `lsp` is not part of the default `vcss` build. Either embed it:
 
 ```sh
@@ -135,6 +139,10 @@ Guarantees:
   `@use` / `@forward`.
 - `--source-map`, `--deps`, `--deps=json`, `--watch`, `--root` and `--no-io`
   work on the whole graph. Raw `.css` modules are not mapped.
+- Source maps are structural, not token-perfect: they map the starts of emitted
+  rules and declarations. At-rule preludes, individual values, comments and raw
+  CSS are intentionally unmapped. Flattening and mixins map back to the source
+  rule or declaration that produced the output.
 
 A barrel of `@forward` concatenates CSS without creating namespaces, so files
 that export the same names can be bundled together:

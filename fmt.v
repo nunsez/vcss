@@ -26,6 +26,9 @@ pub fn format_source(src string, filename string, indent string) !string {
 		})
 	}
 	norm := normalize_source(src)
+	if norm == '' {
+		return ''
+	}
 	if !utf8.validate_str(norm) {
 		return IError(CompileErrors{
 			errors: [CompileError{

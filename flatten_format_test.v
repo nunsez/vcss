@@ -168,6 +168,16 @@ fn test_format_idempotent() {
 	assert once.contains('    x:y;')
 }
 
+fn test_format_empty_file_stays_empty() {
+	assert format_source('', '<stdin>', '\t')! == ''
+}
+
+fn test_format_normalizes_bom_and_crlf() {
+	src := '\uFEFF.a {\r\n\tx: y;\r\n}\r\n'
+	out := format_source(src, '<stdin>', '\t')!
+	assert out == '.a {\n\tx: y;\n}\n'
+}
+
 fn test_format_continuations_and_comments() {
 	src := '$m: {\na: 1,\n};\n$l: [\n1,\n];\n.a {\ncolor:\nred;\n/* block */\n// line\n}\n'
 	out := format_source(src, '<stdin>', '  ')!

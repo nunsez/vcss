@@ -102,6 +102,14 @@ fn test_cli() {
 	os.write_file(formatted, r12.output) or { panic(err.msg()) }
 	r14 := sh('"${bin}" fmt --verify "${formatted}"')
 	assert r14.exit_code == 0
+	empty_fmt := os.join_path(dir, 'empty.vcss')
+	os.write_file(empty_fmt, '') or { panic(err.msg()) }
+	r_empty_fmt := sh('"${bin}" fmt --verify "${empty_fmt}"')
+	assert r_empty_fmt.exit_code == 0
+	r_empty_out := sh('"${bin}" fmt "${empty_fmt}"')
+	assert r_empty_out.exit_code == 0
+	assert r_empty_out.output == ''
+
 	fmt_write := os.join_path(dir, 'fmt-write.vcss')
 	os.write_file(fmt_write, '.a{\ncolor:red;\n}\n') or { panic(err.msg()) }
 	r14w := sh('"${bin}" fmt -w "${fmt_write}"')
@@ -128,6 +136,9 @@ fn test_cli() {
 	r15c := sh('"${bin}" --check --deps "${inp}"')
 	assert r15c.exit_code == 0
 	assert r15c.output.contains('a.vcss')
+	r15d := sh('"${bin}" --debug --deps --check "${inp}"')
+	assert r15d.exit_code == 0
+	assert r15d.output.count('dep: ') == 1
 	map_out := os.join_path(dir, 'mapped.css')
 	r16 := sh('"${bin}" --source-map -o "${map_out}" "${inp}"')
 	assert r16.exit_code == 0
@@ -142,6 +153,14 @@ fn test_cli() {
 	r16b := sh('"${bin}" --source-map -o "${map_sub_out}" "${inp}"')
 	assert r16b.exit_code == 0
 	assert (os.read_file(map_sub_out + '.map') or { '' }).contains('../a.vcss')
+
+	bad_out := os.join_path(dir, 'bad-out')
+	os.mkdir_all(bad_out) or { panic(err.msg()) }
+	bad_map := bad_out + '.map'
+	os.write_file(bad_map, 'old map') or { panic(err.msg()) }
+	r_map_rollback := sh('"${bin}" --source-map -o "${bad_out}" "${inp}"')
+	assert r_map_rollback.exit_code == 1
+	assert (os.read_file(bad_map) or { '' }) == 'old map'
 
 	// --no-io and --root are enforced by the CLI
 	loaded := os.join_path(dir, 'loaded.vcss')

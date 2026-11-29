@@ -44,6 +44,15 @@ fn remove_test_dir(dir string) {
 	os.rmdir_all(dir) or {}
 }
 
+fn test_uri_path_handles_localhost_and_unc() {
+	assert uri_path('file:///tmp/a%20b.vcss') == '/tmp/a b.vcss'
+	assert uri_path('file://localhost/tmp/a.vcss') == '/tmp/a.vcss'
+	assert uri_path('file://server/share/a.vcss') == '//server/share/a.vcss'
+	assert path_to_uri('/tmp/a b.vcss') == 'file:///tmp/a%20b.vcss'
+	assert path_to_uri('//server/share/a.vcss') == 'file://server/share/a.vcss'
+	assert path_to_uri('rel/a.vcss') == path_to_uri(os.abs_path('rel/a.vcss'))
+}
+
 fn test_lsp_module_completions() {
 	index := vcss.source_index('@use "tokens.vcss";\n@use "vcss:list" as l;\n@forward "theme.vcss";\n', 'test.vcss')
 	mut names := []string{}

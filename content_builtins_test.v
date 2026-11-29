@@ -296,6 +296,34 @@ fn test_map_key_variable_and_interpolation() {
 	assert out.contains('b: 2;')
 }
 
+fn test_string_builtins_use_logical_text() {
+	src := '@use "vcss:string";\n$s: "a\\62 c";\n.a { n: #{string.length($s)}; s: #{string.slice($s, 1, 2)}; r: #{string.replace($s, "b", "X")}; u: #{string.encode-url($s)}; }\n'
+	out := c2(src)
+	assert out.contains('n: 3;')
+	assert out.contains('s: ab;')
+	assert out.contains('r: aXc;')
+	assert out.contains('u: abc;')
+}
+
+fn test_string_builtins_keep_raw_text() {
+	src := '@use "vcss:string";\n$r: `a\\62 c`;\n.a { n: #{string.length($r)}; u: #{string.encode-url($r)}; }\n'
+	out := c2(src)
+	assert out.contains('n: 6;')
+	assert out.contains('u: a%5C62%20c;')
+}
+
+fn test_quoted_string_serializes_logical_text() {
+	src := '$s: "a\\62 c";\n.a { content: "#{$s}"; }\n'
+	out := c2(src)
+	assert out.contains('content: "abc";')
+}
+
+fn test_url_unquoted_interp_escapes_quotes() {
+	src := '$x: \'a"b"\';\n.a { background: url(#{$x}); }\n'
+	out := c2(src)
+	assert out.contains('url(a\\"b\\")')
+}
+
 fn test_map_numeric_key_equality() {
 	src := '@use "vcss:map";\n$m: { 1: a };\n$s: map.set($m, 1.0, b);\n.x { get: #{map.get($m, 1.0, none)}; index: #{$m[1.0]}; set: #{map.get($s, 1, none)}; }\n'
 	out := c2(src)

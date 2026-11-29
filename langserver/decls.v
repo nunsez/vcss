@@ -223,7 +223,8 @@ fn declaration_location_file(path string, decl vcss.SourceDeclaration) map[strin
 }
 
 fn path_to_uri(path string) string {
-	p := path.replace('\\', '/')
+	absolute := if os.is_abs_path(path) { path } else { os.abs_path(path) }
+	p := absolute.replace('\\', '/')
 	encoded := uri_encode_path(p)
 	if encoded.starts_with('//') {
 		return 'file:' + encoded

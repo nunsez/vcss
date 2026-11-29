@@ -61,7 +61,19 @@ fn any_int(v json2.Any) int {
 fn uri_path(uri string) string {
 	mut p := uri
 	if p.starts_with('file://') {
-		p = p[7..]
+		rest := p[7..]
+		if rest.starts_with('/') {
+			p = rest
+		} else {
+			slash := rest.index('/') or { rest.len }
+			host := rest[..slash]
+			path := rest[slash..]
+			if host == '' || host == 'localhost' {
+				p = path
+			} else {
+				p = '//' + host + path
+			}
+		}
 	}
 	p = uri_decode(p)
 	$if windows {
@@ -90,9 +102,17 @@ fn uri_decode(s string) string {
 	return out.bytestr()
 }
 
+fn send_body(body string) {
+	if body.len > max_lsp_message_body {
+		eprintln('vcss-lsp: dropping oversized message (${body.len} bytes)')
+		return
+	}
+	print('Content-Length: ${body.len}\r\n\r\n${body}')
+}
+
 fn send_json(v json2.Any) {
 	body := json2.encode(v, escape_unicode: true, time_as_unix: true)
-	print('Content-Length: ${body.len}\r\n\r\n${body}')
+	send_body(body)
 }
 
 fn send_response(id json2.Any, result json2.Any) {
@@ -302,12 +322,12 @@ struct LspResult {
 
 fn send_raw_notification(method string, params_json string) {
 	body := '{"jsonrpc":"2.0","method":"${method}","params":${params_json}}'
-	print('Content-Length: ${body.len}\r\n\r\n${body}')
+	send_body(body)
 }
 
 fn send_raw_response(id_json string, result_json string) {
 	body := '{"jsonrpc":"2.0","id":${id_json},"result":${result_json}}'
-	print('Content-Length: ${body.len}\r\n\r\n${body}')
+	send_body(body)
 }
 
 fn diagnostics_json(uri string, version int, diagnostics []json2.Any) string {

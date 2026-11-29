@@ -2,6 +2,7 @@ module vcss
 
 import json2
 import os
+import time
 
 fn temp_root(name string) string {
 	dir := os.join_path(os.temp_dir(), 'vcss-test-${os.getpid()}-${name}')
@@ -12,6 +13,22 @@ fn temp_root(name string) string {
 
 fn write(path string, content string) {
 	os.write_file(path, content) or { panic(err.msg()) }
+}
+
+fn test_file_signature_detects_same_size_edit() {
+	dir := temp_root('file-signature')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	path := os.join_path(dir, 'a.vcss')
+	os.write_file(path, '.a { x: 1; }\n') or { panic(err.msg()) }
+	old := time.now().unix() - 30
+	os.utime(path, old, old) or { panic(err.msg()) }
+	first := file_signature(path)
+	os.write_file(path, '.a { x: 2; }\n') or { panic(err.msg()) }
+	os.utime(path, old, old) or { panic(err.msg()) }
+	second := file_signature(path)
+	assert first != second
 }
 
 fn test_use_missing() {
@@ -154,6 +171,20 @@ fn test_use_css_once() {
 	out := compile_file(main) or { panic(err.msg()) }
 	assert out.count('.base {') == 1
 	assert out.contains('.a {')
+}
+
+fn test_module_mode_is_fixed_by_first_use() {
+	dir := temp_root('module-mode')
+	write(os.join_path(dir, 'm.vcss'), '.m { .n { color: red; } }\n')
+	write(os.join_path(dir, 'a.vcss'), '/* @vcss: flatten */\n@use "m.vcss";\n.a { x: y; }\n')
+	write(os.join_path(dir, 'b.vcss'), '@use "m.vcss";\n.b { x: y; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "a.vcss";\n@use "b.vcss";\n')
+	out := compile_file(main) or { panic(err.msg()) }
+	assert out.contains('.m .n {')
+	assert out.count('color: red') == 1
+	assert out.contains('.a {')
+	assert out.contains('.b {')
 }
 
 fn test_use_private_members() {

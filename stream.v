@@ -27,11 +27,15 @@ fn segments_text(mut ctx EvalCtx, segments []StringSeg) !string {
 	for seg in segments {
 		match seg {
 			StrText {
-				b.write_string(seg.text)
+				b.write_string(decode_css_escapes(seg.text))
 			}
 			StrExpr {
 				v := ctx.eval_expr(seg.expr)!
-				b.write_string(ctx.value_to_text(v, expr_span(seg.expr))!)
+				if v is VText && v.raw {
+					b.write_string(v.text)
+				} else {
+					b.write_string(ctx.value_to_text(v, expr_span(seg.expr))!)
+				}
 			}
 		}
 	}

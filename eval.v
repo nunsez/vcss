@@ -360,8 +360,9 @@ fn decode_css_escapes(s string) string {
 			break
 		}
 		if runes[i + 1] == `#` && i + 2 < runes.len && runes[i + 2] == `{` {
-			b.write_rune(r)
-			i++
+			b.write_rune(`#`)
+			b.write_rune(`{`)
+			i += 3
 			continue
 		}
 		mut j := i + 1
@@ -417,6 +418,177 @@ fn css_escape_rune(cp i64) rune {
 		return rune(0xfffd)
 	}
 	return rune(int(cp))
+}
+
+// serialize_quoted renders a logical string as a CSS quoted string. The
+// logical text is already decoded; this layer only escapes characters that
+// would change the CSS structure.
+fn serialize_quoted(s string, quote u8) string {
+	runes := s.runes()
+	mut b := strings.Builder{}
+	for i, r in runes {
+		if r == `\\` {
+			b.write_string('\\\\')
+		} else if r == quote {
+			b.write_u8(`\\`)
+			b.write_rune(r)
+		} else if r == `\n` {
+			b.write_string('\\a ')
+		} else if r == `\r` {
+			b.write_string('\\d ')
+		} else if r == rune(0x0c) {
+			b.write_string('\\c ')
+		} else if r == rune(0) {
+			b.write_string('\\fffd ')
+		} else if r == `#` && i + 1 < runes.len && runes[i + 1] == `{` {
+			b.write_string('\\#')
+		} else {
+			b.write_rune(r)
+		}
+	}
+	return b.str()
+}
+
+// serialize_unquoted renders a logical string for a CSS value or selector.
+// Structural characters are rejected by the checker before this function, so
+// they are not escaped here.
+fn serialize_unquoted(s string) string {
+	runes := s.runes()
+	mut b := strings.Builder{}
+	for i, r in runes {
+		if r == `\\` {
+			b.write_string('\\\\')
+		} else if r == `\n` {
+			b.write_string('\\a ')
+		} else if r == `\r` {
+			b.write_string('\\d ')
+		} else if r == rune(0x0c) {
+			b.write_string('\\c ')
+		} else if r == rune(0) {
+			b.write_string('\\fffd ')
+		} else if r == `#` && i + 1 < runes.len && runes[i + 1] == `{` {
+			b.write_string('\\#')
+		} else {
+			b.write_rune(r)
+		}
+	}
+	return b.str()
+}
+
+fn serialize_url_quoted(s string, quote u8) string {
+	return serialize_quoted(s, quote)
+}
+
+// serialize_url_unquoted escapes the characters that cannot appear literally
+// in a CSS url-token. Semicolons are allowed, which keeps data URLs working.
+fn serialize_url_unquoted(s string) string {
+	runes := s.runes()
+	mut b := strings.Builder{}
+	for i, r in runes {
+		if r == `\\` {
+			b.write_string('\\\\')
+		} else if r == ` ` || r == `\t` {
+			b.write_u8(`\\`)
+			b.write_rune(r)
+		} else if r == `\n` {
+			b.write_string('\\a ')
+		} else if r == `\r` {
+			b.write_string('\\d ')
+		} else if r == rune(0x0c) {
+			b.write_string('\\c ')
+		} else if r == rune(0) {
+			b.write_string('\\fffd ')
+		} else if r == `"` || r == `'` || r == `(` || r == `)` || r == `{` || r == `}`
+			|| r == `#` && i + 1 < runes.len && runes[i + 1] == `{` {
+			b.write_u8(`\\`)
+			b.write_rune(r)
+		} else {
+			b.write_rune(r)
+		}
+	}
+	return b.str()
+}
+
+// check_logical_structure validates a logical (decoded) text value before it
+// is serialized into an unquoted position. A backslash is literal text here,
+// not a CSS escape, so it must not hide a structural character.
+fn (ctx &EvalCtx) check_logical_structure(text string, span Span) ! {
+	mut paren := 0
+	mut brack := 0
+	mut in_q := u8(0)
+	mut i := 0
+	for i < text.len {
+		c := text[i]
+		if c == `#` && i + 1 < text.len && text[i + 1] == `{` {
+			mut depth := 1
+			i += 2
+			for i < text.len && depth > 0 {
+				if text[i] == `{` {
+					depth++
+				} else if text[i] == `}` {
+					depth--
+				}
+				i++
+			}
+			if depth != 0 {
+				return ctx.err(span, .structure, 'interpolated value contains an unclosed #{...}')
+			}
+			continue
+		}
+		if c == `/` && i + 1 < text.len && text[i + 1] == `*` {
+			i += 2
+			mut closed := false
+			for i + 1 < text.len {
+				if text[i] == `*` && text[i + 1] == `/` {
+					i += 2
+					closed = true
+					break
+				}
+				i++
+			}
+			if !closed {
+				return ctx.err(span, .structure, 'interpolated value contains an unclosed comment')
+			}
+			continue
+		}
+		if in_q != 0 {
+			if c == in_q {
+				in_q = 0
+			}
+			i++
+			continue
+		}
+		if c == `"` || c == `'` {
+			in_q = c
+			i++
+			continue
+		}
+		if c == `;` || c == `{` || c == `}` {
+			return ctx.err(span, .structure, 'interpolated value breaks the surrounding structure')
+		}
+		if c == `(` {
+			paren++
+		}
+		if c == `)` {
+			paren--
+			if paren < 0 {
+				return ctx.err(span, .structure, 'interpolated value breaks the surrounding structure')
+			}
+		}
+		if c == `[` {
+			brack++
+		}
+		if c == `]` {
+			brack--
+			if brack < 0 {
+				return ctx.err(span, .structure, 'interpolated value breaks the surrounding structure')
+			}
+		}
+		i++
+	}
+	if paren != 0 || brack != 0 || in_q != 0 {
+		return ctx.err(span, .structure, 'interpolated value breaks the surrounding structure')
+	}
 }
 
 fn values_equal(a Value, b Value) !bool {
@@ -1140,18 +1312,30 @@ fn (mut ctx EvalCtx) resolve_string_token(t Token) !string {
 	}
 	segs := cached.segs
 	quote := if t.text.len > 0 { t.text[0..1] } else { '"' }
+	q := quote[0]
 	mut b := strings.Builder{}
 	b.write_string(quote)
 	for seg in segs {
 		match seg {
 			StrText {
-				b.write_string(seg.text)
+				b.write_string(serialize_quoted(decode_css_escapes(seg.text), q))
 			}
 			StrExpr {
 				v := ctx.eval_expr(seg.expr)!
-				s := ctx.value_to_text(v, expr_span(seg.expr))!
-				ctx.check_string_insert(s, quote, expr_span(seg.expr))!
-				b.write_string(s)
+				match v {
+					VText {
+						if v.raw {
+							ctx.check_string_insert_byte(v.text, q, expr_span(seg.expr))!
+							b.write_string(v.text)
+						} else {
+							b.write_string(serialize_quoted(v.text, q))
+						}
+					}
+					else {
+						text := ctx.value_to_text(v, expr_span(seg.expr))!
+						b.write_string(serialize_quoted(text, q))
+					}
+				}
 			}
 		}
 	}
@@ -1196,13 +1380,30 @@ fn (mut ctx EvalCtx) resolve_url_token(t Token) !string {
 			}
 			StrExpr {
 				v := ctx.eval_expr(seg.expr)!
-				s := ctx.value_to_text(v, expr_span(seg.expr))!
-				if quote != 0 {
-					ctx.check_string_insert_byte(s, quote, expr_span(seg.expr))!
-				} else {
-					ctx.check_url_unquoted_insert(s, expr_span(seg.expr))!
+				match v {
+					VText {
+						if v.raw {
+							if quote != 0 {
+								ctx.check_string_insert_byte(v.text, quote, expr_span(seg.expr))!
+							} else {
+								ctx.check_url_unquoted_insert(v.text, expr_span(seg.expr))!
+							}
+							b.write_string(v.text)
+						} else if quote != 0 {
+							b.write_string(serialize_url_quoted(v.text, quote))
+						} else {
+							b.write_string(serialize_url_unquoted(v.text))
+						}
+					}
+					else {
+						text := ctx.value_to_text(v, expr_span(seg.expr))!
+						if quote != 0 {
+							b.write_string(serialize_url_quoted(text, quote))
+						} else {
+							b.write_string(serialize_url_unquoted(text))
+						}
+					}
 				}
-				b.write_string(s)
 			}
 		}
 	}
@@ -1299,16 +1500,17 @@ fn tokens_need_resolve(tokens []Token) bool {
 // Both `$var` and `#{$var}` go through this, so the type and structure rules
 // cannot diverge between the two spellings.
 fn (ctx &EvalCtx) substitution_text(v Value, span Span, check_value bool) !string {
-	mut text := ctx.value_to_text(v, span)!
+	text := ctx.value_to_text(v, span)!
 	if v is VText {
 		if v.raw {
-			// Raw CSS text is emitted verbatim: no escape decoding and no
-			// structure check. The author opted out of both.
+			// Raw CSS text is emitted verbatim: no escaping and no structure
+			// check. The author opted out of both.
 			return text
 		}
-		// Unquoted substitution unquotes the value, so CSS escapes in a string
-		// become their characters: `#{"a \"b\""}` is `a "b"`.
-		text = decode_css_escapes(text)
+		if check_value {
+			ctx.check_logical_structure(text, span)!
+		}
+		return serialize_unquoted(text)
 	}
 	if check_value {
 		ctx.check_structure(text, span)!
@@ -1439,148 +1641,28 @@ fn tokens_have_substitution(tokens []Token) bool {
 }
 
 fn (ctx &EvalCtx) check_selector_structure(text string, span Span) ! {
-	mut paren := 0
-	mut brack := 0
-	mut in_q := u8(0)
-	mut i := 0
-	for i < text.len {
-		c := text[i]
-		if c == `\\` {
-			if i + 2 < text.len && text[i + 1] == `#` && text[i + 2] == `{` {
-				mut depth := 1
-				i += 3
-				for i < text.len && depth > 0 {
-					if text[i] == `{` {
-						depth++
-					} else if text[i] == `}` {
-						depth--
-					}
-					i++
-				}
-				continue
-			}
-			if i + 1 >= text.len {
-				return ctx.err(span, .structure, 'interpolated selector ends with a backslash')
-			}
-			i += 2
-			continue
-		}
-		if c == `/` && i + 1 < text.len && text[i + 1] == `*` {
-			i += 2
-			mut closed := false
-			for i + 1 < text.len {
-				if text[i] == `*` && text[i + 1] == `/` {
-					i += 2
-					closed = true
-					break
-				}
-				i++
-			}
-			if !closed {
-				return ctx.err(span, .structure, 'interpolated selector contains an unclosed comment')
-			}
-			continue
-		}
-		if in_q != 0 {
-			if c == in_q {
-				in_q = 0
-			}
-			i++
-			continue
-		}
-		if c == `"` || c == `'` {
-			in_q = c
-			i++
-			continue
-		}
-		if c == `;` || c == `{` || c == `}` {
-			return ctx.err(span, .structure, 'interpolated selector breaks the surrounding structure')
-		}
-		if c == `(` {
-			paren++
-		}
-		if c == `)` {
-			paren--
-			if paren < 0 {
-				return ctx.err(span, .structure, 'interpolated selector breaks the surrounding structure')
-			}
-		}
-		if c == `[` {
-			brack++
-		}
-		if c == `]` {
-			brack--
-			if brack < 0 {
-				return ctx.err(span, .structure, 'interpolated selector breaks the surrounding structure')
-			}
-		}
-		i++
-	}
-	if paren != 0 || brack != 0 || in_q != 0 {
-		return ctx.err(span, .structure, 'interpolated selector breaks the surrounding structure')
+	scan := scan_selector_list(text)
+	if !scan.valid {
+		return ctx.err(span, .structure, scan.error)
 	}
 }
 
 fn (ctx &EvalCtx) check_selector_text(text string, span Span) ! {
-	ctx.check_selector_structure(text, span)!
-	mut i := 0
-	mut in_q := u8(0)
-	mut in_bracket := 0
-	for i < text.len {
-		c := text[i]
-		if in_q != 0 {
-			if c == `\\` {
-				i += 2
-				continue
+	scan := scan_selector_list(text)
+	if !scan.valid {
+		return ctx.err(span, .structure, scan.error)
+	}
+	if ctx.flatten {
+		return
+	}
+	for idx in scan.parent_refs {
+		if idx + 1 < text.len && is_ident_char(rune(text[idx + 1])) {
+			mut msg := '`&` concatenation (BEM) requires --flatten or a `/* @vcss: flatten */` header directive'
+			if ctx.mixin_depth > 0 {
+				msg += '; this rule comes from a mixin, so flatten must be enabled in the file that includes it'
 			}
-			if c == in_q {
-				in_q = 0
-			}
-			i++
-			continue
+			return ctx.err(span, .unsupported, msg)
 		}
-		if c == `\\` {
-			i += 2
-			continue
-		}
-		if c == `"` || c == `'` {
-			in_q = c
-			i++
-			continue
-		}
-		if c == `/` && i + 1 < text.len && text[i + 1] == `*` {
-			i += 2
-			for i + 1 < text.len {
-				if text[i] == `*` && text[i + 1] == `/` {
-					i += 2
-					break
-				}
-				i++
-			}
-			continue
-		}
-		if c == `[` {
-			in_bracket++
-			i++
-			continue
-		}
-		if c == `]` {
-			if in_bracket > 0 {
-				in_bracket--
-			}
-			i++
-			continue
-		}
-		if c == `&` && in_bracket == 0 && !ctx.flatten {
-			if i + 1 < text.len && is_ident_char(rune(text[i + 1])) {
-				mut msg := '`&` concatenation (BEM) requires --flatten or a `/* @vcss: flatten */` header directive'
-				if ctx.mixin_depth > 0 {
-					msg += '; this rule comes from a mixin, so flatten must be enabled in the file that includes it'
-				}
-				return ctx.err(span, .unsupported, msg)
-			}
-		}
-		i++
 	}
 }
 

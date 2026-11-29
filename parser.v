@@ -711,7 +711,11 @@ fn (mut p Parser) parse_forward(at Token) Node {
 				break
 			}
 			p.advance()
+			if prefix.starts_with('_') || prefix.starts_with('-') {
+				p.error(pt.span, '@forward prefix must not create private names')
+			}
 			if !prefix.ends_with('-') {
+				p.error(pt.span, '@forward prefix must end with "-" before "*"')
 				prefix += '-'
 			}
 			continue

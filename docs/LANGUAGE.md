@@ -116,10 +116,13 @@ $theme-derived: {
 ```
 
 Use `'...'` for text that contains `"` and `"..."` for text that contains `'`;
-there is no need to escape either one. A text value is not a number: arithmetic
-on it is an error. A quoted string cannot hold a raw newline (CSS forbids it in
-a string); use `\a` for a newline in the value, or a backslash before the
-newline to continue the source line.
+there is no need to escape either one. A quoted string is logical text: CSS
+escapes such as `\62` are decoded once, so `string.length("a\62 c")` is `3`.
+String builtins, comparisons and map keys all use the decoded text; output is
+serialized and escaped for its context. A text value is not a number:
+arithmetic on it is an error. A quoted string cannot hold a raw newline (CSS
+forbids it in a string); use `\a` for a newline in the value, or a backslash
+before the newline to continue the source line.
 
 Two literals on the same line are not concatenated: in a CSS position
 `'a' 'b'` is two CSS strings, so `$v: 'a' 'b';` stays a syntax error instead of

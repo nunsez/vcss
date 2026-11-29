@@ -43,9 +43,13 @@ Non-goals: minifier, autoprefixer, CSS validator, full Sass replacement.
 - Raw CSS text: `` `...` ``; emitted verbatim, keeps CSS escapes, allows raw
   newlines, and uses `#{}` for interpolation. `` \` `` writes a literal
   backtick.
-- A string value keeps its CSS escapes. Unquoted interpolation decodes them,
-  so `$s: "a \"b\""` interpolates as `a "b"`, while `"#{$s}"` stays
-  `"a \"b\""`. `\#{` is never decoded.
+- A non-raw string value is logical text: CSS escapes are decoded once when
+  the literal is parsed, and string builtins, comparisons and map keys use the
+  decoded text. `string.length("a\62 c")` is `3`, not `6`. When the value is
+  emitted, it is serialized for its context: quoted strings escape `\`,
+  quotes and newlines; unquoted values escape `\` and control characters and
+  are checked for structural characters. Raw text keeps its escapes and is
+  emitted verbatim. `\#{` is an escaped interpolation, not a CSS escape.
 - A string cannot contain a raw newline: CSS rejects an unescaped newline
   inside a string. Two CSS forms work instead: a line continuation (`\` then a
   newline, dropped when the value is interpolated) and the `\a` escape (a real
@@ -368,6 +372,8 @@ CLI to stderr. `@error` stops compilation with a source position.
 - `string.replace` replaces every occurrence and rejects an empty pattern.
   `string.slice` is 1-based and inclusive; `$end` may be omitted; negative
   indexes count from the end. `string.length` counts Unicode code points.
+  All `vcss:string` functions operate on logical text for non-raw strings
+  (CSS escapes already decoded) and on the raw text for backtick literals.
   `string.encode-url` percent-encodes every UTF-8 byte except the RFC 3986
   unreserved characters `A-Z a-z 0-9 - . _ ~`.
 - Built-in modules work with `--no-io`, do not read the disk, and emit no CSS.
@@ -422,6 +428,9 @@ vcss [options] <input>
 vcss fmt [--verify | -w] <path>
 vcss lsp          # only when built with -d langserver
 ```
+
+`fmt` uses LF, strips a UTF-8 BOM, guarantees a final newline and leaves an
+empty file empty. `fmt --verify` exits 1 when those rules would change the file.
 
 | option | meaning |
 |---|---|

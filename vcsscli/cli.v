@@ -568,6 +568,8 @@ fn run_inner(args []string) !int {
 		mut check_opts := opts
 		check_opts.deps = false
 		check_opts.deps_json = false
+		// run_deps already printed the debug dependency list.
+		check_opts.debug = false
 		run_once(check_opts)!
 		return 0
 	}
@@ -684,14 +686,29 @@ fn emit_result(opts Options, result vcss.CompileResult) ! {
 	if opts.has_out && opts.out != '-' {
 		if opts.source_map {
 			map_path := opts.out + '.map'
-			map_existed := os.exists(map_path)
-			write_output(map_path, result.source_map)!
-			css := result.css + '/*# sourceMappingURL=${os.base(map_path)} */\n'
-			write_output(opts.out, css) or {
-				if !map_existed {
-					os.rm(map_path) or {}
+			mut map_backup := ''
+			if os.exists(map_path) {
+				map_backup = '${map_path}.vcss-bak-${rand.ulid()}'
+				os.rename(map_path, map_backup) or {
+					return error('cannot replace "${map_path}": ${err.msg()}')
+				}
+			}
+			write_output(map_path, result.source_map) or {
+				if map_backup != '' {
+					os.rename(map_backup, map_path) or {}
 				}
 				return err
+			}
+			css := result.css + '/*# sourceMappingURL=${os.base(map_path)} */\n'
+			write_output(opts.out, css) or {
+				os.rm(map_path) or {}
+				if map_backup != '' {
+					os.rename(map_backup, map_path) or {}
+				}
+				return err
+			}
+			if map_backup != '' {
+				os.rm(map_backup) or {}
 			}
 		} else {
 			write_output(opts.out, result.css)!

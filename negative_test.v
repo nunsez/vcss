@@ -78,6 +78,11 @@ fn test_inclusive_range_rejected() {
 	expect_err('$l: [1..=3];\n', 'inclusive ranges')
 }
 
+fn test_forward_prefix_requires_dash() {
+	expect_err('@forward "x.vcss" as foo*;\n', 'prefix must end with')
+	expect_err('@forward "x.vcss" as _p-*;\n', 'private names')
+}
+
 fn test_duplicate_use_clauses_rejected() {
 	expect_err('@use "vcss:list" as a as b;\n', 'duplicate "as" clause in @use')
 	expect_err('@use "vcss:list" with ($x: 1) with ($x: 2);\n', 'duplicate "with" clause in @use')
@@ -117,16 +122,8 @@ fn test_interp_value_unclosed_comment() {
 	expect_err('$s: "/*";\n.a { x: $s; }\n', 'unclosed comment')
 }
 
-fn test_interp_value_trailing_backslash() {
-	expect_err('$s: "a\\\\";\n.a { x: $s; }\n', 'ends with a backslash')
-}
-
 fn test_interp_string_raw_newline() {
 	expect_err('$s: `a\nb`;\n.a { content: "#{$s}"; }\n', 'raw newline')
-}
-
-fn test_interp_unquoted_url_quote_rejected() {
-	expect_err('$x: \'a"b"\';\n.a { background: url(#{$x}); }\n', 'url()')
 }
 
 fn test_bare_var_list_rejected() {

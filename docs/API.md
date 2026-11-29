@@ -157,7 +157,10 @@ exports := ws.inspect_module('tokens.vcss')!
 
 `Workspace` owns a `ModuleCache` and a `SourceCache` and is the in-process
 building block for LSP and watch-style tools. It is **not thread-safe**: use one
-workspace per goroutine/worker.
+workspace per goroutine/worker. Modules are read from disk: unsaved edits in an
+open imported file are not visible until that file is saved. The caches have no
+automatic eviction; long-lived servers should call `invalidate(path)` for files
+they know changed and `reset()` when the workspace grows or changes shape.
 
 - `compile`, `compile_file`, `compile_parsed_result`, `inspect_module` share the evaluation cache.
 - `compile_parsed` is a compatibility alias for `compile_parsed_result`.
@@ -211,11 +214,12 @@ read-only. Mutating them would corrupt the cache for later callers.
 
 ## File signatures
 
-`vcss.file_signature(path)` returns a cheap change detector used by the
-module cache, `--watch` and the LSP. It combines `mtime`, size and inode from
-`os.stat`; for files modified in the last two seconds it also hashes the file
-contents, so same-size rapid edits are still detected. This implementation is
-portable across platforms and architectures (including ARM Linux and musl).
+`vcss.file_signature(path)` returns the change detector used by the module
+cache, `--watch` and the LSP. It combines `mtime`, size and inode from
+`os.stat` with a content hash. Hashing every file keeps same-size edits
+predictable even on filesystems with coarse timestamps; callers that only need
+existence should use `os.stat` directly. The implementation is portable across
+platforms and architectures (including ARM Linux and musl).
 
 ## Module exports (tooling)
 

@@ -157,6 +157,30 @@ nested rules:
 If `@scope` is used, Chrome 118+, Safari 17.4+, and Firefox 128+ are required.
 Check exact versions on caniuse for your project.
 
+## Compatibility notes (0.1.0)
+
+- Non-raw strings are logical text: CSS escapes are decoded once and string
+  builtins operate on the decoded value. Use backticks when verbatim CSS text
+  with escapes is required.
+- `@forward ... as prefix-*` requires the `-*` suffix; `as foo*` is rejected.
+- Empty blocks are preserved in both nested and flattened output.
+- `@charset`, `@import` and `@namespace` are accepted only in the entry file
+  and before style rules.
+- `@use ... with` accepts numbers, strings, lists and maps.
+- Map key equality follows value equality, so `1` and `1.0` are the same key.
+
+## Known limitations
+
+- Source maps are structural: rule and declaration starts are mapped, while
+  at-rule preludes, values, comments and raw `.css` modules are not.
+- The LSP reads imported modules from disk; unsaved edits in an open imported
+  file are not visible until the file is saved.
+- Long-lived `Workspace`/LSP caches have no automatic eviction. Call
+  `invalidate(path)` or `reset()` when the workspace changes substantially.
+- LSP diagnostics for `@forward show` do not distinguish variables from mixins
+  when names collide; warnings from imported modules do not yet carry include
+  sites.
+
 ## Tests
 
 ```sh
