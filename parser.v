@@ -79,6 +79,216 @@ fn (mut p Parser) error_cat(span Span, cat ErrCategory, msg string) {
 	}
 }
 
+// max_suggestion_runes bounds the value echoed in a diagnostic hint so a long
+// value cannot flood the message.
+const max_suggestion_runes = 40
+
+// is_css_text_token reports whether t can only be CSS text in an expression
+// position: a bare word, number, hash, string, url, interpolation or one of
+// the punctuation marks that start CSS text. A lone `!` is not included: it is
+// reported as a flag problem, while `!important` is CSS text.
+fn is_css_text_token(t Token) bool {
+	match t.kind {
+		.ident, .number, .hash, .str_lit, .url, .interp, .escape {
+			return true
+		}
+		.punct {
+			return t.text == '-' || t.text == '#' || t.text == '%' || t.text == '+'
+				|| t.text == '*' || t.text == '/'
+		}
+		else {
+			return false
+		}
+	}
+}
+
+// expr_source_text rebuilds the source of the tokens in [start_idx, end_idx)
+// so a diagnostic can echo the value that has to be quoted.
+fn (p &Parser) expr_source_text(start_idx int, end_idx int) string {
+	mut end := end_idx
+	if end > p.tokens.len {
+		end = p.tokens.len
+	}
+	if start_idx < 0 || start_idx >= end {
+		return ''
+	}
+	mut raw := ''
+	for i in start_idx .. end {
+		t := p.tokens[i]
+		if i > start_idx {
+			raw += t.pre_ws
+		}
+		raw += t.text
+	}
+	mut out := ''
+	mut prev_space := false
+	for r in raw.replace('\n', ' ').replace('\r', ' ').replace('\t', ' ').runes() {
+		if r == ` ` {
+			if !prev_space && out != '' {
+				out += ' '
+			}
+			prev_space = true
+			continue
+		}
+		prev_space = false
+		out += r.str()
+	}
+	out = out.trim_space()
+	runes := out.runes()
+	if runes.len > max_suggestion_runes {
+		out = runes[..max_suggestion_runes].string() + '…'
+	}
+	return out
+}
+
+// css_text_hint builds the message for CSS text found where an expression was
+// expected, quoting the value so the fix is obvious. Outer quotes of an
+// already-quoted value are dropped: the fix is to move the rest inside them.
+fn css_text_hint(value string) string {
+	base := 'CSS text is not allowed in an expression position'
+	mut text := value
+	if text.len >= 2 && (text[0] == `"` || text[0] == `'`) && text[text.len - 1] == text[0] {
+		text = text[1..text.len - 1]
+	}
+	if text == '' {
+		return base + '; write it as a quoted string'
+	}
+	if text.contains('"') && !text.contains("'") {
+		return base + '; write it as a quoted string: ' + "'" + text + "'"
+	}
+	escaped := text.replace('"', '\\"')
+	return base + '; write it as a quoted string: "' + escaped + '"'
+}
+
+// skip_to_delims advances up to the next top-level delimiter without consuming
+// it. Parentheses and brackets are tracked so a nested call keeps its commas.
+fn (mut p Parser) skip_to_delims(delims []string) {
+	mut paren := 0
+	mut brack := 0
+	for {
+		if p.aborted {
+			return
+		}
+		t := p.peek()
+		if t.kind == .eof {
+			return
+		}
+		if t.kind == .punct {
+			if t.text == '(' {
+				paren++
+				p.advance()
+				continue
+			}
+			if t.text == ')' && paren > 0 {
+				paren--
+				p.advance()
+				continue
+			}
+			if t.text == '[' {
+				brack++
+				p.advance()
+				continue
+			}
+			if t.text == ']' && brack > 0 {
+				brack--
+				p.advance()
+				continue
+			}
+			if paren == 0 && brack == 0 {
+				if t.text == '}' {
+					return
+				}
+				for d in delims {
+					if t.text == d {
+						return
+					}
+				}
+			}
+		}
+		p.advance()
+	}
+}
+
+// css_text_error_text reports CSS text that is already known to sit where an
+// expression was expected, using an explicit suggestion instead of the source
+// range. It does not consume tokens: callers either recover with
+// skip_to_delims or keep parsing a flag.
+fn (mut p Parser) css_text_error_text(value string) {
+	p.error_cat(p.peek().span, .parse, css_text_hint(value))
+}
+
+// important_suggestion builds the fix for `!important` written after a value:
+// move the flag inside the quoted string instead of quoting the quotes. The
+// expression range excludes variable flags, so `1 !global !important` suggests
+// `"1 !important"` rather than echoing the flag.
+fn (p &Parser) important_suggestion(start_idx int, end_idx int) string {
+	if end_idx == start_idx + 1 {
+		t := p.tokens[start_idx]
+		if t.kind == .str_lit && t.text.len >= 2 {
+			quote := t.text[0..1]
+			return quote + t.inner + ' !important' + quote
+		}
+	}
+	return p.expr_source_text(start_idx, end_idx) + ' !important'
+}
+
+// css_text_in_expr reports the CSS text left where an expression was expected
+// and skips to the next delimiter, so one mistake yields one diagnostic. The
+// arithmetic case keeps its own wording, and a string literal right after a
+// string is the same-line continuation mistake, not CSS text.
+fn (mut p Parser) css_text_in_expr(start_idx int, delims []string) bool {
+	t := p.peek()
+	if !p.starts_css_text() {
+		return false
+	}
+	if is_arith_token(t) {
+		p.skip_to_delims(delims)
+		p.error_cat(t.span, .unsupported,
+			'arithmetic is only allowed in expressions; use calc() for CSS values')
+		return true
+	}
+	if t.kind == .str_lit && p.tokens[start_idx].kind == .str_lit {
+		p.skip_to_delims(delims)
+		p.error_cat(t.span, .parse,
+			'a string literal continues a value only when it starts on a new line')
+		return true
+	}
+	mut value := ''
+	if p.bang_important() {
+		value = p.important_suggestion(start_idx, p.i)
+	}
+	p.skip_to_delims(delims)
+	if value == '' {
+		value = p.expr_source_text(start_idx, p.i)
+	}
+	p.error_cat(t.span, .parse, css_text_hint(value))
+	return true
+}
+
+// starts_css_text reports whether the current token starts CSS text that was
+// left where an expression was expected. `!important` counts as CSS text,
+// while a lone `!` is a flag problem and keeps its own diagnostic.
+fn (p &Parser) starts_css_text() bool {
+	if p.bang_important() {
+		return true
+	}
+	return is_css_text_token(p.peek())
+}
+
+// bang_important reports whether the tokens at the current position spell
+// `!important`, which is CSS text rather than a variable flag.
+fn (p &Parser) bang_important() bool {
+	return p.peek().kind == .punct && p.peek().text == '!'
+		&& p.peek_ahead(1).kind == .ident && p.peek_ahead(1).text == 'important'
+}
+
+// is_cond_joiner reports whether the next token joins condition clauses, so it
+// is not CSS text left over from a value.
+fn (p &Parser) is_cond_joiner() bool {
+	t := p.peek()
+	return t.kind == .ident && (t.text == 'and' || t.text == 'or')
+}
+
 fn (mut p Parser) expect_punct(text string) bool {
 	t := p.peek()
 	if t.kind == .punct && t.text == text {
@@ -131,20 +341,8 @@ fn (mut p Parser) consume_semicolon() {
 	} else {
 		p.error(t.span, 'expected ";"')
 	}
-	for {
-		if p.aborted {
-			break
-		}
-		tt := p.peek()
-		if tt.kind == .eof {
-			break
-		}
-		if tt.kind == .punct && (tt.text == ';' || tt.text == '}') {
-			if tt.text == ';' {
-				p.advance()
-			}
-			break
-		}
+	p.skip_to_delims([';'])
+	if p.peek().kind == .punct && p.peek().text == ';' {
 		p.advance()
 	}
 }
@@ -248,30 +446,47 @@ fn (mut p Parser) parse_var_decl() Node {
 	name := p.expect_ident()
 	p.skip_comments()
 	p.expect_punct(':')
+	expr_start := p.i
 	expr := p.parse_expr()
+	expr_end := p.i
 	p.skip_comments()
 	mut is_default := false
 	mut is_global := false
-	t := p.peek()
-	if t.kind == .punct && t.text == '!' {
-		bang := p.advance()
-		nt := p.peek()
-		if nt.kind == .ident && nt.text == 'default' {
-			p.advance()
-			is_default = true
-		} else if nt.kind == .ident && nt.text == 'global' {
-			p.advance()
-			is_global = true
-		} else {
-			p.error(bang.span, 'expected "default" or "global" after "!" in variable declaration')
+	for p.peek().kind == .punct && p.peek().text == '!' {
+		if p.bang_important() {
+			// `!important` is CSS text: point at the value and keep the flags
+			// that may follow it.
+			p.css_text_error_text(p.important_suggestion(expr_start, expr_end))
+			p.advance() // '!'
+			p.advance() // 'important'
+			p.skip_comments()
+			continue
 		}
-		p.skip_comments()
-		if p.peek().kind == .punct && p.peek().text == '!' {
+		nt := p.peek_ahead(1)
+		if nt.kind != .ident || (nt.text != 'default' && nt.text != 'global') {
+			p.error(p.peek().span,
+				'expected "default" or "global" after "!" in variable declaration')
+			p.skip_to_delims([';'])
+			break
+		}
+		if is_default || is_global {
 			p.error(p.peek().span, 'only one of !default or !global is allowed')
 		}
-	} else if is_arith_token(t) {
-		p.error_cat(t.span, .unsupported,
-			'arithmetic is only allowed in expressions; use calc() for CSS values')
+		p.advance() // '!'
+		p.advance() // 'default' | 'global'
+		is_default = nt.text == 'default'
+		is_global = nt.text == 'global'
+		p.skip_comments()
+	}
+	if p.css_text_in_expr(expr_start, [';']) {
+		p.consume_semicolon()
+		return VarDecl{
+			span:       dollar.span
+			name:       name
+			expr:       expr
+			is_default: is_default
+			is_global:  is_global
+		}
 	}
 	p.consume_semicolon()
 	return VarDecl{
@@ -545,19 +760,32 @@ fn (mut p Parser) parse_config_entries() []ConfigEntry {
 		name := p.expect_ident()
 		p.skip_comments()
 		p.expect_punct(':')
+		value_start := p.i
 		value := p.parse_expr()
+		value_end := p.i
 		p.skip_comments()
 		mut is_default := false
 		if p.peek().kind == .punct && p.peek().text == '!' {
-			bang := p.advance()
-			nt := p.peek()
-			if nt.kind == .ident && nt.text == 'default' {
+			nt := p.peek_ahead(1)
+			if p.bang_important() {
+				p.css_text_error_text(p.important_suggestion(value_start, value_end))
+				p.advance() // '!'
+				p.advance() // 'important'
+			} else if nt.kind == .ident && nt.text == 'default' {
+				p.advance()
 				p.advance()
 				is_default = true
+			} else if nt.kind == .ident && nt.text == 'global' {
+				p.error(nt.span, 'only !default is allowed in configuration')
+				p.advance()
+				p.advance()
 			} else {
-				p.error(bang.span, 'expected "default" after "!" in configuration')
+				p.error(p.peek().span, 'expected "default" after "!" in configuration')
+				p.skip_to_delims([',', ')'])
 			}
+			p.skip_comments()
 		}
+		p.css_text_in_expr(value_start, [',', ')'])
 		out << ConfigEntry{
 			name:    name
 			value:   value
@@ -734,11 +962,9 @@ fn (mut p Parser) parse_each(at Token) Node {
 	} else {
 		p.error(t.span, 'expected "in" in @each')
 	}
+	source_start := p.i
 	source := p.parse_expr()
-	if is_arith_token(p.peek()) {
-		p.error_cat(p.peek().span, .unsupported,
-			'arithmetic is only allowed in expressions; use calc() for CSS values')
-	}
+	p.css_text_in_expr(source_start, ['{'])
 	block := p.parse_block()
 	return EachDir{
 		span:         at.span
@@ -780,9 +1006,11 @@ fn (mut p Parser) parse_mixin(at Token) Node {
 			mut default := Expr(InvalidExpr{ span: param_tok.span })
 			if p.peek().kind == .punct && p.peek().text == ':' {
 				p.advance()
+				default_start := p.i
 				default = p.parse_expr()
 				has_default = true
 				saw_default = true
+				p.css_text_in_expr(default_start, [',', ')'])
 			} else if saw_default {
 				p.error(param_tok.span,
 					'required mixin parameters must come before parameters with defaults')
@@ -899,6 +1127,7 @@ fn (mut p Parser) parse_call_args(what string) []Expr {
 			p.advance()
 			break
 		}
+		arg_start := p.i
 		args << p.parse_expr()
 		p.skip_comments()
 		if p.peek().kind == .punct && p.peek().text == ',' {
@@ -907,6 +1136,16 @@ fn (mut p Parser) parse_call_args(what string) []Expr {
 		}
 		if p.peek().kind == .punct && p.peek().text == ')' {
 			p.advance()
+			break
+		}
+		if p.css_text_in_expr(arg_start, [',', ')']) {
+			if p.peek().kind == .punct && p.peek().text == ',' {
+				p.advance()
+				continue
+			}
+			if p.peek().kind == .punct && p.peek().text == ')' {
+				p.advance()
+			}
 			break
 		}
 		p.error(p.peek().span, 'expected "," or ")" in ${what}')
@@ -1303,9 +1542,16 @@ fn (mut p Parser) parse_primary() Expr {
 			}
 			if t.text == '(' {
 				p.advance()
+				inner_start := p.i
 				inner := p.parse_expr()
 				p.skip_comments()
-				p.expect_punct(')')
+				if p.css_text_in_expr(inner_start, [')']) {
+					if p.peek().kind == .punct && p.peek().text == ')' {
+						p.advance()
+					}
+				} else {
+					p.expect_punct(')')
+				}
 				return inner
 			}
 			if t.text == '[' {
@@ -1354,12 +1600,22 @@ fn (mut p Parser) parse_ref_ns(ns string) Expr {
 	mut is_slice := false
 	for p.peek().kind == .punct && p.peek().text == '[' {
 		p.advance()
+		start_idx := p.i
 		start := p.parse_expr()
 		p.skip_comments()
+		if p.css_text_in_expr(start_idx, [']']) {
+			if p.peek().kind == .punct && p.peek().text == ']' {
+				p.advance()
+			}
+			index << start
+			break
+		}
 		if p.peek().kind == .dots {
 			p.advance()
+			end_idx := p.i
 			end := p.parse_expr()
 			p.skip_comments()
+			p.css_text_in_expr(end_idx, [']'])
 			p.expect_punct(']')
 			slice = [start, end]
 			is_slice = true
@@ -1411,6 +1667,7 @@ fn (mut p Parser) parse_list() Expr {
 			p.limit_error(t.span, 'list has too many items (max ${max_collection_items})')
 			break
 		}
+		item_start := p.i
 		items << p.parse_list_item()
 		p.skip_comments()
 		t2 := p.peek()
@@ -1420,6 +1677,16 @@ fn (mut p Parser) parse_list() Expr {
 		}
 		if t2.kind == .punct && t2.text == ']' {
 			p.advance()
+			break
+		}
+		if p.css_text_in_expr(item_start, [',', ']']) {
+			if p.peek().kind == .punct && p.peek().text == ',' {
+				p.advance()
+				continue
+			}
+			if p.peek().kind == .punct && p.peek().text == ']' {
+				p.advance()
+			}
 			break
 		}
 		p.error(t2.span, 'expected "," or "]" in list')
@@ -1532,6 +1799,7 @@ fn (mut p Parser) parse_map() Expr {
 				p.advance()
 			}
 		}
+		value_start := p.i
 		value := p.parse_expr()
 		entries << MapEntry{
 			key:   key
@@ -1545,6 +1813,16 @@ fn (mut p Parser) parse_map() Expr {
 		}
 		if t2.kind == .punct && t2.text == '}' {
 			p.advance()
+			break
+		}
+		if p.css_text_in_expr(value_start, [',', '}']) {
+			if p.peek().kind == .punct && p.peek().text == ',' {
+				p.advance()
+				continue
+			}
+			if p.peek().kind == .punct && p.peek().text == '}' {
+				p.advance()
+			}
 			break
 		}
 		p.error(t2.span, 'expected "," or "}" in map')
@@ -1719,7 +1997,15 @@ fn (mut p Parser) parse_clause() Condition {
 		p.expect_punct(')')
 		return inner
 	}
+	left_start := p.i
 	left := p.parse_expr()
+	if !p.is_cond_joiner() {
+		if p.css_text_in_expr(left_start, ['{', ')']) {
+			return InvalidCond{
+				span: expr_span(left)
+			}
+		}
+	}
 	op := p.parse_cmp_op()
 	if op == '' {
 		p.error(expr_span(left), 'expected comparison operator in condition')
@@ -1727,7 +2013,11 @@ fn (mut p Parser) parse_clause() Condition {
 			span: expr_span(left)
 		}
 	}
+	right_start := p.i
 	right := p.parse_expr()
+	if !p.is_cond_joiner() {
+		p.css_text_in_expr(right_start, ['{', ')'])
+	}
 	return CmpCond{
 		op:    op
 		left:  left

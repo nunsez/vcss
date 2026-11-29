@@ -116,7 +116,59 @@ fn test_newline_in_string() {
 }
 
 fn test_important_in_var_decl() {
-	expect_err('$x: red !important;\n', 'expected "default"')
+	// `!important` is CSS text: in an expression position it must be quoted.
+	expect_err('$x: red !important;\n',
+		'CSS text is not allowed in an expression position; write it as a quoted string: "red !important"')
+}
+
+fn test_css_text_in_expression_position() {
+	// Every expression position points at the value and echoes it in the fix.
+	hint := 'write it as a quoted string: "red !important"'
+	expect_err('$x: 1px solid red;\n', 'write it as a quoted string: "1px solid red"')
+	expect_err('$x: red ! important;\n', hint)
+	expect_err('$x: red!important;\n', hint)
+	expect_err('@include m(red !important);\n', hint)
+	expect_err('@use "a" with ($x: red !important);\n', hint)
+	expect_err('$m: {a: red !important};\n', hint)
+	expect_err('$l: [1, red !important];\n', hint)
+	expect_err('$x: (red !important);\n', hint)
+	expect_err('@each $y in (red !important) { .a { b: $y; } }\n', hint)
+	expect_err('@if $x == red !important { .a { b: c; } }\n', hint)
+	expect_err('@mixin m($v: red !important) { b: $v; }\n', hint)
+	expect_err('$l: [1, 2];\n$x: $l[red !important];\n', hint)
+}
+
+fn test_arith_diagnostic_is_the_same_in_every_expression_position() {
+	// A leftover operator is arithmetic everywhere, not CSS text.
+	arith := 'arithmetic is only allowed in expressions'
+	expect_err('$x: 1px-2px;\n', arith)
+	expect_err('$l: [1px-2px];\n', arith)
+	expect_err('$m: {a: 1px-2px};\n', arith)
+	expect_err('@include m(1px-2px);\n', arith)
+	expect_err('@each $y in 1px-2px { .a { b: $y; } }\n', arith)
+}
+
+fn test_adjacent_string_literals_need_a_newline() {
+	// Two strings on one line are a continuation mistake, not CSS text.
+	adjacent := 'a string literal continues a value only when it starts on a new line'
+	expect_err("$x: 'a' 'b';\n", adjacent)
+	expect_err("@include m('a' 'b');\n", adjacent)
+}
+
+fn test_css_text_in_expr_reports_one_error() {
+	msg := cerr('$x: red !important;\n')
+	assert msg.count('error:') == 1, msg
+}
+
+fn test_css_text_hint_drops_outer_quotes() {
+	expect_err('$x: "red" !important;\n', 'write it as a quoted string: "red !important"')
+}
+
+fn test_quoted_css_text_is_valid() {
+	out := compile('$c: "red !important";\n.a { color: $c; }\n', '<stdin>')!
+	assert out.contains('color: red !important;')
+	out2 := compile('$c: "1px solid red";\n.a { border: $c; }\n', '<stdin>')!
+	assert out2.contains('border: 1px solid red;')
 }
 
 fn test_error_executed() {

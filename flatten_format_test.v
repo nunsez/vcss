@@ -215,7 +215,7 @@ fn test_text_value_continuation_requires_a_newline() {
 	if _ := compile_file(same) {
 		assert false, 'same-line adjacency must not concatenate'
 	} else {
-		assert err.msg().contains('expected')
+		assert err.msg().contains('starts on a new line')
 	}
 	// A directive path is a single literal, not an expression.
 	path := os.join_path(dir, 'path.vcss')
