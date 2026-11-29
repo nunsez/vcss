@@ -8,6 +8,38 @@ fn test_vars_interp() {
 	assert cc('$c: #06c;\n.a { color: #{$c}; }\n') == '.a { color: #06c; }\n'
 }
 
+fn test_bare_var_substitution() {
+	src := '$gutter: 8px;\n$name: primary;\n$i: 3;\n$c: #06c;\n:root { --bs-$name: $gutter; }\n.a { padding: 0 $gutter; color: $c; }\n.col-$i { width: #{$i * 8.333}%; }\n@media (min-width: $gutter) { .b { x: y; } }\n'
+	out := cc(src)
+	assert out.contains('--bs-primary: 8px;')
+	assert out.contains('.a { padding: 0 8px; color: #06c; }')
+	assert out.contains('.col-3 {')
+	assert out.contains('min-width: 8px')
+}
+
+fn test_bare_var_matches_interp() {
+	plain := cc('$c: #06c;\n.a { color: $c; }\n')
+	interp := cc('$c: #06c;\n.a { color: #{$c}; }\n')
+	assert plain == interp
+}
+
+fn test_bare_var_name_is_whole_ident() {
+	src := '$name: primary;\n$name-suffix: secondary;\n:root { --bs-$name-suffix: 1px; }\n'
+	assert cc(src).contains('--bs-secondary: 1px;')
+}
+
+fn test_interp_boundary_after_name() {
+	src := '$name: primary;\n:root { --bs-#{$name}-suffix: 1px; }\n'
+	assert cc(src).contains('--bs-primary-suffix: 1px;')
+}
+
+fn test_dollar_literal_in_string_and_url() {
+	src := '$f: "x";\n.a { content: "$f"; background: url($f); }\n'
+	out := cc(src)
+	assert out.contains('content: "$f";')
+	assert out.contains('url($f)')
+}
+
 fn test_string_value() {
 	src := '$f: "Helvetica Neue";\n.a { font-family: "#{$f}"; }\n'
 	assert cc(src) == '.a { font-family: "Helvetica Neue"; }\n'

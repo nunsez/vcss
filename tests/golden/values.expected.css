@@ -1,0 +1,16 @@
+:root {
+  --bs-primary: 8px;
+  --bs-primary-suffix: #06c;
+}
+.card {
+  padding: 0 8px;
+  color: #06c;
+  font-family: "Helvetica Neue";
+  width: calc(100% - 8px);
+}
+.col-3 {
+  width: 24.999%;
+}
+.link[href$=".pdf"] {
+  x: y;
+}

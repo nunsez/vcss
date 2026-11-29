@@ -1,0 +1,25 @@
+$gutter: 8px;
+$name: primary;
+$i: 3;
+$c: #06c;
+$f: "Helvetica Neue";
+
+:root {
+	--bs-$name: $gutter;
+	--bs-#{$name}-suffix: $c;
+}
+
+.card {
+	padding: 0 $gutter;
+	color: $c;
+	font-family: "#{$f}";
+	width: calc(100% - $gutter);
+}
+
+.col-$i {
+	width: #{$i * 8.333}%;
+}
+
+.link[href$=".pdf"] {
+	x: y;
+}

@@ -47,6 +47,7 @@ fn test_arith_with_spaces() {
 
 fn test_arith_no_spaces_is_name() {
 	expect_err('$a: 1;\n.x { w: #{$a-12px}; }\n', 'variable $a-12px is not defined')
+	expect_err('$a: 1;\n.x { w: #{$a-12px}; }\n', 'write #{$a}-12px')
 }
 
 fn test_range_units() {
@@ -73,8 +74,37 @@ fn test_interp_breaks_value() {
 	expect_err('$n: "a;b";\n.x { color: #{$n}; }\n', 'breaks the surrounding structure')
 }
 
-fn test_dollar_in_value() {
-	expect_err('$c: red;\n.x { color: $c; }\n', 'use `#{$var}`')
+fn test_bare_var_list_rejected() {
+	expect_err('$l: [a, b];\n.x { y: $l; }\n', 'got a list')
+	expect_err('$l: [a, b];\n.x { y: #{$l}; }\n', 'got a list')
+}
+
+fn test_bare_var_map_rejected() {
+	expect_err('$m: {a: 1};\n.x { y: $m; }\n', 'got a map')
+}
+
+fn test_bare_var_breaks_value() {
+	expect_err('$n: "a;b";\n.x { y: $n; }\n', 'breaks the surrounding structure')
+	expect_err('$n: "a;b";\n.x { y: #{$n}; }\n', 'breaks the surrounding structure')
+}
+
+fn test_bare_var_index_needs_interp() {
+	expect_err('$l: [a, b];\n.x { y: $l[2]; }\n', 'is not supported in CSS text')
+	expect_err('$s: "abc";\n.x { y: $s[1]; }\n', 'is not supported in CSS text')
+}
+
+fn test_bare_var_qualified_needs_interp() {
+	expect_err('@use "vcss:list" as t;\n$b: red;\n.x { y: t.$b; }\n',
+		'is not supported in CSS text')
+}
+
+fn test_bare_var_name_boundary_hint() {
+	expect_err('$name: a;\n.x { y: $name-suffix; }\n', 'write #{$name}-suffix')
+}
+
+fn test_dollar_attribute_selector_ok() {
+	out := compile('.a[href$=".pdf"] { y: z; }\n', '<stdin>')!
+	assert out.contains('[href$=".pdf"]')
 }
 
 fn test_unclosed_url() {

@@ -281,6 +281,23 @@ fn (ctx &EvalCtx) lookup(name string) ?Value {
 	return none
 }
 
+// undefined_var_message explains a missing variable. `$` consumes the whole
+// identifier, so `$name-suffix` is one name, not `$name` followed by text. If a
+// hyphen prefix is defined, the author most likely wanted `#{$name}-suffix`.
+fn (ctx &EvalCtx) undefined_var_message(name string) string {
+	msg := 'variable $${name} is not defined'
+	for i := 1; i < name.len; i++ {
+		if name[i] != `-` {
+			continue
+		}
+		prefix := name[..i]
+		if _ := ctx.lookup(prefix) {
+			return '${msg}; `$` takes the whole name, so if you meant $${prefix} followed by ${name[i..]}, write #{$${prefix}}${name[i..]}'
+		}
+	}
+	return msg
+}
+
 fn (mut ctx EvalCtx) assign(name string, v Value) {
 	ctx.scopes[ctx.scopes.len - 1][name] = v
 }
@@ -559,7 +576,7 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 				ctx.lookup_module_var(e.namespace, e.name, e.span)!
 			} else {
 				ctx.lookup(e.name) or {
-					return ctx.err(e.span, .name, 'variable $${e.name} is not defined')
+					return ctx.err(e.span, .name, ctx.undefined_var_message(e.name))
 				}
 			}
 			mut cur := v
@@ -1109,33 +1126,69 @@ fn tokens_need_resolve(tokens []Token) bool {
 	return false
 }
 
+// substitution_text serializes a substituted value for a CSS text position.
+// Both `$var` and `#{$var}` go through this, so the type and structure rules
+// cannot diverge between the two spellings.
+fn (ctx &EvalCtx) substitution_text(v Value, span Span, check_value bool) !string {
+	mut text := ctx.value_to_text(v, span)!
+	if v is VText {
+		// Unquoted substitution unquotes the value, so CSS escapes in a string
+		// become their characters: `#{"a \"b\""}` is `a "b"`.
+		text = decode_css_escapes(text)
+	}
+	if check_value {
+		ctx.check_structure(text, span)!
+	}
+	return text
+}
+
 fn (mut ctx EvalCtx) resolve_tokens(tokens []Token, check_value bool) ![]Token {
 	if !tokens_need_resolve(tokens) {
 		return tokens
 	}
 	mut out := []Token{cap: tokens.len}
-	for t in tokens {
+	mut i := 0
+	for i < tokens.len {
+		t := tokens[i]
 		mut tok := t
+		mut consumed := 1
 		match t.kind {
 			.punct {
-				if t.text == '$' {
-					return ctx.err(t.span, .unsupported, '`$var` is not allowed here; use `#{$var}`')
+				// `$name` in a CSS text position substitutes the variable. A lone
+				// `$` is left as text: `[href$=".pdf"]` is valid CSS.
+				if t.text == '$' && i + 1 < tokens.len && tokens[i + 1].kind == .ident
+					&& tokens[i + 1].pre_ws == '' {
+					name := tokens[i + 1].text
+					// CSS text takes a plain `$name` only. Indexing and module
+					// qualification are expression forms; guessing would silently
+					// substitute the wrong value.
+					if i + 2 < tokens.len && tokens[i + 2].kind == .punct
+						&& tokens[i + 2].text == '[' && tokens[i + 2].pre_ws == '' {
+						return ctx.err(t.span, .unsupported, '`$${name}[...]` is not supported in CSS text; use `#{$${name}[...]}`')
+					}
+					if i >= 2 && t.pre_ws == '' && tokens[i - 1].kind == .punct
+						&& tokens[i - 1].text == '.' && tokens[i - 1].pre_ws == ''
+						&& tokens[i - 2].kind == .ident {
+						ns := tokens[i - 2].text
+						return ctx.err(t.span, .unsupported, '`${ns}.$${name}` is not supported in CSS text; write `#{${ns}.$${name}}` (module) or `${ns}.#{$${name}}` (literal)')
+					}
+					v := ctx.lookup(name) or {
+						return ctx.err(t.span, .name, ctx.undefined_var_message(name))
+					}
+					tok = Token{
+						kind:   .raw
+						text:   ctx.substitution_text(v, t.span, check_value)!
+						pre_ws: t.pre_ws
+						span:   t.span
+					}
+					consumed = 2
 				}
 			}
 			.interp {
 				v := ctx.eval_interp_token(t)!
-				mut text := ctx.value_to_text(v, t.span)!
-				if v is VText {
-					// Unquoted interpolation unquotes the value, so CSS escapes in a
-					// string become their characters: `#{"a \"b\""}` is `a "b"`.
-					text = decode_css_escapes(text)
-				}
-				if check_value {
-					ctx.check_structure(text, t.span)!
-				}
 				tok = Token{
 					kind:   .raw
-					text:   text
+					text:   ctx.substitution_text(v, t.span, check_value)!
 					pre_ws: t.pre_ws
 					span:   t.span
 				}
@@ -1149,6 +1202,7 @@ fn (mut ctx EvalCtx) resolve_tokens(tokens []Token, check_value bool) ![]Token {
 			else {}
 		}
 		out << tok
+		i += consumed
 	}
 	return out
 }
@@ -1169,12 +1223,18 @@ fn is_valid_ident(s string) bool {
 	return true
 }
 
-fn tokens_have_interp(tokens []Token) bool {
-	for t in tokens {
+// tokens_have_substitution reports whether the tokens contain any substitution,
+// so a property name built from it must still be a valid identifier.
+fn tokens_have_substitution(tokens []Token) bool {
+	for i, t in tokens {
 		if t.kind == .interp {
 			return true
 		}
 		if (t.kind == .str_lit || t.kind == .url) && has_unescaped_interp(t.inner) {
+			return true
+		}
+		if t.kind == .punct && t.text == '$' && i + 1 < tokens.len && tokens[i + 1].kind == .ident
+			&& tokens[i + 1].pre_ws == '' {
 			return true
 		}
 	}

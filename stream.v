@@ -238,7 +238,7 @@ fn (mut ctx EvalCtx) resolve_declaration(n Declaration, opts EvalOpts) !Declarat
 			'declaration is not allowed directly inside a group at-rule without a rule ancestor')
 	}
 	prelude := ctx.resolve_tokens(n.prelude, false)!
-	if tokens_have_interp(n.prelude) {
+	if tokens_have_substitution(n.prelude) {
 		prop := tokens_text_strip_first(prelude).trim_space()
 		if !is_valid_ident(prop) {
 			return ctx.err(n.span, .type_,
