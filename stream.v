@@ -225,15 +225,15 @@ fn body_is_declarations(items []Node) bool {
 }
 
 fn (mut ctx EvalCtx) resolve_declaration(n Declaration, opts EvalOpts) !Declaration {
-	if opts.container == 'root' {
+	if opts.container == .root {
 		return ctx.err(n.span, .structure,
 			'declaration is not allowed at the top level of a stylesheet')
 	}
-	if opts.container == 'keyframes' {
+	if opts.container == .keyframes {
 		return ctx.err(n.span, .structure,
 			'declaration is not allowed directly inside @keyframes')
 	}
-	if opts.container == 'group' && opts.rule_depth == 0 {
+	if opts.container == .group && opts.rule_depth == 0 {
 		return ctx.err(n.span, .structure,
 			'declaration is not allowed directly inside a group at-rule without a rule ancestor')
 	}
@@ -263,7 +263,7 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 	}
 	child := EvalOpts{
 		rule_depth: opts.rule_depth + 1
-		container:  'rule'
+		container:  .rule
 	}
 	source := if n.source == '' { ctx.filename } else { n.source }
 	if e.flatten {
@@ -411,7 +411,7 @@ fn (mut e Emitter) emit_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad str
 			pad:       at_pad + e.indent_unit
 		}
 		ctx.push_scope()
-		container := 'group'
+		container := ContainerKind.group
 		e.emit_items(mut ctx, n.body, EvalOpts{
 			rule_depth: opts.rule_depth
 			container:  container
@@ -452,11 +452,11 @@ fn (mut e Emitter) emit_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad str
 	e.write(text)
 	if n.has_body {
 		container := if is_group {
-			'group'
+			ContainerKind.group
 		} else if name_lower == 'keyframes' {
-			'keyframes'
+			ContainerKind.keyframes
 		} else {
-			'other'
+			ContainerKind.other
 		}
 		e.write(' {\n')
 		ctx.push_scope()
@@ -656,7 +656,7 @@ fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad 
 fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad string) ! {
 	for n in items {
 		ctx.steps++
-		if opts.container == 'root' && ctx.scopes.len == 1 {
+		if opts.container == .root && ctx.scopes.len == 1 {
 			match n {
 				UseDir, ForwardDir, CommentNode, VarDecl {}
 				else { ctx.uses_closed = true }
@@ -733,7 +733,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				e.emit_atrule(mut ctx, n, opts, pad)!
 			}
 			UseDir {
-				if opts.container != 'root' || ctx.scopes.len != 1 {
+				if opts.container != .root || ctx.scopes.len != 1 {
 					return ctx.err(n.span, .structure, '@use is only allowed at the top level')
 				}
 				if ctx.uses_closed {
@@ -758,7 +758,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				}
 			}
 			ForwardDir {
-				if opts.container != 'root' || ctx.scopes.len != 1 {
+				if opts.container != .root || ctx.scopes.len != 1 {
 					return ctx.err(n.span, .structure, '@forward is only allowed at the top level')
 				}
 				if ctx.uses_closed {
@@ -828,7 +828,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				}
 			}
 			MixinDir {
-				if opts.container != 'root' || ctx.scopes.len != 1 {
+				if opts.container != .root || ctx.scopes.len != 1 {
 					return ctx.err(n.span, .structure,
 						'mixin definitions are only allowed at the top level')
 				}

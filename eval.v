@@ -76,9 +76,22 @@ fn simple_ref_name(inner string) string {
 	return name
 }
 
+// ContainerKind is the kind of block the emitter is currently inside. It
+// decides which declarations and directives are legal at this position.
+enum ContainerKind {
+	root
+	rule
+	group
+	keyframes
+	other
+}
+
 struct EvalOpts {
 	rule_depth int
-	container  string // root | rule | group | keyframes | other
+	// container is set explicitly at every construction site. The default is the
+	// strictest position: a forgotten field reports root-level errors instead of
+	// emitting wrong CSS.
+	container ContainerKind = .root
 }
 
 type ModuleExport = ExportVar | ExportMixin | ExportFunction

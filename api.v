@@ -137,7 +137,7 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 			gc_collect()
 		}
 		emitter.emit_items(mut ctx, items, EvalOpts{
-			container: 'root'
+			container: .root
 		}, '') or {
 			mut failed_warnings := parsed.warnings.clone()
 			failed_warnings << ctx.warning_items

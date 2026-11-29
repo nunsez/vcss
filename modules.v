@@ -466,7 +466,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 	}
 	ctx.registry.loading << key
 	emitter.emit_items(mut child, items, EvalOpts{
-		container: 'root'
+		container: .root
 	}, '') or {
 		ctx.registry.loading.pop()
 		return attach_warnings(err, child.warning_items)
