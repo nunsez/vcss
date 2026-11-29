@@ -909,6 +909,10 @@
         {
           "type": "unary_query",
           "named": true
+        },
+        {
+          "type": "variable",
+          "named": true
         }
       ]
     }
@@ -1244,6 +1248,10 @@
         {
           "type": "interpolation",
           "named": true
+        },
+        {
+          "type": "variable",
+          "named": true
         }
       ]
     }
@@ -1473,6 +1481,10 @@
         },
         {
           "type": "unary_query",
+          "named": true
+        },
+        {
+          "type": "variable",
           "named": true
         }
       ]
@@ -3272,6 +3284,10 @@
         {
           "type": "interpolation",
           "named": true
+        },
+        {
+          "type": "variable",
+          "named": true
         }
       ]
     }
@@ -3345,6 +3361,10 @@
         },
         {
           "type": "unary_query",
+          "named": true
+        },
+        {
+          "type": "variable",
           "named": true
         }
       ]
@@ -3586,6 +3606,10 @@
         },
         {
           "type": "unary_query",
+          "named": true
+        },
+        {
+          "type": "variable",
           "named": true
         }
       ]
@@ -3959,6 +3983,10 @@
         {
           "type": "unary_query",
           "named": true
+        },
+        {
+          "type": "variable",
+          "named": true
         }
       ]
     }
@@ -4186,6 +4214,10 @@
         },
         {
           "type": "interpolation",
+          "named": true
+        },
+        {
+          "type": "variable",
           "named": true
         }
       ]
@@ -5158,6 +5190,10 @@
         {
           "type": "unary_query",
           "named": true
+        },
+        {
+          "type": "variable",
+          "named": true
         }
       ]
     }
@@ -5176,6 +5212,10 @@
         },
         {
           "type": "interpolation",
+          "named": true
+        },
+        {
+          "type": "variable",
           "named": true
         }
       ]
@@ -5323,6 +5363,10 @@
         },
         {
           "type": "unary_query",
+          "named": true
+        },
+        {
+          "type": "variable",
           "named": true
         }
       ]

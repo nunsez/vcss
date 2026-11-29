@@ -60,7 +60,7 @@ v ci.vsh all        # full gate: fast gate + both binaries
 
 ## Editors
 
-- `editors/` contains VS Code, Neovim, Zed and Helix support. Highlighting is
+- `editors/` contains VS Code, Zed and Helix support. Highlighting is
   vcss-specific, not the SCSS grammar.
 - The Zed and Helix manifests pin the grammar revision
   (`editors/zed/extension.toml`, `editors/helix/languages.toml`). After

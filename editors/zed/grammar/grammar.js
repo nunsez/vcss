@@ -102,11 +102,12 @@ module.exports = grammar(CSS, {
 
     // Declarations
 
-    // Custom properties get their own declaration rule and a distinct
-    // token: otherwise a map value like `--x: { a: b }` is parsed as a
-    // selector followed by a block.
+    // Custom properties get their own declaration rule and a distinct token:
+    // otherwise a map value like `--x: { a: b }` is parsed as a selector
+    // followed by a block. The token also spans `$name` and `#{expr}`, so
+    // `--bs-$name` and `--bs-#{$name}-suffix` stay one property name.
     custom_property_declaration: $ => prec(20, seq(
-      alias(token(prec(2, seq('--', /[a-zA-Z-][a-zA-Z0-9-]*/))), $.property_name),
+      alias(token(prec(2, seq('--', /[a-zA-Z-][a-zA-Z0-9$#{}-]*/))), $.property_name),
       ':',
       $._value,
       repeat(seq(optional(','), $._value)),
@@ -294,7 +295,7 @@ module.exports = grammar(CSS, {
         '@keyframes',
         alias(/@[-a-z]+keyframes/, $.at_keyword),
       ),
-      alias(choice($.identifier, $._concatenated_identifier), $.keyframes_name),
+      alias(choice($.identifier, $.variable, $._concatenated_identifier), $.keyframes_name),
       $.keyframe_block_list,
     ),
 
@@ -542,14 +543,14 @@ module.exports = grammar(CSS, {
         $.identifier,
         repeat1(seq(
           $._concat,
-          choice($.interpolation, $.identifier, alias(token.immediate('-'), $.identifier)),
+          choice($.interpolation, $.variable, $.identifier, alias(token.immediate('-'), $.identifier)),
         )),
       ),
       seq(
         $.interpolation,
         repeat(seq(
           $._concat,
-          choice($.interpolation, $.identifier, alias(token.immediate('-'), $.identifier)),
+          choice($.interpolation, $.variable, $.identifier, alias(token.immediate('-'), $.identifier)),
         )),
       ),
     ),

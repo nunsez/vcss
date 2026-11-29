@@ -49,7 +49,9 @@ bool tree_sitter_vcss_external_scanner_scan(void *payload, TSLexer *lexer, const
     }
 
     if (valid_symbols[CONCAT]) {
-        if (iswalnum(lexer->lookahead) || lexer->lookahead == '#' || lexer->lookahead == '-') {
+        // `$` joins a variable to a surrounding identifier: `.col-$i`, `--bs-$name`.
+        if (iswalnum(lexer->lookahead) || lexer->lookahead == '#' || lexer->lookahead == '-' ||
+            lexer->lookahead == '$') {
             lexer->result_symbol = CONCAT;
             if (lexer->lookahead == '#') {
                 lexer->mark_end(lexer);

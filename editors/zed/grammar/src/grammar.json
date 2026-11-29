@@ -298,6 +298,10 @@
               },
               {
                 "type": "SYMBOL",
+                "name": "variable"
+              },
+              {
+                "type": "SYMBOL",
                 "name": "_concatenated_identifier"
               }
             ]
@@ -2726,7 +2730,7 @@
                     },
                     {
                       "type": "PATTERN",
-                      "value": "[a-zA-Z-][a-zA-Z0-9-]*"
+                      "value": "[a-zA-Z-][a-zA-Z0-9$#{}-]*"
                     }
                   ]
                 }
@@ -4699,6 +4703,10 @@
                       },
                       {
                         "type": "SYMBOL",
+                        "name": "variable"
+                      },
+                      {
+                        "type": "SYMBOL",
                         "name": "identifier"
                       },
                       {
@@ -4742,6 +4750,10 @@
                       {
                         "type": "SYMBOL",
                         "name": "interpolation"
+                      },
+                      {
+                        "type": "SYMBOL",
+                        "name": "variable"
                       },
                       {
                         "type": "SYMBOL",

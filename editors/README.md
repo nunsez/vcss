@@ -2,12 +2,15 @@
 
 - `vscode/` — VS Code language extension (`.vcss`): TextMate grammar,
   language configuration and an LSP client for `vcss-lsp`.
-- `nvim/` — Vim/Neovim syntax file, filetype detection and an LSP autostart
-  plugin for `vcss-lsp`.
 - `zed/` — Zed language extension: Tree-sitter grammar, highlighting,
   brackets, indentation, outline queries and a `vcss-lsp` language server.
 - `helix/` — Helix `languages.toml` snippet and Tree-sitter queries for
   highlighting, indentation, textobjects and comment injection.
+
+All three highlight `$name` in values, selectors (`.col-$i`) and at-rule
+preludes; `#{expr}` keeps its own scope. VS Code splits a custom property name
+like `--bs-$name` into a property prefix and a variable; the Tree-sitter
+grammars keep it one `property_name` token.
 
 ## Zed
 
@@ -25,26 +28,6 @@ The extension starts `vcss-lsp` from `PATH`. Build it with:
 
 ```sh
 v -prod -o vcss-lsp ./cmd/lsp
-```
-
-## Neovim
-
-Copy `editors/nvim/` into your runtimepath (for example with a plugin manager)
-and install `vcss-lsp` on `PATH`:
-
-```sh
-v -prod -o vcss-lsp ./cmd/lsp
-```
-
-The plugin starts the server on the `vcss` filetype. If you prefer a manual
-setup, add this to your config:
-
-```lua
-vim.lsp.start({
-  name = "vcss-lsp",
-  cmd = { "vcss-lsp" },
-  root_dir = vim.fn.getcwd(),
-})
 ```
 
 ## VS Code

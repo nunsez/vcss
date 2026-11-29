@@ -38,7 +38,8 @@ switched to ESM and no longer load through the CommonJS `require` in
 `src/scanner.c` is based on the upstream scanner, but the pseudo-class and
 descendant-operator lookahead skips `#{...}` interpolation. Without this,
 `background: #{$bg};` is mistaken for a pseudo-class selector because the
-interpolation brace looks like a block opener.
+interpolation brace looks like a block opener. The concatenation scanner also
+accepts `$`, so `.col-$i` and `--bs-$name` join a variable to an identifier.
 
 Quick check against the examples:
 
