@@ -82,7 +82,8 @@ The in-memory document is included even when it is not on disk; raw CSS modules
 are intentionally unmapped. When `source_map_base` is set,
 `sources` are relative to that directory; otherwise they are left as given.
 `CompileWarning.msg()` renders `path:line:col: warning: message`; the CLI prints
-every warning to stderr.
+every warning to stderr. `CompileWarning.error_msg()` renders the same location
+with `error:` severity for `--warnings-as-errors`.
 
 For tooling that needs every syntax error instead of fail-fast compilation:
 

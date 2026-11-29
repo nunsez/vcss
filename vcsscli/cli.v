@@ -3,6 +3,7 @@ module vcsscli
 import json2
 import os
 import rand
+import strconv
 import time
 import vcss
 
@@ -26,6 +27,9 @@ options:
   --flatten            output flat CSS with `&` support
   --no-flatten         keep nested CSS (default)
   --check              compile only; exit 1 on error
+  --max-warnings <n>   exit 1 when more than <n> warnings; 0 = any warning
+  --warnings-as-errors  treat warnings as errors
+  --diagnostics=json   write errors and warnings as JSON to stdout (no CSS)
   --deps               print a Make/Ninja depfile (no CSS is written)
   --deps=json          print the dependency graph as JSON (no CSS is written)
   --debug              print dependency paths to stderr
@@ -62,24 +66,27 @@ fn (e CliError) code() int {
 
 struct Options {
 mut:
-	input      string
-	has_input  bool
-	out        string
-	has_out    bool
-	root       string
-	has_root   bool
-	no_io      bool
-	flatten    ?bool
-	filename   string
-	check      bool
-	deps       bool
-	deps_json  bool
-	debug      bool
-	watch      bool
-	source_map bool
-	cache      ?&vcss.ModuleCache
-	help       bool
-	version    bool
+	input              string
+	has_input          bool
+	out                string
+	has_out            bool
+	root               string
+	has_root           bool
+	no_io              bool
+	flatten            ?bool
+	filename           string
+	check              bool
+	max_warnings       ?int
+	warnings_as_errors bool
+	diagnostics_json   bool
+	deps               bool
+	deps_json          bool
+	debug              bool
+	watch              bool
+	source_map         bool
+	cache              ?&vcss.ModuleCache
+	help               bool
+	version            bool
 }
 
 fn fail_usage(msg string) ! {
@@ -95,6 +102,35 @@ fn fail_fmt_usage(msg string) ! {
 		code:    2
 		message: msg
 		usage:   fmt_help_text
+	}
+}
+
+fn parse_max_warnings(value string) !int {
+	n := strconv.atoi(value) or {
+		return CliError{
+			code:    2
+			message: '--max-warnings requires a non-negative integer'
+			usage:   usage
+		}
+	}
+	if n < 0 {
+		return CliError{
+			code:    2
+			message: '--max-warnings requires a non-negative integer'
+			usage:   usage
+		}
+	}
+	return n
+}
+
+fn parse_diagnostics(value string) !bool {
+	if value == 'json' {
+		return true
+	}
+	return CliError{
+		code:    2
+		message: 'unknown diagnostics format "${value}"; supported: json'
+		usage:   usage
 	}
 }
 
@@ -185,6 +221,37 @@ fn parse_args(args []string) !Options {
 			}
 			if a == '--check' {
 				o.check = true
+				i++
+				continue
+			}
+			if a == '--max-warnings' {
+				if i + 1 >= args.len {
+					fail_usage('option ${a} requires a value')!
+				}
+				o.max_warnings = parse_max_warnings(args[i + 1])!
+				i += 2
+				continue
+			}
+			if a.starts_with('--max-warnings=') {
+				o.max_warnings = parse_max_warnings(a['--max-warnings='.len..])!
+				i++
+				continue
+			}
+			if a == '--warnings-as-errors' {
+				o.warnings_as_errors = true
+				i++
+				continue
+			}
+			if a == '--diagnostics' {
+				if i + 1 >= args.len {
+					fail_usage('option ${a} requires a value')!
+				}
+				o.diagnostics_json = parse_diagnostics(args[i + 1])!
+				i += 2
+				continue
+			}
+			if a.starts_with('--diagnostics=') {
+				o.diagnostics_json = parse_diagnostics(a['--diagnostics='.len..])!
 				i++
 				continue
 			}
@@ -455,6 +522,20 @@ fn run_inner(args []string) !int {
 		&& (!opts.has_out || opts.out == '-') {
 		fail_usage('--source-map requires -o <path>')!
 	}
+	if opts.diagnostics_json {
+		if opts.has_out {
+			fail_usage('--diagnostics=json writes to stdout; -o is not supported')!
+		}
+		if opts.watch {
+			fail_usage('--diagnostics=json cannot be combined with --watch')!
+		}
+		if opts.deps || opts.deps_json {
+			fail_usage('--diagnostics=json cannot be combined with --deps')!
+		}
+		if opts.source_map {
+			fail_usage('--diagnostics=json cannot be combined with --source-map')!
+		}
+	}
 	if opts.has_root && opts.root == '' {
 		fail_usage('option --root requires a non-empty path')!
 	}
@@ -465,6 +546,9 @@ fn run_inner(args []string) !int {
 	}
 	if opts.watch && opts.input == '-' {
 		fail_usage('--watch requires a file input')!
+	}
+	if opts.diagnostics_json {
+		return run_diagnostics(opts)
 	}
 	if opts.watch {
 		mut watch_opts := opts
@@ -558,8 +642,17 @@ fn run_deps(opts Options) ! {
 }
 
 fn emit_result(opts Options, result vcss.CompileResult) ! {
+	warning_count := result.warnings.len
 	for warning in result.warnings {
-		eprintln(warning.msg())
+		eprintln(if opts.warnings_as_errors { warning.error_msg() } else { warning.msg() })
+	}
+	if opts.warnings_as_errors && warning_count > 0 {
+		return error('warnings treated as errors (${warning_count})')
+	}
+	if max := opts.max_warnings {
+		if warning_count > max {
+			return error('too many warnings: ${warning_count} (max ${max})')
+		}
 	}
 	if opts.has_out && opts.out != '-' {
 		out_norm := normalized(opts.out)
@@ -603,6 +696,40 @@ fn emit_result(opts Options, result vcss.CompileResult) ! {
 	} else {
 		print(result.css)
 	}
+}
+
+fn diagnostics_input_name(opts Options) string {
+	if opts.input == '-' {
+		return if opts.filename != '' { opts.filename } else { '<stdin>' }
+	}
+	return opts.input
+}
+
+fn run_diagnostics(opts Options) int {
+	source, filename := input_source(opts) or {
+		report := diagnostics_report_io(diagnostics_input_name(opts), err.msg())
+		println(json2.encode(report, escape_unicode: true, time_as_unix: true))
+		return 1
+	}
+	result := vcss.check_source(source, filename,
+		root:    opts.root
+		no_io:   opts.no_io
+		flatten: opts.flatten or { false }
+	)
+	report := diagnostics_report(result, opts.warnings_as_errors)
+	println(json2.encode(report, escape_unicode: true, time_as_unix: true))
+	if report.error_count > 0 {
+		return 1
+	}
+	if opts.warnings_as_errors && report.warning_count > 0 {
+		return 1
+	}
+	if max := opts.max_warnings {
+		if report.warning_count > max {
+			return 1
+		}
+	}
+	return 0
 }
 
 fn run_once(opts Options) ! {

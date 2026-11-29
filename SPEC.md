@@ -404,6 +404,9 @@ vcss lsp          # only when built with -d langserver
 | `--flatten` | flat CSS + `&` |
 | `--no-flatten` | keep nesting (default); header directives still apply |
 | `--check` | check only |
+| `--max-warnings <n>` | fail after more than `<n>` warnings |
+| `--warnings-as-errors` | treat warnings as errors |
+| `--diagnostics=json` | errors and warnings as JSON; check-only |
 | `--deps`, `--deps=json` | dependency graph; works on broken sources |
 | `--debug` | module graph to stderr |
 | `--watch` | rebuild on `file_signature` changes |
@@ -411,10 +414,14 @@ vcss lsp          # only when built with -d langserver
 | `--filename <path>` | name for stdin only |
 | `-h`, `-V` | help/version |
 
-Exit codes: `0` success, `1` compile/I/O error, `2` usage error.
-A `.css` input is exit code 2; raw CSS is included via `@use`.
+Exit codes: `0` success, `1` compile/I/O error or a failed warning gate,
+`2` usage error. A `.css` input is exit code 2; raw CSS is included via `@use`.
 `--deps`/`--deps=json` build the graph without compiling, so they also succeed
 when the source has syntax errors or missing modules.
+
+`--diagnostics=json` writes one JSON document with `version`, `error_count`,
+`warning_count` and a `diagnostics` array; it implies check-only and writes no
+CSS. `--max-warnings=N` and `--warnings-as-errors` gate the exit code.
 
 ---
 

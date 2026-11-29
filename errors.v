@@ -76,6 +76,11 @@ pub fn (w CompileWarning) msg() string {
 	return '${sanitize_snippet(w.path)}:${w.span.line}:${w.span.col}: warning: ${sanitize_snippet(w.message)}'
 }
 
+// error_msg renders the warning with error severity for --warnings-as-errors.
+pub fn (w CompileWarning) error_msg() string {
+	return '${sanitize_snippet(w.path)}:${w.span.line}:${w.span.col}: error: ${sanitize_snippet(w.message)}'
+}
+
 // sanitize_snippet makes control characters visible so source text cannot
 // inject ANSI escapes into terminal/CI logs.
 fn sanitize_snippet(s string) string {

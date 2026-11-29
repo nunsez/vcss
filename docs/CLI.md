@@ -12,6 +12,9 @@ vcss [options] <input>
 | `--flatten` | emit flat CSS and resolve `&` |
 | `--no-flatten` | keep nested CSS (the default); a `@vcss:` header directive in a file still wins for that file |
 | `--check` | compile only; exit 1 on error |
+| `--max-warnings <n>` | exit 1 when there are more than `<n>` warnings; `0` means any warning fails |
+| `--warnings-as-errors` | print warnings with `error:` severity and exit 1 if any warning exists |
+| `--diagnostics=json` | write errors and warnings as JSON to stdout; implies check-only and writes no CSS |
 | `--deps` | print a Make/Ninja depfile (no CSS is written; works on broken sources) |
 | `--deps=json` | print dependencies as JSON (no CSS is written; works on broken sources) |
 | `--debug` | print dependency paths to stderr |
@@ -51,10 +54,54 @@ v -prod -o vcss-lsp ./cmd/lsp
 
 `vcss-lsp` speaks LSP over stdio directly and does not need a subcommand.
 
-Exit codes: `0` success, `1` compile/I/O error, `2` usage error.
-`--deps` and `--deps=json` build the graph with the parser without compiling,
-so they also work when the source has syntax errors or missing modules. Add
-`--check` to validate as well.
+Exit codes: `0` success, `1` compile/I/O error or a failed warning gate,
+`2` usage error. `--deps` and `--deps=json` build the graph with the parser
+without compiling, so they also work when the source has syntax errors or
+missing modules. Add `--check` to validate as well.
+
+## Diagnostics JSON
+
+`--diagnostics=json` writes one JSON document to stdout and never writes CSS.
+It works for both successful and failed compilations, so CI can consume the
+same shape in every case:
+
+```sh
+vcss --diagnostics=json src/app.vcss > diagnostics.json
+```
+
+```json
+{
+  "version": 1,
+  "error_count": 0,
+  "warning_count": 1,
+  "diagnostics": [
+    {
+      "severity": "warning",
+      "category": "user",
+      "code": "user",
+      "path": "src/app.vcss",
+      "line": 1,
+      "column": 1,
+      "message": "deprecated token",
+      "snippet": "",
+      "includes": [],
+      "includes_truncated": false
+    }
+  ]
+}
+```
+
+`category` keeps the internal spelling (`type_`), while `code` is the stable
+wire spelling (`type`) used by tooling. Errors carry `snippet` and `includes`;
+warnings have empty `snippet` and `includes`.
+
+`--diagnostics=json` is mutually exclusive with `-o`, `--deps`, `--deps=json`,
+`--watch` and `--source-map`. `--max-warnings` and `--warnings-as-errors` still
+control the exit code. With `--warnings-as-errors`, warnings are reported with
+`"severity": "error"`.
+
+This JSON is an internal stable format, not a GitHub/GitLab native annotation
+format. SARIF and GitLab Code Quality adapters can be added on top of it later.
 
 ## Bundling
 

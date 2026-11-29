@@ -1,5 +1,6 @@
 module vcsscli
 
+import json2
 import os
 import time
 
@@ -162,6 +163,86 @@ fn test_cli() {
 	assert r_warn_bad.exit_code == 1
 	assert r_warn_bad.output.contains('warning: careful')
 	assert r_warn_bad.output.contains('error: boom')
+
+	// --max-warnings and --warnings-as-errors
+	warn_ok := os.join_path(dir, 'warn-ok.vcss')
+	os.write_file(warn_ok, '@warn "careful";\n.a { color: red; }\n') or { panic(err.msg()) }
+	r_warn_check := sh('"${bin}" --check "${warn_ok}"')
+	assert r_warn_check.exit_code == 0
+	assert r_warn_check.output.contains('warning: careful')
+	r_warn_max0 := sh('"${bin}" --check --max-warnings=0 "${warn_ok}"')
+	assert r_warn_max0.exit_code == 1
+	assert r_warn_max0.output.contains('too many warnings: 1 (max 0)')
+	r_warn_max1 := sh('"${bin}" --check --max-warnings=1 "${warn_ok}"')
+	assert r_warn_max1.exit_code == 0
+	r_warn_werr := sh('"${bin}" --check --warnings-as-errors "${warn_ok}"')
+	assert r_warn_werr.exit_code == 1
+	assert r_warn_werr.output.contains('error: careful')
+	assert r_warn_werr.output.contains('warnings treated as errors')
+	warn_out := os.join_path(dir, 'warn-out.css')
+	r_warn_write := sh('"${bin}" --max-warnings=0 "${warn_ok}" -o "${warn_out}"')
+	assert r_warn_write.exit_code == 1
+	assert !os.exists(warn_out)
+	r_warn_bad_max := sh('"${bin}" --max-warnings=-1 "${warn_ok}"')
+	assert r_warn_bad_max.exit_code == 2
+	r_warn_bad_max2 := sh('"${bin}" --max-warnings=abc "${warn_ok}"')
+	assert r_warn_bad_max2.exit_code == 2
+
+	// --diagnostics=json
+	r_diag := sh('"${bin}" --diagnostics=json "${warn_ok}"')
+	assert r_diag.exit_code == 0
+	diag := json2.decode[JsonDiagnosticsReport](r_diag.output) or {
+		panic('bad diagnostics json: ${r_diag.output}')
+	}
+	assert diag.version == 1
+	assert diag.error_count == 0
+	assert diag.warning_count == 1
+	assert diag.diagnostics.len == 1
+	assert diag.diagnostics[0].severity == 'warning'
+	assert diag.diagnostics[0].category == 'user'
+	assert diag.diagnostics[0].code == 'user'
+	assert diag.diagnostics[0].message == 'careful'
+	assert diag.diagnostics[0].path.ends_with('warn-ok.vcss')
+	r_diag_clean := sh('"${bin}" --diagnostics=json "${inp}"')
+	assert r_diag_clean.exit_code == 0
+	diag_clean := json2.decode[JsonDiagnosticsReport](r_diag_clean.output) or {
+		panic('bad diagnostics json: ${r_diag_clean.output}')
+	}
+	assert diag_clean.error_count == 0
+	assert diag_clean.warning_count == 0
+	assert diag_clean.diagnostics.len == 0
+	diag_err_file := os.join_path(dir, 'diag-err.vcss')
+	os.write_file(diag_err_file, '@error "boom";\n') or { panic(err.msg()) }
+	r_diag_err := sh('"${bin}" --diagnostics=json "${diag_err_file}"')
+	assert r_diag_err.exit_code == 1
+	diag_err := json2.decode[JsonDiagnosticsReport](r_diag_err.output) or {
+		panic('bad diagnostics json: ${r_diag_err.output}')
+	}
+	assert diag_err.error_count == 1
+	assert diag_err.warning_count == 0
+	assert diag_err.diagnostics[0].severity == 'error'
+	assert diag_err.diagnostics[0].code == 'user'
+	assert diag_err.diagnostics[0].message == 'boom'
+	r_diag_werr := sh('"${bin}" --diagnostics=json --warnings-as-errors "${warn_ok}"')
+	assert r_diag_werr.exit_code == 1
+	diag_werr := json2.decode[JsonDiagnosticsReport](r_diag_werr.output) or {
+		panic('bad diagnostics json: ${r_diag_werr.output}')
+	}
+	assert diag_werr.warning_count == 1
+	assert diag_werr.diagnostics[0].severity == 'error'
+	r_diag_max := sh('"${bin}" --diagnostics=json --max-warnings=0 "${warn_ok}"')
+	assert r_diag_max.exit_code == 1
+	diag_max := json2.decode[JsonDiagnosticsReport](r_diag_max.output) or {
+		panic('bad diagnostics json: ${r_diag_max.output}')
+	}
+	assert diag_max.warning_count == 1
+	assert diag_max.diagnostics[0].severity == 'warning'
+	r_diag_out := sh('"${bin}" --diagnostics=json -o "${dir}/diag.json" "${warn_ok}"')
+	assert r_diag_out.exit_code == 2
+	r_diag_deps := sh('"${bin}" --diagnostics=json --deps "${warn_ok}"')
+	assert r_diag_deps.exit_code == 2
+	r_diag_bad := sh('"${bin}" --diagnostics=xml "${warn_ok}"')
+	assert r_diag_bad.exit_code == 2
 
 	// --deps works on sources that do not compile
 	deps_bad := os.join_path(dir, 'deps-bad.vcss')
