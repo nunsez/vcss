@@ -123,6 +123,10 @@ fn test_dollar_attribute_selector_ok() {
 	assert out.contains('[href$=".pdf"]')
 }
 
+fn test_unclosed_raw_literal() {
+	expect_err('$x: `abc;\n', 'unclosed raw text')
+}
+
 fn test_unclosed_url() {
 	expect_err('.x { background: url(a.png; }\n', 'unclosed url(')
 }

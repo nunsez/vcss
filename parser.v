@@ -1501,6 +1501,10 @@ fn (mut p Parser) parse_primary() Expr {
 			p.advance()
 			return p.parse_string_lit(t)
 		}
+		.raw_lit {
+			p.advance()
+			return p.parse_raw_lit(t)
+		}
 		.ident {
 			if p.peek_ahead(1).kind == .punct && p.peek_ahead(1).text == '.'
 				&& p.peek_ahead(2).kind == .punct && p.peek_ahead(2).text == '$' {
@@ -1885,6 +1889,10 @@ fn (mut p Parser) parse_map_key() Expr {
 			p.advance()
 			return p.parse_string_lit(t)
 		}
+		.raw_lit {
+			p.advance()
+			return p.parse_raw_lit(t)
+		}
 		.hash {
 			p.advance()
 			return HashVal{
@@ -2077,6 +2085,7 @@ fn expr_span(e Expr) Span {
 		TextVal { e.span }
 		HashVal { e.span }
 		StringLit { e.span }
+		RawLit { e.span }
 		ListVal { e.span }
 		MapVal { e.span }
 		RefExpr { e.span }
@@ -2106,6 +2115,15 @@ fn (mut p Parser) parse_string_lit(t Token) StringLit {
 	return StringLit{
 		segments: segs
 		quote:    quote
+		span:     t.span
+	}
+}
+
+fn (mut p Parser) parse_raw_lit(t Token) RawLit {
+	segs, errs := split_segments_source(t.inner, t.inner_span, p.filename, p.lines)
+	p.errors << errs
+	return RawLit{
+		segments: segs
 		span:     t.span
 	}
 }
@@ -2203,6 +2221,21 @@ fn split_segments_source(inner string, base Span, filename string, lines []strin
 						}
 						j++
 						if ch2 == q {
+							break
+						}
+					}
+					continue
+				}
+				if c == `\`` {
+					j++
+					for j < inner.len {
+						ch2 := inner[j]
+						if ch2 == `\\` {
+							j += 2
+							continue
+						}
+						j++
+						if ch2 == `\`` {
 							break
 						}
 					}

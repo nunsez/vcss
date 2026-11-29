@@ -12,6 +12,7 @@ enum TokenKind {
 	eof
 	comment
 	str_lit
+	raw_lit
 	url
 	interp
 	number
@@ -31,7 +32,7 @@ pub mut:
 	pre_ws string
 	source string
 	span   Span
-	// inner content of str_lit / url / interp tokens
+	// inner content of str_lit / raw_lit / url / interp tokens
 	inner      string
 	inner_span Span
 	// cache_key is precomputed for tokens that can be cached by the evaluator.
@@ -56,6 +57,7 @@ type Expr = NumberVal
 	| TextVal
 	| HashVal
 	| StringLit
+	| RawLit
 	| ListVal
 	| MapVal
 	| RefExpr
@@ -88,6 +90,12 @@ struct StringLit {
 pub:
 	segments []StringSeg
 	quote    string
+	span     Span
+}
+
+struct RawLit {
+pub:
+	segments []StringSeg
 	span     Span
 }
 

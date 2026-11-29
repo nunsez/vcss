@@ -130,6 +130,16 @@ fn test_format_continuations_and_comments() {
 	assert format_source(out, '<stdin>', '  ')! == out
 }
 
+fn test_format_preserves_raw_literal() {
+	src := '$x: `a\n  b`;\n.a { v: $x; }\n'
+	out := format_source(src, '<stdin>', '  ')!
+	expected := '$x: `a\n  b`;\n.a { v: $x; }\n'
+	assert out == expected
+	assert format_source(out, '<stdin>', '  ')! == out
+	src2 := '.a { v: `a\nb`; }\n.c { x: y; }\n'
+	assert format_source(src2, '<stdin>', '  ')! == src2
+}
+
 fn test_compile_result_deps() {
 	dir := os.join_path(os.temp_dir(), 'vcss-deps-${os.getpid()}')
 	os.rmdir_all(dir) or {}

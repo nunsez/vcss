@@ -38,6 +38,31 @@ fn segments_text(mut ctx EvalCtx, segments []StringSeg) !string {
 	return b.str()
 }
 
+// raw_segments_text concatenates a raw literal: literal parts are verbatim
+// (except the `\`` delimiter escape), interpolations keep their text as is.
+fn raw_segments_text(mut ctx EvalCtx, segments []StringSeg) !string {
+	mut b := strings.Builder{}
+	for seg in segments {
+		match seg {
+			StrText {
+				b.write_string(unescape_raw_backticks(seg.text))
+			}
+			StrExpr {
+				v := ctx.eval_expr(seg.expr)!
+				b.write_string(ctx.value_to_text(v, expr_span(seg.expr))!)
+			}
+		}
+	}
+	return b.str()
+}
+
+fn unescape_raw_backticks(s string) string {
+	if !s.contains('\\`') {
+		return s
+	}
+	return s.replace('\\`', '`')
+}
+
 fn inline_declaration_text(n Declaration) string {
 	mut b := strings.Builder{}
 	b.write_string(tokens_text_strip_first(n.prelude))

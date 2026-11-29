@@ -65,6 +65,45 @@ fn test_important_in_value() {
 	assert c2(src).contains('color: red !important;')
 }
 
+fn test_raw_literal_value_and_css_position() {
+	src := '$x: `a b`;\n.a { v: $x; content: `"a"`; }\n'
+	out := c2(src)
+	assert out.contains('v: a b;')
+	assert out.contains('content: "a";')
+}
+
+fn test_raw_literal_nested_quotes() {
+	src := '$icon: `url("data:image/svg+xml,<svg xmlns=\'x\'></svg>")`;\n.a { background: $icon; }\n'
+	assert c2(src).contains('background: url("data:image/svg+xml,<svg xmlns=\'x\'></svg>");')
+}
+
+fn test_raw_literal_keeps_escapes() {
+	src := '$c: `"\\2014"`;\n.a { content: $c; }\n'
+	assert c2(src).contains('content: "\\2014";')
+}
+
+fn test_raw_literal_interpolation_and_dollar() {
+	src := '$p: bs-;\n.a { v: `var(--#{$p}x)`; d: `$foo`; }\n'
+	out := c2(src)
+	assert out.contains('v: var(--bs-x);')
+	assert out.contains('d: $foo;')
+}
+
+fn test_raw_literal_escaped_backtick() {
+	src := '$x: `a\\`b`;\n.a { v: $x; }\n'
+	assert c2(src).contains('v: a`b;')
+}
+
+fn test_raw_literal_data_uri_semicolon() {
+	src := '$i: `url(data:image/svg+xml;base64,abc)`;\n.a { background: $i; }\n'
+	assert c2(src).contains('background: url(data:image/svg+xml;base64,abc);')
+}
+
+fn test_raw_literal_map_key() {
+	src := '$m: { `a`: 1 };\n.a { v: #{$m[a]}; }\n'
+	assert c2(src).contains('v: 1;')
+}
+
 fn test_custom_property_braces() {
 	src := ':root { --foo: { color: red }; --sizes: { sm: 1rem, md: 2rem }; }\n'
 	out := c2(src)

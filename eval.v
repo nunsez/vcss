@@ -18,6 +18,7 @@ pub:
 struct VText {
 pub:
 	text string
+	raw  bool
 }
 
 struct VList {
@@ -519,6 +520,12 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 		StringLit {
 			return Value(VText{
 				text: segments_text(mut ctx, e.segments)!
+			})
+		}
+		RawLit {
+			return Value(VText{
+				text: raw_segments_text(mut ctx, e.segments)!
+				raw:  true
 			})
 		}
 		ListVal {
@@ -1172,8 +1179,21 @@ fn byte_is_ident_char(b u8) bool {
 	return byte_is_ident_start(b) || (b >= `0` && b <= `9`) || b == `-`
 }
 
+fn (mut ctx EvalCtx) resolve_raw_token(t Token) !string {
+	cached := ctx.cached_segments(t)
+	if cached.errs.len > 0 {
+		return IError(CompileErrors{
+			errors: cached.errs
+		})
+	}
+	return raw_segments_text(mut ctx, cached.segs)
+}
+
 fn tokens_need_resolve(tokens []Token) bool {
 	for t in tokens {
+		if t.kind == .raw_lit {
+			return true
+		}
 		if t.kind == .url {
 			if _ := find_bare_url_var(t.inner) {
 				return true
@@ -1200,6 +1220,11 @@ fn tokens_need_resolve(tokens []Token) bool {
 fn (ctx &EvalCtx) substitution_text(v Value, span Span, check_value bool) !string {
 	mut text := ctx.value_to_text(v, span)!
 	if v is VText {
+		if v.raw {
+			// Raw CSS text is emitted verbatim: no escape decoding and no
+			// structure check. The author opted out of both.
+			return text
+		}
 		// Unquoted substitution unquotes the value, so CSS escapes in a string
 		// become their characters: `#{"a \"b\""}` is `a "b"`.
 		text = decode_css_escapes(text)
@@ -1280,6 +1305,9 @@ fn (mut ctx EvalCtx) resolve_tokens(tokens []Token, check_value bool) ![]Token {
 			.str_lit {
 				tok.text = ctx.resolve_string_token(t)!
 			}
+			.raw_lit {
+				tok.text = ctx.resolve_raw_token(t)!
+			}
 			.url {
 				tok.text = ctx.resolve_url_token(t)!
 			}
@@ -1314,7 +1342,8 @@ fn tokens_have_substitution(tokens []Token) bool {
 		if t.kind == .interp {
 			return true
 		}
-		if (t.kind == .str_lit || t.kind == .url) && has_unescaped_interp(t.inner) {
+		if (t.kind == .str_lit || t.kind == .raw_lit || t.kind == .url)
+			&& has_unescaped_interp(t.inner) {
 			return true
 		}
 		if t.kind == .punct && t.text == '$' && i + 1 < tokens.len && tokens[i + 1].kind == .ident

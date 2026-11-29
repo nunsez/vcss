@@ -37,6 +37,9 @@ Non-goals: minifier, autoprefixer, CSS validator, full Sass replacement.
 
 - Comments `/* ... */` are opaque to the scanner.
 - Strings: `"..."` and `'...'`; `\#{` is an escaped interpolation.
+- Raw CSS text: `` `...` ``; emitted verbatim, keeps CSS escapes, allows raw
+  newlines, and uses `#{}` for interpolation. `` \` `` writes a literal
+  backtick.
 - A string value keeps its CSS escapes. Unquoted interpolation decodes them,
   so `$s: "a \"b\""` interpolates as `a "b"`, while `"#{$s}"` stays
   `"a \"b\""`. `\#{` is never decoded.
@@ -179,9 +182,23 @@ $theme-derived: {
 ```
 
 A text value never takes part in arithmetic (`$theme-derived[primary-bg-subtle]
-+ 1px` is an error) and `list.to-text` serializes it as is. There is no separate
-raw-CSS literal: one quoted string covers both data and CSS text, so the
-language keeps one kind of text literal.
++ 1px` is an error) and `list.to-text` serializes it as is.
+
+Raw CSS text is written with backticks:
+
+```vcss
+$shadow: `0 1px 2px rgb(0 0 0 / 20%)`;
+$icon: `url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'></svg>")`;
+$content: `"\2014"`;
+```
+
+A raw literal is a text value emitted verbatim: no surrounding quotes are
+added, CSS escapes are not decoded, and a raw newline is allowed. `#{}`
+interpolates; `$` stays literal. `` \` `` writes a literal backtick and `\#{`
+escapes interpolation. A raw value bypasses the structure check when it is
+substituted, because the author opted out of vcss's quoting and escaping rules.
+The language keeps one text value with two literal spellings: a quoted string
+for data and escaped text, a raw literal for verbatim CSS text.
 
 ---
 

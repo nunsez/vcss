@@ -180,6 +180,8 @@ fn (mut l Lexer) tokenize() []Token {
 			tok = l.scan_comment(pre_ws_str)
 		} else if ch == `"` || ch == `'` {
 			tok = l.scan_string(pre_ws_str)
+		} else if ch == rune(96) {
+			tok = l.scan_raw(pre_ws_str)
 		} else if ch == `#` && l.peek(1) == `{` {
 			tok = l.scan_interp(pre_ws_str)
 		} else if ch == `#` {
@@ -273,6 +275,44 @@ fn (mut l Lexer) scan_string(pre_ws string) Token {
 	}
 }
 
+fn (mut l Lexer) scan_raw(pre_ws string) Token {
+	start := l.pos()
+	l.advance() // backtick
+	inner_start := l.pos()
+	mut inner_end := l.byte_off
+	mut terminated := false
+	for l.i < l.n {
+		ch := l.runes[l.i]
+		if ch == `\\` {
+			l.advance()
+			if l.i < l.n {
+				l.advance()
+			}
+			continue
+		}
+		if ch == rune(96) {
+			inner_end = l.byte_off
+			l.advance()
+			terminated = true
+			break
+		}
+		l.advance()
+	}
+	if !terminated && l.i >= l.n {
+		l.error(start, 'unclosed raw text')
+		inner_end = l.byte_off
+	}
+	return Token{
+		kind:       .raw_lit
+		text:       l.src_slice(start.offset, l.byte_off)
+		pre_ws:     pre_ws
+		span:       start
+		inner:      l.src_slice(inner_start.offset, inner_end)
+		inner_span: inner_start
+		cache_key:  l.cache_key(l.src_slice(inner_start.offset, inner_end), inner_start)
+	}
+}
+
 fn (mut l Lexer) scan_interp(pre_ws string) Token {
 	start := l.pos()
 	l.advance() // '#'
@@ -283,7 +323,7 @@ fn (mut l Lexer) scan_interp(pre_ws string) Token {
 	mut terminated := false
 	for l.i < l.n {
 		ch := l.runes[l.i]
-		if ch == `"` || ch == `'` {
+		if ch == `"` || ch == `'` || ch == rune(96) {
 			q := ch
 			l.advance()
 			for l.i < l.n {
@@ -363,7 +403,7 @@ fn (mut l Lexer) scan_url(pre_ws string, start Span) Token {
 	mut terminated := false
 	for l.i < l.n {
 		ch := l.runes[l.i]
-		if ch == `"` || ch == `'` {
+		if ch == `"` || ch == `'` || ch == rune(96) {
 			q := ch
 			l.advance()
 			for l.i < l.n {

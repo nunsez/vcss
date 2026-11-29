@@ -124,6 +124,21 @@ Two literals on the same line are not concatenated: in a CSS position
 `'a' 'b'` is two CSS strings, so `$v: 'a' 'b';` stays a syntax error instead of
 meaning one thing here and another there.
 
+Raw CSS text uses backticks:
+
+```vcss
+$shadow: `0 1px 2px rgb(0 0 0 / 20%)`;
+$icon: `url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'></svg>")`;
+$content: `"\2014"`;
+```
+
+A raw literal is emitted verbatim: no quotes are added, CSS escapes are not
+decoded, and a raw newline is allowed. `#{}` interpolates; `$` stays literal.
+`` \` `` writes a literal backtick and `\#{` escapes interpolation. A raw value
+bypasses the structure check when it is substituted, because the author opted
+out of vcss's quoting and escaping rules. Use a quoted string for data and a raw
+literal for verbatim CSS text.
+
 ## Conditions and loops
 
 ```vcss

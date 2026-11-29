@@ -51,6 +51,7 @@ pub fn format_source(src string, filename string, indent string) !string {
 	mut closes := []int{len: n + 1}
 	mut leading_closes := []int{len: n + 1}
 	mut in_comment := []bool{len: n + 1}
+	mut in_raw := []bool{len: n + 1}
 	mut comment_base := []string{len: n + 1}
 	mut line_has_sig := []bool{len: n + 1}
 	mut line_last_token := []string{len: n + 1}
@@ -72,6 +73,13 @@ pub fn format_source(src string, filename string, indent string) !string {
 				comment_base[ln] = base
 			}
 			continue
+		}
+		if t.kind == .raw_lit {
+			start := t.span.line
+			end := start + t.text.count('\n')
+			for ln := start + 1; ln <= end && ln <= n; ln++ {
+				in_raw[ln] = true
+			}
 		}
 		if t.kind == .punct {
 			match t.text {
@@ -108,6 +116,14 @@ pub fn format_source(src string, filename string, indent string) !string {
 	mut depth := 0
 	for ln := 1; ln <= n; ln++ {
 		raw := lines[ln - 1]
+		if in_raw[ln] {
+			out << raw
+			depth += opens[ln] - closes[ln]
+			if depth < 0 {
+				depth = 0
+			}
+			continue
+		}
 		if in_comment[ln] && !line_has_sig[ln] {
 			trimmed := raw.trim_right(' \t')
 			base := comment_base[ln]

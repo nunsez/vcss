@@ -27,7 +27,10 @@ fn is_private_name(name string) bool {
 fn value_signature(v Value) string {
 	match v {
 		VNumber { return 'n:${v.text}|${v.unit}' }
-		VText { return 't:${v.text}' }
+		VText {
+			raw := if v.raw { '1' } else { '0' }
+			return 't:${raw}:${v.text}'
+		}
 		else { return '?' }
 	}
 }
