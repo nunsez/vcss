@@ -5,9 +5,7 @@ fn c2(src string) string {
 }
 
 fn flat2(src string) string {
-	return compile_with_options(src, '<stdin>', CompileOptions{
-		flatten: true
-	}) or { panic(err.msg()) }
+	return compile(src, '<stdin>', flatten: true) or { panic(err.msg()) }
 }
 
 fn test_each_map_keys() {
@@ -249,13 +247,13 @@ fn test_global_does_not_leak_from_content_scope() {
 }
 
 fn test_warn_collects_without_css() {
-	res := compile_result('$x: 1;\n@warn "deprecated #{$x}";\n.a { x: y; }\n', '<stdin>', CompileOptions{})!
+	res := compile_result('$x: 1;\n@warn "deprecated #{$x}";\n.a { x: y; }\n', '<stdin>')!
 	assert res.warnings.len == 1
 	assert res.warnings[0].message.contains('deprecated 1')
 	assert !res.css.contains('@warn')
 }
 
 fn test_warn_in_unexecuted_branch_is_silent() {
-	res := compile_result('@if 1 == 2 { @warn "no"; }\n.a { x: y; }\n', '<stdin>', CompileOptions{})!
+	res := compile_result('@if 1 == 2 { @warn "no"; }\n.a { x: y; }\n', '<stdin>')!
 	assert res.warnings.len == 0
 }

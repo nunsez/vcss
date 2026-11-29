@@ -14,13 +14,24 @@ css := vcss.compile(src, 'app.vcss')!
 
 `compile` returns CSS or an `IError` (usually `vcss.CompileErrors`).
 
+`CompileOptions` is a `@[params]` struct, so the argument is optional and its
+fields are passed as named arguments. There is no separate `*_with_options`
+variant: the same function covers both cases.
+
 ```v
-css := vcss.compile_with_options(src, 'app.vcss', vcss.CompileOptions{
-	no_io: false
+css := vcss.compile(src, 'app.vcss',
 	flatten: true
 	source_map: true
 	source_map_file: 'app.css'
-})!
+)!
+```
+
+A `CompileOptions` value is still a normal struct, so it can be built once and
+reused:
+
+```v
+opts := vcss.CompileOptions{ flatten: true }
+css := vcss.compile(src, 'app.vcss', opts)!
 ```
 
 `CompileOptions`:
@@ -49,13 +60,13 @@ document declares any directive. Directive diagnostics are returned in
 ```v
 parsed := vcss.parse_source('/* @vcss: flatten */\n.card { &__el { x: y; } }\n', 'app.vcss')
 assert !parsed.pragma.is_empty()
-css := vcss.compile_parsed_result(parsed, vcss.CompileOptions{})!
+css := vcss.compile_parsed_result(parsed)!
 ```
 
 ## Results and dependencies
 
 ```v
-res := vcss.compile_result(src, 'app.vcss', vcss.CompileOptions{})!
+res := vcss.compile_result(src, 'app.vcss')!
 println(res.css)
 for dep in res.deps { println(dep) }
 println(res.source_map)
@@ -76,7 +87,7 @@ every warning to stderr.
 For tooling that needs every syntax error instead of fail-fast compilation:
 
 ```v
-check := vcss.check_source(src, 'app.vcss', vcss.CompileOptions{})
+check := vcss.check_source(src, 'app.vcss')
 for e in check.errors { println(e.msg()) }
 for w in check.warnings { println(w.msg()) }
 ```
@@ -92,9 +103,9 @@ For tools that parse once and then run several operations, keep a
 ```v
 parsed := vcss.parse_source(src, 'app.vcss')
 if parsed.errors.len > 0 { /* syntax diagnostics */ }
-res := vcss.compile_parsed_result(parsed, vcss.CompileOptions{})!
+res := vcss.compile_parsed_result(parsed)!
 css := res.css
-check := vcss.check_parsed(parsed, vcss.CompileOptions{})
+check := vcss.check_parsed(parsed)
 ```
 
 `ParsedSource` stores the `filename`, the tooling `index`, all syntax `errors`,
@@ -106,8 +117,8 @@ File helpers:
 
 ```v
 css := vcss.compile_file('app.vcss')!
-css2 := vcss.compile_file_with_options('app.vcss', vcss.CompileOptions{})!
-res := vcss.compile_file_result('app.vcss', vcss.CompileOptions{})!
+res := vcss.compile_file_result('app.vcss')!
+mapped := vcss.compile_file('app.vcss', source_map: true)!
 ```
 
 ## Dependency discovery
@@ -117,7 +128,7 @@ Incremental rebuilders also need the graph when compilation fails, for example
 while a `@use` target does not exist yet:
 
 ```v
-deps := vcss.collect_dependencies(src, 'app.vcss', vcss.CompileOptions{})
+deps := vcss.collect_dependencies(src, 'app.vcss')
 ```
 
 `collect_dependencies` walks `@use` and `@forward` with the real parser, so
@@ -134,7 +145,7 @@ used by `@use` and `@forward`. It does not check existence or `--root`.
 ## Workspace (long-lived sessions)
 
 ```v
-ws := vcss.new_workspace(vcss.CompileOptions{})
+ws := vcss.new_workspace()
 first := ws.compile_file('app.vcss')!
 second := ws.compile_file('app.vcss')!
 println(ws.cache_hits())
@@ -161,9 +172,8 @@ workspace per goroutine/worker.
 
 ```v
 cache := vcss.new_module_cache()
-opts := vcss.CompileOptions{cache: cache}
-first := vcss.compile_file_result('app.vcss', opts)!
-second := vcss.compile_file_result('app.vcss', opts)!
+first := vcss.compile_file_result('app.vcss', cache: cache)!
+second := vcss.compile_file_result('app.vcss', cache: cache)!
 println(cache.hits())
 println(cache.misses())
 cache.invalidate('app.vcss')

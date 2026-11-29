@@ -3,7 +3,10 @@ module vcss
 import os
 
 // CompileOptions controls compile-time I/O and limits. Fields are mutable so
-// header directives can overlay them for a single document.
+// header directives can overlay them for a single document. The struct is
+// `@[params]`, so callers omit it entirely or pass named fields instead of a
+// struct literal.
+@[params]
 pub struct CompileOptions {
 pub mut:
 	// root, when set, restricts @use/@forward to this directory (including subdirs).
@@ -45,13 +48,9 @@ pub:
 }
 
 // compile compiles vcss source. `filename` is used for diagnostics and for
-// resolving relative @use/@forward paths.
-pub fn compile(src string, filename string) !string {
-	return compile_with_options(src, filename, CompileOptions{})
-}
-
-// compile_with_options compiles vcss source with explicit I/O options.
-pub fn compile_with_options(src string, filename string, opts CompileOptions) !string {
+// resolving relative @use/@forward paths. Options are optional named fields:
+// `compile(src, 'app.vcss', flatten: true)`.
+pub fn compile(src string, filename string, opts CompileOptions) !string {
 	result := compile_result(src, filename, opts)!
 	return result.css
 }
@@ -80,13 +79,16 @@ pub fn compile_parsed_result(parsed ParsedSource, opts CompileOptions) !CompileR
 	return compile_parsed_with_root(parsed, opts, root)
 }
 
-// apply overlays the document's header directives on the compile options.
-// Directives override the defaults for this file only. Every Pragma field must
-// be applied here; a directive that is not a compile option simply has no line.
-fn (p Pragma) apply(mut opts CompileOptions) {
+// apply returns the compile options with the document's header directives
+// overlaid. Directives override the defaults for this file only. Every Pragma
+// field must be applied here; a directive that is not a compile option simply
+// has no line.
+fn (p Pragma) apply(opts CompileOptions) CompileOptions {
+	mut resolved := opts
 	if v := p.flatten {
-		opts.flatten = v
+		resolved.flatten = v
 	}
+	return resolved
 }
 
 fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root string) !CompileResult {
@@ -96,8 +98,7 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 			errors: parsed.errors
 		})
 	}
-	mut resolved := opts
-	parsed.pragma.apply(mut resolved)
+	resolved := parsed.pragma.apply(opts)
 	lines := parsed.lines
 	mut ctx := EvalCtx{
 		filename:          filename
@@ -206,12 +207,7 @@ pub fn check_source(src string, filename string, opts CompileOptions) CheckResul
 }
 
 // compile_file reads and compiles a .vcss file.
-pub fn compile_file(path string) !string {
-	return compile_file_with_options(path, CompileOptions{})
-}
-
-// compile_file_with_options reads and compiles a .vcss file with explicit options.
-pub fn compile_file_with_options(path string, opts CompileOptions) !string {
+pub fn compile_file(path string, opts CompileOptions) !string {
 	result := compile_file_result(path, opts)!
 	return result.css
 }

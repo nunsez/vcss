@@ -7,9 +7,7 @@ fn cc(src string) string {
 }
 
 fn flat(src string) string {
-	return compile_with_options(src, '<stdin>', CompileOptions{
-		flatten: true
-	}) or { panic(err.msg()) }
+	return compile(src, '<stdin>', flatten: true) or { panic(err.msg()) }
 }
 
 fn test_flatten_bem_and_media() {
@@ -38,9 +36,7 @@ fn test_flatten_is_idempotent() {
 }
 
 fn test_flatten_rejects_root_amp() {
-	if _ := compile_with_options('& { color: red; }\n', '<stdin>', CompileOptions{
-		flatten: true
-	}) {
+	if _ := compile('& { color: red; }\n', '<stdin>', flatten: true) {
 		assert false, 'expected an error'
 	} else {
 		assert err.msg().contains('not allowed at the root')
@@ -145,16 +141,14 @@ fn test_compile_result_deps() {
 	main := os.join_path(dir, 'main.vcss')
 	os.write_file(part, '.p { x: y; }\n') or { panic(err.msg()) }
 	os.write_file(main, '@use "part.vcss";\n') or { panic(err.msg()) }
-	res := compile_file_result(main, CompileOptions{})!
+	res := compile_file_result(main)!
 	assert res.deps.len == 2
 	assert res.deps[0].ends_with('main.vcss')
 	assert res.deps[1].ends_with('part.vcss')
 }
 
 fn test_source_map_is_generated() {
-	res := compile_result('.a {\n  color: red;\n}\n', '<stdin>', CompileOptions{
-		source_map: true
-	})!
+	res := compile_result('.a {\n  color: red;\n}\n', '<stdin>', source_map: true)!
 	assert res.source_map.contains('"version":3')
 	assert res.source_map.contains('"mappings":"')
 }
@@ -284,10 +278,8 @@ fn test_single_line_rules_are_preserved() {
 
 fn test_streaming_matches_plain_emitter() {
 	src := '$c: #06c;\n@mixin box($p: 4px) { padding: #{$p}; }\n@media (min-width: 40em) {\n  .a { @include box(8px); .b { color: #{$c}; } }\n}\n@each $i in [1..3] { .x-#{$i} { width: #{$i}px; } }\n'
-	stream := compile_result(src, '<stdin>', CompileOptions{})!
-	ast := compile_result(src, '<stdin>', CompileOptions{
-		source_map: true
-	})!
+	stream := compile_result(src, '<stdin>')!
+	ast := compile_result(src, '<stdin>', source_map: true)!
 	assert stream.css == ast.css
 }
 

@@ -549,7 +549,7 @@ fn process_task(task LspTask, mut ws vcss.Workspace, mut export_cache map[string
 }
 
 fn lsp_worker(tasks chan LspTask, results chan LspResult) {
-	mut ws := vcss.new_workspace(vcss.CompileOptions{})
+	mut ws := vcss.new_workspace()
 	mut export_cache := map[string]LspExportEntry{}
 	mut source_cache := vcss.new_source_cache()
 	for {

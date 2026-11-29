@@ -85,6 +85,6 @@ fn test_fuzz_module_directives_do_not_panic() {
 			state.next()
 			src += seeds[int(state.next() % u64(seeds.len))]
 		}
-		_ := compile_result(src, main, CompileOptions{}) or { continue }
+		_ := compile_result(src, main) or { continue }
 	}
 }

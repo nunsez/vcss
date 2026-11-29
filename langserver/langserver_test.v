@@ -516,7 +516,7 @@ fn test_lsp_content_arguments_resolve_mixin_locals() {
 fn test_lsp_diagnostics_collect_all_syntax_errors() {
 	text := '$x: ;\n$y: ;\n'
 	uri := 'file:///tmp/vcss-lsp-all-errors.vcss'
-	mut ws := vcss.new_workspace(vcss.CompileOptions{})
+	mut ws := vcss.new_workspace()
 	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut ws)
 	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
 	assert any_int(any_mget(params, 'version')) == 1
@@ -544,7 +544,7 @@ fn test_lsp_diagnostics_collect_all_syntax_errors() {
 fn test_lsp_diagnostics_publish_warnings() {
 	text := '@warn "deprecated";\n$brand: red;\n'
 	uri := 'file:///tmp/vcss-lsp-warnings.vcss'
-	mut ws := vcss.new_workspace(vcss.CompileOptions{})
+	mut ws := vcss.new_workspace()
 	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut ws)
 	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
 	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
@@ -570,7 +570,7 @@ fn test_lsp_module_error_points_at_include_site() {
 	os.write_file(main, '@use "part.vcss";\n.a { color: red; }\n') or { panic(err.msg()) }
 	uri := path_to_uri(main)
 	text := os.read_file(main) or { panic(err.msg()) }
-	mut ws := vcss.new_workspace(vcss.CompileOptions{})
+	mut ws := vcss.new_workspace()
 	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut ws)
 	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
 	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
@@ -605,7 +605,7 @@ fn test_lsp_completion_uses_parsed_declarations() {
 	text := '// $fake: red;\n$real: 1;\n@mixin m() {}\n'
 	uri := 'file:///tmp/vcss-lsp-completion.vcss'
 	doc := doc_for(text, uri)
-	mut ws := vcss.new_workspace(vcss.CompileOptions{})
+	mut ws := vcss.new_workspace()
 	mut exports := map[string]LspExportEntry{}
 	payload := completion_payload(doc, uri, 0, 0, mut ws, mut exports)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }

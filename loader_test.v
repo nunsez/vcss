@@ -72,9 +72,7 @@ fn test_mixin_source_map_uses_definition_file() {
 	write(os.join_path(dir, 'part.vcss'), '@mixin m { .i { color: red; } }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "part.vcss";\n.a { @include part.m; }\n')
-	res := compile_file_result(main, CompileOptions{
-		source_map: true
-	}) or { panic(err.msg()) }
+	res := compile_file_result(main, source_map: true) or { panic(err.msg()) }
 	assert res.source_map.contains('part.vcss')
 }
 
@@ -85,7 +83,7 @@ fn test_compile_root_blocks_use_escape() {
 	write(os.join_path(dir, 'outside.vcss'), '.o { x: y; }\n')
 	main := os.join_path(root, 'main.vcss')
 	write(main, '@use "../outside.vcss";\n')
-	if _ := compile_file_with_options(main, CompileOptions{ root: root }) {
+	if _ := compile_file(main, root: root) {
 		assert false, 'expected an error'
 	} else {
 		assert err.msg().contains('outside --root')
@@ -99,7 +97,7 @@ fn test_compile_root_allows_use_inside() {
 	write(os.join_path(root, 'parts', 'p.vcss'), '.p { x: y; }\n')
 	main := os.join_path(root, 'main.vcss')
 	write(main, '@use "parts/p.vcss";\n')
-	out := compile_file_with_options(main, CompileOptions{ root: root }) or {
+	out := compile_file(main, root: root) or {
 		panic(err.msg())
 	}
 	assert out.contains('.p {')
@@ -110,7 +108,7 @@ fn test_compile_no_io_blocks_use() {
 	write(os.join_path(dir, 'p.vcss'), '.p { x: y; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "p.vcss";\n')
-	if _ := compile_file_with_options(main, CompileOptions{ no_io: true }) {
+	if _ := compile_file(main, no_io: true) {
 		assert false, 'expected an error'
 	} else {
 		assert err.msg().contains('@use is disabled')
@@ -155,7 +153,7 @@ fn test_use_private_members() {
 	out := compile_file(main) or { panic(err.msg()) }
 	assert out.contains('y: 2;')
 	assert out.contains('.m {')
-	if _ := compile_file_with_options(os.join_path(dir, 'bad.vcss'), CompileOptions{}) {
+	if _ := compile_file(os.join_path(dir, 'bad.vcss')) {
 		assert false
 	} else {
 	}
@@ -409,7 +407,7 @@ fn test_warn_from_module_is_collected() {
 	write(os.join_path(dir, 'part.vcss'), '@warn "module warning";\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "part.vcss";\n')
-	res := compile_file_result(main, CompileOptions{}) or { panic(err.msg()) }
+	res := compile_file_result(main) or { panic(err.msg()) }
 	assert res.warnings.len == 1
 	assert res.warnings[0].message.contains('module warning')
 }
@@ -419,9 +417,7 @@ fn test_module_css_source_map_uses_module_file() {
 	write(os.join_path(dir, 'part.vcss'), '.p { color: red; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "part.vcss";\n.m { color: blue; }\n')
-	res := compile_file_result(main, CompileOptions{
-		source_map: true
-	}) or { panic(err.msg()) }
+	res := compile_file_result(main, source_map: true) or { panic(err.msg()) }
 	assert res.source_map.contains('part.vcss')
 	assert res.source_map.contains('main.vcss')
 }
@@ -433,9 +429,7 @@ fn test_source_map_multiple_modules_and_raw_css() {
 	write(os.join_path(dir, 'index.vcss'), '@use "dep.vcss";\n@forward "raw.css";\n.index { color: green; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "index.vcss";\n.main { color: black; }\n')
-	res := compile_file_result(main, CompileOptions{
-		source_map: true
-	}) or { panic(err.msg()) }
+	res := compile_file_result(main, source_map: true) or { panic(err.msg()) }
 	assert res.css.count('.raw {') == 1
 	assert res.css.contains('.dep {')
 	assert res.source_map.contains('dep.vcss')
@@ -486,12 +480,8 @@ fn test_module_cache_keeps_different_configs_separate() {
 	main_blue := os.join_path(dir, 'blue.vcss')
 	write(main_blue, '@use "part.vcss" with ($x: blue);\n')
 	cache := new_module_cache()
-	red := compile_file_result(main_red, CompileOptions{
-		cache: cache
-	}) or { panic(err.msg()) }
-	blue := compile_file_result(main_blue, CompileOptions{
-		cache: cache
-	}) or { panic(err.msg()) }
+	red := compile_file_result(main_red, cache: cache) or { panic(err.msg()) }
+	blue := compile_file_result(main_blue, cache: cache) or { panic(err.msg()) }
 	assert red.css.contains('v: red;')
 	assert blue.css.contains('v: blue;')
 }
@@ -502,12 +492,8 @@ fn test_module_cache_skips_mutable_global_modules() {
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "part.vcss";\n@use "vcss:list";\n@include part.add(a);\n.a { v: #{list.to-text(part.$acc, "-")}; }\n')
 	cache := new_module_cache()
-	first := compile_file_result(main, CompileOptions{
-		cache: cache
-	}) or { panic(err.msg()) }
-	second := compile_file_result(main, CompileOptions{
-		cache: cache
-	}) or { panic(err.msg()) }
+	first := compile_file_result(main, cache: cache) or { panic(err.msg()) }
+	second := compile_file_result(main, cache: cache) or { panic(err.msg()) }
 	assert first.css.contains('v: a;')
 	assert second.css == first.css
 }
@@ -519,12 +505,8 @@ fn test_module_cache_keeps_transitive_css() {
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "part.vcss";\n')
 	cache := new_module_cache()
-	first := compile_file_result(main, CompileOptions{
-		cache: cache
-	}) or { panic(err.msg()) }
-	second := compile_file_result(main, CompileOptions{
-		cache: cache
-	}) or { panic(err.msg()) }
+	first := compile_file_result(main, cache: cache) or { panic(err.msg()) }
+	second := compile_file_result(main, cache: cache) or { panic(err.msg()) }
 	assert first.css.contains('.dep {')
 	assert first.css.contains('.part {')
 	assert second.css == first.css
@@ -536,12 +518,8 @@ fn test_module_cache_keeps_builtin_dependencies() {
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "part.vcss";\n@include part.show([a, b]);\n')
 	cache := new_module_cache()
-	first := compile_file_result(main, CompileOptions{
-		cache: cache
-	}) or { panic(err.msg()) }
-	second := compile_file_result(main, CompileOptions{
-		cache: cache
-	}) or { panic(err.msg()) }
+	first := compile_file_result(main, cache: cache) or { panic(err.msg()) }
+	second := compile_file_result(main, cache: cache) or { panic(err.msg()) }
 	assert first.css.contains('v: 2;')
 	assert second.css == first.css
 }
@@ -553,7 +531,7 @@ fn test_module_depth_limit() {
 		write(os.join_path(dir, 'm${i}.vcss'), next + '.x${i} { v: ${i}; }\n')
 	}
 	main := os.join_path(dir, 'm0.vcss')
-	_ := compile_file_result(main, CompileOptions{}) or {
+	_ := compile_file_result(main) or {
 		assert err.msg().contains('module nesting exceeds')
 		return
 	}
@@ -565,7 +543,7 @@ fn test_workspace_reuses_modules_and_exports() {
 	write(os.join_path(dir, 'part.vcss'), '$x: 1;\n.p { v: #{$x}; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "part.vcss";\n.a { v: #{part.$x}; }\n')
-	mut ws := new_workspace(CompileOptions{})
+	mut ws := new_workspace()
 	first := ws.compile_file(main) or { panic(err.msg()) }
 	second := ws.compile_file(main) or { panic(err.msg()) }
 	assert first.css == second.css
@@ -582,7 +560,7 @@ fn test_collect_dependencies_uses_the_parser() {
 	write(main,
 		'/* @use "commented.vcss"; */\n@use "tokens.vcss";\n@use\n  "reset.css";\n@use "missing.vcss";\n')
 	src := os.read_file(main) or { panic(err.msg()) }
-	deps := collect_dependencies(src, main, CompileOptions{})
+	deps := collect_dependencies(src, main)
 	assert deps[0] == main
 	assert os.join_path(dir, 'tokens.vcss') in deps
 	assert os.join_path(dir, 'reset.css') in deps
@@ -597,9 +575,9 @@ fn test_collect_dependencies_transitive_and_no_io() {
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "a.vcss";\n')
 	src := os.read_file(main) or { panic(err.msg()) }
-	deps := collect_dependencies(src, main, CompileOptions{})
+	deps := collect_dependencies(src, main)
 	assert deps == [main, os.join_path(dir, 'a.vcss'), os.join_path(dir, 'b.vcss')]
-	only_root := collect_dependencies(src, main, CompileOptions{ no_io: true })
+	only_root := collect_dependencies(src, main, no_io: true)
 	assert only_root == [main]
 }
 
@@ -612,7 +590,7 @@ fn test_collect_dependencies_respects_root() {
 	main := os.join_path(root, 'main.vcss')
 	write(main, '@use "inside.vcss";\n@use "../outside.vcss";\n')
 	src := os.read_file(main) or { panic(err.msg()) }
-	deps := collect_dependencies(src, main, CompileOptions{ root: root })
+	deps := collect_dependencies(src, main, root: root)
 	assert deps[0] == main
 	assert os.join_path(root, 'inside.vcss') in deps
 	assert os.join_path(dir, 'outside.vcss') !in deps

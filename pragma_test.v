@@ -24,9 +24,7 @@ fn test_pragma_flatten_enables_bem() {
 
 fn test_pragma_no_flatten_overrides_option() {
 	src := '/* @vcss: no-flatten */\n.a {\n\tcolor: red;\n\t.b { color: blue; }\n}\n'
-	out := compile_with_options(src, '<stdin>', CompileOptions{
-		flatten: true
-	})!
+	out := compile(src, '<stdin>', flatten: true)!
 	assert out == '.a {\n  color: red;\n  .b { color: blue; }\n}\n'
 }
 
@@ -55,21 +53,21 @@ fn test_pragma_warnings() {
 		'/* @vcss flatten */\n',
 	]
 	for src in cases {
-		res := compile_result(src, '<stdin>', CompileOptions{})!
+		res := compile_result(src, '<stdin>')!
 		assert res.warnings.len == 1, '${src}: ${res.warnings}'
 	}
 }
 
 fn test_pragma_duplicate_warns() {
 	src := '/* @vcss: flatten */\n/* @vcss: no-flatten */\n.a { color: red; }\n'
-	res := compile_result(src, '<stdin>', CompileOptions{})!
+	res := compile_result(src, '<stdin>')!
 	assert res.warnings.len == 1
 	assert res.warnings[0].message.contains('duplicate')
 }
 
 fn test_pragma_must_be_at_top() {
 	src := '.a { color: red; }\n/* @vcss: flatten */\n.b { &__x { color: blue; } }\n'
-	check := check_source(src, '<stdin>', CompileOptions{})
+	check := check_source(src, '<stdin>')
 	assert check.warnings.len == 1
 	assert check.warnings[0].message.contains('top of the file')
 	assert check.errors.len == 1
@@ -78,7 +76,7 @@ fn test_pragma_must_be_at_top() {
 
 fn test_pragma_inside_string_is_ignored() {
 	src := '.a { content: "/* @vcss: flatten */"; }\n.b { &__x { color: red; } }\n'
-	check := check_source(src, '<stdin>', CompileOptions{})
+	check := check_source(src, '<stdin>')
 	assert check.warnings.len == 0
 	assert check.errors.len == 1
 }
@@ -92,7 +90,7 @@ fn test_pragma_survives_after_leading_comments() {
 
 fn test_workspace_diagnostics_respect_pragma() {
 	parsed := parse_source('/* @vcss: flatten */\n.card { &__el { color: red; } }\n', 'app.vcss')
-	mut ws := new_workspace(CompileOptions{})
+	mut ws := new_workspace()
 	check := ws.check_parsed(parsed)
 	assert check.errors.len == 0
 	assert check.warnings.len == 0
@@ -122,19 +120,11 @@ fn test_pragma_module_cache_keeps_modes_apart() {
 	entry := os.join_path(dir, 'entry.vcss')
 	entry_src := '@use "plain.vcss";\n'
 	cache := new_module_cache()
-	flat := compile_result(entry_src, entry, CompileOptions{
-		flatten: true
-		cache:   cache
-	})!
-	nested := compile_result(entry_src, entry, CompileOptions{
-		cache: cache
-	})!
+	flat := compile_result(entry_src, entry, flatten: true, cache: cache)!
+	nested := compile_result(entry_src, entry, cache: cache)!
 	assert flat.css.contains('.plain .el {'), flat.css
 	assert nested.css.contains('  .el { color: blue; }'), nested.css
-	again := compile_result(entry_src, entry, CompileOptions{
-		flatten: true
-		cache:   cache
-	})!
+	again := compile_result(entry_src, entry, flatten: true, cache: cache)!
 	assert again.css == flat.css
 }
 

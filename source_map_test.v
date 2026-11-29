@@ -35,9 +35,7 @@ fn test_source_map_includes_root_content() {
 
 fn test_source_map_in_memory_compile_has_sources_content() {
 	src := '$x: 1px;\n.a { w: #{$x}; }\n'
-	res := compile_result(src, 'app.vcss', CompileOptions{
-		source_map: true
-	})!
+	res := compile_result(src, 'app.vcss', source_map: true)!
 	decoded := json2.decode[SourceMapJson](res.source_map) or { panic(err.msg()) }
 	assert decoded.sources == ['app.vcss']
 	assert decoded.sources_content.len == 1

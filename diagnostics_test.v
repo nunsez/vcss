@@ -4,7 +4,7 @@ import os
 
 fn test_check_source_collects_all_syntax_errors() {
 	src := '$x: ;\n$y: ;\n'
-	res := check_source(src, 'test.vcss', CompileOptions{})
+	res := check_source(src, 'test.vcss')
 	assert res.errors.len >= 2
 	mut lines := []int{}
 	for e in res.errors {
@@ -17,7 +17,7 @@ fn test_check_source_collects_all_syntax_errors() {
 }
 
 fn test_check_source_returns_structured_warnings() {
-	res := check_source('@warn "deprecated";\n$brand: red;\n', 'test.vcss', CompileOptions{})
+	res := check_source('@warn "deprecated";\n$brand: red;\n', 'test.vcss')
 	assert res.errors.len == 0
 	assert res.warnings.len == 1
 	assert res.warnings[0].message == 'deprecated'
@@ -32,14 +32,14 @@ fn test_parsed_source_indexes_uses_and_compiles_once() {
 	parsed := parse_source('$a: red;\n.x { color: #{$a}; }\n', 'test.vcss')
 	assert parsed.errors.len == 0
 	assert parsed.index.declarations.len == 1
-	result := compile_parsed_result(parsed, CompileOptions{}) or {
+	result := compile_parsed_result(parsed) or {
 		panic(err.msg())
 	}
 	assert result.css.contains('color: red')
 }
 
 fn test_check_parsed_keeps_warnings_before_eval_error() {
-	res := check_source('@warn "deprecated";\n@error "boom";\n', 'test.vcss', CompileOptions{})
+	res := check_source('@warn "deprecated";\n@error "boom";\n', 'test.vcss')
 	assert res.errors.len == 1
 	assert res.warnings.len == 1
 	assert res.warnings[0].message == 'deprecated'

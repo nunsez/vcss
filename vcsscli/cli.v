@@ -508,7 +508,7 @@ fn input_source(opts Options) !(string, string) {
 
 fn compile_input(opts Options) !vcss.CompileResult {
 	source, filename := input_source(opts)!
-	return vcss.compile_result(source, filename, vcss.CompileOptions{
+	return vcss.compile_result(source, filename,
 		root:            opts.root
 		no_io:           opts.no_io
 		flatten:         opts.flatten or { false }
@@ -520,7 +520,7 @@ fn compile_input(opts Options) !vcss.CompileResult {
 			''
 		}
 		cache:           opts.cache
-	})
+	)
 }
 
 fn dep_escape(path string) string {
@@ -544,10 +544,7 @@ fn run_deps(opts Options) ! {
 		return error('--root is not a directory: ${opts.root}')
 	}
 	source, filename := input_source(opts)!
-	deps := vcss.collect_dependencies(source, filename, vcss.CompileOptions{
-		root:  opts.root
-		no_io: opts.no_io
-	})
+	deps := vcss.collect_dependencies(source, filename, root: opts.root, no_io: opts.no_io)
 	if opts.debug {
 		for dep in deps {
 			eprintln('dep: ${dep}')
@@ -632,10 +629,7 @@ fn wait_for_change(paths []string, last map[string]string) {
 
 fn collect_watch_paths(opts Options) []string {
 	src := os.read_file(opts.input) or { return [opts.input] }
-	paths := vcss.collect_dependencies(src, opts.input, vcss.CompileOptions{
-		root:  opts.root
-		no_io: opts.no_io
-	})
+	paths := vcss.collect_dependencies(src, opts.input, root: opts.root, no_io: opts.no_io)
 	if paths.len == 0 {
 		return [opts.input]
 	}

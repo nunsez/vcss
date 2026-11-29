@@ -327,7 +327,7 @@ fn test_unknown_builtin_module() {
 fn test_diagnostic_messages_strip_control_chars() {
 	msg := cerr('@error "boom \x1b[31mred";\n')
 	assert !msg.contains('\x1b')
-	res := compile_result('@warn "hi \x1b[31mred";\n', '<stdin>', CompileOptions{}) or {
+	res := compile_result('@warn "hi \x1b[31mred";\n', '<stdin>') or {
 		panic(err.msg())
 	}
 	assert res.warnings.len == 1

@@ -30,6 +30,14 @@ v ci.vsh all        # full gate: fast gate + both binaries
   goroutine/worker.
 - Keep the public API stable within a minor version. Renames and signature
   changes need a note in the pull request.
+- Options structs: mark the struct with `@[params]` and keep a single function.
+  A `@[params]` argument is optional, so callers omit it or pass named fields
+  (`compile(src, 'app.vcss', flatten: true)`); a `CompileOptions{...}` literal is
+  still accepted when a value is built once and reused. Do not add a
+  `*_with_options` twin or any other function that exists only to pass the
+  options struct explicitly. Two V constraints: the params struct must be the
+  last parameter, and it cannot be a `mut` parameter (`mut opts CompileOptions`
+  is rejected) — return the updated value instead of mutating it.
 
 ## Tests
 
