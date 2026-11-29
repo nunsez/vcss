@@ -1,6 +1,6 @@
 $spaces: [0, 4px, 8px, 16px, 24px];
 
 @each $i, $v in $spaces {
-	.m-#{$i} { margin: #{$v}; }
-	.p-#{$i} { padding: #{$v}; }
+	.m-$i { margin: $v; }
+	.p-$i { padding: $v; }
 }

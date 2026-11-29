@@ -15,12 +15,33 @@ useful for accumulators inside `@each` or a mixin.
 
 ## Interpolation
 
+A plain variable is substituted with `$name` — no wrapper. It works in values,
+selectors, property names and at-rule preludes:
+
 ```vcss
 $name: primary;
-.text-#{$name} { color: #{$colors[$name]}; }
+$gap: 8px;
+.text-$name { color: $gap; }
+:root { --bs-$name: $gap; }
+@media (min-width: $gap) { .a { x: y; } }
 ```
 
-`\#{` is an escape and is emitted literally.
+`#{expr}` substitutes an expression. It is required when the value is computed,
+indexed, module-qualified, or when the name needs an explicit boundary:
+
+```vcss
+.col-#{$i * 2} { width: #{$i * 8.333}%; }
+.a { color: #{$colors[$name]}; }
+.b { color: #{tokens.$brand}; }
+:root { --bs-#{$name}-suffix: 1px; }
+```
+
+Both spellings share the same type rules: only a scalar (number or text) is
+substituted, a list or map is an error in either form. `$` takes the whole
+identifier, so `$name-suffix` is one variable — write `#{$name}-suffix` for a
+boundary. A `$` that is not followed by an identifier is plain text, so
+`[href$=".pdf"]` passes through. In a string or `url()` `$` stays literal; use
+`#{}` there. `\#{` is an escape and is emitted literally.
 
 ## CSS text as a value
 
@@ -32,8 +53,8 @@ verbatim, so nothing has to be wrapped:
 ```
 
 A variable declaration, a map value, a list item and a mixin argument take an
-expression, so CSS text there is a quoted string. `#{}` removes the quotes when
-the value is used:
+expression, so CSS text there is a quoted string. `$name` / `#{}` remove the
+quotes when the value is used:
 
 ```vcss
 $theme-derived: {
@@ -43,7 +64,7 @@ $theme-derived: {
 
 :root {
 	@each $name, $value in $theme-derived {
-		--bs-#{$name}: #{$value};
+		--bs-$name: $value;
 	}
 }
 
@@ -78,16 +99,16 @@ meaning one thing here and another there.
 ## Conditions and loops
 
 ```vcss
-@if $gap > 4px { .a { gap: #{$gap}; } }
+@if $gap > 4px { .a { gap: $gap; } }
 @else if $gap == 4px { .b { gap: 4px; } }
 @else { .c { gap: 0; } }
 
 @each $i in [1..12] {
-	@if $i % 2 == 0 { .col-#{$i} { width: #{$i * 8.333}%; } }
+	@if $i % 2 == 0 { .col-$i { width: #{$i * 8.333}%; } }
 }
 
 @each $name, $value in $colors {
-	.text-#{$name} { color: #{$value}; }
+	.text-$name { color: $value; }
 }
 ```
 
@@ -116,8 +137,8 @@ CSS values do not accept arithmetic; use `calc()` there.
 
 ```vcss
 @mixin button($bg: #333, $fg: #fff) {
-	background: #{$bg};
-	color: #{$fg};
+	background: $bg;
+	color: $fg;
 	&:hover { opacity: 0.8; }
 }
 
@@ -133,14 +154,14 @@ dynamic names and nested mixin definitions are rejected.
 ```vcss
 @mixin respond {
 	@each $name, $bp in $breakpoints {
-		@media (min-width: #{$bp}) {
+		@media (min-width: $bp) {
 			@content($name);
 		}
 	}
 }
 
 @include respond using ($name) {
-	.col-#{$name} { width: 100%; }
+	.col-$name { width: 100%; }
 }
 ```
 

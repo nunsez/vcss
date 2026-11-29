@@ -49,8 +49,10 @@ Non-goals: minifier, autoprefixer, CSS validator, full Sass replacement.
   Same-line adjacency is not concatenation, because in a CSS position
   `'a' 'b'` is two CSS strings: one spelling would mean two different things
   depending on where it appears, so it stays an error in an expression.
-- Interpolation: `#{expr}` in selectors, properties, values, strings, `url()`,
-  and at-rule preludes. Interpolation is forbidden in `@use`/`@forward` paths.
+- Substitution in CSS text: a plain `$name` in selectors, properties, values,
+  and at-rule preludes; `#{expr}` in those places plus strings and `url()`.
+  A `$` not followed by an identifier is plain text (`[href$=".pdf"]`).
+  Interpolation is forbidden in `@use`/`@forward` paths.
 - Numbers: integers/fractions, units (`px`, `%`, `rem`, ...).
 - Lists: `[a, b, c]`, strictly comma-separated. Empty list: `[]`.
 - Maps: `{ key: value, ... }`; keys are numbers or text.
@@ -100,8 +102,14 @@ The final `;` before `}` may be omitted.
 | map | `{ primary: #06c }` | number/text keys |
 | hash | `#06c` | scalar |
 
-`#{$value}` substitutes only a scalar. A list/map inside `#{}` is an error.
-To serialize a list, use `list.to-text($list, $sep)`.
+`$name` and `#{expr}` substitute only a scalar. A list or map is an error in
+either form; to serialize a list, use `list.to-text($list, $sep)`. Both
+spellings share one code path, so their type and structure rules are identical.
+
+In CSS text only a plain `$name` is substituted. Indexing (`$list[1]`) and
+module qualification (`t.$brand`) are expression forms and need `#{}`:
+`#{$list[1]}`, `#{t.$brand}`. A name is taken as the whole identifier, so
+`$name-suffix` is one variable; write `#{$name}-suffix` for a boundary.
 
 Arithmetic (`+ - * / %`) is allowed in expressions, not in CSS values.
 `+`/`-` require matching units; `*` requires at least one unitless operand;
@@ -118,7 +126,7 @@ emitted verbatim, so it needs no wrapper:
 
 An expression position (variable declaration, map value, list item, mixin
 argument, condition) accepts an expression only. CSS text there is a quoted
-string, and `#{}` removes the quotes when the value is used:
+string, and `$name` / `#{}` remove the quotes when the value is used:
 
 ```vcss
 $theme-derived: {
@@ -128,7 +136,7 @@ $theme-derived: {
 
 :root {
 	@each $name, $value in $theme-derived {
-		--bs-#{$name}: #{$value};
+		--bs-$name: $value;
 	}
 }
 
@@ -224,8 +232,8 @@ $acc: [] !global;       /* write to the current module root */
 
 ```vcss
 @mixin button($bg: #333, $fg: #fff) {
-	background: #{$bg};
-	color: #{$fg};
+	background: $bg;
+	color: $fg;
 	@content;
 }
 
@@ -249,7 +257,7 @@ $acc: [] !global;       /* write to the current module root */
 ### 7.4 `@if` / `@else if` / `@else`
 
 ```vcss
-@if $gap > 4px { .a { gap: #{$gap}; } }
+@if $gap > 4px { .a { gap: $gap; } }
 @else if $gap == 4px { .b { gap: 4px; } }
 @else { .c { gap: 0; } }
 ```
@@ -260,9 +268,9 @@ is not allowed. `@if` does not create a scope.
 ### 7.5 `@each`
 
 ```vcss
-@each $i in [1..12] { .col-#{$i} { width: #{$i * 8.333}%; } }
-@each $name, $value in $colors { .text-#{$name} { color: #{$value}; } }
-@each $i, $s in $sizes { .m-#{$i}-#{$s} { margin: #{$s}; } }
+@each $i in [1..12] { .col-$i { width: #{$i * 8.333}%; } }
+@each $name, $value in $colors { .text-$name { color: $value; } }
+@each $i, $s in $sizes { .m-#{$i}-#{$s} { margin: $s; } }
 ```
 
 - List: `$i` is the 1-based index, `$s` is the value.

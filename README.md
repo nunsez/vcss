@@ -59,11 +59,11 @@ $names: [sm, md, lg];
 $sizes: [4px, 8px, 16px];
 
 @each $i, $name in $names {
-	.m-#{$name} { margin: #{$sizes[$i]}; }
+	.m-$name { margin: #{$sizes[$i]}; }
 }
 
 .card {
-	color: #{$brand};
+	color: $brand;
 	padding: 0 16px;
 	@media (min-width: 40em) {
 		padding: 0 24px;
@@ -119,7 +119,7 @@ flag, so the language server and the build agree:
 ```vcss
 /* tokens.vcss */
 $brand: #06c !default;
-@mixin button { color: #{$brand}; }
+@mixin button { color: $brand; }
 
 /* app.vcss */
 @use "tokens.vcss" with ($brand: #c00);
@@ -175,7 +175,7 @@ negative cases by error category, loader tests, and CLI tests.
   mixin parameters, `@each` variables, `@include using` content parameters and
   `@forward` chains), completion and formatting. Use `vcss lsp` when `vcss` is
   built with `-d langserver`, or the standalone `vcss-lsp`.
-- Syntax highlighting for VS Code, Neovim, Zed, and Helix in `editors/`.
+- Syntax highlighting for VS Code, Zed, and Helix in `editors/`.
 
 ```sh
 vcss --flatten app.vcss -o app.css
