@@ -143,7 +143,6 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 			return attach_warnings(err, failed_warnings)
 		}
 	}
-	emitter.finish()
 	css := emitter.b.str()
 	if css.len > max_output_bytes {
 		return compile_error(filename, .limit, 'output is too large (max ${max_output_bytes} bytes)')

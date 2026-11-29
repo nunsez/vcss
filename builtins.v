@@ -336,16 +336,14 @@ fn (mut ctx EvalCtx) call_map(name string, args []Value, span Span) !Value {
 					return ctx.err(span, .type_, 'map.get expects a map')
 				}
 			}
-			key := match args[1] {
-				VNumber, VText { map_key(args[1]) }
+			match args[1] {
+				VNumber, VText {}
 				else {
 					return ctx.err(span, .type_, 'map.get key must be a number or text')
 				}
 			}
-			for ent in m.entries {
-				if map_key(ent.key) == key {
-					return ent.value
-				}
+			if idx := map_entry_index(m, args[1]) {
+				return m.entries[idx].value
 			}
 			return args[2]
 		}
@@ -428,14 +426,14 @@ fn (mut ctx EvalCtx) call_map(name string, args []Value, span Span) !Value {
 fn map_with_value(m VMap, key Value, value Value) VMap {
 	mut entries := m.entries.clone()
 	mut index := m.index.clone()
-	k := map_key(key)
-	if k in index {
-		entries[index[k]] = VMapEntry{
+	if idx := map_entry_index(m, key) {
+		entries[idx] = VMapEntry{
 			key:   key
 			value: value
 		}
+		index[map_key(key)] = idx
 	} else {
-		index[k] = entries.len
+		index[map_key(key)] = entries.len
 		entries << VMapEntry{
 			key:   key
 			value: value

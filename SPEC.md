@@ -62,8 +62,9 @@ Non-goals: minifier, autoprefixer, CSS validator, full Sass replacement.
   paths.
 - Numbers: integers/fractions, units (`px`, `%`, `rem`, ...).
 - Lists: `[a, b, c]`, strictly comma-separated. Empty list: `[]`.
-- Maps: `{ key: value, ... }`; keys are numbers or text.
-- Ranges: `[1..3]`, `[1..=3]`.
+- Maps: `{ key: value, ... }`; keys are numbers or text. A key may be a
+  variable or an interpolation when it evaluates to a number or text.
+- Ranges: `[1..3]` (inclusive ranges `[1..=3]` are not supported).
 
 ---
 
@@ -237,20 +238,30 @@ $acc: [] !global;       /* write to the current module root */
 @use "vcss:list";
 ```
 
-- Top-level only, and before other rules.
+- Top-level only, and before other rules except the CSS prelude
+  (`@charset`/`@import`/`@namespace`) in the entry file.
 - The path is exact: no automatic extension, `_partial`, `index`, or globs.
 - `.vcss` is parsed as a module; any other extension or no extension is raw
   CSS, inserted once.
 - The default namespace is the file name without the extension. `as` sets an
   explicit namespace. `as *` is not supported.
 - `with` configures only top-level `!default` variables; an unknown name or a
-  non-default variable is an error.
+  non-default variable is an error. Configuration values may be numbers, text,
+  lists, or maps.
+- Each optional clause (`as`, `with`) may appear at most once.
 - A module is loaded once per compilation. Its CSS is emitted once, before the
   current module's CSS.
 - Cycles are an error. Private members are not exported.
 - `--root <dir>` restricts file modules; `--no-io` disables them, but `vcss:*`
   modules still work.
 - `@import` is CSS passthrough; it does not read the disk.
+- `@charset`, `@import`, and `@namespace` are allowed only in the entry file,
+  before `@use`/`@forward` and before ordinary rules. In a module they are an
+  error; the CSS prelude belongs to the entry file. The same file may be an
+  entry in one compilation and a module in another.
+- `@charset` must be the first CSS rule and may appear once. `@import` must
+  precede style rules and `@namespace`; `@namespace` must precede style rules.
+  These at-rules are rejected inside a rule or group at-rule.
 
 ### 7.2 `@forward`
 
@@ -267,6 +278,8 @@ $acc: [] !global;       /* write to the current module root */
 - Transitive `@forward` is supported.
 - CSS from forwarded modules is emitted once, dependencies first.
 - `show` and `hide` together are an error. Export collisions are an error.
+  A name listed in `show` or `hide` that does not exist in the forwarded
+  module is an error. Each optional clause may appear at most once.
 
 ### 7.3 `@mixin` / `@include` / `@content`
 
@@ -350,6 +363,8 @@ CLI to stderr. `@error` stops compilation with a source position.
   nested lists in `to-text` are an error.
 - `map.set` returns a new map; an existing key keeps its position, a new key is
   appended. `map.merge` lets `overrides` win and keeps insertion order.
+  `map.get`, `map.set`, `map.merge`, and `$map[$key]` use the same key equality:
+  numbers compare by value and unit compatibility, so `1` and `1.0` are one key.
 - `string.replace` replaces every occurrence and rejects an empty pattern.
   `string.slice` is 1-based and inclusive; `$end` may be omitted; negative
   indexes count from the end. `string.length` counts Unicode code points.
@@ -366,10 +381,14 @@ CLI to stderr. `@error` stops compilation with a source position.
   error at the root.
 - `--flatten`:
   - joins selectors and resolves `&` (`&__title`, `&:hover`, `& + &`);
-  - group at-rules (`@media`, `@supports`, `@container`, `@layer`, `@scope`)
-    are bubbled out of the parent rule.
-- Empty blocks are not emitted. An empty declaration keeps the space after
-  the colon (`--x: ;`): `--x:;` has no value token and is not a valid CSS
+  - group at-rules (`@media`, `@supports`, `@container`, `@layer`, `@scope`,
+    `@starting-style`) are bubbled out of the parent rule.
+- Empty blocks are preserved in both modes: `.a {}` emits `.a {
+}` and
+  `@media (...) {}` emits its empty block. This also applies to a rule whose
+  body produced no CSS (for example only variable declarations or a false
+  `@if`): the rule is kept. An empty declaration keeps the space after the
+  colon (`--x: ;`): `--x:;` has no value token and is not a valid CSS
   declaration.
 - Format: always two spaces in the output; `.vcss` sources are formatted with
   tabs (`vcss fmt`). A continued text value gets one indent level, and a comment
@@ -390,6 +409,9 @@ CLI to stderr. `@error` stops compilation with a source position.
   directives produce a warning and are ignored.
 - `flatten` / `no-flatten` (also `flatten = true` / `flatten = false`) are the
   only directives. Directive values use `name = word|number|"string"`.
+- If a module without a directive is used from both flat and nested contexts in
+  one compilation, the first use fixes its effective mode; the module is loaded
+  and emitted once.
 
 ---
 
@@ -463,7 +485,8 @@ Explicit errors, not silent passthrough:
 - named/variadic arguments;
 - merging nested `@media` (left to lightningcss/cssnano);
 - `vcss:color`;
-- `_partial`, `index`, extension autocompletion, globs.
+- `_partial`, `index`, extension autocompletion, globs;
+- inclusive ranges `[1..=3]`.
 
 ---
 

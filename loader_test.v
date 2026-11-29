@@ -463,6 +463,40 @@ fn test_inspect_module_exports() {
 	assert 'length' in builtin.functions
 }
 
+fn test_forward_unknown_member_rejected() {
+	dir := temp_root('forward-unknown')
+	write(os.join_path(dir, 'm.vcss'), '$brand: red;\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@forward "m.vcss" show $missing;\n')
+	if _ := compile_file_result(main) {
+		assert false, 'expected an unknown @forward member error'
+	} else {
+		assert err.msg().contains('unknown member')
+	}
+}
+
+fn test_forward_default_skips_undefined_when_configured() {
+	dir := temp_root('forward-lazy-default')
+	write(os.join_path(dir, 'b.vcss'), '$x: 0 !default;\n.b { v: $x; }\n')
+	write(os.join_path(dir, 'a.vcss'), '@forward "b.vcss" with ($x: $undefined !default);\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "a.vcss" with ($x: 1);\n')
+	out := compile_file_result(main) or { panic(err.msg()) }
+	assert out.css.contains('v: 1;')
+}
+
+fn test_inspect_module_relative_path() {
+	dir := temp_root('inspect-relative')
+	write(os.join_path(dir, 'tokens.vcss'), '$pub: 1;\n')
+	old := os.getwd()
+	os.chdir(dir) or { panic(err.msg()) }
+	defer {
+		os.chdir(old) or {}
+	}
+	exports := inspect_module('tokens.vcss') or { panic(err.msg()) }
+	assert exports.variables == ['pub']
+}
+
 fn test_module_cache_reuses_and_invalidates_by_mtime() {
 	dir := temp_root('cache-mtime')
 	part := os.join_path(dir, 'part.vcss')
@@ -613,6 +647,66 @@ fn warning_messages(warnings []CompileWarning) []string {
 		out << w.message
 	}
 	return out
+}
+
+fn test_use_with_list_and_map_values() {
+	dir := temp_root('config-collections')
+	write(os.join_path(dir, 'm.vcss'), '$items: [] !default;\n$cfg: {} !default;\n.m { x: y; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main,
+		'@use "vcss:list";\n@use "vcss:map";\n@use "m.vcss" as m with ($items: [a, b], $cfg: { a: 7 });\n.main { n: #{list.length(m.$items)}; v: #{map.get(m.$cfg, a, 0)}; }\n')
+	out := compile_file_result(main) or { panic(err.msg()) }
+	assert out.css.contains('n: 2;')
+	assert out.css.contains('v: 7;')
+}
+
+fn test_module_css_prelude_is_rejected() {
+	dir := temp_root('module-prelude')
+	write(os.join_path(dir, 'm.vcss'), '@import url("x.css");\n.m { x: y; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "m.vcss";\n')
+	if _ := compile_file_result(main) {
+		assert false, 'expected a module prelude error'
+	} else {
+		assert err.msg().contains('only allowed in the entry file')
+	}
+}
+
+fn test_raw_css_module_prelude_is_rejected() {
+	dir := temp_root('raw-prelude')
+	write(os.join_path(dir, 'reset.css'), '@import url("x.css");\n.reset { margin: 0; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "reset.css";\n')
+	if _ := compile_file_result(main) {
+		assert false, 'expected a raw CSS prelude error'
+	} else {
+		assert err.msg().contains('placement-sensitive')
+	}
+}
+
+fn test_entry_prelude_before_use() {
+	dir := temp_root('entry-prelude')
+	write(os.join_path(dir, 'm.vcss'), '.m { x: y; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@import url("reset.css");\n@use "m.vcss";\n.main { x: y; }\n')
+	out := compile_file_result(main) or { panic(err.msg()) }
+	i_import := out.css.index('@import') or { -1 }
+	i_module := out.css.index('.m {') or { -1 }
+	i_main := out.css.index('.main {') or { -1 }
+	assert i_import >= 0 && i_import < i_module && i_module < i_main, out.css
+}
+
+fn test_config_signature_does_not_collide() {
+	dir := temp_root('config-signature')
+	write(os.join_path(dir, 'm.vcss'), '$a: 1 !default;\n$b: 2 !default;\n.m { a: $a; b: $b; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main,
+		'@use "m.vcss" as m1 with ($a: "x", $b: "y");\n@use "m.vcss" as m2 with ($a: "x;b=t:0:y");\n.x { a: m1.$a; b: m1.$b; c: m2.$a; d: m2.$b; }\n')
+	if _ := compile_file_result(main) {
+		assert false, 'expected a configuration conflict, not a signature collision'
+	} else {
+		assert err.msg().contains('already loaded with a different configuration')
+	}
 }
 
 fn test_cache_revalidates_dependency_configuration() {

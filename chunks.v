@@ -43,8 +43,27 @@ fn is_escaped_at(src string, idx int) bool {
 
 fn next_keeps_block(src string, i int) bool {
 	mut j := i + 1
-	for j < src.len && (src[j] == ` ` || src[j] == `\t` || src[j] == `\n` || src[j] == `\r`) {
-		j++
+	for {
+		for j < src.len && (src[j] == ` ` || src[j] == `\t` || src[j] == `\n` || src[j] == `\r`) {
+			j++
+		}
+		if j + 1 < src.len && src[j] == `/` && src[j + 1] == `*` {
+			j += 2
+			mut closed := false
+			for j + 1 < src.len {
+				if src[j] == `*` && src[j + 1] == `/` {
+					j += 2
+					closed = true
+					break
+				}
+				j++
+			}
+			if !closed {
+				return false
+			}
+			continue
+		}
+		break
 	}
 	if j >= src.len {
 		return false
@@ -52,7 +71,12 @@ fn next_keeps_block(src string, i int) bool {
 	if src[j] == `;` || src[j] == `{` {
 		return true
 	}
-	return src[j..].starts_with('@else')
+	rest := src[j..]
+	if rest.starts_with('@else') || rest.starts_with('==') || rest.starts_with('!=')
+		|| rest.starts_with('<') || rest.starts_with('>') || rest.starts_with('=') || rest.starts_with('!') {
+		return true
+	}
+	return false
 }
 
 fn split_top_level_chunks(src string) []SourceChunk {
@@ -90,6 +114,12 @@ fn split_top_level_chunks(src string) []SourceChunk {
 		}
 		if quote != 0 {
 			if c == `\\` {
+				if i + 1 < src.len && src[i + 1] == `\n` {
+					line++
+					col = 1
+					i += 2
+					continue
+				}
 				i += rune_len_at(src, i + 1) + 1
 				col += 2
 				continue
@@ -178,6 +208,12 @@ fn split_top_level_chunks(src string) []SourceChunk {
 			continue
 		}
 		if c == `\\` {
+			if i + 1 < src.len && src[i + 1] == `\n` {
+				line++
+				col = 1
+				i += 2
+				continue
+			}
 			i += rune_len_at(src, i + 1) + 1
 			col += 2
 			continue

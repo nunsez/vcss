@@ -74,6 +74,61 @@ fn test_interp_breaks_value() {
 	expect_err('$n: "a;b";\n.x { color: #{$n}; }\n', 'breaks the surrounding structure')
 }
 
+fn test_inclusive_range_rejected() {
+	expect_err('$l: [1..=3];\n', 'inclusive ranges')
+}
+
+fn test_duplicate_use_clauses_rejected() {
+	expect_err('@use "vcss:list" as a as b;\n', 'duplicate "as" clause in @use')
+	expect_err('@use "vcss:list" with ($x: 1) with ($x: 2);\n', 'duplicate "with" clause in @use')
+	expect_err('@forward "vcss:list" show length show length;\n',
+		'duplicate "show" clause in @forward')
+}
+
+fn test_import_after_rule_rejected() {
+	expect_err('@keyframes spin { from { opacity: 0; } }\n@import url("reset.css");\n',
+		'@import must come before')
+}
+
+fn test_charset_after_rule_rejected() {
+	expect_err('.a { x: y; }\n@charset "utf-8";\n', '@charset must be the first')
+}
+
+fn test_duplicate_charset_rejected() {
+	expect_err('@charset "utf-8";\n@charset "utf-8";\n', 'duplicate @charset')
+}
+
+fn test_prelude_inside_rule_rejected() {
+	expect_err('.a { @import url("x.css"); }\n', 'only allowed at the top level')
+}
+
+fn test_line_after_string_continuation() {
+	msg := cerr("$x: 'a\\\n  b';\n.y { bad }\n")
+	assert msg.contains(':3:'), msg
+}
+
+fn test_interp_selector_breaks_structure() {
+	expect_err('$s: "a; b";\n.#{$s} { x: y; }\n', 'selector breaks the surrounding structure')
+	expect_err('$s: "a}";\n.#{$s} { x: y; }\n', 'selector breaks the surrounding structure')
+	expect_err('$s: "a/*";\n.#{$s} { x: y; }\n', 'unclosed comment')
+}
+
+fn test_interp_value_unclosed_comment() {
+	expect_err('$s: "/*";\n.a { x: $s; }\n', 'unclosed comment')
+}
+
+fn test_interp_value_trailing_backslash() {
+	expect_err('$s: "a\\\\";\n.a { x: $s; }\n', 'ends with a backslash')
+}
+
+fn test_interp_string_raw_newline() {
+	expect_err('$s: `a\nb`;\n.a { content: "#{$s}"; }\n', 'raw newline')
+}
+
+fn test_interp_unquoted_url_quote_rejected() {
+	expect_err('$x: \'a"b"\';\n.a { background: url(#{$x}); }\n', 'url()')
+}
+
 fn test_bare_var_list_rejected() {
 	expect_err('$l: [a, b];\n.x { y: $l; }\n', 'got a list')
 	expect_err('$l: [a, b];\n.x { y: #{$l}; }\n', 'got a list')
@@ -218,10 +273,12 @@ fn test_comparison_not_assoc() {
 
 fn test_property_dash_only() {
 	expect_err('$n: "-";\n.x { #{$n}: red; }\n', 'not a valid identifier')
+	expect_err('$n: "-1";\n.x { #{$n}: red; }\n', 'not a valid identifier')
 }
 
 fn test_duplicate_map_key() {
 	expect_err('$m: { a: 1, "a": 2 };\n', 'duplicate map key')
+	expect_err('$m: { 1: a, 1.0: b };\n', 'duplicate map key')
 }
 
 fn test_index_unit() {

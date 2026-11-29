@@ -36,6 +36,18 @@ fn test_url_interp() {
 	assert c2(src).contains('url(https://x/img.png)')
 }
 
+fn test_url_quoted_interp_allows_semicolon() {
+	src := '$x: \'data:image/svg+xml;base64,abc\';\n.a { background: url("#{$x}"); }\n'
+	out := c2(src)
+	assert out.contains('url("data:image/svg+xml;base64,abc")')
+}
+
+fn test_url_unquoted_interp_allows_semicolon() {
+	src := "$x: 'a;b';\n.a { background: url(#{$x}); }\n"
+	out := c2(src)
+	assert out.contains('url(a;b)')
+}
+
 fn test_atrule_prelude_interp() {
 	src := '$bp: 40em;\n@media (min-width: #{$bp}) { .a { x: y; } }\n'
 	assert c2(src).contains('@media (min-width: 40em) {')
@@ -119,7 +131,7 @@ fn test_comments_in_expr_and_condition() {
 }
 
 fn test_keyframes_and_import() {
-	src := '@keyframes spin { from { opacity: 0; } to { opacity: 1; } }\n@import url("reset.css");\n'
+	src := '@import url("reset.css");\n@keyframes spin { from { opacity: 0; } to { opacity: 1; } }\n'
 	out := c2(src)
 	assert out.contains('@keyframes spin {')
 	assert out.contains('@import url("reset.css");')
@@ -175,6 +187,21 @@ fn test_trailing_commas() {
 	assert out.contains('m: 1;')
 }
 
+fn test_parenthesized_expression_lhs() {
+	out := c2('@if (1 + 1) == 2 { .a { x: y; } } @else { .b { x: y; } }\n')
+	assert out.contains('.a {')
+	assert !out.contains('.b {')
+	out2 := c2('@if (1) == 1 { .c { x: y; } }\n')
+	assert out2.contains('.c {')
+}
+
+fn test_map_comparison_is_symmetric() {
+	out := c2('@if 1 == { a: 1 } { .a { x: y; } } @else { .b { x: y; } }\n')
+	assert out.contains('.b {')
+	out2 := c2('@if { a: 1 } == 1 { .c { x: y; } } @else { .d { x: y; } }\n')
+	assert out2.contains('.d {')
+}
+
 fn test_short_circuit() {
 	out := c2('@if 1 == 2 and $undef == 1 { .a { x: y; } } @else { .b { x: y; } }\n')
 	assert out.contains('.b {')
@@ -188,6 +215,13 @@ fn test_else_if_chain() {
 	assert out.contains('.b {')
 	assert !out.contains('.a {')
 	assert !out.contains('.c {')
+}
+
+fn test_else_after_comment() {
+	src := '@if 1 == 1 { .a { x: y; } } /* between */ @else { .b { x: y; } }\n'
+	out := c2(src)
+	assert out.contains('.a {')
+	assert !out.contains('.b {')
 }
 
 fn test_content_without_args() {
@@ -253,6 +287,21 @@ fn test_builtin_map_get() {
 	out := c2(src)
 	assert out.contains('x: 2;')
 	assert out.contains('y: 9;')
+}
+
+fn test_map_key_variable_and_interpolation() {
+	src := '$k: foo;\n$m: { $k: 1, #{"bar"}: 2 };\n.a { a: #{$m[foo]}; b: #{$m[bar]}; }\n'
+	out := c2(src)
+	assert out.contains('a: 1;')
+	assert out.contains('b: 2;')
+}
+
+fn test_map_numeric_key_equality() {
+	src := '@use "vcss:map";\n$m: { 1: a };\n$s: map.set($m, 1.0, b);\n.x { get: #{map.get($m, 1.0, none)}; index: #{$m[1.0]}; set: #{map.get($s, 1, none)}; }\n'
+	out := c2(src)
+	assert out.contains('get: a;')
+	assert out.contains('index: a;')
+	assert out.contains('set: b;')
 }
 
 fn test_builtin_map_set_merge_keys_values() {

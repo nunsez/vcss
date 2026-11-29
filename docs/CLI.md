@@ -18,7 +18,7 @@ vcss [options] <input>
 | `--deps` | print a Make/Ninja depfile (no CSS is written; works on broken sources) |
 | `--deps=json` | print dependencies as JSON (no CSS is written; works on broken sources) |
 | `--debug` | print dependency paths to stderr |
-| `--watch` | recompile when a dependency changes; requires a file input (not `-`), uses an in-memory module cache, adaptive 50–200 ms polling, and discovers dependencies with the parser so missing modules are watched too |
+| `--watch` | recompile when a dependency changes; requires a file input (not `-`), uses an in-memory module cache, adaptive 50–200 ms polling, and discovers dependencies with the parser so missing modules are watched too; cannot be combined with `--deps`/`--deps=json` |
 | `--source-map` | write `<out>.map` (requires `-o` when CSS is written); raw CSS modules are unmapped |
 | `--filename <path>` | virtual filename for stdin only |
 | `-h, --help` | help |

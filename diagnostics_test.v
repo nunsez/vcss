@@ -25,6 +25,13 @@ fn test_check_source_returns_structured_warnings() {
 	assert res.warnings[0].span.line == 1
 }
 
+fn test_same_file_mixin_error_has_include_frame() {
+	res := check_source('@mixin bad { @error "boom"; }\n.a { @include bad; }\n', 'test.vcss')
+	assert res.errors.len > 0
+	assert res.errors[0].includes.len == 1
+	assert res.errors[0].includes[0].line == 2
+}
+
 fn test_parsed_source_indexes_uses_and_compiles_once() {
 	use_index := parse_source('@use "tokens.vcss";\n', 'test.vcss').index
 	assert use_index.uses.len == 1

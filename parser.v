@@ -597,10 +597,16 @@ fn (mut p Parser) parse_use(at Token) Node {
 	}
 	mut namespace := ''
 	mut config := []ConfigEntry{}
+	mut seen_as := false
+	mut seen_with := false
 	for {
 		p.skip_comments()
 		nt := p.peek()
 		if nt.kind == .ident && nt.text == 'as' {
+			if seen_as {
+				p.error(nt.span, 'duplicate "as" clause in @use')
+			}
+			seen_as = true
 			p.advance()
 			p.skip_comments()
 			ns := p.peek()
@@ -617,6 +623,10 @@ fn (mut p Parser) parse_use(at Token) Node {
 			continue
 		}
 		if nt.kind == .ident && nt.text == 'with' {
+			if seen_with {
+				p.error(nt.span, 'duplicate "with" clause in @use')
+			}
+			seen_with = true
 			p.advance()
 			p.skip_comments()
 			config = p.parse_config_entries()
@@ -653,11 +663,26 @@ fn (mut p Parser) parse_forward(at Token) Node {
 	mut hide := []ForwardName{}
 	mut prefix := ''
 	mut config := []ConfigEntry{}
+	mut seen_show := false
+	mut seen_hide := false
+	mut seen_as := false
+	mut seen_with := false
 	for {
 		p.skip_comments()
 		nt := p.peek()
 		if nt.kind == .ident && (nt.text == 'show' || nt.text == 'hide') {
 			is_show := nt.text == 'show'
+			if is_show {
+				if seen_show {
+					p.error(nt.span, 'duplicate "show" clause in @forward')
+				}
+				seen_show = true
+			} else {
+				if seen_hide {
+					p.error(nt.span, 'duplicate "hide" clause in @forward')
+				}
+				seen_hide = true
+			}
 			p.advance()
 			names := p.parse_forward_names()
 			if is_show {
@@ -668,6 +693,10 @@ fn (mut p Parser) parse_forward(at Token) Node {
 			continue
 		}
 		if nt.kind == .ident && nt.text == 'as' {
+			if seen_as {
+				p.error(nt.span, 'duplicate "as" clause in @forward')
+			}
+			seen_as = true
 			p.advance()
 			p.skip_comments()
 			pt := p.peek()
@@ -688,6 +717,10 @@ fn (mut p Parser) parse_forward(at Token) Node {
 			continue
 		}
 		if nt.kind == .ident && nt.text == 'with' {
+			if seen_with {
+				p.error(nt.span, 'duplicate "with" clause in @forward')
+			}
+			seen_with = true
 			p.advance()
 			p.skip_comments()
 			config = p.parse_config_entries()
@@ -1634,6 +1667,10 @@ fn (mut p Parser) parse_ref_ns(ns string) Expr {
 		}
 		if p.peek().kind == .dots {
 			p.advance()
+			if p.peek().kind == .punct && p.peek().text == '=' {
+				p.error(p.peek().span, 'inclusive ranges [1..=3] are not supported; use [1..3]')
+				p.advance()
+			}
 			end_idx := p.i
 			end := p.parse_expr()
 			p.skip_comments()
@@ -1741,6 +1778,10 @@ fn (mut p Parser) parse_list_item() Expr {
 	p.skip_comments()
 	if p.peek().kind == .dots {
 		p.advance()
+		if p.peek().kind == .punct && p.peek().text == '=' {
+			p.error(p.peek().span, 'inclusive ranges [1..=3] are not supported; use [1..3]')
+			p.advance()
+		}
 		end := p.parse_expr()
 		if !(e is NumberVal) && !(e is RefExpr) {
 			p.error(expr_span(e), 'range bounds must be numbers or variable references')
@@ -1875,6 +1916,12 @@ fn (mut p Parser) parse_map() Expr {
 fn (mut p Parser) parse_map_key() Expr {
 	t := p.peek()
 	match t.kind {
+		.interp {
+			p.advance()
+			e, errs := parse_expr_source(t.inner, t.inner_span, p.filename, p.lines)
+			p.errors << errs
+			return e
+		}
 		.ident {
 			if p.peek_ahead(1).kind == .punct && p.peek_ahead(1).text == '.'
 				&& p.peek_ahead(2).kind == .punct && p.peek_ahead(2).text == '$' {
@@ -1926,6 +1973,11 @@ fn (mut p Parser) parse_map_key() Expr {
 				value: num_value
 				unit:  num_unit
 				span:  t.span
+			}
+		}
+		.punct {
+			if t.text == '$' {
+				return p.parse_ref()
 			}
 		}
 		else {}
@@ -1991,6 +2043,32 @@ fn (mut p Parser) parse_condition() Condition {
 	}
 }
 
+fn (p &Parser) paren_looks_like_condition() bool {
+	mut depth := 0
+	mut i := p.i
+	for i < p.tokens.len {
+		t := p.tokens[i]
+		if t.kind == .punct {
+			if t.text == '(' {
+				depth++
+			} else if t.text == ')' {
+				depth--
+				if depth == 0 {
+					return false
+				}
+			} else if depth > 0
+				&& (t.text == '=' || t.text == '!' || t.text == '<' || t.text == '>') {
+				return true
+			}
+		}
+		if depth > 0 && t.kind == .ident && (t.text == 'and' || t.text == 'or') {
+			return true
+		}
+		i++
+	}
+	return false
+}
+
 fn (mut p Parser) parse_clause() Condition {
 	if p.aborted {
 		return InvalidCond{
@@ -2017,7 +2095,7 @@ fn (mut p Parser) parse_clause() Condition {
 			span:  not_tok.span
 		}
 	}
-	if t.kind == .punct && t.text == '(' {
+	if t.kind == .punct && t.text == '(' && p.paren_looks_like_condition() {
 		p.advance()
 		inner := p.parse_condition()
 		p.expect_punct(')')
@@ -2025,7 +2103,7 @@ fn (mut p Parser) parse_clause() Condition {
 	}
 	left_start := p.i
 	left := p.parse_expr()
-	if !p.is_cond_joiner() {
+	if !p.is_cond_joiner() && !(left is MapVal) && !(left is ListVal) {
 		if p.css_text_in_expr(left_start, ['{', ')']) {
 			return InvalidCond{
 				span: expr_span(left)
@@ -2041,7 +2119,7 @@ fn (mut p Parser) parse_clause() Condition {
 	}
 	right_start := p.i
 	right := p.parse_expr()
-	if !p.is_cond_joiner() {
+	if !p.is_cond_joiner() && !(right is MapVal) && !(right is ListVal) {
 		p.css_text_in_expr(right_start, ['{', ')'])
 	}
 	return CmpCond{

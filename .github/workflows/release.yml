@@ -2,25 +2,29 @@ name: release
 
 on:
   push:
-    tags: ['v*']
+    tags:
+      - "v*"
 
 permissions:
   contents: write
 
+env:
+  V_VERSION: f8d1a90af9e56cb7b3bac851071e6b8845ef38ed
+
 jobs:
-  test:
+  check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: vlang/setup-v@v1
+      - uses: actions/checkout@v5
+      - uses: vlang/setup-v@v1.7
         with:
-          # Pin the exact compiler commit used for the 0.1.0 release.
-          version: '952e09c'
-      - name: Gate
+          version: ${{ env.V_VERSION }}
+          cache: true
+      - name: Fast check
         run: v ci.vsh ci
 
   build:
-    needs: test
+    needs: check
     strategy:
       matrix:
         include:
@@ -41,11 +45,11 @@ jobs:
             ext: '.exe'
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: vlang/setup-v@v1
+      - uses: actions/checkout@v5
+      - uses: vlang/setup-v@v1.7
         with:
-          # Pin the exact compiler commit used for the 0.1.0 release.
-          version: '952e09c'
+          version: ${{ env.V_VERSION }}
+          cache: true
       - run: v -d langserver build -prod -o vcss${{ matrix.ext }} ./cmd/cli
       - run: v -prod -o vcss-lsp${{ matrix.ext }} ./cmd/lsp
       - name: Stage artifacts

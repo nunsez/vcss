@@ -547,6 +547,9 @@ fn run_inner(args []string) !int {
 	if opts.watch && opts.input == '-' {
 		fail_usage('--watch requires a file input')!
 	}
+	if opts.watch && (opts.deps || opts.deps_json) {
+		fail_usage('--watch cannot be combined with --deps')!
+	}
 	if opts.diagnostics_json {
 		return run_diagnostics(opts)
 	}

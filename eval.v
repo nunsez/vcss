@@ -463,7 +463,14 @@ fn values_equal(a Value, b Value) !bool {
 			}
 		}
 		VMap {
-			return error('maps cannot be compared')
+			match b {
+				VMap {
+					return error('maps cannot be compared')
+				}
+				else {
+					return false
+				}
+			}
 		}
 	}
 }
@@ -562,16 +569,13 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 				}
 				k := ctx.eval_expr(ent.key)!
 				ks := map_key(k)
-				if ks != '' {
-					if ks in index {
+				if ks != '' && ks in index {
+					return ctx.err(expr_span(ent.key), .name, 'duplicate map key')
+				}
+				for ex in entries {
+					eq := values_equal(k, ex.key) or { false }
+					if eq {
 						return ctx.err(expr_span(ent.key), .name, 'duplicate map key')
-					}
-				} else {
-					for ex in entries {
-						eq := values_equal(k, ex.key) or { false }
-						if eq {
-							return ctx.err(expr_span(ent.key), .name, 'duplicate map key')
-						}
 					}
 				}
 				v := ctx.eval_expr(ent.value)!
@@ -796,6 +800,22 @@ fn map_key(v Value) string {
 	}
 }
 
+// map_entry_index finds an entry by value semantics, not only by the textual
+// fast-path key. This keeps `map.get`, `map.set` and `$map[$key]` consistent
+// for equivalent keys such as `1` and `1.0`.
+fn map_entry_index(m VMap, key Value) ?int {
+	k := map_key(key)
+	if k != '' && k in m.index {
+		return m.index[k]
+	}
+	for i, ent in m.entries {
+		if values_equal(key, ent.key) or { false } {
+			return i
+		}
+	}
+	return none
+}
+
 fn (mut ctx EvalCtx) index_value(coll Value, key Value, span Span) !Value {
 	match coll {
 		VList {
@@ -821,15 +841,8 @@ fn (mut ctx EvalCtx) index_value(coll Value, key Value, span Span) !Value {
 			return coll.items[i - 1]
 		}
 		VMap {
-			k := map_key(key)
-			if k != '' && k in coll.index {
-				return coll.entries[coll.index[k]].value
-			}
-			for ent in coll.entries {
-				eq := values_equal(key, ent.key) or { false }
-				if eq {
-					return ent.value
-				}
+			if idx := map_entry_index(coll, key) {
+				return coll.entries[idx].value
 			}
 			return ctx.err(span, .name, 'map key not found')
 		}
@@ -992,17 +1005,25 @@ fn (ctx &EvalCtx) check_structure(text string, span Span) ! {
 				}
 				continue
 			}
+			if i + 1 >= text.len {
+				return ctx.err(span, .structure, 'interpolated value ends with a backslash')
+			}
 			i += 2
 			continue
 		}
 		if c == `/` && i + 1 < text.len && text[i + 1] == `*` {
 			i += 2
+			mut closed := false
 			for i + 1 < text.len {
 				if text[i] == `*` && text[i + 1] == `/` {
 					i += 2
+					closed = true
 					break
 				}
 				i++
+			}
+			if !closed {
+				return ctx.err(span, .structure, 'interpolated value contains an unclosed comment')
 			}
 			continue
 		}
@@ -1050,15 +1071,47 @@ fn (ctx &EvalCtx) check_string_insert(text string, quote string, span Span) ! {
 	if quote == '' {
 		return
 	}
-	q := quote[0]
+	ctx.check_string_insert_byte(text, quote[0], span)!
+}
+
+fn (ctx &EvalCtx) check_string_insert_byte(text string, q u8, span Span) ! {
 	mut i := 0
 	for i < text.len {
 		if text[i] == `\\` {
+			if i + 1 >= text.len {
+				return ctx.err(span, .structure, 'interpolated value ends with a backslash')
+			}
 			i += 2
 			continue
 		}
 		if text[i] == q {
 			return ctx.err(span, .structure, 'interpolated value contains the string delimiter')
+		}
+		if text[i] == `\n` || text[i] == `\r` {
+			return ctx.err(span, .structure, 'interpolated value contains a raw newline')
+		}
+		i++
+	}
+}
+
+fn (ctx &EvalCtx) check_url_unquoted_insert(text string, span Span) ! {
+	mut i := 0
+	for i < text.len {
+		c := text[i]
+		if c == `\\` {
+			if i + 1 >= text.len {
+				return ctx.err(span, .structure, 'interpolated value ends with a backslash')
+			}
+			i += 2
+			continue
+		}
+		if c == `;` {
+			i++
+			continue
+		}
+		if c == `"` || c == `'` || c == `(` || c == `)` || c == `{` || c == `}`
+			|| c <= 0x20 || c == 0x7f {
+			return ctx.err(span, .structure, 'interpolated value breaks the surrounding url()')
 		}
 		i++
 	}
@@ -1116,21 +1169,45 @@ fn (mut ctx EvalCtx) resolve_url_token(t Token) !string {
 	segs := cached.segs
 	mut b := strings.Builder{}
 	b.write_string('url(')
+	mut quote := u8(0)
 	for seg in segs {
 		match seg {
 			StrText {
 				if name := find_bare_url_var(seg.text) {
 					return ctx.err(t.span, .type_, 'bare `$${name}` is not substituted in url(); use `#{$${name}}`')
 				}
+				mut i := 0
+				for i < seg.text.len {
+					c := seg.text[i]
+					if c == `\\` {
+						i += 2
+						continue
+					}
+					if quote != 0 {
+						if c == quote {
+							quote = 0
+						}
+					} else if c == `"` || c == `'` {
+						quote = c
+					}
+					i++
+				}
 				b.write_string(seg.text)
 			}
 			StrExpr {
 				v := ctx.eval_expr(seg.expr)!
 				s := ctx.value_to_text(v, expr_span(seg.expr))!
-				ctx.check_structure(s, expr_span(seg.expr))!
+				if quote != 0 {
+					ctx.check_string_insert_byte(s, quote, expr_span(seg.expr))!
+				} else {
+					ctx.check_url_unquoted_insert(s, expr_span(seg.expr))!
+				}
 				b.write_string(s)
 			}
 		}
+	}
+	if quote != 0 {
+		return ctx.err(t.span, .structure, 'unclosed string in url()')
 	}
 	b.write_u8(`)`)
 	return b.str()
@@ -1331,6 +1408,9 @@ fn is_valid_ident(s string) bool {
 	if !is_ident_start(r[0]) {
 		return false
 	}
+	if r[0] == `-` && r.len > 1 && is_digit(r[1]) {
+		return false
+	}
 	for i in 1 .. r.len {
 		if !is_ident_char(r[i]) {
 			return false
@@ -1358,7 +1438,91 @@ fn tokens_have_substitution(tokens []Token) bool {
 	return false
 }
 
+fn (ctx &EvalCtx) check_selector_structure(text string, span Span) ! {
+	mut paren := 0
+	mut brack := 0
+	mut in_q := u8(0)
+	mut i := 0
+	for i < text.len {
+		c := text[i]
+		if c == `\\` {
+			if i + 2 < text.len && text[i + 1] == `#` && text[i + 2] == `{` {
+				mut depth := 1
+				i += 3
+				for i < text.len && depth > 0 {
+					if text[i] == `{` {
+						depth++
+					} else if text[i] == `}` {
+						depth--
+					}
+					i++
+				}
+				continue
+			}
+			if i + 1 >= text.len {
+				return ctx.err(span, .structure, 'interpolated selector ends with a backslash')
+			}
+			i += 2
+			continue
+		}
+		if c == `/` && i + 1 < text.len && text[i + 1] == `*` {
+			i += 2
+			mut closed := false
+			for i + 1 < text.len {
+				if text[i] == `*` && text[i + 1] == `/` {
+					i += 2
+					closed = true
+					break
+				}
+				i++
+			}
+			if !closed {
+				return ctx.err(span, .structure, 'interpolated selector contains an unclosed comment')
+			}
+			continue
+		}
+		if in_q != 0 {
+			if c == in_q {
+				in_q = 0
+			}
+			i++
+			continue
+		}
+		if c == `"` || c == `'` {
+			in_q = c
+			i++
+			continue
+		}
+		if c == `;` || c == `{` || c == `}` {
+			return ctx.err(span, .structure, 'interpolated selector breaks the surrounding structure')
+		}
+		if c == `(` {
+			paren++
+		}
+		if c == `)` {
+			paren--
+			if paren < 0 {
+				return ctx.err(span, .structure, 'interpolated selector breaks the surrounding structure')
+			}
+		}
+		if c == `[` {
+			brack++
+		}
+		if c == `]` {
+			brack--
+			if brack < 0 {
+				return ctx.err(span, .structure, 'interpolated selector breaks the surrounding structure')
+			}
+		}
+		i++
+	}
+	if paren != 0 || brack != 0 || in_q != 0 {
+		return ctx.err(span, .structure, 'interpolated selector breaks the surrounding structure')
+	}
+}
+
 fn (ctx &EvalCtx) check_selector_text(text string, span Span) ! {
+	ctx.check_selector_structure(text, span)!
 	mut i := 0
 	mut in_q := u8(0)
 	mut in_bracket := 0

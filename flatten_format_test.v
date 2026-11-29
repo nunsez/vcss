@@ -28,6 +28,55 @@ fn test_flatten_media_indentation() {
 	assert out == expected
 }
 
+fn test_flatten_starting_style_is_group() {
+	src := '.a { color: red; @starting-style { color: blue; } }\n'
+	out := flat(src)
+	assert out.contains('@starting-style {')
+	assert out.contains('.a {')
+	assert out.contains('color: blue;')
+}
+
+fn test_flatten_preserves_empty_rules() {
+	src := '.a {}\n@media (min-width: 1px) {}\n.b { $x: 1; }\n.c { @if 1 == 2 { x: y; } }\n'
+	out := flat(src)
+	assert out.contains('.a {\n}')
+	assert out.contains('@media (min-width: 1px) {\n}')
+	assert out.contains('.b {\n}')
+	assert out.contains('.c {\n}')
+}
+
+fn test_flatten_preserves_root_atrule_order() {
+	src := '@charset "utf-8";\n@import url("reset.css");\n@namespace svg url("http://www.w3.org/2000/svg");\n/* first */\n@font-face { font-family: X; src: url(x.woff2); }\n.a { x: y; }\n@keyframes k { from { opacity: 0; } to { opacity: 1; } }\n/* last */\n'
+	out := flat(src)
+	charset := out.index('@charset') or { -1 }
+	import_at := out.index('@import') or { -1 }
+	namespace_at := out.index('@namespace') or { -1 }
+	first_comment := out.index('/* first */') or { -1 }
+	font_face := out.index('@font-face') or { -1 }
+	rule := out.index('.a {') or { -1 }
+	keyframes := out.index('@keyframes') or { -1 }
+	last_comment := out.index('/* last */') or { -1 }
+	assert charset >= 0
+	assert charset < import_at
+	assert import_at < namespace_at
+	assert namespace_at < first_comment
+	assert first_comment < font_face
+	assert font_face < rule
+	assert rule < keyframes
+	assert keyframes < last_comment
+}
+
+fn test_flatten_preserves_root_comment_order() {
+	src := '/* first */\n.a { x: y; }\n/* last */\n'
+	out := flat(src)
+	first := out.index('/* first */') or { -1 }
+	rule := out.index('.a {') or { -1 }
+	last := out.index('/* last */') or { -1 }
+	assert first >= 0
+	assert first < rule
+	assert rule < last
+}
+
 fn test_flatten_is_idempotent() {
 	src := '.a { color: red; .b { x: y; } }\n'
 	once := flat(src)
@@ -138,6 +187,20 @@ fn test_format_preserves_raw_literal() {
 	assert format_source(out, '<stdin>', '  ')! == out
 	src2 := '.a { v: `a\nb`; }\n.c { x: y; }\n'
 	assert format_source(src2, '<stdin>', '  ')! == src2
+}
+
+fn test_format_preserves_multiline_string() {
+	src := "$s: 'a\\\n    b';\n.a { content: $s; }\n"
+	out := format_source(src, '<stdin>', '\t')!
+	assert out.contains("'a\\\n    b'")
+	assert format_source(out, '<stdin>', '\t')! == out
+}
+
+fn test_format_preserves_multiline_url() {
+	src := '.a { background: url(\n    "x.png"\n); }\n.b { x: y; }\n'
+	out := format_source(src, '<stdin>', '\t')!
+	assert out.contains('url(\n    "x.png"\n)')
+	assert format_source(out, '<stdin>', '\t')! == out
 }
 
 fn test_compile_result_deps() {

@@ -87,11 +87,12 @@ struct RenderedAtRule {
 
 struct FlatFrame {
 mut:
-	selectors []string
-	span      Span
-	source    string
-	pad       string
-	entries   []FlatEntry
+	selectors  []string
+	span       Span
+	source     string
+	pad        string
+	entries    []FlatEntry
+	keep_empty bool
 }
 
 struct BufferedDecl {
@@ -109,13 +110,18 @@ mut:
 	flatten     bool
 	selectors   []string
 	frames      []FlatFrame
-	root_direct []FlatEntry
 	// inline_buffer defers declarations while an inline-layout rule body is
 	// being resolved. If only declarations are produced, they are written on
 	// one line; otherwise they are flushed as a normal block.
 	inline_buffer  bool
 	buffered_decls []BufferedDecl
 	non_decl       bool
+	seen_css       bool
+	seen_style     bool
+	seen_use       bool
+	seen_charset   bool
+	seen_namespace bool
+	seen_other_at  bool
 }
 
 fn (mut e Emitter) write(text string) {
@@ -173,13 +179,6 @@ fn (mut e Emitter) mark(span Span, source string) {
 	}
 }
 
-fn (mut e Emitter) finish() {
-	for entry in e.root_direct {
-		e.write_flat_entry(entry)
-	}
-	e.root_direct.clear()
-}
-
 // write_flat_entry writes a buffered flat entry and rebases any source-map
 // entries collected while rendering it onto the final output position.
 fn (mut e Emitter) write_flat_entry(entry FlatEntry) {
@@ -227,6 +226,14 @@ fn (mut e Emitter) flush_current() {
 	}
 	mut frame := e.frames.pop()
 	if frame.entries.len == 0 {
+		if frame.keep_empty && frame.selectors.len > 0 {
+			e.mark(frame.span, frame.source)
+			e.write(frame.pad)
+			e.write(frame.selectors.join(', '))
+			e.write(' {\n')
+			e.write(frame.pad)
+			e.write('}\n')
+		}
 		e.frames << frame
 		return
 	}
@@ -246,6 +253,7 @@ fn (mut e Emitter) flush_current() {
 		e.write('}\n')
 	}
 	frame.entries.clear()
+	frame.keep_empty = false
 	e.frames << frame
 }
 
@@ -317,10 +325,11 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 		e.selectors = selectors
 		e.flush_current()
 		e.frames << FlatFrame{
-			selectors: selectors
-			span:      n.span
-			source:    source
-			pad:       rule_pad
+			selectors:  selectors
+			span:       n.span
+			source:     source
+			pad:        rule_pad
+			keep_empty: true
 		}
 		ctx.push_scope()
 		e.emit_items(mut ctx, n.body, child, rule_pad + e.indent_unit) or {
@@ -484,17 +493,6 @@ fn (mut e Emitter) emit_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad str
 			mark:    true
 			entries: rendered.entries
 		})
-		return
-	}
-	if e.flatten && e.frames.len == 0 && !is_group {
-		rendered := e.render_atrule(mut ctx, n, opts, '')!
-		e.root_direct << FlatEntry{
-			text:    rendered.text
-			span:    n.span
-			source:  source
-			mark:    true
-			entries: rendered.entries
-		}
 		return
 	}
 	e.mark(n.span, source)
@@ -710,13 +708,79 @@ fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad 
 	ctx.module_key = old_module_key
 }
 
+fn (mut e Emitter) check_atrule_placement(mut ctx EvalCtx, n AtRule, opts EvalOpts) ! {
+	name := n.name.to_lower()
+	is_prelude := name == 'charset' || name == 'import' || name == 'namespace'
+	if is_prelude {
+		if ctx.module_key != '' {
+			return ctx.err(n.span, .structure, '@${name} is only allowed in the entry file')
+		}
+		if opts.container != .root || ctx.scopes.len != 1 {
+			return ctx.err(n.span, .structure, '@${name} is only allowed at the top level')
+		}
+	}
+	if opts.container != .root {
+		return
+	}
+	if name == 'charset' {
+		if e.seen_charset {
+			return ctx.err(n.span, .structure, 'duplicate @charset')
+		}
+		if e.seen_css || e.seen_style || e.seen_use {
+			return ctx.err(n.span, .structure, '@charset must be the first CSS rule')
+		}
+		e.seen_charset = true
+	} else if name == 'import' {
+		if e.seen_style || e.seen_namespace || e.seen_other_at || e.seen_use {
+			return ctx.err(n.span, .structure, '@import must come before style rules and @use')
+		}
+	} else if name == 'namespace' {
+		if e.seen_style || e.seen_other_at || e.seen_use {
+			return ctx.err(n.span, .structure, '@namespace must come before style rules and @use')
+		}
+		e.seen_namespace = true
+	} else if !(name == 'layer' && !n.has_body) {
+		e.seen_other_at = true
+	}
+	e.seen_css = true
+}
+
 fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad string) ! {
 	for n in items {
 		ctx.steps++
-		if opts.container == .root && ctx.scopes.len == 1 {
+		if opts.container == .root {
 			match n {
-				UseDir, ForwardDir, CommentNode, VarDecl {}
-				else { ctx.uses_closed = true }
+				Rule, Declaration {
+					e.seen_style = true
+					e.seen_css = true
+				}
+				UseDir, ForwardDir {
+					e.seen_use = true
+					e.seen_css = true
+				}
+				AtRule {
+					e.check_atrule_placement(mut ctx, n, opts)!
+				}
+				else {}
+			}
+			if ctx.scopes.len == 1 {
+				match n {
+					UseDir, ForwardDir, CommentNode, VarDecl {}
+					AtRule {
+						name := n.name.to_lower()
+						if name != 'charset' && name != 'import' && name != 'namespace' {
+							ctx.uses_closed = true
+						}
+					}
+					else { ctx.uses_closed = true }
+				}
+			}
+		} else {
+			match n {
+				AtRule {
+					e.check_atrule_placement(mut ctx, n, opts)!
+				}
+				else {}
 			}
 		}
 		if ctx.steps > max_eval_steps {
@@ -774,11 +838,6 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 						text: e.flat_entry_pad(pad) + n.text + '\n'
 						span: n.span
 					})
-				} else if e.flatten {
-					e.root_direct << FlatEntry{
-						text: pad + n.text + '\n'
-						span: n.span
-					}
 				} else {
 					e.write(pad)
 					e.write(n.text)

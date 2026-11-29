@@ -6,6 +6,8 @@ import strconv
 import time
 import vcss
 
+const max_lsp_message_body = 16 * 1024 * 1024
+
 struct RpcIn {
 	id     ?json2.Any
 	method string
@@ -130,7 +132,7 @@ fn read_message() ?string {
 			length = line[15..].trim_space().int()
 		}
 	}
-	if length < 0 {
+	if length < 0 || length > max_lsp_message_body {
 		return none
 	}
 	return read_stdin_exact(length) or { none }
@@ -693,11 +695,12 @@ struct LspExportEntry {
 }
 
 fn lsp_sig(paths []string) string {
-	mut parts := []string{}
+	mut out := ''
 	for path in paths {
-		parts << '${path}:${vcss.file_signature(path)}'
+		sig := vcss.file_signature(path)
+		out += '${path.len}:${path}${sig.len}:${sig}'
 	}
-	return parts.join('|')
+	return out
 }
 
 fn cached_exports(path string, mut cache map[string]LspExportEntry, module_cache &vcss.ModuleCache) ?vcss.ModuleExports {
@@ -913,6 +916,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 
 // run serves LSP over stdin/stdout until shutdown or EOF.
 pub fn run(version string) {
+	init_stdin_binary()
 	mut docs := map[string]string{}
 	mut versions := map[string]int{}
 	mut doc_cache := new_document_cache()

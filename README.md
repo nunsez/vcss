@@ -109,12 +109,15 @@ flag, so the language server and the build agree:
 - `@use "x.vcss"` loads a module once. Variables and mixins are available
   through a namespace: `x.$brand`, `@include x.button`.
 - `@use "x.vcss" as t` sets an explicit namespace.
-- `@use "x.vcss" with ($brand: #06c)` configures top-level `!default` variables.
+- `@use "x.vcss" with ($brand: #06c)` configures top-level `!default` variables;
+  values may be numbers, text, lists, or maps.
 - `@use "reset.css"` is a raw CSS module, inserted once without parsing.
 - `@forward "x.vcss"` re-exports a module for barrel files.
   `show`, `hide`, `as prefix-*`, and `with (...)` are supported.
 - `@import` is plain CSS passthrough. vcss emits it verbatim and does not
-  resolve, load, or reorder it.
+  resolve, load, or reorder it. It is allowed only in the entry file, before
+  `@use`/`@forward` and ordinary rules; `@charset` and `@namespace` follow the
+  same prelude policy.
 
 ```vcss
 /* tokens.vcss */

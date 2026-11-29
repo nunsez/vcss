@@ -31,14 +31,40 @@ fn is_private_name(name string) bool {
 	return name.starts_with('_') || name.starts_with('-')
 }
 
+fn signature_part(s string) string {
+	return '${s.len}:${s}'
+}
+
 fn value_signature(v Value) string {
 	match v {
-		VNumber { return 'n:${v.text}|${v.unit}' }
+		VNumber {
+			return 'n' + signature_part(v.text) + signature_part(v.unit)
+		}
 		VText {
 			raw := if v.raw { '1' } else { '0' }
-			return 't:${raw}:${v.text}'
+			return 't' + raw + signature_part(v.text)
 		}
-		else { return '?' }
+		VList {
+			mut out := strings.Builder{}
+			out.write_string('l${v.items.len}')
+			for item in v.items {
+				out.write_string(value_signature(item))
+			}
+			return out.str()
+		}
+		VMap {
+			mut entries := []string{}
+			for entry in v.entries {
+				entries << value_signature(entry.key) + value_signature(entry.value)
+			}
+			entries.sort()
+			mut out := strings.Builder{}
+			out.write_string('m${entries.len}')
+			for entry in entries {
+				out.write_string(entry)
+			}
+			return out.str()
+		}
 	}
 }
 
@@ -48,10 +74,8 @@ fn config_signature(config map[string]Value) string {
 	mut out := strings.Builder{}
 	for key in keys {
 		v := config[key] or { continue }
-		out.write_string(key)
-		out.write_u8(`=`)
+		out.write_string(signature_part(key))
 		out.write_string(value_signature(v))
-		out.write_u8(`;`)
 	}
 	return out.str()
 }
@@ -63,12 +87,6 @@ fn (mut ctx EvalCtx) eval_config_map(entries []ConfigEntry) !map[string]Value {
 			return ctx.err(e.span, .name, 'duplicate configuration variable "$${e.name}"')
 		}
 		v := ctx.eval_expr(e.value)!
-		match v {
-			VNumber, VText {}
-			else {
-				return ctx.err(e.span, .type_, 'configuration values must be scalars')
-			}
-		}
 		out[e.name] = v
 	}
 	return out
@@ -121,7 +139,12 @@ fn (ctx &EvalCtx) module_export_mixin(ns string, name string, span Span) !MixinD
 }
 
 fn module_cache_key(ctx &EvalCtx, key string, config_sig string) string {
-	return '${key}|${config_sig}|${ctx.root}|${ctx.no_io}|${ctx.flatten}|${ctx.indent_unit}|${ctx.track_source_map}'
+	mut out := strings.Builder{}
+	for part in [key, config_sig, ctx.root, '${ctx.no_io}', '${ctx.flatten}', ctx.indent_unit,
+		'${ctx.track_source_map}'] {
+		out.write_string(signature_part(part))
+	}
+	return out.str()
 }
 
 fn module_dep_sigs(paths []string) map[string]string {
@@ -426,6 +449,14 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		if config.len > 0 {
 			return ctx.err(span, .structure, 'raw CSS module "${resolved}" cannot be configured')
 		}
+		for line in norm.split_into_lines() {
+			trimmed := line.trim_space()
+			if trimmed.starts_with('@charset') || trimmed.starts_with('@import')
+				|| trimmed.starts_with('@namespace') {
+				return ctx.err(span, .structure,
+					'raw CSS module "${resolved}" contains a placement-sensitive at-rule; the CSS prelude belongs to the entry file')
+			}
+		}
 		mod := Module{
 			key:        key
 			path:       resolved
@@ -530,7 +561,6 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		ctx.registry.loading.pop()
 		return attach_warnings(err, child.warning_items)
 	}
-	emitter.finish()
 	for dep in child.deps {
 		ctx.add_dep(dep)
 	}
@@ -679,12 +709,24 @@ fn (mut ctx EvalCtx) forward_exports(n ForwardDir, mod Module) ! {
 	if n.show.len > 0 && n.hide.len > 0 {
 		return ctx.err(n.span, .structure, '@forward cannot use both show and hide')
 	}
+	mut matched_show := map[string]bool{}
+	mut matched_hide := map[string]bool{}
 	for name, exp in mod.exports {
 		mut is_var := false
 		match exp {
 			ExportVar { is_var = true }
 			ExportMixin {}
 			ExportFunction {}
+		}
+		for item in n.show {
+			if item.name == name && item.is_var == is_var {
+				matched_show[forward_name_key(item)] = true
+			}
+		}
+		for item in n.hide {
+			if item.name == name && item.is_var == is_var {
+				matched_hide[forward_name_key(item)] = true
+			}
 		}
 		if n.show.len > 0 {
 			mut keep := false
@@ -738,6 +780,22 @@ fn (mut ctx EvalCtx) forward_exports(n ForwardDir, mod Module) ! {
 			}
 		}
 	}
+	for item in n.show {
+		if !matched_show[forward_name_key(item)] {
+			return ctx.err(item.span, .name,
+				'@forward show names unknown member "${item.name}"')
+		}
+	}
+	for item in n.hide {
+		if !matched_hide[forward_name_key(item)] {
+			return ctx.err(item.span, .name,
+				'@forward hide names unknown member "${item.name}"')
+		}
+	}
+}
+
+fn forward_name_key(item ForwardName) string {
+	return if item.is_var { '$' + item.name } else { item.name }
 }
 
 fn (mut ctx EvalCtx) forward_config(entries []ConfigEntry) !(map[string]Value, []string) {
@@ -747,23 +805,22 @@ fn (mut ctx EvalCtx) forward_config(entries []ConfigEntry) !(map[string]Value, [
 		if e.name in eff {
 			return ctx.err(e.span, .name, 'duplicate configuration variable "$${e.name}"')
 		}
-		mut v := ctx.eval_expr(e.value)!
-		match v {
-			VNumber, VText {}
-			else {
-				return ctx.err(e.span, .type_, 'configuration values must be scalars')
-			}
-		}
+		mut v := Value(VText{ text: '' })
 		if e.default {
 			if incoming := ctx.incoming_config[e.name] {
 				v = incoming
 				if !ctx.consumed_config[e.name] {
 					passed << e.name
 				}
+			} else {
+				v = ctx.eval_expr(e.value)!
 			}
-		} else if e.name in ctx.incoming_config && !ctx.consumed_config[e.name] {
-			return ctx.err(e.span, .structure,
-				'variable "$${e.name}" is not configurable by downstream @use')
+		} else {
+			v = ctx.eval_expr(e.value)!
+			if e.name in ctx.incoming_config && !ctx.consumed_config[e.name] {
+				return ctx.err(e.span, .structure,
+					'variable "$${e.name}" is not configurable by downstream @use')
+			}
 		}
 		eff[e.name] = v
 	}
@@ -794,8 +851,9 @@ pub fn inspect_module(path string) !ModuleExports {
 
 // inspect_module_cached is inspect_module with a shared ModuleCache.
 pub fn inspect_module_cached(path string, cache &ModuleCache) !ModuleExports {
+	resolved := resolve_module_path('', path)
 	mut ctx := EvalCtx{
-		filename:          path
+		filename:          resolved
 		indent_unit:       '  '
 		scopes:            [map[string]Value{}]
 		root:              ''
@@ -814,7 +872,7 @@ pub fn inspect_module_cached(path string, cache &ModuleCache) !ModuleExports {
 		deps_seen:         map[string]bool{}
 		cache:             cache
 	}
-	mod := ctx.load_module(Span{}, path, map[string]Value{}, 'module')!
+	mod := ctx.load_module(Span{}, resolved, map[string]Value{}, 'module')!
 	mut variables := []string{}
 	mut mixins := []string{}
 	mut functions := []string{}

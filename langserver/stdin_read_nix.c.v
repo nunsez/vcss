@@ -2,6 +2,8 @@ module langserver
 
 fn C.read(fd i32, buf &char, count int) int
 
+fn init_stdin_binary() {}
+
 fn read_stdin_exact(n int) !string {
 	mut out := []u8{cap: n}
 	buf_len := if n < 65536 { n } else { 65536 }

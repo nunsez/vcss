@@ -227,8 +227,11 @@ By default output keeps nesting. Use `--flatten` to emit flat CSS and resolve `&
 ```
 
 `&` is rejected at the root in both default and `--flatten` modes. Group
-at-rules (`@media`, `@supports`, `@container`, `@layer`, `@scope`) are bubbled
-out of their parent rule.
+at-rules (`@media`, `@supports`, `@container`, `@layer`, `@scope`,
+`@starting-style`) are bubbled out of their parent rule.
+
+Empty blocks are preserved in both modes. A rule that produces no CSS (for
+example only variable declarations or a false `@if`) is kept as an empty block.
 
 ## Header directives
 
@@ -244,7 +247,8 @@ that file only:
 
 `--flatten` / `--no-flatten` set the default for files without a directive; a
 directive overrides it for its own file, including files pulled in with `@use`,
-so one build can mix flat and nested files. A module without a directive
+and the first use fixes a module's mode for that compilation, so one build can
+mix flat and nested files. A module without a directive
 inherits the mode of the file that includes it, so a component keeps one output
 mode together with its helpers. A mixin body follows the mode of the file that
 includes it, not of the file that defines it. Directives are read only from the
@@ -262,8 +266,13 @@ and never reach the output. Available directives: `flatten`, `no-flatten` (also
 ```
 
 Paths are exact: no extension guessing, partials or index files. `@use` and
-`@forward` must be at the top level before other rules. Private members start
+`@forward` must be at the top level before other rules, except the CSS prelude
+(`@charset`/`@import`/`@namespace`) in the entry file. Private members start
 with `_` or `-` and are not exported.
+
+`with (...)` accepts numbers, text, lists, and maps. Each `as`/`with`/`show`/
+`hide` clause may appear at most once. A `show`/`hide` name that does not exist
+is an error.
 
 ```vcss
 /* index.vcss */
@@ -277,10 +286,15 @@ disables file modules but still allows `vcss:*`.
 
 Builtin modules: `vcss:list`, `vcss:map`, `vcss:string`, `vcss:math`.
 
-- `vcss:map`: `get`, `set`, `merge`, `keys`, `values`.
+- `vcss:map`: `get`, `set`, `merge`, `keys`, `values`. All map operations and
+  `$map[$key]` use the same key equality; `1` and `1.0` are one key.
 - `vcss:string`: `replace`, `slice`, `length`, `encode-url`.
 
-`@import` is CSS passthrough and never reads the disk.
+`@import` is CSS passthrough and never reads the disk. `@charset`, `@import`,
+and `@namespace` are allowed only in the entry file, before `@use`/`@forward`
+and ordinary rules. `@charset` must be first and appear once; `@import` must
+precede style rules and `@namespace`; `@namespace` must precede style rules.
+They are rejected inside rules and group at-rules.
 
 A bundle is one entry file plus `@use` / `@forward`: every reachable module
 contributes its CSS once, in dependency order. See

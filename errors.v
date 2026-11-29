@@ -233,7 +233,7 @@ fn add_include(err IError, frame IncludeFrame) IError {
 	}
 	mut out := []CompileError{cap: list.len}
 	for e in list {
-		if e.path == frame.path {
+		if e.path == frame.path && e.span.line == frame.line && e.span.col == frame.col {
 			out << e
 			continue
 		}
