@@ -93,9 +93,25 @@ fn test_bare_var_index_needs_interp() {
 	expect_err('$s: "abc";\n.x { y: $s[1]; }\n', 'is not supported in CSS text')
 }
 
-fn test_bare_var_qualified_needs_interp() {
+fn test_bare_var_qualified_requires_export() {
 	expect_err('@use "vcss:list" as t;\n$b: red;\n.x { y: t.$b; }\n',
-		'is not supported in CSS text')
+		'is not exported')
+}
+
+fn test_bare_var_qualified_unknown_namespace() {
+	expect_err('.x { y: nope.$b; }\n', 'unknown module namespace')
+}
+
+fn test_bare_var_in_url_rejected() {
+	expect_err('$p: "x";\n.a { background: url($p); }\n',
+		'not substituted in url()')
+}
+
+fn test_quoted_dollar_in_url_is_literal() {
+	out := compile('$p: "x";\n.a { background: url("$p"); }\n', '<stdin>') or {
+		panic(err.msg())
+	}
+	assert out.contains('url("$p")')
 }
 
 fn test_bare_var_name_boundary_hint() {
@@ -326,6 +342,29 @@ fn test_builtin_list_get_bad_index() {
 
 fn test_builtin_map_get_bad_key() {
 	expect_err('@use "vcss:map";\n.a { x: #{map.get({a: 1}, [a], 0)}; }\n', 'number or text')
+}
+
+fn test_builtin_map_set_bad_key() {
+	expect_err('@use "vcss:map";\n.a { x: #{map.set({a: 1}, [a], 2)}; }\n', 'number or text')
+}
+
+fn test_builtin_map_merge_requires_maps() {
+	expect_err('@use "vcss:map";\n.a { x: #{map.merge({a: 1}, b)}; }\n', 'expects maps')
+}
+
+fn test_builtin_string_replace_empty_pattern() {
+	expect_err('@use "vcss:string";\n.a { x: #{string.replace(a, "", b)}; }\n',
+		'pattern must not be empty')
+}
+
+fn test_builtin_string_slice_out_of_range() {
+	expect_err('@use "vcss:string";\n.a { x: #{string.slice(abc, 2, 9)}; }\n',
+		'out of range')
+}
+
+fn test_builtin_string_slice_bad_bound() {
+	expect_err('@use "vcss:string";\n.a { x: #{string.slice(abc, 1.5, 2)}; }\n',
+		'unitless integer')
 }
 
 fn test_builtin_append_nested_list() {

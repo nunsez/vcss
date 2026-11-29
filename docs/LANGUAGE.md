@@ -27,21 +27,30 @@ $gap: 8px;
 ```
 
 `#{expr}` substitutes an expression. It is required when the value is computed,
-indexed, module-qualified, or when the name needs an explicit boundary:
+indexed, or when the name needs an explicit boundary:
 
 ```vcss
 .col-#{$i * 2} { width: #{$i * 8.333}%; }
 .a { color: #{$colors[$name]}; }
-.b { color: #{tokens.$brand}; }
+.b { color: #{$list[1]}; }
 :root { --bs-#{$name}-suffix: 1px; }
+```
+
+A module-qualified variable works in CSS text without `#{}`:
+
+```vcss
+@use "tokens.vcss" as t;
+.a { color: t.$brand; }
 ```
 
 Both spellings share the same type rules: only a scalar (number or text) is
 substituted, a list or map is an error in either form. `$` takes the whole
 identifier, so `$name-suffix` is one variable — write `#{$name}-suffix` for a
 boundary. A `$` that is not followed by an identifier is plain text, so
-`[href$=".pdf"]` passes through. In a string or `url()` `$` stays literal; use
-`#{}` there. `\#{` is an escape and is emitted literally.
+`[href$=".pdf"]` passes through. In a string `$` stays literal; use `#{}`
+there. In `url()` a bare `$name` is an error; write `url(#{$name})` or put the
+literal `$` in a quoted string, `url("$name")`. `\#{` is an escape and is
+emitted literally.
 
 ## CSS text as a value
 
@@ -248,7 +257,11 @@ with `_` or `-` and are not exported.
 forwards and load-once CSS. `--root <dir>` restricts file modules. `--no-io`
 disables file modules but still allows `vcss:*`.
 
-Builtin modules: `vcss:list`, `vcss:map`, `vcss:math`.
+Builtin modules: `vcss:list`, `vcss:map`, `vcss:string`, `vcss:math`.
+
+- `vcss:map`: `get`, `set`, `merge`, `keys`, `values`.
+- `vcss:string`: `replace`, `slice`, `length`, `encode-url`.
+
 `@import` is CSS passthrough and never reads the disk.
 
 A bundle is one entry file plus `@use` / `@forward`: every reachable module

@@ -216,6 +216,38 @@ fn test_builtin_map_get() {
 	assert out.contains('y: 9;')
 }
 
+fn test_builtin_map_set_merge_keys_values() {
+	src := '@use "vcss:map";\n@use "vcss:list";\n$m: { a: 1, b: 2 };\n$s: map.set($m, c, 3);\n$r: map.set($s, a, 9);\n$j: map.merge($r, { b: 8, d: 4 });\n.a { k: #{list.to-text(map.keys($j), ",")}; v: #{list.to-text(map.values($j), ",")}; m: #{map.get($m, a, 0)}; }\n'
+	out := c2(src)
+	assert out.contains('k: a,b,c,d;')
+	assert out.contains('v: 9,8,3,4;')
+	assert out.contains('m: 1;')
+}
+
+fn test_builtin_map_set_accumulator() {
+	src := '@use "vcss:map";\n@use "vcss:list";\n$out: {};\n@each $k, $v in { a: 1, b: 2 } { $out: map.set($out, $k, $v) !global; }\n.a { k: #{list.to-text(map.keys($out), ",")}; v: #{list.to-text(map.values($out), ",")}; }\n'
+	out := c2(src)
+	assert out.contains('k: a,b;')
+	assert out.contains('v: 1,2;')
+}
+
+fn test_builtin_string_replace_slice_length() {
+	src := '@use "vcss:string";\n$s: "a-b-c";\n.a { r: #{string.replace($s, "-", "_")}; s: #{string.slice($s, 2, 4)}; e: #{string.slice($s, 3)}; n: #{string.length("привет")}; }\n'
+	out := c2(src)
+	assert out.contains('r: a_b_c;')
+	assert out.contains('s: -b-;')
+	assert out.contains('e: b-c;')
+	assert out.contains('n: 6;')
+}
+
+fn test_builtin_string_encode_url() {
+	src := '@use "vcss:string";\n.a { v: #{string.encode-url("a b#c")}; u: #{string.encode-url("é")}; p: #{string.encode-url("%")}; }\n'
+	out := c2(src)
+	assert out.contains('v: a%20b%23c;')
+	assert out.contains('u: %C3%A9;')
+	assert out.contains('p: %25;')
+}
+
 fn test_builtin_math() {
 	src := '@use "vcss:math";\n.a { r: #{math.round(1.6px)}; f: #{math.floor(1.6px)}; c: #{math.ceil(1.2px)}; a: #{math.abs(-3px)}; }\n'
 	out := c2(src)

@@ -49,10 +49,11 @@ Non-goals: minifier, autoprefixer, CSS validator, full Sass replacement.
   Same-line adjacency is not concatenation, because in a CSS position
   `'a' 'b'` is two CSS strings: one spelling would mean two different things
   depending on where it appears, so it stays an error in an expression.
-- Substitution in CSS text: a plain `$name` in selectors, properties, values,
-  and at-rule preludes; `#{expr}` in those places plus strings and `url()`.
-  A `$` not followed by an identifier is plain text (`[href$=".pdf"]`).
-  Interpolation is forbidden in `@use`/`@forward` paths.
+- Substitution in CSS text: a plain `$name` or a module-qualified `ns.$name`
+  in selectors, properties, values, and at-rule preludes; `#{expr}` in those
+  places plus strings and `url()`. A `$` not followed by an identifier is plain
+  text (`[href$=".pdf"]`). Interpolation is forbidden in `@use`/`@forward`
+  paths.
 - Numbers: integers/fractions, units (`px`, `%`, `rem`, ...).
 - Lists: `[a, b, c]`, strictly comma-separated. Empty list: `[]`.
 - Maps: `{ key: value, ... }`; keys are numbers or text.
@@ -106,10 +107,10 @@ The final `;` before `}` may be omitted.
 either form; to serialize a list, use `list.to-text($list, $sep)`. Both
 spellings share one code path, so their type and structure rules are identical.
 
-In CSS text only a plain `$name` is substituted. Indexing (`$list[1]`) and
-module qualification (`t.$brand`) are expression forms and need `#{}`:
-`#{$list[1]}`, `#{t.$brand}`. A name is taken as the whole identifier, so
-`$name-suffix` is one variable; write `#{$name}-suffix` for a boundary.
+In CSS text a plain `$name` and a module-qualified `ns.$name` are substituted.
+Indexing (`$list[1]`) is an expression form and needs `#{}`: `#{$list[1]}`.
+A name is taken as the whole identifier, so `$name-suffix` is one variable;
+write `#{$name}-suffix` for a boundary.
 
 Arithmetic (`+ - * / %`) is allowed in expressions, not in CSS values.
 `+`/`-` require matching units; `*` requires at least one unitless operand;
@@ -312,17 +313,28 @@ CLI to stderr. `@error` stops compilation with a source position.
 ```vcss
 @use "vcss:list";
 @use "vcss:map";
+@use "vcss:string";
 @use "vcss:math";
 ```
 
 - `vcss:list`: `length($list)`, `get($list, $index, $default)`,
   `join($a, $b)`, `append($list, $value)`, `to-text($list, $sep)`.
-- `vcss:map`: `get($map, $key, $default)`.
+- `vcss:map`: `get($map, $key, $default)`, `set($map, $key, $value)`,
+  `merge($base, $overrides)`, `keys($map)`, `values($map)`.
+- `vcss:string`: `replace($text, $from, $to)`, `slice($text, $start, $end)`,
+  `length($text)`, `encode-url($text)`.
 - `vcss:math`: `round($n)`, `floor($n)`, `ceil($n)`, `abs($n)`.
 - `get` requires a default; `to-text` requires a separator; an empty list or
   nested lists in `to-text` are an error.
+- `map.set` returns a new map; an existing key keeps its position, a new key is
+  appended. `map.merge` lets `overrides` win and keeps insertion order.
+- `string.replace` replaces every occurrence and rejects an empty pattern.
+  `string.slice` is 1-based and inclusive; `$end` may be omitted; negative
+  indexes count from the end. `string.length` counts Unicode code points.
+  `string.encode-url` percent-encodes every UTF-8 byte except the RFC 3986
+  unreserved characters `A-Z a-z 0-9 - . _ ~`.
 - Built-in modules work with `--no-io`, do not read the disk, and emit no CSS.
-- `vcss:color` and `vcss:string` are not supported.
+- `vcss:color` is not supported.
 
 ---
 
@@ -421,7 +433,7 @@ Explicit errors, not silent passthrough:
 - `boolean`/`null` as separate types;
 - named/variadic arguments;
 - merging nested `@media` (left to lightningcss/cssnano);
-- `vcss:color`, `vcss:string`;
+- `vcss:color`;
 - `_partial`, `index`, extension autocompletion, globs.
 
 ---

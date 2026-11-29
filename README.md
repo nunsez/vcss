@@ -136,9 +136,10 @@ One entry file plus `@use`/`@forward` is the bundle:
 Built-in modules:
 
 ```vcss
-@use "vcss:list"; /* list.length/get/join/append/to-text */
-@use "vcss:map";  /* map.get */
-@use "vcss:math"; /* math.round/floor/ceil/abs */
+@use "vcss:list";   /* list.length/get/join/append/to-text */
+@use "vcss:map";    /* map.get/set/merge/keys/values */
+@use "vcss:string"; /* string.replace/slice/length/encode-url */
+@use "vcss:math";   /* math.round/floor/ceil/abs */
 ```
 
 ## Target browsers

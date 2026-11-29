@@ -34,10 +34,15 @@ fn test_interp_boundary_after_name() {
 }
 
 fn test_dollar_literal_in_string_and_url() {
-	src := '$f: "x";\n.a { content: "$f"; background: url($f); }\n'
+	src := '$f: "x";\n.a { content: "$f"; background: url("$f"); }\n'
 	out := cc(src)
 	assert out.contains('content: "$f";')
-	assert out.contains('url($f)')
+	assert out.contains('url("$f")')
+}
+
+fn test_var_before_dot_var() {
+	out := cc('$a: x;\n$b: y;\n.a { v: $a.$b; }\n')
+	assert out.contains('v: x.y;')
 }
 
 fn test_string_value() {

@@ -1108,6 +1108,9 @@ fn (mut ctx EvalCtx) resolve_url_token(t Token) !string {
 	for seg in segs {
 		match seg {
 			StrText {
+				if name := find_bare_url_var(seg.text) {
+					return ctx.err(t.span, .type_, 'bare `$${name}` is not substituted in url(); use `#{$${name}}`')
+				}
 				b.write_string(seg.text)
 			}
 			StrExpr {
@@ -1122,8 +1125,60 @@ fn (mut ctx EvalCtx) resolve_url_token(t Token) !string {
 	return b.str()
 }
 
+// find_bare_url_var reports a `$name` outside quotes in url(), where only `#{}`
+// is substituted. A quoted `"$name"` stays literal.
+fn find_bare_url_var(s string) ?string {
+	mut i := 0
+	mut quote := u8(0)
+	for i < s.len {
+		c := s[i]
+		if quote != 0 {
+			if c == `\\` {
+				i += 2
+				continue
+			}
+			if c == quote {
+				quote = 0
+			}
+			i++
+			continue
+		}
+		if c == `"` || c == `'` {
+			quote = c
+			i++
+			continue
+		}
+		if c == `\\` {
+			i += 2
+			continue
+		}
+		if c == `$` && i + 1 < s.len && byte_is_ident_start(s[i + 1]) {
+			mut j := i + 1
+			for j < s.len && byte_is_ident_char(s[j]) {
+				j++
+			}
+			return s[i + 1..j]
+		}
+		i++
+	}
+	return none
+}
+
+fn byte_is_ident_start(b u8) bool {
+	return b == `_` || (b >= `a` && b <= `z`) || (b >= `A` && b <= `Z`)
+}
+
+fn byte_is_ident_char(b u8) bool {
+	return byte_is_ident_start(b) || (b >= `0` && b <= `9`) || b == `-`
+}
+
 fn tokens_need_resolve(tokens []Token) bool {
 	for t in tokens {
+		if t.kind == .url {
+			if _ := find_bare_url_var(t.inner) {
+				return true
+			}
+		}
 		if t.kind == .interp || t.kind == .str_lit || t.kind == .url {
 			if t.kind != .str_lit && t.kind != .url {
 				return true
@@ -1172,27 +1227,43 @@ fn (mut ctx EvalCtx) resolve_tokens(tokens []Token, check_value bool) ![]Token {
 				if t.text == '$' && i + 1 < tokens.len && tokens[i + 1].kind == .ident
 					&& tokens[i + 1].pre_ws == '' {
 					name := tokens[i + 1].text
-					// CSS text takes a plain `$name` only. Indexing and module
-					// qualification are expression forms; guessing would silently
-					// substitute the wrong value.
+					qualified := i >= 2 && t.pre_ws == '' && tokens[i - 1].kind == .punct
+						&& tokens[i - 1].text == '.' && tokens[i - 1].pre_ws == ''
+						&& tokens[i - 2].kind == .ident && out.len >= 2
+						&& out[out.len - 1].kind == .punct && out[out.len - 1].text == '.'
+						&& out[out.len - 2].kind == .ident
+						&& out[out.len - 2].text == tokens[i - 2].text
+					ns := if qualified { tokens[i - 2].text } else { '' }
+					// CSS text takes a plain name only. Indexing is an expression
+					// form; guessing would silently substitute the wrong value.
 					if i + 2 < tokens.len && tokens[i + 2].kind == .punct
 						&& tokens[i + 2].text == '[' && tokens[i + 2].pre_ws == '' {
+						if qualified {
+							return ctx.err(t.span, .unsupported, '`${ns}.$${name}[...]` is not supported in CSS text; use `#{${ns}.$${name}[...]}`')
+						}
 						return ctx.err(t.span, .unsupported, '`$${name}[...]` is not supported in CSS text; use `#{$${name}[...]}`')
 					}
-					if i >= 2 && t.pre_ws == '' && tokens[i - 1].kind == .punct
-						&& tokens[i - 1].text == '.' && tokens[i - 1].pre_ws == ''
-						&& tokens[i - 2].kind == .ident {
-						ns := tokens[i - 2].text
-						return ctx.err(t.span, .unsupported, '`${ns}.$${name}` is not supported in CSS text; write `#{${ns}.$${name}}` (module) or `${ns}.#{$${name}}` (literal)')
-					}
-					v := ctx.lookup(name) or {
-						return ctx.err(t.span, .name, ctx.undefined_var_message(name))
+					mut v := Value(VText{})
+					mut sub_span := t.span
+					mut sub_pre_ws := t.pre_ws
+					if qualified {
+						v = ctx.lookup_module_var(ns, name, t.span)!
+						// The namespace and dot are already in `out`; drop them
+						// and put the value in their place.
+						out.pop()
+						out.pop()
+						sub_span = tokens[i - 2].span
+						sub_pre_ws = tokens[i - 2].pre_ws
+					} else {
+						v = ctx.lookup(name) or {
+							return ctx.err(t.span, .name, ctx.undefined_var_message(name))
+						}
 					}
 					tok = Token{
 						kind:   .raw
-						text:   ctx.substitution_text(v, t.span, check_value)!
-						pre_ws: t.pre_ws
-						span:   t.span
+						text:   ctx.substitution_text(v, sub_span, check_value)!
+						pre_ws: sub_pre_ws
+						span:   sub_span
 					}
 					consumed = 2
 				}

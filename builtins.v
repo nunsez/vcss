@@ -1,6 +1,7 @@
 module vcss
 
 import math
+import strings
 
 struct BuiltinFunction {
 pub:
@@ -46,6 +47,43 @@ const builtin_defs = [
 			BuiltinFunction{
 				name:      'get'
 				signature: 'get($map, $key, $default)'
+			},
+			BuiltinFunction{
+				name:      'set'
+				signature: 'set($map, $key, $value)'
+			},
+			BuiltinFunction{
+				name:      'merge'
+				signature: 'merge($base, $overrides)'
+			},
+			BuiltinFunction{
+				name:      'keys'
+				signature: 'keys($map)'
+			},
+			BuiltinFunction{
+				name:      'values'
+				signature: 'values($map)'
+			},
+		]
+	},
+	BuiltinModuleDef{
+		path:      'vcss:string'
+		functions: [
+			BuiltinFunction{
+				name:      'replace'
+				signature: 'replace($text, $from, $to)'
+			},
+			BuiltinFunction{
+				name:      'slice'
+				signature: 'slice($text, $start, $end)'
+			},
+			BuiltinFunction{
+				name:      'length'
+				signature: 'length($text)'
+			},
+			BuiltinFunction{
+				name:      'encode-url'
+				signature: 'encode-url($text)'
 			},
 		]
 	},
@@ -165,6 +203,9 @@ fn (mut ctx EvalCtx) call_builtin(ns string, name string, args []Value, span Spa
 	}
 	if fn_key == 'vcss:map' {
 		return ctx.call_map(fn_name, args, span)
+	}
+	if fn_key == 'vcss:string' {
+		return ctx.call_string(fn_name, args, span)
 	}
 	if fn_key == 'vcss:math' {
 		return ctx.call_math(fn_name, args, span)
@@ -308,10 +349,204 @@ fn (mut ctx EvalCtx) call_map(name string, args []Value, span Span) !Value {
 			}
 			return args[2]
 		}
+		'set' {
+			ctx.check_arity('map.set', args, 3, span)!
+			m := match args[0] {
+				VMap { args[0] }
+				else {
+					return ctx.err(span, .type_, 'map.set expects a map')
+				}
+			}
+			match args[1] {
+				VNumber, VText {}
+				else {
+					return ctx.err(span, .type_, 'map.set key must be a number or text')
+				}
+			}
+			return Value(map_with_value(m, args[1], args[2]))
+		}
+		'merge' {
+			ctx.check_arity('map.merge', args, 2, span)!
+			base := match args[0] {
+				VMap { args[0] as VMap }
+				else {
+					return ctx.err(span, .type_, 'map.merge expects maps')
+				}
+			}
+			overrides := match args[1] {
+				VMap { args[1] as VMap }
+				else {
+					return ctx.err(span, .type_, 'map.merge expects maps')
+				}
+			}
+			mut out := base
+			for ent in overrides.entries {
+				out = map_with_value(out, ent.key, ent.value)
+			}
+			return Value(out)
+		}
+		'keys' {
+			ctx.check_arity('map.keys', args, 1, span)!
+			m := match args[0] {
+				VMap { args[0] }
+				else {
+					return ctx.err(span, .type_, 'map.keys expects a map')
+				}
+			}
+			mut items := []Value{cap: m.entries.len}
+			for ent in m.entries {
+				items << ent.key
+			}
+			return Value(VList{
+				items: items
+			})
+		}
+		'values' {
+			ctx.check_arity('map.values', args, 1, span)!
+			m := match args[0] {
+				VMap { args[0] }
+				else {
+					return ctx.err(span, .type_, 'map.values expects a map')
+				}
+			}
+			mut items := []Value{cap: m.entries.len}
+			for ent in m.entries {
+				items << ent.value
+			}
+			return Value(VList{
+				items: items
+			})
+		}
 		else {
 			return ctx.err(span, .name, 'unknown function "map.${name}"')
 		}
 	}
+}
+
+// map_with_value returns a copy of m with key bound to value. An existing key
+// keeps its position; a new key is appended.
+fn map_with_value(m VMap, key Value, value Value) VMap {
+	mut entries := m.entries.clone()
+	mut index := m.index.clone()
+	k := map_key(key)
+	if k in index {
+		entries[index[k]] = VMapEntry{
+			key:   key
+			value: value
+		}
+	} else {
+		index[k] = entries.len
+		entries << VMapEntry{
+			key:   key
+			value: value
+		}
+	}
+	return VMap{
+		entries: entries
+		index:   index
+	}
+}
+
+fn (ctx &EvalCtx) expect_text_arg(fn_name string, v Value, span Span) !string {
+	match v {
+		VText { return v.text }
+		else { return ctx.err(span, .type_, '${fn_name} expects text') }
+	}
+}
+
+fn (ctx &EvalCtx) expect_int_arg(fn_name string, v Value, what string, span Span) !int {
+	n := value_as_number(v) or {
+		return ctx.err(span, .type_, '${fn_name} ${what} must be a number')
+	}
+	if n.unit != '' || !is_safe_int(n.value) || n.value != f64(int(n.value)) {
+		return ctx.err(span, .type_, '${fn_name} ${what} must be a unitless integer')
+	}
+	return int(n.value)
+}
+
+fn (mut ctx EvalCtx) call_string(name string, args []Value, span Span) !Value {
+	match name {
+		'replace' {
+			ctx.check_arity('string.replace', args, 3, span)!
+			text := ctx.expect_text_arg('string.replace', args[0], span)!
+			from := ctx.expect_text_arg('string.replace', args[1], span)!
+			to := ctx.expect_text_arg('string.replace', args[2], span)!
+			if from == '' {
+				return ctx.err(span, .type_, 'string.replace pattern must not be empty')
+			}
+			return Value(VText{
+				text: text.replace(from, to)
+			})
+		}
+		'slice' {
+			if args.len != 2 && args.len != 3 {
+				return ctx.err(span, .type_, 'string.slice expects 2 or 3 argument(s), got ${args.len}')
+			}
+			text := ctx.expect_text_arg('string.slice', args[0], span)!
+			runes := text.runes()
+			mut start := ctx.expect_int_arg('string.slice', args[1], 'start', span)!
+			mut end := if args.len == 3 {
+				ctx.expect_int_arg('string.slice', args[2], 'end', span)!
+			} else {
+				runes.len
+			}
+			if start < 0 {
+				start = runes.len + start + 1
+			}
+			if end < 0 {
+				end = runes.len + end + 1
+			}
+			if start < 1 || end > runes.len || start > end {
+				return ctx.err(span, .name, 'slice ${start}..${end} is out of range (1..${runes.len})')
+			}
+			return Value(VText{
+				text: runes[start - 1..end].string()
+			})
+		}
+		'length' {
+			ctx.check_arity('string.length', args, 1, span)!
+			text := ctx.expect_text_arg('string.length', args[0], span)!
+			n := text.runes().len
+			return Value(VNumber{
+				text:  '${n}'
+				value: f64(n)
+				unit:  ''
+			})
+		}
+		'encode-url' {
+			ctx.check_arity('string.encode-url', args, 1, span)!
+			text := ctx.expect_text_arg('string.encode-url', args[0], span)!
+			return Value(VText{
+				text: encode_url(text)
+			})
+		}
+		else {
+			return ctx.err(span, .name, 'unknown function "string.${name}"')
+		}
+	}
+}
+
+fn is_url_unreserved(b u8) bool {
+	return (b >= `A` && b <= `Z`) || (b >= `a` && b <= `z`) || (b >= `0` && b <= `9`)
+		|| b == `-` || b == `.` || b == `_` || b == `~`
+}
+
+fn upper_hex_digit(n u8) u8 {
+	return if n < 10 { u8(`0`) + n } else { u8(`A`) + n - 10 }
+}
+
+fn encode_url(s string) string {
+	mut b := strings.Builder{}
+	for c in s.bytes() {
+		if is_url_unreserved(c) {
+			b.write_u8(c)
+		} else {
+			b.write_u8(`%`)
+			b.write_u8(upper_hex_digit(c >> 4))
+			b.write_u8(upper_hex_digit(c & 0x0f))
+		}
+	}
+	return b.str()
 }
 
 fn (mut ctx EvalCtx) call_math(name string, args []Value, span Span) !Value {
