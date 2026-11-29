@@ -71,6 +71,25 @@ $theme-derived: {
 @include radius('var(--bs-radius)');
 ```
 
+CSS keywords that belong to the value, such as `!important`, are CSS text too,
+so a variable that carries them stores a string. A bare `!` in an expression
+position is reserved for the `!default` and `!global` flags:
+
+```vcss
+$shadow: "0 1px 2px rgb(0 0 0 / 20%) !important";
+.x { box-shadow: $shadow; }   /* box-shadow: 0 1px 2px rgb(0 0 0 / 20%) !important; */
+
+$brand: red !default;         /* flags are only !default and !global */
+```
+
+Unquoted CSS text in an expression position is an error that echoes the value
+and suggests the quoted form:
+
+```text
+$x: red !important;
+error: CSS text is not allowed in an expression position; write it as a quoted string: "red !important"
+```
+
 A long value continues on the next line — a string literal that starts on a new
 line after another one continues it:
 
