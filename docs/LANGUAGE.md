@@ -232,6 +232,10 @@ disables file modules but still allows `vcss:*`.
 Builtin modules: `vcss:list`, `vcss:map`, `vcss:math`.
 `@import` is CSS passthrough and never reads the disk.
 
+A bundle is one entry file plus `@use` / `@forward`: every reachable module
+contributes its CSS once, in dependency order. See
+[Bundling](CLI.md#bundling).
+
 ## Warnings and errors
 
 ```vcss

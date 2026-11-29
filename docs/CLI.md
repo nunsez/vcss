@@ -56,6 +56,67 @@ Exit codes: `0` success, `1` compile/I/O error, `2` usage error.
 so they also work when the source has syntax errors or missing modules. Add
 `--check` to validate as well.
 
+## Bundling
+
+A bundle is not a separate command: one input — one output, and `@use` /
+`@forward` pull the rest of the tree into that single file. The entry file is
+the bundle.
+
+```vcss
+/* src/index.vcss */
+@use "tokens.vcss";
+@use "layout/header.vcss";
+@use "layout/footer.vcss";
+```
+
+```sh
+vcss src/index.vcss -o dist/bundle.css
+```
+
+Guarantees:
+
+- The output order is the textual order of `@use` / `@forward` in each file; a
+  module's own CSS follows the CSS of its dependencies.
+- A module is emitted once per compilation, keyed by its resolved path, so a
+  shared dependency is never duplicated.
+- A `.css` module is inserted verbatim once, at the position of its first
+  `@use` / `@forward`.
+- `--source-map`, `--deps`, `--deps=json`, `--watch`, `--root` and `--no-io`
+  work on the whole graph. Raw `.css` modules are not mapped.
+
+A barrel of `@forward` concatenates CSS without creating namespaces, so files
+that export the same names can be bundled together:
+
+```vcss
+/* src/index.vcss — pure CSS concatenation */
+@forward "reset.css";
+@forward "layout/header.vcss";
+@forward "layout/footer.vcss";
+```
+
+A barrel of `@use` creates one namespace per module (the file name without the
+extension); use `as` when two files share a name:
+
+```vcss
+@use "components/button.vcss" as component-button;
+@use "legacy/button.vcss" as legacy-button;
+```
+
+To bundle without adding an entry file, feed it through stdin. `--filename`
+sets the directory the module paths are resolved against:
+
+```sh
+printf '@use "a.vcss";\n@use "b.vcss";\n' |
+	vcss --filename src/index.vcss - -o dist/bundle.css
+```
+
+A working barrel lives in [examples/index.vcss](../examples/index.vcss).
+
+Not covered by design: glob imports (`@use "components/*.vcss"`), tree shaking,
+several entry points per run (one entry per output), and `@import` resolution.
+Generate a barrel with a script when the list is long, and keep the order
+explicit.
+
 ## Header directives
 
 A `.vcss` file may start with directive comments that override the build

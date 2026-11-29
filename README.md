@@ -129,6 +129,10 @@ $brand: #06c !default;
 A module is loaded once per compilation: its CSS is not duplicated. To insert
 CSS again, use `@mixin` + `@include`.
 
+One entry file plus `@use`/`@forward` is the bundle:
+`vcss src/index.vcss -o dist/bundle.css`. See
+[Bundling](docs/CLI.md#bundling) and [examples/index.vcss](examples/index.vcss).
+
 Built-in modules:
 
 ```vcss

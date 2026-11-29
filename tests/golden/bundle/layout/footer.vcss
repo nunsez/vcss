@@ -1,0 +1,2 @@
+@use "../tokens.vcss";
+.footer { padding: #{tokens.$gap}; }
