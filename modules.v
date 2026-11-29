@@ -229,6 +229,8 @@ fn clone_module(mod Module) Module {
 		exports:        exports
 		deps:           mod.deps.clone()
 		own_css:        mod.own_css
+		flatten:        mod.flatten
+		flatten_pinned: mod.flatten_pinned
 		config_sig:     mod.config_sig
 		cache_key:      mod.cache_key
 		dep_cache_keys: mod.dep_cache_keys.clone()
@@ -244,7 +246,7 @@ fn (mut c ModuleCache) peek(key string) ?Module {
 	entry := c.entries[key] or { return none }
 	for path, sig in entry.mod.dep_sigs {
 		if file_signature(path) != sig {
-			c.entries.delete(key)
+			c.remove_key(key)
 			return none
 		}
 	}
@@ -318,8 +320,14 @@ fn (mut ctx EvalCtx) register_cached(mod Module) ! {
 }
 
 fn (mut c ModuleCache) put(key string, mod Module) {
+	c.remove_key(key)
 	c.entries[key] = ModuleCacheEntry{
 		mod: clone_module(mod)
+	}
+	if mod.key != '' {
+		mut keys := c.by_path[mod.key] or { []string{} }
+		keys << key
+		c.by_path[mod.key] = keys
 	}
 }
 
@@ -377,6 +385,39 @@ fn export_module_key(exp ModuleExport) string {
 	}
 }
 
+fn (mut ctx EvalCtx) lookup_cached_module(key string, config_sig string) ?Module {
+	mut cache := ctx.cache or { return none }
+	mut tried := map[string]bool{}
+	for flatten in [ctx.flatten, !ctx.flatten] {
+		cache_key := module_cache_key(ctx, key, config_sig, flatten)
+		if cache_key in tried {
+			continue
+		}
+		tried[cache_key] = true
+		cached := cache.peek(cache_key) or { continue }
+		if cached.flatten != flatten {
+			continue
+		}
+		// A module without a flatten pragma belongs to the caller's mode. A
+		// pragma-pinned module (and raw CSS, which is mode-independent) may be
+		// reused from the opposite caller mode.
+		if flatten != ctx.flatten && !cached.flatten_pinned {
+			continue
+		}
+		mut seen := map[string]bool{}
+		seen[cache_key] = true
+		if ctx.cached_closure_compatible(cached, mut seen) {
+			cache.hits++
+			for dep in cached.dep_order {
+				ctx.add_dep(dep)
+			}
+			return cached
+		}
+	}
+	cache.misses++
+	return none
+}
+
 fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value, what string) !Module {
 	if path.starts_with('vcss:') {
 		if config.len > 0 {
@@ -414,6 +455,10 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 	if key in ctx.registry.loading {
 		return ctx.err(span, .io, 'module cycle detected: "${resolved}"')
 	}
+	if cached := ctx.lookup_cached_module(key, config_sig) {
+		ctx.register_cached(cached)!
+		return cached
+	}
 	src := os.read_file(resolved) or {
 		return ctx.err(span, .io, 'cannot read file "${resolved}": ${err.msg()}')
 	}
@@ -423,30 +468,15 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 	}
 	ext := os.file_ext(resolved).to_lower()
 	mut effective_flatten := ctx.flatten
+	mut flatten_pinned := false
 	mut pragma := Pragma{}
 	mut pragma_warnings := []CompileWarning{}
 	if ext == '.vcss' {
 		pragma, pragma_warnings = parse_pragma(norm, resolved)
 		effective_flatten = pragma.flatten or { ctx.flatten }
+		flatten_pinned = pragma.flatten != none
 	}
 	cache_key := module_cache_key(ctx, key, config_sig, effective_flatten)
-	if mut cache := ctx.cache {
-		if cached := cache.peek(cache_key) {
-			mut seen := map[string]bool{}
-			seen[cache_key] = true
-			if ctx.cached_closure_compatible(cached, mut seen) {
-				cache.hits++
-				for dep in cached.dep_order {
-					ctx.add_dep(dep)
-				}
-				ctx.register_cached(cached)!
-				return cached
-			}
-			cache.misses++
-		} else {
-			cache.misses++
-		}
-	}
 	if ctx.registry.loaded_bytes + src.len > max_loaded_bytes {
 		return ctx.err(span, .limit, 'total module size exceeds ${max_loaded_bytes} bytes')
 	}
@@ -465,20 +495,22 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 			}
 		}
 		mod := Module{
-			key:        key
-			path:       resolved
-			root:       map[string]Value{}
-			mixins:     map[string]MixinDir{}
-			uses:       map[string]string{}
-			exports:    map[string]ModuleExport{}
-			own_css:    with_trailing_newline(norm)
-			config_sig: config_sig
-			cache_key:  cache_key
-			dep_sigs:   {
+			key:            key
+			path:           resolved
+			root:           map[string]Value{}
+			mixins:         map[string]MixinDir{}
+			uses:           map[string]string{}
+			exports:        map[string]ModuleExport{}
+			own_css:        with_trailing_newline(norm)
+			flatten:        ctx.flatten
+			flatten_pinned: true
+			config_sig:     config_sig
+			cache_key:      cache_key
+			dep_sigs:       {
 				resolved: file_signature(resolved)
 			}
-			dep_order:  [resolved]
-			cacheable:  true
+			dep_order:      [resolved]
+			cacheable:      true
 		}
 		ctx.registry.modules[key] = mod
 		ctx.registry.order << key
@@ -670,6 +702,8 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		exports:        exports
 		deps:           child.module_deps
 		own_css:        emitter.b.str()
+		flatten:        effective_flatten
+		flatten_pinned: flatten_pinned
 		config_sig:     config_sig
 		cache_key:      cache_key
 		dep_cache_keys: dep_cache_keys

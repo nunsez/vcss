@@ -164,7 +164,9 @@ open imported file are not visible until that file is saved. The caches have no
 automatic eviction; long-lived servers should call `invalidate(path)` for files
 they know changed and `reset()` when the workspace grows or changes shape.
 
-- `compile`, `compile_file`, `compile_parsed_result`, `inspect_module` share the evaluation cache.
+- `compile`, `compile_file`, `compile_parsed_result` and `inspect_module` share
+  the same `ModuleCache` object; inspect-only entries use separate keys so they
+  cannot poison CSS output.
 - `compile_parsed` is a compatibility alias for `compile_parsed_result`.
 - `check_source` collects diagnostics for source text.
 - `check_parsed` checks an already parsed document.
@@ -194,13 +196,14 @@ hash) of the module and all of its dependencies, by configuration (`with`), and
 by emitter options (`flatten`, `source_map`, `root`, `no_io`). The flatten
 part of the key is the module's effective mode after its header directive, so
 a module with `/* @vcss: flatten */` is reused from nested and flat callers.
-Modules that use `!global`, and modules that produced warnings, are not cached,
-because their state or diagnostic include site is caller-dependent. `clear()` drops
-all entries and resets the counters; `invalidate(path)` drops entries for one
-file. A cache hit also validates the transitive dependency closure: if a
-dependency was cached with a different `with (...)` configuration, or was
-invalidated, the dependent module is reloaded instead of being mixed with the
-current registry. Cache entries are returned as deep clones, so callers cannot
+Raw CSS is mode-independent and is reused across flatten modes. Modules that
+use `!global`, and modules that produced warnings, are not cached, because their
+state or diagnostic include site is caller-dependent. `clear()` drops all
+entries and resets the counters; `invalidate(path)` drops every entry for one
+file, including inspect-only variants. A cache hit also validates the
+transitive dependency closure: if a dependency was cached with a different
+`with (...)` configuration, or was invalidated, the dependent module is
+reloaded instead of being mixed with the current registry. Cache entries are returned as deep clones, so callers cannot
 mutate cached state; this costs one clone per hit/put but keeps the cache safe.
 
 ## Source cache

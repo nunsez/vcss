@@ -168,6 +168,9 @@ Check exact versions on caniuse for your project.
   and before style rules.
 - `@use ... with` accepts numbers, strings, lists and maps.
 - Map key equality follows value equality, so `1` and `1.0` are the same key.
+- The tooling API now exposes `SourceForwardName` in `SourceForward.show` and
+  `SourceForward.hide`; code that expected `[]string` must read `.name` and
+  `.is_var`.
 
 ## Known limitations
 
@@ -177,9 +180,6 @@ Check exact versions on caniuse for your project.
   file are not visible until the file is saved.
 - Long-lived `Workspace`/LSP caches have no automatic eviction. Call
   `invalidate(path)` or `reset()` when the workspace changes substantially.
-- LSP diagnostics for `@forward show` do not distinguish variables from mixins
-  when names collide; warnings from imported modules do not yet carry include
-  sites.
 
 ## Tests
 

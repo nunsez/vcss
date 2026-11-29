@@ -128,6 +128,8 @@ pub mut:
 	exports        map[string]ModuleExport
 	deps           []string
 	own_css        string
+	flatten        bool
+	flatten_pinned bool
 	config_sig     string
 	cache_key      string
 	dep_cache_keys map[string]string
@@ -143,6 +145,9 @@ pub mut:
 pub struct ModuleCache {
 mut:
 	entries map[string]ModuleCacheEntry
+	// by_path maps a module key (real absolute path) to every cache key that
+	// stores it, including inspect-only variants.
+	by_path map[string][]string
 	hits    int
 	misses  int
 }
@@ -160,21 +165,42 @@ pub fn (c &ModuleCache) misses() int {
 // clear drops every cached module and resets the hit/miss counters.
 pub fn (mut c ModuleCache) clear() {
 	c.entries.clear()
+	c.by_path.clear()
 	c.hits = 0
 	c.misses = 0
+}
+
+fn (mut c ModuleCache) remove_key(key string) {
+	entry := c.entries[key] or { return }
+	path_keys := c.by_path[entry.mod.key] or { []string{} }
+	mut kept := []string{cap: path_keys.len}
+	for path_key in path_keys {
+		if path_key != key {
+			kept << path_key
+		}
+	}
+	if kept.len == 0 {
+		c.by_path.delete(entry.mod.key)
+	} else {
+		c.by_path[entry.mod.key] = kept
+	}
+	c.entries.delete(key)
 }
 
 // invalidate drops cached entries that were loaded from path. Dependents are
 // not deleted; the next cache hit revalidates the dependency closure and
 // reloads a dependent module when this entry is missing.
 pub fn (mut c ModuleCache) invalidate(path string) {
-	resolved := if os.exists(path) { os.real_path(path) } else { path }
-	prefix := '${resolved}|'
-	for key in c.entries.keys() {
-		if key == resolved || key.starts_with(prefix) {
-			c.entries.delete(key)
-		}
+	resolved := if os.exists(path) {
+		os.real_path(path)
+	} else {
+		os.norm_path(os.abs_path(path))
 	}
+	keys := c.by_path[resolved] or { []string{} }
+	for key in keys {
+		c.remove_key(key)
+	}
+	c.by_path.delete(resolved)
 }
 
 struct ModuleCacheEntry {
@@ -185,6 +211,7 @@ struct ModuleCacheEntry {
 pub fn new_module_cache() &ModuleCache {
 	return &ModuleCache{
 		entries: map[string]ModuleCacheEntry{}
+		by_path: map[string][]string{}
 	}
 }
 
