@@ -61,6 +61,7 @@ fn resolve_module_member_inner(path string, name string, kind vcss.DeclarationKi
 			decl: d
 		}
 	}
+	want_var := kind == .variable
 	for fwd in module.forwards {
 		mut member := name
 		if fwd.prefix != '' {
@@ -69,10 +70,26 @@ fn resolve_module_member_inner(path string, name string, kind vcss.DeclarationKi
 			}
 			member = member[fwd.prefix.len..]
 		}
-		if fwd.show.len > 0 && member !in fwd.show {
-			continue
+		if fwd.show.len > 0 {
+			mut keep := false
+			for item in fwd.show {
+				if item.name == member && item.is_var == want_var {
+					keep = true
+					break
+				}
+			}
+			if !keep {
+				continue
+			}
 		}
-		if member in fwd.hide {
+		mut hidden := false
+		for item in fwd.hide {
+			if item.name == member && item.is_var == want_var {
+				hidden = true
+				break
+			}
+		}
+		if hidden {
 			continue
 		}
 		next := resolve_relative_path(path, fwd.path)

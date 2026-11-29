@@ -391,12 +391,22 @@ fn diagnostics_payload(doc Document, uri string, version int, mut ws vcss.Worksp
 	}
 	for w in check.warnings {
 		if w.path == doc_path || w.path == '' {
-			out << diagnostic_item(doc, w.span, 2, w.category, w.message, [])
+			out << diagnostic_item(doc, w.span, 2, w.category, w.message, w.includes)
 		} else {
-			out << diagnostic_item(doc, vcss.Span{
+			mut span := vcss.Span{
 				line: 1
 				col:  1
-			}, 2, w.category, '${w.path}: ${w.message}', [])
+			}
+			for inc in w.includes {
+				if inc.path == doc_path {
+					span = vcss.Span{
+						line: inc.line
+						col:  inc.col
+					}
+					break
+				}
+			}
+			out << diagnostic_item(doc, span, 2, w.category, '${w.path}: ${w.message}', w.includes)
 		}
 	}
 	return diagnostics_json(uri, version, out)

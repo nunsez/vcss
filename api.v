@@ -133,7 +133,7 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 		track_map:   resolved.source_map
 	}
 	for idx, items in parsed.chunks {
-		if idx > 0 && idx % 384 == 0 {
+		if idx > 0 && idx % gc_collect_every == 0 {
 			gc_collect()
 		}
 		emitter.emit_items(mut ctx, items, EvalOpts{

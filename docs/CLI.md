@@ -102,7 +102,8 @@ vcss --diagnostics=json src/app.vcss > diagnostics.json
 
 `category` keeps the internal spelling (`type_`), while `code` is the stable
 wire spelling (`type`) used by tooling. Errors carry `snippet` and `includes`;
-warnings have empty `snippet` and `includes`.
+warnings have an empty `snippet` and may carry `includes` when they cross a
+module or mixin boundary.
 
 `--diagnostics=json` is mutually exclusive with `-o`, `--deps`, `--deps=json`,
 `--watch` and `--source-map`. `--max-warnings` and `--warnings-as-errors` still

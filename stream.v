@@ -108,12 +108,15 @@ struct Emitter {
 mut:
 	b           strings.Builder
 	indent_unit string
-	track_map   bool
-	entries     []SourceMapEntry
-	pos         MapPos
-	flatten     bool
-	selectors   []string
-	frames      []FlatFrame
+	// silent evaluates nodes without building CSS or source maps. It is used
+	// by inspect_module, where only exports and diagnostics matter.
+	silent    bool
+	track_map bool
+	entries   []SourceMapEntry
+	pos       MapPos
+	flatten   bool
+	selectors []string
+	frames    []FlatFrame
 	// inline_buffer defers declarations while an inline-layout rule body is
 	// being resolved. If only declarations are produced, they are written on
 	// one line; otherwise they are flushed as a normal block.
@@ -129,6 +132,9 @@ mut:
 }
 
 fn (mut e Emitter) write(text string) {
+	if e.silent {
+		return
+	}
 	e.b.write_string(text)
 	if e.track_map {
 		advance_pos(text, mut e.pos)
@@ -156,7 +162,7 @@ fn (mut e Emitter) write_declaration(decl Declaration) {
 // ensure_block flushes deferred inline declarations before a non-declaration
 // node is written. After the first non-declaration the body is a normal block.
 fn (mut e Emitter) ensure_block() {
-	if !e.inline_buffer {
+	if e.silent || !e.inline_buffer {
 		return
 	}
 	e.non_decl = true
@@ -171,7 +177,7 @@ fn (mut e Emitter) ensure_block() {
 }
 
 fn (mut e Emitter) mark(span Span, source string) {
-	if !e.track_map {
+	if e.silent || !e.track_map {
 		return
 	}
 	e.entries << SourceMapEntry{
@@ -186,6 +192,9 @@ fn (mut e Emitter) mark(span Span, source string) {
 // write_flat_entry writes a buffered flat entry and rebases any source-map
 // entries collected while rendering it onto the final output position.
 fn (mut e Emitter) write_flat_entry(entry FlatEntry) {
+	if e.silent {
+		return
+	}
 	if entry.mark {
 		e.mark(entry.span, entry.source)
 	}
@@ -206,7 +215,7 @@ fn (mut e Emitter) write_flat_entry(entry FlatEntry) {
 }
 
 fn (mut e Emitter) add_flat_entry(entry FlatEntry) {
-	if e.frames.len == 0 {
+	if e.silent || e.frames.len == 0 {
 		return
 	}
 	mut frame := e.frames.pop()
@@ -403,6 +412,7 @@ fn (mut e Emitter) emit_inline_body(mut ctx EvalCtx, n Rule, child EvalOpts, pad
 	mut temp := Emitter{
 		indent_unit:   e.indent_unit
 		track_map:     e.track_map
+		silent:        e.silent
 		pos:           e.pos
 		inline_buffer: true
 	}
@@ -441,6 +451,7 @@ fn (mut e Emitter) render_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad s
 	mut temp := Emitter{
 		indent_unit: e.indent_unit
 		track_map:   e.track_map
+		silent:      e.silent
 	}
 	temp.emit_atrule(mut ctx, n, opts, pad)!
 	return RenderedAtRule{
@@ -687,7 +698,14 @@ fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad 
 		ctx.module_key = old_module_key
 		return ctx.err(n.span, .structure, 'mixin nesting is too deep (max ${max_mixin_depth})')
 	}
+	warn_start := ctx.warning_items.len
+	frame := IncludeFrame{
+		path: old_filename
+		line: n.span.line
+		col:  n.span.col
+	}
 	e.emit_items(mut ctx, def.body, opts, pad) or {
+		ctx.warning_items = add_warning_includes(ctx.warning_items, warn_start, frame)
 		ctx.mixin_depth--
 		ctx.content_stack.pop()
 		ctx.scopes = old_scopes
@@ -696,12 +714,9 @@ fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad 
 		ctx.mixins = old_mixins
 		ctx.uses = old_uses
 		ctx.module_key = old_module_key
-		return add_include(err, IncludeFrame{
-			path: old_filename
-			line: n.span.line
-			col:  n.span.col
-		})
+		return add_include(err, frame)
 	}
+	ctx.warning_items = add_warning_includes(ctx.warning_items, warn_start, frame)
 	ctx.mixin_depth--
 	ctx.content_stack.pop()
 	ctx.scopes = old_scopes
@@ -810,6 +825,9 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 			}
 			Declaration {
 				decl := ctx.resolve_declaration(n, opts)!
+				if e.silent {
+					continue
+				}
 				if e.inline_buffer {
 					e.buffered_decls << BufferedDecl{
 						decl: decl
@@ -832,6 +850,9 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				}
 			}
 			CommentNode {
+				if e.silent {
+					continue
+				}
 				if is_pragma_comment(n.text) {
 					// Directives are compile-time metadata, never CSS.
 					continue

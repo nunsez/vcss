@@ -34,3 +34,21 @@ v run bench/modules.vsh
 
 On macOS it uses `/usr/bin/time -l`, on Linux `/usr/bin/time -v`. Example
 result on an M1 Pro (`-prod`): **~100 ms**, **~22 MB max RSS** for 120 modules.
+
+## GC interval
+
+`gc_collect_every` controls how often the compiler runs a full collection while
+emitting top-level chunks. Measured on a 60k-rule generated file (M1 Pro,
+`-prod`, median of 5 runs):
+
+| chunks between collections | median time | max RSS |
+|---:|---:|---:|
+| 384 | 1333 ms | 230 MB |
+| 1024 | 1245 ms | 238 MB |
+| 2048 | 742 ms | 251 MB |
+| 4096 | 768 ms | 284 MB |
+| 8192 | 669 ms | 271 MB |
+
+The default is 2048: it removes most of the collection overhead without the
+memory jump seen at larger intervals. Re-measure on your target workload before
+changing it.

@@ -222,6 +222,20 @@ fn test_cli() {
 	assert diag.diagnostics[0].code == 'user'
 	assert diag.diagnostics[0].message == 'careful'
 	assert diag.diagnostics[0].path.ends_with('warn-ok.vcss')
+	diag_warn_part := os.join_path(dir, 'diag-warn-part.vcss')
+	diag_warn_main := os.join_path(dir, 'diag-warn-main.vcss')
+	os.write_file(diag_warn_part, '@warn "from module";\n') or { panic(err.msg()) }
+	os.write_file(diag_warn_main, '@use "diag-warn-part.vcss";\n') or { panic(err.msg()) }
+	r_diag_warn_mod := sh('"${bin}" --diagnostics=json "${diag_warn_main}"')
+	assert r_diag_warn_mod.exit_code == 0
+	diag_warn_mod := json2.decode[JsonDiagnosticsReport](r_diag_warn_mod.output) or {
+		panic('bad diagnostics json: ${r_diag_warn_mod.output}')
+	}
+	assert diag_warn_mod.warning_count == 1
+	assert diag_warn_mod.diagnostics[0].includes.len == 1
+	assert diag_warn_mod.diagnostics[0].includes[0].path.ends_with('diag-warn-main.vcss')
+	assert diag_warn_mod.diagnostics[0].includes[0].line == 1
+
 	r_diag_clean := sh('"${bin}" --diagnostics=json "${inp}"')
 	assert r_diag_clean.exit_code == 0
 	diag_clean := json2.decode[JsonDiagnosticsReport](r_diag_clean.output) or {

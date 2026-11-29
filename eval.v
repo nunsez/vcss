@@ -237,6 +237,7 @@ mut:
 	incoming_config   map[string]Value
 	consumed_config   map[string]bool
 	emit_module_css   bool
+	inspect_only      bool
 	uses_closed       bool
 	deps              []string
 	deps_seen         map[string]bool

@@ -34,4 +34,4 @@ jobs:
         env:
           # POSIX-only CLI/LSP integration tests are skipped on Windows.
           VCSS_SKIP_POSIX_TESTS: ${{ runner.os == 'Windows' && '1' || '' }}
-        run: v run ci.vsh full
+        run: v run ci.vsh all

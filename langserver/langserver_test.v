@@ -367,6 +367,18 @@ fn test_lsp_forward_show_hide_limits_definition() {
 	assert definition_at(text, uri, 1, b_col + 1, mut cache) == none
 }
 
+fn test_lsp_forward_show_distinguishes_kind() {
+	dir := temp_test_dir('forward-kind')
+	defer { remove_test_dir(dir) }
+	base := os.join_path(dir, 'base.vcss')
+	index := os.join_path(dir, 'index.vcss')
+	os.write_file(base, '$brand: 1;\n@mixin brand { x: y; }\n') or { panic(err.msg()) }
+	os.write_file(index, '@forward "base.vcss" show $brand;\n') or { panic(err.msg()) }
+	mut cache := vcss.new_source_cache()
+	assert resolve_module_member(index, 'brand', .variable, mut cache) != none
+	assert resolve_module_member(index, 'brand', .mixin, mut cache) == none
+}
+
 fn test_lsp_module_mixin_hover_and_definition() {
 	dir := temp_test_dir('module-mixin')
 	defer { remove_test_dir(dir) }
@@ -580,6 +592,36 @@ fn test_lsp_diagnostics_publish_warnings() {
 		end := any_map(any_mget(r, 'end'))
 		assert any_int(any_mget(end, 'character')) > any_int(any_mget(start, 'character'))
 	}
+}
+
+fn test_lsp_module_warning_points_at_include_site() {
+	dir := temp_test_dir('module-warning')
+	part := os.join_path(dir, 'part.vcss')
+	os.write_file(part, '@warn "module warning";\n') or { panic(err.msg()) }
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(main, '@use "part.vcss";\n') or { panic(err.msg()) }
+	uri := path_to_uri(main)
+	text := os.read_file(main) or { panic(err.msg()) }
+	mut ws := vcss.new_workspace()
+	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut ws)
+	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
+	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
+	assert diags is []json2.Any
+	if diags is []json2.Any {
+		assert diags.len == 1
+		d := any_map(diags[0])
+		assert any_int(any_mget(d, 'severity')) == 2
+		assert any_str(any_mget(d, 'message')).contains('part.vcss')
+		r := any_map(any_mget(d, 'range'))
+		start := any_map(any_mget(r, 'start'))
+		assert any_int(any_mget(start, 'line')) == 0
+		related := d['relatedInformation'] or { json2.Any(json2.Null{}) }
+		assert related is []json2.Any
+		if related is []json2.Any {
+			assert related.len == 1
+		}
+	}
+	remove_test_dir(dir)
 }
 
 fn test_lsp_module_error_points_at_include_site() {

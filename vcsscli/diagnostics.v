@@ -55,6 +55,14 @@ fn json_diagnostic_from_error(e vcss.CompileError) JsonDiagnostic {
 }
 
 fn json_diagnostic_from_warning(w vcss.CompileWarning, as_error bool) JsonDiagnostic {
+	mut includes := []JsonInclude{cap: w.includes.len}
+	for frame in w.includes {
+		includes << JsonInclude{
+			path:   frame.path
+			line:   frame.line
+			column: frame.col
+		}
+	}
 	return JsonDiagnostic{
 		severity:           if as_error { 'error' } else { 'warning' }
 		category:           w.category.str()
@@ -63,8 +71,8 @@ fn json_diagnostic_from_warning(w vcss.CompileWarning, as_error bool) JsonDiagno
 		line:               w.span.line
 		column:             w.span.col
 		message:            w.message
-		includes:           []JsonInclude{}
-		includes_truncated: false
+		includes:           includes
+		includes_truncated: w.includes_truncated
 	}
 }
 

@@ -64,21 +64,65 @@ pub fn (e CompileError) code() int {
 // CompileWarning is a non-fatal diagnostic produced by @warn.
 pub struct CompileWarning {
 pub:
-	path     string
-	span     Span
-	category ErrCategory
-	message  string
+	path               string
+	span               Span
+	category           ErrCategory
+	message            string
+	includes           []IncludeFrame
+	includes_truncated bool
+}
+
+fn warning_include_lines(w CompileWarning) []string {
+	mut b := []string{}
+	for f in w.includes {
+		b << '   included from ${sanitize_snippet(f.path)}:${f.line}:${f.col}'
+	}
+	if w.includes_truncated {
+		b << '   included from ...'
+	}
+	return b
 }
 
 // msg renders the warning in the same `path:line:col: warning: message`
 // format used by the CLI.
 pub fn (w CompileWarning) msg() string {
-	return '${sanitize_snippet(w.path)}:${w.span.line}:${w.span.col}: warning: ${sanitize_snippet(w.message)}'
+	mut b := []string{}
+	b << '${sanitize_snippet(w.path)}:${w.span.line}:${w.span.col}: warning: ${sanitize_snippet(w.message)}'
+	b << warning_include_lines(w)
+	return b.join('\n')
 }
 
 // error_msg renders the warning with error severity for --warnings-as-errors.
 pub fn (w CompileWarning) error_msg() string {
-	return '${sanitize_snippet(w.path)}:${w.span.line}:${w.span.col}: error: ${sanitize_snippet(w.message)}'
+	mut b := []string{}
+	b << '${sanitize_snippet(w.path)}:${w.span.line}:${w.span.col}: error: ${sanitize_snippet(w.message)}'
+	b << warning_include_lines(w)
+	return b.join('\n')
+}
+
+// add_warning_includes appends an include frame to warnings from start onward.
+// A frame equal to the warning location is skipped, matching error handling.
+fn add_warning_includes(warnings []CompileWarning, start int, frame IncludeFrame) []CompileWarning {
+	mut out := warnings.clone()
+	for i := start; i < out.len; i++ {
+		w := out[i]
+		if w.path == frame.path && w.span.line == frame.line && w.span.col == frame.col {
+			continue
+		}
+		mut inc := w.includes.clone()
+		mut truncated := w.includes_truncated
+		if inc.len < 5 {
+			inc << frame
+		} else {
+			truncated = true
+		}
+		out[i] = CompileWarning{
+			...w
+			includes:           inc
+			includes_truncated: truncated
+		}
+	}
+	return out
 }
 
 // sanitize_snippet makes control characters visible so source text cannot

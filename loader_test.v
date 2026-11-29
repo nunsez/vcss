@@ -187,6 +187,20 @@ fn test_module_mode_is_fixed_by_first_use() {
 	assert out.contains('.b {')
 }
 
+fn test_module_pragma_avoids_flatten_cache_miss() {
+	dir := temp_root('module-pragma-cache')
+	write(os.join_path(dir, 'm.vcss'), '/* @vcss: flatten */\n.m { .n { color: red; } }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "m.vcss";\n')
+	mut cache := new_module_cache()
+	compile_file_result(main, cache: cache) or { panic(err.msg()) }
+	first_hits := cache.hits()
+	first_misses := cache.misses()
+	compile_file_result(main, flatten: true, cache: cache) or { panic(err.msg()) }
+	assert cache.hits() == first_hits + 1
+	assert cache.misses() == first_misses
+}
+
 fn test_use_private_members() {
 	dir := temp_root('use-private')
 	write(os.join_path(dir, 'part.vcss'), '$_x: 1;\n$y: 2;\n@mixin _m { .m { x: y; } }\n@mixin m { .m { x: y; } }\n')
@@ -452,6 +466,17 @@ fn test_warn_from_module_is_collected() {
 	res := compile_file_result(main) or { panic(err.msg()) }
 	assert res.warnings.len == 1
 	assert res.warnings[0].message.contains('module warning')
+	assert res.warnings[0].includes.len == 1
+	assert res.warnings[0].includes[0].path == main
+	assert res.warnings[0].includes[0].line == 1
+}
+
+fn test_mixin_warning_has_include_site() {
+	src := '@mixin m {\n\t@warn "inside";\n}\n@include m;\n'
+	res := compile_result(src, 'test.vcss')!
+	assert res.warnings.len == 1
+	assert res.warnings[0].includes.len == 1
+	assert res.warnings[0].includes[0].line == 4
 }
 
 fn test_module_css_source_map_uses_module_file() {
@@ -514,6 +539,21 @@ fn test_forward_default_skips_undefined_when_configured() {
 	write(main, '@use "a.vcss" with ($x: 1);\n')
 	out := compile_file_result(main) or { panic(err.msg()) }
 	assert out.css.contains('v: 1;')
+}
+
+fn test_inspect_module_evaluates_top_level_and_does_not_poison_css_cache() {
+	dir := temp_root('inspect-eval')
+	module := os.join_path(dir, 'm.vcss')
+	write(module, '$x: 1;\n@if 1 == 1 { $y: 2; }\n@mixin m { .m { v: #{$y}; } }\n.m { color: red; }\n')
+	mut cache := new_module_cache()
+	exports := inspect_module_cached(module, cache) or { panic(err.msg()) }
+	assert exports.variables == ['x', 'y']
+	assert exports.mixins == ['m']
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "m.vcss";\n.main { x: y; }\n')
+	out := compile_file_result(main, cache: cache) or { panic(err.msg()) }
+	assert out.css.contains('.m { color: red; }')
+	assert out.css.contains('.main {')
 }
 
 fn test_inspect_module_relative_path() {

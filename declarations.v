@@ -263,13 +263,19 @@ fn collect_source_index(nodes []Node, scope SourceScope, lines []string, offsets
 			}
 			ForwardDir {
 				pending.clear()
-				mut show := []string{}
-				mut hide := []string{}
+				mut show := []SourceForwardName{}
+				mut hide := []SourceForwardName{}
 				for name in node.show {
-					show << name.name
+					show << SourceForwardName{
+						name:   name.name
+						is_var: name.is_var
+					}
 				}
 				for name in node.hide {
-					hide << name.name
+					hide << SourceForwardName{
+						name:   name.name
+						is_var: name.is_var
+					}
 				}
 				out.forwards << SourceForward{
 					path:   node.path
@@ -603,13 +609,21 @@ fn signature_terminator(line string, kind DeclarationKind) ?int {
 	return none
 }
 
+// SourceForwardName is one `show`/`hide` member with its kind. Keeping the
+// kind lets tooling distinguish `$brand` from `brand` in a forward chain.
+pub struct SourceForwardName {
+pub:
+	name   string
+	is_var bool
+}
+
 // SourceForward is a `@forward` directive as seen by tooling.
 pub struct SourceForward {
 pub:
 	path   string
 	prefix string
-	show   []string
-	hide   []string
+	show   []SourceForwardName
+	hide   []SourceForwardName
 }
 
 // source_forwards returns the `@forward` directives of src.

@@ -138,10 +138,10 @@ fn (ctx &EvalCtx) module_export_mixin(ns string, name string, span Span) !MixinD
 	}
 }
 
-fn module_cache_key(ctx &EvalCtx, key string, config_sig string) string {
+fn module_cache_key(ctx &EvalCtx, key string, config_sig string, flatten bool) string {
 	mut out := strings.Builder{}
-	for part in [key, config_sig, ctx.root, '${ctx.no_io}', '${ctx.flatten}', ctx.indent_unit,
-		'${ctx.track_source_map}'] {
+	for part in [key, config_sig, ctx.root, '${ctx.no_io}', '${flatten}', ctx.indent_unit,
+		'${ctx.track_source_map}', '${ctx.inspect_only}'] {
 		out.write_string(signature_part(part))
 	}
 	return out.str()
@@ -414,7 +414,22 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 	if key in ctx.registry.loading {
 		return ctx.err(span, .io, 'module cycle detected: "${resolved}"')
 	}
-	cache_key := module_cache_key(ctx, key, config_sig)
+	src := os.read_file(resolved) or {
+		return ctx.err(span, .io, 'cannot read file "${resolved}": ${err.msg()}')
+	}
+	norm := normalize_source(src)
+	if !utf8.validate_str(norm) {
+		return ctx.err(span, .io, 'file "${resolved}" is not valid UTF-8')
+	}
+	ext := os.file_ext(resolved).to_lower()
+	mut effective_flatten := ctx.flatten
+	mut pragma := Pragma{}
+	mut pragma_warnings := []CompileWarning{}
+	if ext == '.vcss' {
+		pragma, pragma_warnings = parse_pragma(norm, resolved)
+		effective_flatten = pragma.flatten or { ctx.flatten }
+	}
+	cache_key := module_cache_key(ctx, key, config_sig, effective_flatten)
 	if mut cache := ctx.cache {
 		if cached := cache.peek(cache_key) {
 			mut seen := map[string]bool{}
@@ -432,19 +447,11 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 			cache.misses++
 		}
 	}
-	src := os.read_file(resolved) or {
-		return ctx.err(span, .io, 'cannot read file "${resolved}": ${err.msg()}')
-	}
 	if ctx.registry.loaded_bytes + src.len > max_loaded_bytes {
 		return ctx.err(span, .limit, 'total module size exceeds ${max_loaded_bytes} bytes')
 	}
 	ctx.registry.loaded_bytes += src.len
 	ctx.add_dep(resolved)
-	norm := normalize_source(src)
-	if !utf8.validate_str(norm) {
-		return ctx.err(span, .io, 'file "${resolved}" is not valid UTF-8')
-	}
-	ext := os.file_ext(resolved).to_lower()
 	if ext != '.vcss' {
 		if config.len > 0 {
 			return ctx.err(span, .structure, 'raw CSS module "${resolved}" cannot be configured')
@@ -481,7 +488,6 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		return mod
 	}
 	lines := norm.split_into_lines()
-	pragma, pragma_warnings := parse_pragma(norm, resolved)
 	mut items := []Node{}
 	for chunk in split_top_level_chunks(norm) {
 		if chunk.text.trim_space() == '' {
@@ -528,7 +534,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		scopes:            [root]
 		root:              ctx.root
 		no_io:             ctx.no_io
-		flatten:           pragma.flatten or { ctx.flatten }
+		flatten:           effective_flatten
 		indent_unit:       ctx.indent_unit
 		mixins:            map[string]MixinDir{}
 		segment_cache:     map[string]CachedSegments{}
@@ -541,6 +547,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		incoming_config:   config
 		consumed_config:   consumed
 		emit_module_css:   false
+		inspect_only:      ctx.inspect_only
 		track_source_map:  ctx.track_source_map
 		cache:             ctx.cache
 		deps_seen:         map[string]bool{}
@@ -550,6 +557,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		indent_unit: child.indent_unit
 		flatten:     child.flatten
 		track_map:   child.track_source_map
+		silent:      child.inspect_only
 	}
 	if ctx.registry.loading.len >= max_module_depth {
 		return ctx.err(span, .limit, 'module nesting exceeds ${max_module_depth}')
@@ -559,6 +567,13 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		container: .root
 	}, '') or {
 		ctx.registry.loading.pop()
+		if span.line > 0 && child.warning_items.len > 0 {
+			child.warning_items = add_warning_includes(child.warning_items, 0, IncludeFrame{
+				path: ctx.filename
+				line: span.line
+				col:  span.col
+			})
+		}
 		return attach_warnings(err, child.warning_items)
 	}
 	for dep in child.deps {
@@ -633,6 +648,18 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		if dep_mod := ctx.registry.modules[dep] {
 			dep_cache_keys[dep] = dep_mod.cache_key
 		}
+	}
+	if child.warning_items.len > 0 {
+		if span.line > 0 {
+			child.warning_items = add_warning_includes(child.warning_items, 0, IncludeFrame{
+				path: ctx.filename
+				line: span.line
+				col:  span.col
+			})
+		}
+		// Warnings carry an include site. Caching them would replay the first
+		// site for later includers, so modules with warnings stay uncached.
+		cacheable = false
 	}
 	mod := Module{
 		key:            key
@@ -871,6 +898,7 @@ pub fn inspect_module_cached(path string, cache &ModuleCache) !ModuleExports {
 		consumed_config:   map[string]bool{}
 		deps_seen:         map[string]bool{}
 		cache:             cache
+		inspect_only:      true
 	}
 	mod := ctx.load_module(Span{}, resolved, map[string]Value{}, 'module')!
 	mut variables := []string{}

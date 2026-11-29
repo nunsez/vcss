@@ -78,14 +78,16 @@ for w in res.warnings { eprintln(w.msg()) }
 module read through `@use`/`@forward`. Paths are normalized to absolute real
 paths; `collect_dependencies` and the CLI `--deps` preserve the input path form
 instead.
-Source maps cover parsed rules, declarations and at-rules, include
+Source maps cover the starts of parsed rules, declarations and at-rules, include
 `sourcesContent`, and use UTF-16 columns as required by the source-map spec.
 The in-memory document is included even when it is not on disk; raw CSS modules
 are intentionally unmapped. When `source_map_base` is set,
 `sources` are relative to that directory; otherwise they are left as given.
-`CompileWarning.msg()` renders `path:line:col: warning: message`; the CLI prints
-every warning to stderr. `CompileWarning.error_msg()` renders the same location
-with `error:` severity for `--warnings-as-errors`.
+`CompileWarning.msg()` renders `path:line:col: warning: message` followed by
+any `included from` frames; the CLI prints every warning to stderr.
+`CompileWarning.error_msg()` renders the same location with `error:` severity
+for `--warnings-as-errors`. Warnings carry `includes` and
+`includes_truncated` when they cross a module or mixin boundary.
 
 For tooling that needs every syntax error instead of fail-fast compilation:
 
@@ -189,8 +191,11 @@ cache.clear()
 `ModuleCache` reuses evaluated modules across compilations. Entries are
 invalidated by `file_signature` (mtime, size, inode and a short-lived content
 hash) of the module and all of its dependencies, by configuration (`with`), and
-by emitter options (`flatten`, `source_map`, `root`, `no_io`). Modules
-that use `!global` are not cached, because their root is mutable. `clear()` drops
+by emitter options (`flatten`, `source_map`, `root`, `no_io`). The flatten
+part of the key is the module's effective mode after its header directive, so
+a module with `/* @vcss: flatten */` is reused from nested and flat callers.
+Modules that use `!global`, and modules that produced warnings, are not cached,
+because their state or diagnostic include site is caller-dependent. `clear()` drops
 all entries and resets the counters; `invalidate(path)` drops entries for one
 file. A cache hit also validates the transitive dependency closure: if a
 dependency was cached with a different `with (...)` configuration, or was
@@ -231,9 +236,11 @@ println(exports.functions) // builtin functions, if any
 ```
 
 `inspect_module` loads a `.vcss` module or a `vcss:*` builtin and returns only
-public exports. `ModuleExports.deps` lists the module files read while loading
-it. `inspect_module_cached` accepts a shared `ModuleCache`. Both are intended
-for LSP/completion and build tooling.
+public exports. It still evaluates top-level control flow and mixins, but does
+not build CSS or source maps; inspect results are cached separately from real
+compilation entries. `ModuleExports.deps` lists the module files read while
+loading it. `inspect_module_cached` accepts a shared `ModuleCache`. Both are
+intended for LSP/completion and build tooling.
 
 ## Source declarations (tooling)
 
@@ -255,8 +262,10 @@ for u in index.uses {
 
 `source_index` parses the source once and returns declarations, `@forward` and
 `@use` directives. `source_declarations` and `source_forwards` are thin
-wrappers for callers that only need one side. `SourceCache` caches module
-indexes by file signature.
+wrappers for callers that only need one side. `SourceForward.show` and
+`SourceForward.hide` contain `SourceForwardName{name, is_var}`, so tooling can
+distinguish `$brand` from `brand`. `SourceCache` caches module indexes by file
+signature.
 
 Declarations cover variables, mixins, mixin parameters, `@each` variables and
 `@include ... using (...)` content parameters, with their immediate
@@ -319,7 +328,8 @@ if err is vcss.CompileErrors {
 ```
 
 `CompileError` also exposes `category` (`ErrCategory`), `snippet`,
-`includes` and `includes_truncated`. `ErrCategory` values are `lexical`,
+`includes` and `includes_truncated`; `CompileWarning` exposes the same include
+fields. `ErrCategory` values are `lexical`,
 `parse`, `structure`, `name`, `type_`, `io`, `limit`, `user` and
 `unsupported`. `category.str()` returns the internal name; tooling should use
 `category.diagnostic_code()`, which spells `type_` as `type` and matches the

@@ -60,8 +60,14 @@ fn test_source_forwards() {
 	assert fwds.len == 1
 	assert fwds[0].path == 'x.vcss'
 	assert fwds[0].prefix == 'p-'
-	assert fwds[0].show == ['a', 'b']
-	assert fwds[0].hide == ['c']
+	assert fwds[0].show.len == 2
+	assert fwds[0].show[0].name == 'a'
+	assert fwds[0].show[0].is_var
+	assert fwds[0].show[1].name == 'b'
+	assert !fwds[0].show[1].is_var
+	assert fwds[0].hide.len == 1
+	assert fwds[0].hide[0].name == 'c'
+	assert !fwds[0].hide[0].is_var
 }
 
 fn test_source_declarations_signature_ignores_terminators_in_strings() {
