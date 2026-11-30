@@ -1613,13 +1613,15 @@ fn (mut p Parser) parse_css_value(delims []string, comma_is_delim bool) Expr {
 			p.i = i
 			ns := p.advance().text
 			p.advance() // '.'
-			ref := p.parse_ref_ns(ns)
+			ref := p.parse_ref_ns(ns, false)
 			match ref {
 				RefExpr {
+					p.check_css_ref_index(ns, ref.name)
 					segs << CssRef{
-						ref:    ref
-						pre_ws: t.pre_ws
-						span:   t.span
+						namespace: ns
+						name:      ref.name
+						pre_ws:    t.pre_ws
+						span:      t.span
 					}
 				}
 				else {}
@@ -1632,11 +1634,12 @@ fn (mut p Parser) parse_css_value(delims []string, comma_is_delim bool) Expr {
 		if t.kind == .punct && t.text == '$' && i + 1 < end && p.tokens[i + 1].kind == .ident {
 			flush_css_tokens(mut segs, mut lit)
 			p.i = i
-			ref := p.parse_ref_ns('')
+			ref := p.parse_ref_ns('', false)
 			match ref {
 				RefExpr {
+					p.check_css_ref_index('', ref.name)
 					segs << CssRef{
-						ref:    ref
+						name:   ref.name
 						pre_ws: t.pre_ws
 						span:   t.span
 					}
@@ -1691,6 +1694,48 @@ fn (mut p Parser) parse_css_value(delims []string, comma_is_delim bool) Expr {
 
 // parse_value parses a value position: either one primary expression atom or a
 // CSS-text value. Arithmetic in a value position is written with #{...}.
+// is_negative_number reports whether e is the unary-minus form of a numeric
+// literal, so `-1px` stays a literal while `-$x` is a computed value.
+fn is_negative_number(e ArithExpr) bool {
+	if e.ops.len != 1 || e.ops[0] != '-' || e.terms.len != 2 {
+		return false
+	}
+	zero := e.terms[0]
+	match zero {
+		NumberVal {
+			if zero.text != '0' || zero.value != 0 {
+				return false
+			}
+		}
+		else {
+			return false
+		}
+	}
+	return e.terms[1] is NumberVal
+}
+
+// check_value_atom enforces the strict value rule: an unwrapped value is a
+// literal or CSS text; index, slice, call and arithmetic need #{...}.
+fn (mut p Parser) check_value_atom(e Expr) {
+	match e {
+		RefExpr {
+			if e.index.len > 0 || e.slice.len > 0 || e.is_slice {
+				p.error(e.span,
+					'indexing in a value position requires #{}; write ${p.css_index_hint(e.namespace, e.name)}')
+			}
+		}
+		CallExpr {
+			p.error(e.span, 'function calls in a value position must be written #{...}')
+		}
+		ArithExpr {
+			if !is_negative_number(e) {
+				p.error(e.span, 'computed value in a value position must be written #{...}')
+			}
+		}
+		else {}
+	}
+}
+
 fn (mut p Parser) parse_value(delims []string, comma_is_delim bool, stop_flags bool, allow_range bool) Expr {
 	p.skip_comments()
 	start := p.i
@@ -1712,8 +1757,12 @@ fn (mut p Parser) parse_value(delims []string, comma_is_delim bool, stop_flags b
 	mut result := Expr(InvalidExpr{
 		span: t.span
 	})
+	wrapped := t.kind == .interp
 	if can_start_primary(t) {
 		result = p.parse_primary()
+		if !wrapped {
+			p.check_value_atom(result)
+		}
 		if allow_range && p.peek().kind == .dots {
 			p.advance()
 			if p.peek().kind == .punct && p.peek().text == '=' {
@@ -1837,7 +1886,7 @@ fn (mut p Parser) parse_primary() Expr {
 				&& p.peek_ahead(2).kind == .punct && p.peek_ahead(2).text == '$' {
 				ns := p.advance().text
 				p.advance() // '.'
-				return p.parse_ref_ns(ns)
+				return p.parse_ref_ns(ns, true)
 			}
 			if p.peek_ahead(1).kind == .punct && p.peek_ahead(1).text == '.'
 				&& p.peek_ahead(2).kind == .ident && p.peek_ahead(3).kind == .punct
@@ -1921,10 +1970,29 @@ fn (mut p Parser) parse_primary() Expr {
 }
 
 fn (mut p Parser) parse_ref() Expr {
-	return p.parse_ref_ns('')
+	return p.parse_ref_ns('', true)
 }
 
-fn (mut p Parser) parse_ref_ns(ns string) Expr {
+// css_index_hint builds the suggested interpolation for an indexed reference.
+fn (p &Parser) css_index_hint(ns string, name string) string {
+	mut hint := '#{'
+	if ns != '' {
+		hint += '${ns}.'
+	}
+	hint += '$' + name + '[...]}'
+	return hint
+}
+
+// check_css_ref_index rejects `$name[...]` in CSS text: indexing is an
+// expression form and must be written as #{...}.
+fn (mut p Parser) check_css_ref_index(ns string, name string) {
+	if p.peek().kind != .punct || p.peek().text != '[' || p.peek().pre_ws != '' {
+		return
+	}
+	p.error(p.peek().span, 'indexing in CSS text requires #{}; write ${p.css_index_hint(ns, name)}')
+}
+
+fn (mut p Parser) parse_ref_ns(ns string, allow_index bool) Expr {
 	dollar := p.advance() // '$'
 	p.skip_comments()
 	nt := p.peek()
@@ -1938,37 +2006,39 @@ fn (mut p Parser) parse_ref_ns(ns string) Expr {
 	mut index := []Expr{}
 	mut slice := []Expr{}
 	mut is_slice := false
-	for p.peek().kind == .punct && p.peek().text == '[' && p.peek().pre_ws == '' {
-		p.advance()
-		start_idx := p.i
-		start := p.parse_expr()
-		p.skip_comments()
-		if p.css_text_in_expr(start_idx, [']']) {
-			if p.peek().kind == .punct && p.peek().text == ']' {
+	if allow_index {
+		for p.peek().kind == .punct && p.peek().text == '[' && p.peek().pre_ws == '' {
+			p.advance()
+			start_idx := p.i
+			start := p.parse_expr()
+			p.skip_comments()
+			if p.css_text_in_expr(start_idx, [']']) {
+				if p.peek().kind == .punct && p.peek().text == ']' {
+					p.advance()
+				}
+				index << start
+				break
+			}
+			if p.peek().kind == .dots {
 				p.advance()
+				if p.peek().kind == .punct && p.peek().text == '=' {
+					p.error(p.peek().span, 'inclusive ranges [1..=3] are not supported; use [1..3]')
+					p.advance()
+				}
+				end_idx := p.i
+				end := p.parse_expr()
+				p.skip_comments()
+				p.css_text_in_expr(end_idx, [']'])
+				p.expect_punct(']')
+				slice = [start, end]
+				is_slice = true
+				break
 			}
 			index << start
-			break
-		}
-		if p.peek().kind == .dots {
-			p.advance()
-			if p.peek().kind == .punct && p.peek().text == '=' {
-				p.error(p.peek().span, 'inclusive ranges [1..=3] are not supported; use [1..3]')
-				p.advance()
-			}
-			end_idx := p.i
-			end := p.parse_expr()
 			p.skip_comments()
-			p.css_text_in_expr(end_idx, [']'])
-			p.expect_punct(']')
-			slice = [start, end]
-			is_slice = true
-			break
-		}
-		index << start
-		p.skip_comments()
-		if !p.expect_punct(']') {
-			break
+			if !p.expect_punct(']') {
+				break
+			}
 		}
 	}
 	return RefExpr{
@@ -2163,7 +2233,7 @@ fn (mut p Parser) parse_map_key() Expr {
 				&& p.peek_ahead(2).kind == .punct && p.peek_ahead(2).text == '$' {
 				ns := p.advance().text
 				p.advance() // '.'
-				return p.parse_ref_ns(ns)
+				return p.parse_ref_ns(ns, true)
 			}
 			if p.peek_ahead(1).kind == .punct && p.peek_ahead(1).text == '.'
 				&& p.peek_ahead(2).kind == .ident && p.peek_ahead(3).kind == .punct

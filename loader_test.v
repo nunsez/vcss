@@ -464,7 +464,7 @@ fn test_forward_builtin_show() {
 
 fn test_module_mixin_global_accumulator_is_live() {
 	dir := temp_root('module-global-live')
-	write(os.join_path(dir, 'part.vcss'), '@use "vcss:list";\n$acc: [];\n@mixin add($v) { $acc: list.append($acc, $v) !global; }\n')
+	write(os.join_path(dir, 'part.vcss'), '@use "vcss:list";\n$acc: [];\n@mixin add($v) { $acc: #{list.append($acc, $v)} !global; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "part.vcss";\n@use "vcss:list";\n@include part.add(a);\n@include part.add(b);\n.a { v: #{list.to-text(part.$acc, "-")}; }\n')
 	out := compile_file(main) or { panic(err.msg()) }
@@ -673,7 +673,7 @@ fn test_module_cache_keeps_different_configs_separate() {
 
 fn test_module_cache_skips_mutable_global_modules() {
 	dir := temp_root('cache-global')
-	write(os.join_path(dir, 'part.vcss'), '@use "vcss:list";\n$acc: [];\n@mixin add($v) { $acc: list.append($acc, $v) !global; }\n')
+	write(os.join_path(dir, 'part.vcss'), '@use "vcss:list";\n$acc: [];\n@mixin add($v) { $acc: #{list.append($acc, $v)} !global; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "part.vcss";\n@use "vcss:list";\n@include part.add(a);\n.a { v: #{list.to-text(part.$acc, "-")}; }\n')
 	cache := new_module_cache()
@@ -903,7 +903,7 @@ fn test_raw_css_module_gets_a_trailing_newline() {
 
 fn test_module_using_builtin_is_cacheable() {
 	dir := temp_root('builtin-cache')
-	write(os.join_path(dir, 'a.vcss'), '@use "vcss:list";\n$a: list.length([1, 2]);\n')
+	write(os.join_path(dir, 'a.vcss'), '@use "vcss:list";\n$a: #{list.length([1, 2])};\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "a.vcss";\n.main { x: y; }\n')
 	cache := new_module_cache()

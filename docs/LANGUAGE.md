@@ -55,32 +55,41 @@ emitted literally.
 
 ## CSS text as a value
 
-A value position is either **one primary atom** or **CSS text**. The atom can
-be a number, a string, a raw literal, a reference, a list, a map, or `#{}`.
-Everything else is CSS text, emitted verbatim:
+A value position is either **one literal atom** or **CSS text**. The literal
+atom can be a number (including `-1px`), a string, a raw literal, a reference
+without an index, a list, a map, or `#{}`. Everything else is CSS text, emitted
+verbatim:
 
 ```vcss
 $shadow: 0 1px 2px rgb(0 0 0 / 20%);
 $font: Inter, system-ui, sans-serif;
 $size: 12px/1.5;
 $important: red !important;
-$gap: 8px;                 /* a single atom: a number */
-$name: Inter;              /* a single atom: text */
+$gap: 8px;                 /* a literal atom: a number */
+$name: Inter;              /* a literal atom: text */
+$neg: -1px;                /* a literal atom: a negative number */
 ```
 
-Arithmetic in a value position is written with `#{}`:
+Computed values in a value position are written with `#{}`:
 
 ```vcss
 $gap: #{1px + 2px};        /* 3px */
 $ratio: #{16px / 8px};     /* 2 */
 $x: #{($a + $b) * 2};
+$item: #{$list[2]};
+$slice: #{$list[2..4]};
+$v: #{map.get($m, a, none)};
+$neg: #{-$a};
 ```
 
-A bare parenthesized expression in a value position is an error; write
-`#{...}` instead. Parentheses still group inside an expression.
+An indexed reference, a slice, a function call, unary minus on a reference and
+arithmetic are all computed values: unwrapped in a value position they are
+errors. In expression positions (conditions, indexes, range bounds, map keys,
+inside `#{}`) they stay bare. A bare parenthesized expression in a value
+position is also an error; write `#{...}` instead. Parentheses still group
+inside an expression.
 
-CSS text may contain `$name`, `ns.$name`, `$name[...]`, `ns.$name[...]` and
-`#{}`:
+CSS text may contain `$name`, `ns.$name` and `#{}`:
 
 ```vcss
 $theme-derived: {
@@ -95,14 +104,14 @@ $theme-derived: {
 }
 
 .a {
-	color: $colors[$name];
-	margin: $space-values[$i] 0;
+	color: #{$colors[$name]};
+	margin: #{$space-values[$i]} 0;
 }
 ```
 
-An index must follow the name immediately: `$list[$i]` is an index,
-`$list [$attr]` is CSS text. A list or map cannot be substituted as a scalar;
-select a member or use `#{...}`.
+Indexing is an expression form: in CSS text write `#{$list[$i]}`. Both
+`$name[attr]` and `$name [attr]` stay literal CSS. A list or map cannot be
+substituted as a scalar; select a member or use `#{...}`.
 
 `!important` is part of the value. `!default` and `!global` are flags, not
 value text: the value parser stops at any top-level `!ident` except

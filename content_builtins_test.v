@@ -278,7 +278,7 @@ fn test_builtin_list_basics() {
 }
 
 fn test_builtin_list_join_append() {
-	src := '@use "vcss:list";\n$j: list.join([1, 2], [3]);\n$k: list.append($j, 4);\n.a { v: #{list.to-text($k, "-")}; }\n'
+	src := '@use "vcss:list";\n$j: #{list.join([1, 2], [3])};\n$k: #{list.append($j, 4)};\n.a { v: #{list.to-text($k, "-")}; }\n'
 	assert c2(src).contains('v: 1-2-3-4;')
 }
 
@@ -325,7 +325,7 @@ fn test_url_unquoted_interp_escapes_quotes() {
 }
 
 fn test_map_numeric_key_equality() {
-	src := '@use "vcss:map";\n$m: { 1: a };\n$s: map.set($m, 1.0, b);\n.x { get: #{map.get($m, 1.0, none)}; index: #{$m[1.0]}; set: #{map.get($s, 1, none)}; }\n'
+	src := '@use "vcss:map";\n$m: { 1: a };\n$s: #{map.set($m, 1.0, b)};\n.x { get: #{map.get($m, 1.0, none)}; index: #{$m[1.0]}; set: #{map.get($s, 1, none)}; }\n'
 	out := c2(src)
 	assert out.contains('get: a;')
 	assert out.contains('index: a;')
@@ -333,7 +333,7 @@ fn test_map_numeric_key_equality() {
 }
 
 fn test_builtin_map_set_merge_keys_values() {
-	src := '@use "vcss:map";\n@use "vcss:list";\n$m: { a: 1, b: 2 };\n$s: map.set($m, c, 3);\n$r: map.set($s, a, 9);\n$j: map.merge($r, { b: 8, d: 4 });\n.a { k: #{list.to-text(map.keys($j), ",")}; v: #{list.to-text(map.values($j), ",")}; m: #{map.get($m, a, 0)}; }\n'
+	src := '@use "vcss:map";\n@use "vcss:list";\n$m: { a: 1, b: 2 };\n$s: #{map.set($m, c, 3)};\n$r: #{map.set($s, a, 9)};\n$j: #{map.merge($r, { b: 8, d: 4 })};\n.a { k: #{list.to-text(map.keys($j), ",")}; v: #{list.to-text(map.values($j), ",")}; m: #{map.get($m, a, 0)}; }\n'
 	out := c2(src)
 	assert out.contains('k: a,b,c,d;')
 	assert out.contains('v: 9,8,3,4;')
@@ -341,7 +341,7 @@ fn test_builtin_map_set_merge_keys_values() {
 }
 
 fn test_builtin_map_set_accumulator() {
-	src := '@use "vcss:map";\n@use "vcss:list";\n$out: {};\n@each $k, $v in { a: 1, b: 2 } { $out: map.set($out, $k, $v) !global; }\n.a { k: #{list.to-text(map.keys($out), ",")}; v: #{list.to-text(map.values($out), ",")}; }\n'
+	src := '@use "vcss:map";\n@use "vcss:list";\n$out: {};\n@each $k, $v in { a: 1, b: 2 } { $out: #{map.set($out, $k, $v)} !global; }\n.a { k: #{list.to-text(map.keys($out), ",")}; v: #{list.to-text(map.values($out), ",")}; }\n'
 	out := c2(src)
 	assert out.contains('k: a,b;')
 	assert out.contains('v: 1,2;')
@@ -379,12 +379,12 @@ fn test_builtin_namespace_alias() {
 }
 
 fn test_global_accumulator() {
-	src := '@use "vcss:list";\n$acc: [];\n@each $i in [1..3] { $acc: list.append($acc, $i) !global; }\n.a { v: #{list.to-text($acc, "-")}; }\n'
+	src := '@use "vcss:list";\n$acc: [];\n@each $i in [1..3] { $acc: #{list.append($acc, $i)} !global; }\n.a { v: #{list.to-text($acc, "-")}; }\n'
 	assert c2(src).contains('v: 1-2-3;')
 }
 
 fn test_global_inside_mixin_writes_module_root() {
-	src := '@use "vcss:list";\n$acc: [];\n@mixin add($v) { $acc: list.append($acc, $v) !global; }\n@include add(a);\n@include add(b);\n.a { v: #{list.to-text($acc, "-")}; }\n'
+	src := '@use "vcss:list";\n$acc: [];\n@mixin add($v) { $acc: #{list.append($acc, $v)} !global; }\n@include add(a);\n@include add(b);\n.a { v: #{list.to-text($acc, "-")}; }\n'
 	assert c2(src).contains('v: a-b;')
 }
 

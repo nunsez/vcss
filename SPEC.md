@@ -116,11 +116,11 @@ The final `;` before `}` may be omitted.
 either form; to serialize a list, use `list.to-text($list, $sep)`. Both
 spellings share one code path, so their type and structure rules are identical.
 
-In CSS text a plain `$name`, a module-qualified `ns.$name`, and an index
-`$list[1]` / `ns.$list[1]` are substituted. The `[` must follow the name
-immediately; `$name [attr]` stays literal CSS. A name is taken as the whole
-identifier, so `$name-suffix` is one variable; write `#{$name}-suffix` for a
-boundary.
+In CSS text a plain `$name` and a module-qualified `ns.$name` substitute a
+scalar. Indexing is an expression form: write `#{$list[1]}` or
+`#{ns.$list[1]}`. `$name[attr]` and `$name [attr]` both stay literal CSS. A name
+is taken as the whole identifier, so `$name-suffix` is one variable; write
+`#{$name}-suffix` for a boundary.
 
 Arithmetic (`+ - * / %`) is allowed in expression positions, not in CSS text;
 write `#{...}` to compute a value.
@@ -129,28 +129,37 @@ division by zero is an error; `%` works on unitless integers.
 
 ### CSS text as a value
 
-A value position is either one primary atom or CSS text. The atom is a number,
-a string, a raw literal, a reference, a list, a map, or `#{}`. Everything else
-is CSS text, emitted verbatim:
+A value position is either one literal atom or CSS text. The literal atom is a
+number (including `-1px`), a string, a raw literal, a reference without an
+index, a list, a map, or `#{}`. Everything else is CSS text, emitted verbatim:
 
 ```vcss
 $x: 8px;                                  /* number */
+$x: -1px;                                 /* negative number */
 $x: 0 1px 2px rgb(0 0 0 / 20%);           /* CSS text */
 $x: Inter, system-ui, sans-serif;         /* CSS text */
 $x: 12px/1.5;                             /* CSS text, not arithmetic */
 $x: red !important;                       /* CSS text */
 ```
 
-Arithmetic in a value position is written with `#{}`:
+Computed values in a value position are written with `#{}`:
 
 ```vcss
 $gap: #{1px + 2px};        /* 3px */
 $ratio: #{16px / 8px};     /* 2 */
 $x: #{($a + $b) * 2};
+$item: #{$list[2]};
+$slice: #{$list[2..4]};
+$v: #{map.get($m, a, none)};
+$neg: #{-$a};
 ```
 
-A bare parenthesized expression in a value position is an error; write
-`#{...}` instead. Parentheses still group inside an expression.
+An indexed reference, a slice, a function call, unary minus on a reference and
+arithmetic are computed values: unwrapped in a value position they are errors.
+In expression positions (conditions, indexes, range bounds, map keys, inside
+`#{}`) they stay bare. A bare parenthesized expression in a value position is
+also an error; write `#{...}` instead. Parentheses still group inside an
+expression.
 
 `!important` is part of the value. The value parser stops at any top-level
 `!ident` except `!important`; the flag parser then accepts only `!default` /

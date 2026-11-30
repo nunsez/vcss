@@ -120,7 +120,7 @@ fn test_arithmetic_errors() {
 }
 
 fn test_slice_and_negative_index() {
-	src := '$l: [a, b, c, d, e];\n$s: $l[2..4];\n.x { a: #{$l[-1]}; b: #{$s[1]}; c: #{$s[-1]}; }\n'
+	src := '$l: [a, b, c, d, e];\n$s: #{$l[2..4]};\n.x { a: #{$l[-1]}; b: #{$s[1]}; c: #{$s[-1]}; }\n'
 	out := cc(src)
 	assert out.contains('a: e;')
 	assert out.contains('b: b;')

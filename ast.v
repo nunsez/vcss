@@ -112,9 +112,10 @@ pub:
 
 struct CssRef {
 pub:
-	ref    RefExpr
-	pre_ws string
-	span   Span
+	namespace string
+	name      string
+	pre_ws    string
+	span      Span
 }
 
 struct CssInterp {

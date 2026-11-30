@@ -140,10 +140,11 @@ fn test_bare_var_breaks_value() {
 	expect_err('$n: "a;b";\n.x { y: #{$n}; }\n', 'breaks the surrounding structure')
 }
 
-fn test_bare_var_index_in_css_text() {
-	out := compile('$l: [a, b];\n.x { y: $l[2]; }\n', '<stdin>')!
+fn test_bare_var_index_in_css_text_requires_interpolation() {
+	expect_err('$l: [a, b];\n.x { y: $l[2]; }\n', 'indexing in a value position requires #{}')
+	out := compile('$l: [a, b];\n.x { y: #{$l[2]}; }\n', '<stdin>')!
 	assert out.contains('y: b;')
-	expect_err('$s: "abc";\n.x { y: $s[1]; }\n', 'cannot index a scalar value')
+	expect_err('$s: "abc";\n.x { y: #{$s[1]}; }\n', 'cannot index a scalar value')
 }
 
 fn test_bare_var_qualified_requires_export() {
@@ -201,16 +202,16 @@ fn test_css_text_in_value_positions() {
 	out := compile('@mixin m($v) { a: $v; }\n.a { @include m(red !important); }\n',
 		'<stdin>')!
 	assert out.contains('a: red !important;')
-	out2 := compile('$m: {a: red !important};\n.a { color: $m[a]; }\n', '<stdin>')!
+	out2 := compile('$m: {a: red !important};\n.a { color: #{$m[a]}; }\n', '<stdin>')!
 	assert out2.contains('color: red !important;')
-	out3 := compile('$l: [1, red !important];\n.a { x: $l[2]; }\n', '<stdin>')!
+	out3 := compile('$l: [1, red !important];\n.a { x: #{$l[2]}; }\n', '<stdin>')!
 	assert out3.contains('x: red !important;')
 }
 
 fn test_css_text_in_expression_positions_is_rejected() {
 	hint := 'CSS text is not allowed in an expression position'
 	expect_err('@if 1px solid red { .a { x: y; } }\n', hint)
-	expect_err('$l: [1];\n.a { x: $l[red !important]; }\n', hint)
+	expect_err('$l: [1];\n.a { x: #{$l[red !important]}; }\n', hint)
 	expect_err('@each $y in (red !important) { .a { b: $y; } }\n', hint)
 	expect_err('@mixin m($v: red !important) { b: $v; }\n', hint)
 }
@@ -491,4 +492,17 @@ fn test_deep_parentheses_is_a_limit_error() {
 
 fn test_deep_unary_minus_is_a_limit_error() {
 	expect_err('$x: ' + '- '.repeat(200) + '1;\n', 'expression nesting is too deep')
+}
+
+fn test_value_position_rejects_unwrapped_computed_atoms() {
+	expect_err('$l: [a];\n$x: $l[1];\n', 'indexing in a value position requires #{}')
+	expect_err('$l: [a, b];\n$x: $l[1..2];\n', 'indexing in a value position requires #{}')
+	expect_err('@use "vcss:list";\n$x: list.length([1]);\n',
+		'function calls in a value position must be written #{...}')
+	expect_err('$a: 1px;\n$x: -$a;\n',
+		'computed value in a value position must be written #{...}')
+	out := compile('$l: [a];\n$x: #{$l[1]};\n.a { v: $x; }\n', '<stdin>')!
+	assert out.contains('v: a;')
+	negative := compile('$x: -1px;\n.a { v: $x; }\n', '<stdin>')!
+	assert negative.contains('v: -1px;')
 }
