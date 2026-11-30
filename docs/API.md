@@ -72,7 +72,9 @@ mut compiler := vcss.new_compiler(vcss.CompileOptions{}, overlay)
 The ordering matters. `cached_provider` memoises signatures, so it must wrap the
 layer that performs I/O; an overlay placed above it always wins, and unsaved
 buffers are never frozen by a stale cache entry. `new_compiler` deliberately
-does not add a cache layer of its own.
+does not add a cache layer of its own. `Overlay` canonicalizes keys the same way
+the compiler does (real path for disk-backed providers, normalised path for
+virtual providers), so an unsaved buffer opened through a symlink still wins.
 
 `SourceProvider` has non-mut methods: `load(path) ?Source`, `sig(path) SourceSig`,
 `size(path) ?i64`, `invalidate(path)`, `clear()` and `is_virtual() bool`.
