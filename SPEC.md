@@ -240,12 +240,17 @@ $acc: [] !global;       /* write to the current module root */
   CSS, inserted once.
 - The default namespace is the file name without the extension. `as` sets an
   explicit namespace. `as *` is not supported.
+- Members of a used module — variables, mixins, and (builtin) functions — are
+  reachable only through the namespace: `t.$brand`, `@include t.button`,
+  `list.length($items)`. Unqualified access is an error; nothing is imported
+  into the caller's scope.
 - `with` configures only top-level `!default` variables; an unknown name or a
   non-default variable is an error. Configuration values may be numbers, text,
   lists, or maps.
 - Each optional clause (`as`, `with`) may appear at most once.
 - A module is loaded once per compilation. Its CSS is emitted once, before the
-  current module's CSS.
+  current module's CSS. Members re-exported by `@forward` are used through the
+  namespace of the module that forwards them, not the original one.
 - Cycles are an error. Private members are not exported.
 - `--root <dir>` restricts file modules. Builtin `vcss:*` modules do not read
   the disk.

@@ -106,8 +106,9 @@ flag, so the language server and the build agree:
 
 ## `@use`, `@forward`, and `@import`
 
-- `@use "x.vcss"` loads a module once. Variables and mixins are available
-  through a namespace: `x.$brand`, `@include x.button`.
+- `@use "x.vcss"` loads a module once. Its variables, mixins, and (builtin)
+  functions are reachable only through a namespace: `x.$brand`,
+  `@include x.button`, `list.length($items)`. Unqualified access is an error.
 - `@use "x.vcss" as t` sets an explicit namespace.
 - `@use "x.vcss" with ($brand: #06c)` configures top-level `!default` variables;
   values may be numbers, text, lists, or maps.

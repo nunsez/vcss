@@ -278,6 +278,12 @@ Paths are exact: no extension guessing, partials or index files. `@use` and
 (`@charset`/`@import`/`@namespace`) in the entry file. Private members start
 with `_` or `-` and are not exported.
 
+A module's variables, mixins, and (builtin) functions are reachable only
+through its namespace — `t.$brand`, `@include t.button`, `list.length($items)`.
+Unqualified access is an error: `@use` imports no names into the caller's scope,
+and there is no `as *`. Members re-exported with `@forward` are used through
+the forwarding module's namespace.
+
 `with (...)` accepts numbers, text, lists, and maps. Each `as`/`with`/`show`/
 `hide` clause may appear at most once. A `show`/`hide` name that does not exist
 is an error.
