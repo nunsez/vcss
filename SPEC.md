@@ -51,14 +51,11 @@ Non-goals: minifier, autoprefixer, CSS validator, full Sass replacement.
   are checked for structural characters. Raw text keeps its escapes and is
   emitted verbatim. `\#{` is an escaped interpolation, not a CSS escape.
 - A string cannot contain a raw newline: CSS rejects an unescaped newline
-  inside a string. Two CSS forms work instead: a line continuation (`\` then a
-  newline, dropped when the value is interpolated) and the `\a` escape (a real
-  newline in the value).
-- A string literal that starts on a new line after another string literal
-  continues it: the parts form one value. The parts must be on different lines.
-  Same-line adjacency is not concatenation, because in a CSS position
-  `'a' 'b'` is two CSS strings: one spelling would mean two different things
-  depending on where it appears, so it stays an error in an expression.
+  inside a string. Use the `\a` escape for a newline in the value, or a raw
+  literal for verbatim multi-line text.
+- String literals are never concatenated. `'a' 'b'`, `` `a``b` `` and
+  `'a' \`b\`` are errors. Multi-line text is one raw literal with a newline
+  inside.
 - Substitution in CSS text: a plain `$name` or a module-qualified `ns.$name`
   in selectors, properties, values, and at-rule preludes; `#{expr}` in those
   places plus strings and `url()`. A `$` not followed by an identifier is plain
@@ -78,8 +75,9 @@ Non-goals: minifier, autoprefixer, CSS validator, full Sass replacement.
 stylesheet   = { item } EOF ;
 item         = var-decl | directive | at-rule | rule | declaration | comment ;
 
-var-decl     = "$" ident ":" expr [ "!" ( "default" | "global" ) ] ";" ;
+var-decl     = "$" ident ":" value [ "!" ( "default" | "global" ) ] ";" ;
 declaration  = prelude ":" value ";" ;
+value        = atom | css-text ;
 rule         = prelude block ;
 
 directive    = use | forward | if-chain | each | mixin | include | content
@@ -118,76 +116,62 @@ The final `;` before `}` may be omitted.
 either form; to serialize a list, use `list.to-text($list, $sep)`. Both
 spellings share one code path, so their type and structure rules are identical.
 
-In CSS text a plain `$name` and a module-qualified `ns.$name` are substituted.
-Indexing (`$list[1]`) is an expression form and needs `#{}`: `#{$list[1]}`.
-A name is taken as the whole identifier, so `$name-suffix` is one variable;
-write `#{$name}-suffix` for a boundary.
+In CSS text a plain `$name`, a module-qualified `ns.$name`, and an index
+`$list[1]` / `ns.$list[1]` are substituted. The `[` must follow the name
+immediately; `$name [attr]` stays literal CSS. A name is taken as the whole
+identifier, so `$name-suffix` is one variable; write `#{$name}-suffix` for a
+boundary.
 
-Arithmetic (`+ - * / %`) is allowed in expressions, not in CSS values.
+Arithmetic (`+ - * / %`) is allowed in expression positions, not in CSS text;
+write `#{...}` to compute a value.
 `+`/`-` require matching units; `*` requires at least one unitless operand;
 division by zero is an error; `%` works on unitless integers.
 
 ### CSS text as a value
 
-In a CSS position (declaration value, selector, at-rule prelude) text is
-emitted verbatim, so it needs no wrapper:
+A value position is either one primary atom or CSS text. The atom is a number,
+a string, a raw literal, a reference, a list, a map, or `#{}`. Everything else
+is CSS text, emitted verbatim:
 
 ```vcss
-.x { width: calc(1rem + 2vw); }
+$x: 8px;                                  /* number */
+$x: 0 1px 2px rgb(0 0 0 / 20%);           /* CSS text */
+$x: Inter, system-ui, sans-serif;         /* CSS text */
+$x: 12px/1.5;                             /* CSS text, not arithmetic */
+$x: red !important;                       /* CSS text */
 ```
 
-An expression position (variable declaration, map value, list item, mixin
-argument, condition) accepts an expression only. CSS text there is a quoted
-string, and `$name` / `#{}` remove the quotes when the value is used:
+Arithmetic in a value position is written with `#{}`:
 
 ```vcss
-$theme-derived: {
-	primary-bg-subtle: 'color-mix(in srgb, white 80%, var(--bs-primary))',
-	primary-border-subtle: 'color-mix(in srgb, white 60%, var(--bs-primary))'
-};
-
-:root {
-	@each $name, $value in $theme-derived {
-		--bs-$name: $value;
-	}
-}
-
-@include radius('var(--bs-radius)');
+$gap: #{1px + 2px};        /* 3px */
+$ratio: #{16px / 8px};     /* 2 */
+$x: #{($a + $b) * 2};
 ```
 
-CSS keywords that belong to the value, such as `!important`, are CSS text too,
-so a variable that carries them stores a string. A bare `!` in an expression
-position is reserved for the `!default` and `!global` flags:
+A bare parenthesized expression in a value position is an error; write
+`#{...}` instead. Parentheses still group inside an expression.
+
+`!important` is part of the value. The value parser stops at any top-level
+`!ident` except `!important`; the flag parser then accepts only `!default` /
+`!global` in a variable declaration, and only `!default` in `@use ... with`.
+Flags must come last and are mutually exclusive:
 
 ```vcss
-$shadow: "0 1px 2px rgb(0 0 0 / 20%) !important";
-.x { box-shadow: $shadow; }   /* box-shadow: 0 1px 2px rgb(0 0 0 / 20%) !important; */
-
-$brand: red !default;         /* flags are only !default and !global */
+$shadow: 0 1px 2px rgb(0 0 0 / 20%) !important;   /* CSS text */
+$brand: red !default;                              /* value "red", flag default */
+$count: 0 !global;                                 /* value "0", flag global */
+$a: red !important !default;                       /* value "red !important", flag default */
+$a: red !default !important;                       /* error: flags come last */
+$a: red !foo;                                      /* error: unknown flag */
+$a: `red !foo`;                                    /* literal CSS text */
 ```
 
-Unquoted CSS text in an expression position is an error that echoes the value
-and suggests the quoted form:
-
-```text
-$x: red !important;
-error: CSS text is not allowed in an expression position; write it as a quoted string: "red !important"
-```
-
-A long value continues on the next line: a string literal that starts on a new
-line after another one continues it.
-
-```vcss
-$font: 'system-ui,'
-	' "Segoe UI", sans-serif';
-
-$theme-derived: {
-	primary-bg-subtle: 'color-mix(in srgb, white 80%,'
-		' var(--bs-primary))',
-	primary-border-subtle: 'color-mix(in srgb, white 60%,'
-		' var(--bs-primary))'
-};
-```
+Value positions are: variable declarations, map values, list items, mixin
+arguments and `@use ... with` configuration values. Expression positions are:
+conditions, indexes, range bounds, map keys, builtin function arguments and the
+inside of `#{}`. CSS text in an expression position is an error that suggests a
+quoted string.
 
 A text value never takes part in arithmetic (`$theme-derived[primary-bg-subtle]
 + 1px` is an error) and `list.to-text` serializes it as is.
@@ -207,8 +191,6 @@ escapes interpolation. A raw value bypasses the structure check when it is
 substituted, because the author opted out of vcss's quoting and escaping rules.
 The language keeps one text value with two literal spellings: a quoted string
 for data and escaped text, a raw literal for verbatim CSS text.
-
----
 
 ## 6. Variables
 
@@ -256,8 +238,8 @@ $acc: [] !global;       /* write to the current module root */
 - A module is loaded once per compilation. Its CSS is emitted once, before the
   current module's CSS.
 - Cycles are an error. Private members are not exported.
-- `--root <dir>` restricts file modules; `--no-io` disables them, but `vcss:*`
-  modules still work.
+- `--root <dir>` restricts file modules. Builtin `vcss:*` modules do not read
+  the disk.
 - `@import` is CSS passthrough; it does not read the disk.
 - `@charset`, `@import`, and `@namespace` are allowed only in the entry file,
   before `@use`/`@forward` and before ordinary rules. In a module they are an
@@ -376,7 +358,7 @@ CLI to stderr. `@error` stops compilation with a source position.
   (CSS escapes already decoded) and on the raw text for backtick literals.
   `string.encode-url` percent-encodes every UTF-8 byte except the RFC 3986
   unreserved characters `A-Z a-z 0-9 - . _ ~`.
-- Built-in modules work with `--no-io`, do not read the disk, and emit no CSS.
+- Built-in modules do not read the disk and emit no CSS.
 - `vcss:color` is not supported.
 
 ---
@@ -397,9 +379,13 @@ CLI to stderr. `@error` stops compilation with a source position.
   colon (`--x: ;`): `--x:;` has no value token and is not a valid CSS
   declaration.
 - Format: always two spaces in the output; `.vcss` sources are formatted with
-  tabs (`vcss fmt`). A continued text value gets one indent level, and a comment
-  between its parts stays with it.
+  tabs (`vcss fmt`). Continuation lines are re-indented by the emitter; a raw
+  literal keeps its own newlines.
 - Simple rules preserve the author's layout (one-line/multi-line).
+- `--flatten` changes only selector expansion. A file without nesting is
+  byte-identical with and without `--flatten`. A parent rule that becomes empty
+  only because its nested rules were hoisted is not emitted; an explicitly
+  empty rule and a rule emptied by evaluation are kept.
 
 ### Header directives
 
@@ -436,7 +422,6 @@ empty file empty. `fmt --verify` exits 1 when those rules would change the file.
 |---|---|
 | `-o, --out <path>` | output; `-` = stdout |
 | `--root <dir>` | restrict file modules |
-| `--no-io` | disable file modules; `vcss:*` still works |
 | `--flatten` | flat CSS + `&` |
 | `--no-flatten` | keep nesting (default); header directives still apply |
 | `--check` | check only |

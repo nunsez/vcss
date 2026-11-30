@@ -8,7 +8,6 @@ vcss [options] <input>
 |---|---|
 | `-o, --out <path>` | write output; `-` means stdout |
 | `--root <dir>` | restrict file modules to `<dir>` |
-| `--no-io` | disable file modules; `vcss:*` still works |
 | `--flatten` | emit flat CSS and resolve `&` |
 | `--no-flatten` | keep nested CSS (the default); a `@vcss:` header directive in a file still wins for that file |
 | `--check` | compile only; exit 1 on error |
@@ -138,7 +137,7 @@ Guarantees:
   shared dependency is never duplicated.
 - A `.css` module is inserted verbatim once, at the position of its first
   `@use` / `@forward`.
-- `--source-map`, `--deps`, `--deps=json`, `--watch`, `--root` and `--no-io`
+- `--source-map`, `--deps`, `--deps=json`, `--watch` and `--root`
   work on the whole graph. Raw `.css` modules are not mapped.
 - Source maps are structural, not token-perfect: they map the starts of emitted
   rules and declarations. At-rule preludes, individual values, comments and raw

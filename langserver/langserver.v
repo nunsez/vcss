@@ -310,6 +310,8 @@ struct LspTask {
 	line      int
 	character int
 	debounce  bool
+	text      string
+	closed    bool
 }
 
 struct LspResult {
@@ -362,9 +364,9 @@ fn diagnostic_item(doc Document, span vcss.Span, severity int, category vcss.Err
 	return json2.Any(item)
 }
 
-fn diagnostics_payload(doc Document, uri string, version int, mut ws vcss.Workspace) string {
+fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Compiler) string {
 	mut out := []json2.Any{}
-	check := ws.check_parsed(doc.parsed)
+	check := comp.check_parsed(doc.parsed)
 	doc_path := doc.parsed.filename
 	for e in check.errors {
 		if e.path == doc_path || e.path == '' {
@@ -433,7 +435,7 @@ fn span_in_scope(span vcss.Span, scope vcss.SourceScope) bool {
 	return true
 }
 
-fn completion_payload(doc Document, uri string, line int, character int, mut ws vcss.Workspace, mut export_cache map[string]LspExportEntry) string {
+fn completion_payload(doc Document, uri string, line int, character int, mut comp vcss.Compiler, mut export_cache map[string]LspExportEntry) string {
 	at := vcss.Span{
 		line: line + 1
 		col:  character + 1
@@ -483,7 +485,7 @@ fn completion_payload(doc Document, uri string, line int, character int, mut ws 
 		if resolved == '' {
 			continue
 		}
-		if exports := cached_exports(resolved, mut export_cache, ws.module_cache()) {
+		if exports := cached_exports(resolved, mut export_cache, mut comp) {
 			for name in exports.variables {
 				items << json2.Any(map[string]json2.Any{
 					'label':  '${ns}.\$${name}'
@@ -525,10 +527,23 @@ fn completion_payload(doc Document, uri string, line int, character int, mut ws 
 	return json2.encode(items)
 }
 
-fn process_task(task LspTask, mut ws vcss.Workspace, mut export_cache map[string]LspExportEntry, mut source_cache vcss.SourceCache, results chan LspResult) {
+fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, mut export_cache map[string]LspExportEntry, results chan LspResult) {
+	if task.closed {
+		overlay.remove(uri_path(task.uri))
+		results <- LspResult{
+			kind:    .diagnostics
+			uri:     task.uri
+			version: 0
+			payload: diagnostics_json(task.uri, 0, []json2.Any{})
+		}
+		return
+	}
+	if task.text != '' {
+		overlay.set(uri_path(task.uri), task.text)
+	}
 	match task.kind {
 		.diagnostics {
-			payload := diagnostics_payload(task.doc, task.uri, task.version, mut ws)
+			payload := diagnostics_payload(task.doc, task.uri, task.version, mut comp)
 			results <- LspResult{
 				kind:    .diagnostics
 				uri:     task.uri
@@ -538,7 +553,7 @@ fn process_task(task LspTask, mut ws vcss.Workspace, mut export_cache map[string
 		}
 		.completion {
 			character := utf16_to_rune_col_at(task.doc.runes, task.line, task.character)
-			payload := completion_payload(task.doc, task.uri, task.line, character, mut ws, mut export_cache)
+			payload := completion_payload(task.doc, task.uri, task.line, character, mut comp, mut export_cache)
 			results <- LspResult{
 				kind:    .completion
 				id_json: task.id_json
@@ -547,7 +562,7 @@ fn process_task(task LspTask, mut ws vcss.Workspace, mut export_cache map[string
 		}
 		.hover {
 			character := utf16_to_rune_col_at(task.doc.runes, task.line, task.character)
-			hover := hover_text(task.doc, task.uri, task.line, character, mut source_cache)
+			hover := hover_text(task.doc, task.uri, task.line, character, mut comp)
 			payload := if hover != '' {
 				json2.encode(map[string]json2.Any{
 					'contents': map[string]json2.Any{
@@ -566,7 +581,7 @@ fn process_task(task LspTask, mut ws vcss.Workspace, mut export_cache map[string
 		}
 		.definition {
 			character := utf16_to_rune_col_at(task.doc.runes, task.line, task.character)
-			payload := if loc := definition_result(task.doc, task.uri, task.line, character, mut source_cache) {
+			payload := if loc := definition_result(task.doc, task.uri, task.line, character, mut comp) {
 				json2.encode(loc)
 			} else {
 				'null'
@@ -581,12 +596,13 @@ fn process_task(task LspTask, mut ws vcss.Workspace, mut export_cache map[string
 }
 
 fn lsp_worker(tasks chan LspTask, results chan LspResult) {
-	mut ws := vcss.new_workspace()
+	mut base := vcss.new_disk_provider()
+	mut overlay := vcss.new_overlay(base)
+	mut comp := vcss.new_compiler(vcss.Config{}, overlay)
 	mut export_cache := map[string]LspExportEntry{}
-	mut source_cache := vcss.new_source_cache()
 	for {
 		task := <-tasks
-		if task.kind == .diagnostics {
+		if task.kind == .diagnostics && !task.closed {
 			mut latest := task
 			if task.debounce {
 				// Debounce bursts of didChange events, then keep only the newest
@@ -595,19 +611,19 @@ fn lsp_worker(tasks chan LspTask, results chan LspResult) {
 				for {
 					mut next := LspTask{}
 					if tasks.try_pop(mut next) == .success {
-						if next.kind == .diagnostics {
+						if next.kind == .diagnostics && !next.closed {
 							latest = next
 						} else {
-							process_task(next, mut ws, mut export_cache, mut source_cache, results)
+							process_task(next, mut comp, mut overlay, mut export_cache, results)
 						}
 					} else {
 						break
 					}
 				}
 			}
-			process_task(latest, mut ws, mut export_cache, mut source_cache, results)
+			process_task(latest, mut comp, mut overlay, mut export_cache, results)
 		} else {
-			process_task(task, mut ws, mut export_cache, mut source_cache, results)
+			process_task(task, mut comp, mut overlay, mut export_cache, results)
 		}
 	}
 }
@@ -724,22 +740,22 @@ struct LspExportEntry {
 	exports vcss.ModuleExports
 }
 
-fn lsp_sig(paths []string) string {
+fn lsp_sig(paths []string, mut comp vcss.Compiler) string {
 	mut out := ''
 	for path in paths {
-		sig := vcss.file_signature(path)
+		sig := comp.fs.sig(path)
 		out += '${path.len}:${path}${sig.len}:${sig}'
 	}
 	return out
 }
 
-fn cached_exports(path string, mut cache map[string]LspExportEntry, module_cache &vcss.ModuleCache) ?vcss.ModuleExports {
+fn cached_exports(path string, mut cache map[string]LspExportEntry, mut comp vcss.Compiler) ?vcss.ModuleExports {
 	if path.starts_with('vcss:') {
 		key := 'builtin:${path}'
 		if entry := cache[key] {
 			return entry.exports
 		}
-		exports := vcss.inspect_module_cached(path, module_cache) or { return none }
+		exports := comp.inspect_module(path) or { return none }
 		cache[key] = LspExportEntry{
 			sig:     ''
 			exports: exports
@@ -747,14 +763,14 @@ fn cached_exports(path string, mut cache map[string]LspExportEntry, module_cache
 		return exports
 	}
 	if entry := cache[path] {
-		if lsp_sig(entry.exports.deps) == entry.sig {
+		if lsp_sig(entry.exports.deps, mut comp) == entry.sig {
 			return entry.exports
 		}
 		cache.delete(path)
 	}
-	exports := vcss.inspect_module_cached(path, module_cache) or { return none }
+	exports := comp.inspect_module(path) or { return none }
 	cache[path] = LspExportEntry{
-		sig:     lsp_sig(exports.deps)
+		sig:     lsp_sig(exports.deps, mut comp)
 		exports: exports
 	}
 	return exports
@@ -828,6 +844,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				uri:     uri
 				doc:     doc
 				version: version
+				text:    text
 			}
 		}
 		'textDocument/didChange' {
@@ -851,6 +868,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				doc:      doc
 				version:  version
 				debounce: true
+				text:     text
 			}
 		}
 		'textDocument/didClose' {
@@ -860,8 +878,11 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			docs.delete(uri)
 			versions.delete(uri)
 			doc_cache.remove(uri)
-			// Clear stale diagnostics in the client when the document closes.
-			send_raw_notification('textDocument/publishDiagnostics', diagnostics_json(uri, 0, []json2.Any{}))
+			tasks <- LspTask{
+				kind:   .diagnostics
+				uri:    uri
+				closed: true
+			}
 		}
 		'textDocument/hover' {
 			if id := msg.id {
@@ -878,6 +899,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					doc:       doc
 					line:      any_int(any_mget(pos, 'line'))
 					character: any_int(any_mget(pos, 'character'))
+					text:      docs[uri] or { '' }
 				}
 			}
 		}
@@ -896,6 +918,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					doc:       doc
 					line:      any_int(any_mget(pos, 'line'))
 					character: any_int(any_mget(pos, 'character'))
+					text:      docs[uri] or { '' }
 				}
 			}
 		}
@@ -914,6 +937,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					doc:       doc
 					line:      any_int(any_mget(pos, 'line'))
 					character: any_int(any_mget(pos, 'character'))
+					text:      docs[uri] or { '' }
 				}
 			}
 		}

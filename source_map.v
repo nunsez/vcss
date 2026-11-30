@@ -89,7 +89,7 @@ fn map_source(source string, base_dir string) string {
 // `base_dir` relativizes source paths (usually the output directory).
 // `root_source` and `root_text` supply the in-memory document, so its
 // `sourcesContent` entry is exact even when the file is not on disk.
-fn build_source_map(entries []SourceMapEntry, line_count int, file string, base_dir string, root_source string, root_text string) string {
+fn build_source_map(entries []SourceMapEntry, line_count int, file string, base_dir string, root_source string, root_text string, mut fs SourceProvider) string {
 	mut sources := []string{}
 	mut originals := map[string]string{}
 	mut source_positions := map[string]int{}
@@ -114,7 +114,7 @@ fn build_source_map(entries []SourceMapEntry, line_count int, file string, base_
 		if orig == '<unknown>' || orig == '<stdin>' {
 			continue
 		}
-		text := os.read_file(orig) or { '' }
+		text := fs.load(orig) or { Source{} }.text
 		contents[i] = text
 		source_lines[src] = text.split_into_lines()
 	}

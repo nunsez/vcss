@@ -23,7 +23,6 @@ arguments:
 options:
   -o, --out <path>     write output to <path>; - means stdout (default)
   --root <dir>         restrict @use/@forward to <dir>
-  --no-io              disable file I/O for @use/@forward
   --flatten            output flat CSS with `&` support
   --no-flatten         keep nested CSS (default)
   --check              compile only; exit 1 on error
@@ -72,7 +71,6 @@ mut:
 	has_out            bool
 	root               string
 	has_root           bool
-	no_io              bool
 	flatten            ?bool
 	filename           string
 	check              bool
@@ -201,11 +199,6 @@ fn parse_args(args []string) !Options {
 			if a.starts_with('--root=') {
 				o.root = a['--root='.len..]
 				o.has_root = true
-				i++
-				continue
-			}
-			if a == '--no-io' {
-				o.no_io = true
 				i++
 				continue
 			}
@@ -599,7 +592,6 @@ fn compile_input(opts Options) !vcss.CompileResult {
 	source, filename := input_source(opts)!
 	return vcss.compile_result(source, filename,
 		root:            opts.root
-		no_io:           opts.no_io
 		flatten:         opts.flatten or { false }
 		source_map:      opts.source_map
 		source_map_file: if opts.has_out && opts.out != '-' { os.base(opts.out) } else { '' }
@@ -633,7 +625,7 @@ fn run_deps(opts Options) ! {
 		return error('--root is not a directory: ${opts.root}')
 	}
 	source, filename := input_source(opts)!
-	deps := vcss.collect_dependencies(source, filename, root: opts.root, no_io: opts.no_io)
+	deps := vcss.collect_dependencies(source, filename, root: opts.root)
 	if opts.debug {
 		for dep in deps {
 			eprintln('dep: ${dep}')
@@ -733,7 +725,6 @@ fn run_diagnostics(opts Options) int {
 	}
 	result := vcss.check_source(source, filename,
 		root:    opts.root
-		no_io:   opts.no_io
 		flatten: opts.flatten or { false }
 	)
 	report := diagnostics_report(result, opts.warnings_as_errors)
@@ -776,7 +767,7 @@ fn wait_for_change(paths []string, last map[string]string) {
 
 fn collect_watch_paths(opts Options) []string {
 	src := os.read_file(opts.input) or { return [opts.input] }
-	paths := vcss.collect_dependencies(src, opts.input, root: opts.root, no_io: opts.no_io)
+	paths := vcss.collect_dependencies(src, opts.input, root: opts.root)
 	if paths.len == 0 {
 		return [opts.input]
 	}

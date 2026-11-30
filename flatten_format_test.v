@@ -13,18 +13,18 @@ fn flat(src string) string {
 fn test_flatten_bem_and_media() {
 	src := '.card, .panel {\n  color: red;\n  &__title { font-weight: bold; }\n  &--wide { width: 100%; }\n  &:hover { color: blue; }\n  & + & { margin: 0; }\n  @media (min-width: 40rem) {\n    color: green;\n    .icon { width: 2em; }\n  }\n}\n'
 	out := flat(src)
-	assert out.contains('.card__title, .panel__title {')
-	assert out.contains('.card--wide, .panel--wide {')
-	assert out.contains('.card:hover, .panel:hover {')
-	assert out.contains('.card + .card, .card + .panel, .panel + .card, .panel + .panel {')
+	assert out.contains('.card__title, .panel__title { font-weight: bold; }')
+	assert out.contains('.card--wide, .panel--wide { width: 100%; }')
+	assert out.contains('.card:hover, .panel:hover { color: blue; }')
+	assert out.contains('.card + .card, .card + .panel, .panel + .card, .panel + .panel { margin: 0; }')
 	assert out.contains('@media (min-width: 40rem) {')
-	assert out.contains('.card .icon, .panel .icon {')
+	assert out.contains('.card .icon, .panel .icon { width: 2em; }')
 }
 
 fn test_flatten_media_indentation() {
 	src := '.card {\n  color: red;\n  @media (min-width: 40rem) {\n    color: green;\n    .icon { width: 2em; }\n  }\n}\n'
 	out := flat(src)
-	expected := '.card {\n  color: red;\n}\n@media (min-width: 40rem) {\n  .card {\n    color: green;\n  }\n  .card .icon {\n    width: 2em;\n  }\n}\n'
+	expected := '.card {\n  color: red;\n}\n@media (min-width: 40rem) {\n  .card {\n    color: green;\n  }\n  .card .icon { width: 2em; }\n}\n'
 	assert out == expected
 }
 
@@ -93,7 +93,7 @@ fn test_flatten_rejects_root_amp() {
 }
 
 fn test_arithmetic_precedence_and_units() {
-	src := '$base: 4px;\n$gap: $base * 2 + 1px;\n$ratio: 16px / 8px;\n$mod: 7 % 3;\n$x: (1 + 2) * 3;\n.a { gap: #{$gap}; ratio: #{$ratio}; mod: #{$mod}; x: #{$x}; }\n'
+	src := '$base: 4px;\n$gap: #{$base * 2 + 1px};\n$ratio: #{16px / 8px};\n$mod: #{7 % 3};\n$x: #{(1 + 2) * 3};\n.a { gap: #{$gap}; ratio: #{$ratio}; mod: #{$mod}; x: #{$x}; }\n'
 	out := cc(src)
 	assert out.contains('gap: 9px;')
 	assert out.contains('ratio: 2;')
@@ -102,17 +102,17 @@ fn test_arithmetic_precedence_and_units() {
 }
 
 fn test_arithmetic_errors() {
-	if _ := compile('$x: 1px + 1em;\n', '<stdin>') {
+	if _ := compile('$x: #{1px + 1em};\n', '<stdin>') {
 		assert false, 'expected an error'
 	} else {
 		assert err.msg().contains('different units')
 	}
-	if _ := compile('$x: 1 / 0;\n', '<stdin>') {
+	if _ := compile('$x: #{1 / 0};\n', '<stdin>') {
 		assert false, 'expected an error'
 	} else {
 		assert err.msg().contains('division by zero')
 	}
-	if _ := compile('$x: 1.5 % 2;\n', '<stdin>') {
+	if _ := compile('$x: #{1.5 % 2};\n', '<stdin>') {
 		assert false, 'expected an error'
 	} else {
 		assert err.msg().contains('integer')
@@ -270,26 +270,14 @@ fn test_css_text_as_a_value() {
 	assert out.contains('border-radius: var(--r);')
 }
 
-fn test_text_value_continues_on_the_next_line() {
-	src := '$font: \'system-ui,\'\n\t\' "Segoe UI", sans-serif\';\n$t: {\n\ta: \'color-mix(in srgb, white 80%,\'\n\t\t\' var(--p))\',\n};\n.x { font-family: #{$font}; v: #{$t[a]}; }\n'
+fn test_raw_literal_holds_multiline_text() {
+	src := '$font: `system-ui,\n  "Segoe UI", sans-serif`;\n.x { font-family: $font; }\n'
 	out := cc(src)
-	assert out.contains('font-family: system-ui, "Segoe UI", sans-serif;')
-	assert out.contains('v: color-mix(in srgb, white 80%, var(--p));')
+	assert out.contains('font-family: system-ui,')
+	assert out.contains('"Segoe UI", sans-serif;')
 }
 
-fn test_text_value_continuation_keeps_interpolation() {
-	src := "$x: 2;\n$t: 'a #{$x}'\n\t'b';\n.y { v: #{$t}; }\n"
-	assert cc(src).contains('v: a 2b;')
-}
-
-fn test_text_value_continuation_in_arguments_and_conditions() {
-	src := "@mixin m($v) { x: #{$v}; }\n.a { @include m('ab'\n\t'cd'); }\n@if 'a'\n\t'b' == 'ab' { .c { y: z; } }\n"
-	out := cc(src)
-	assert out.contains('x: abcd;')
-	assert out.contains('.c { y: z; }')
-}
-
-fn test_text_value_continuation_requires_a_newline() {
+fn test_adjacent_literals_are_not_concatenated() {
 	dir := os.join_path(os.temp_dir(), 'vcss-cont-${os.getpid()}')
 	os.rmdir_all(dir) or {}
 	os.mkdir_all(dir, os.MkdirParams{}) or { panic(err.msg()) }
@@ -298,7 +286,7 @@ fn test_text_value_continuation_requires_a_newline() {
 	if _ := compile_file(same) {
 		assert false, 'same-line adjacency must not concatenate'
 	} else {
-		assert err.msg().contains('starts on a new line')
+		assert err.msg().contains('string literals cannot be concatenated')
 	}
 	// A directive path is a single literal, not an expression.
 	path := os.join_path(dir, 'path.vcss')
@@ -310,22 +298,15 @@ fn test_text_value_continuation_requires_a_newline() {
 	}
 }
 
-fn test_format_text_value_continuation() {
-	src := '$font: \'system-ui,\'\n\t\' "Segoe UI", sans-serif\';\n$t: {\n\ta: \'x\'\n\t\' y\',\n};\n'
+fn test_format_raw_multiline_value() {
+	src := '$font: `system-ui,\n  "Segoe UI", sans-serif`;\n'
 	out := format_source(src, '<stdin>', '\t')!
-	assert out.contains('$font: \'system-ui,\'\n\t\' "Segoe UI", sans-serif\';')
-	assert out.contains("\ta: 'x'\n\t\t' y',")
+	assert out.contains('`system-ui,')
 	assert format_source(out, '<stdin>', '\t')! == out
-	// A comment between the parts stays with the continued value.
-	commented := "$f: 'a'\n\t/* c */\n\t'b';\n"
-	c_out := format_source(commented, '<stdin>', '\t')!
-	assert c_out == "$f: 'a'\n\t/* c */\n\t'b';\n"
-	// Same-line adjacency is left alone: the formatter never joins or splits.
-	assert format_source(".x { content: 'a'  'b'; }\n", '<stdin>', '\t')! == ".x { content: 'a'  'b'; }\n"
 }
 
 fn test_arithmetic_spacing_grid_rem_negative() {
-	src := '$base: 4px;\n$spacing: [$base * 2, $base * 3, $base * 4];\n$cols: 12;\n$gutter: 16px;\n.grid { width: #{$cols * 8.333}%; margin: #{-$gutter}; }\n@each $i, $v in $spacing { .s-#{$i} { padding: #{$v}; } }\n'
+	src := '$base: 4px;\n$spacing: [#{$base * 2}, #{$base * 3}, #{$base * 4}];\n$cols: 12;\n$gutter: 16px;\n.grid { width: #{$cols * 8.333}%; margin: #{-$gutter}; }\n@each $i, $v in $spacing { .s-#{$i} { padding: #{$v}; } }\n'
 	out := cc(src)
 	assert out.contains('width: 99.996%;')
 	assert out.contains('margin: -16px;')

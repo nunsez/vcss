@@ -244,7 +244,6 @@ mut:
 	scopes            []map[string]Value
 	scope_pool        []map[string]Value
 	root              string
-	no_io             bool
 	flatten           bool
 	indent_unit       string
 	mixins            map[string]MixinDir
@@ -256,6 +255,7 @@ mut:
 	warning_items     []CompileWarning
 	track_source_map  bool
 	cache             ?&ModuleCache
+	fs                SourceProvider
 	registry          &ModuleRegistry = unsafe { nil }
 	module_key        string
 	uses              map[string]string
@@ -709,6 +709,40 @@ fn value_as_number(v Value) ?VNumber {
 	}
 }
 
+fn (mut ctx EvalCtx) eval_css_text(e CssTextVal) !Value {
+	mut b := strings.Builder{}
+	for idx, seg in e.segs {
+		match seg {
+			CssTokens {
+				resolved := ctx.resolve_tokens(seg.tokens, true)!
+				if idx == 0 {
+					b.write_string(tokens_text_strip_first(resolved))
+				} else {
+					b.write_string(tokens_text(resolved))
+				}
+			}
+			CssRef {
+				v := ctx.eval_expr(Expr(seg.ref))!
+				if idx > 0 {
+					b.write_string(seg.pre_ws)
+				}
+				b.write_string(ctx.substitution_text(v, seg.span, true)!)
+			}
+			CssInterp {
+				v := ctx.eval_expr(seg.expr)!
+				if idx > 0 {
+					b.write_string(seg.pre_ws)
+				}
+				b.write_string(ctx.substitution_text(v, seg.span, true)!)
+			}
+		}
+	}
+	return Value(VText{
+		text: b.str()
+		raw:  true
+	})
+}
+
 fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 	match e {
 		NumberVal {
@@ -738,6 +772,9 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 				text: raw_segments_text(mut ctx, e.segments)!
 				raw:  true
 			})
+		}
+		CssTextVal {
+			return ctx.eval_css_text(e)
 		}
 		ListVal {
 			mut items := []Value{}
@@ -1546,6 +1583,37 @@ fn (ctx &EvalCtx) substitution_text(v Value, span Span, check_value bool) !strin
 	return text
 }
 
+// ref_index_source rebuilds the source of `$name[...]` or `ns.$name[...]` from
+// tokens and returns the index just past the closing bracket.
+fn ref_index_source(tokens []Token, start int, ns string, name string) ?(string, int) {
+	mut b := strings.Builder{}
+	if ns != '' {
+		b.write_string(ns)
+		b.write_u8(`.`)
+	}
+	b.write_u8(`$`)
+	b.write_string(name)
+	mut depth := 0
+	mut i := start + 2
+	for i < tokens.len {
+		t := tokens[i]
+		b.write_string(t.pre_ws)
+		b.write_string(t.text)
+		if t.kind == .punct {
+			if t.text == '[' {
+				depth++
+			} else if t.text == ']' {
+				depth--
+				if depth == 0 {
+					return b.str(), i + 1
+				}
+			}
+		}
+		i++
+	}
+	return none
+}
+
 fn (mut ctx EvalCtx) resolve_tokens(tokens []Token, check_value bool) ![]Token {
 	if !tokens_need_resolve(tokens) {
 		return tokens
@@ -1570,29 +1638,43 @@ fn (mut ctx EvalCtx) resolve_tokens(tokens []Token, check_value bool) ![]Token {
 						&& out[out.len - 2].kind == .ident
 						&& out[out.len - 2].text == tokens[i - 2].text
 					ns := if qualified { tokens[i - 2].text } else { '' }
-					// CSS text takes a plain name only. Indexing is an expression
-					// form; guessing would silently substitute the wrong value.
-					if i + 2 < tokens.len && tokens[i + 2].kind == .punct
-						&& tokens[i + 2].text == '[' && tokens[i + 2].pre_ws == '' {
-						if qualified {
-							return ctx.err(t.span, .unsupported, '`${ns}.$${name}[...]` is not supported in CSS text; use `#{${ns}.$${name}[...]}`')
-						}
-						return ctx.err(t.span, .unsupported, '`$${name}[...]` is not supported in CSS text; use `#{$${name}[...]}`')
-					}
 					mut v := Value(VText{})
 					mut sub_span := t.span
 					mut sub_pre_ws := t.pre_ws
-					if qualified {
-						v = ctx.lookup_module_var(ns, name, t.span)!
-						// The namespace and dot are already in `out`; drop them
-						// and put the value in their place.
-						out.pop()
-						out.pop()
-						sub_span = tokens[i - 2].span
-						sub_pre_ws = tokens[i - 2].pre_ws
+					if i + 2 < tokens.len && tokens[i + 2].kind == .punct
+						&& tokens[i + 2].text == '[' && tokens[i + 2].pre_ws == '' {
+						inner, next_i := ref_index_source(tokens, i, ns, name) or {
+							return ctx.err(t.span, .parse, 'unterminated index in CSS text')
+						}
+						temp := Token{
+							kind:       .interp
+							inner:      inner
+							inner_span: t.span
+							source:     t.source
+							span:       t.span
+							pre_ws:     t.pre_ws
+						}
+						v = ctx.eval_interp_token(temp)!
+						consumed = next_i - i
+						if qualified {
+							out.pop()
+							out.pop()
+							sub_span = tokens[i - 2].span
+							sub_pre_ws = tokens[i - 2].pre_ws
+						}
 					} else {
-						v = ctx.lookup(name) or {
-							return ctx.err(t.span, .name, ctx.undefined_var_message(name))
+						if qualified {
+							v = ctx.lookup_module_var(ns, name, t.span)!
+							// The namespace and dot are already in `out`; drop them
+							// and put the value in their place.
+							out.pop()
+							out.pop()
+							sub_span = tokens[i - 2].span
+							sub_pre_ws = tokens[i - 2].pre_ws
+						} else {
+							v = ctx.lookup(name) or {
+								return ctx.err(t.span, .name, ctx.undefined_var_message(name))
+							}
 						}
 					}
 					tok = Token{
@@ -1601,7 +1683,9 @@ fn (mut ctx EvalCtx) resolve_tokens(tokens []Token, check_value bool) ![]Token {
 						pre_ws: sub_pre_ws
 						span:   sub_span
 					}
-					consumed = 2
+					if consumed == 1 {
+						consumed = 2
+					}
 				}
 			}
 			.interp {

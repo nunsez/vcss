@@ -39,12 +39,36 @@ css := vcss.compile(src, 'app.vcss', opts)!
 | field | meaning |
 |---|---|
 | `root` | restrict file modules to this directory |
-| `no_io` | disable file modules; `vcss:*` still works |
 | `flatten` | flatten nesting and resolve `&` |
 | `source_map` | generate a minimal source map |
 | `source_map_file` | value of the `file` field in the source map |
 | `source_map_base` | optional directory used to relativize `sources` (the CLI passes the output directory) |
 | `cache` | optional `ModuleCache` for incremental module reuse |
+| `fs` | optional `SourceProvider`; defaults to a disk provider |
+
+## Long-lived compiler and source providers
+
+`Compiler` owns a `SourceProvider` plus the module and source-index caches:
+
+```v
+mut provider := vcss.new_disk_provider()
+mut compiler := vcss.new_compiler(vcss.Config{ root: 'styles' }, provider)
+result := compiler.compile_file('styles/app.vcss')!
+```
+
+For an editor, wrap the disk provider in an overlay of unsaved buffers:
+
+```v
+mut base := vcss.new_disk_provider()
+mut overlay := vcss.new_overlay(base)
+overlay.set('/abs/tokens.vcss', '$brand: blue;\n')
+mut compiler := vcss.new_compiler(vcss.Config{}, overlay)
+```
+
+`SourceProvider` has `load(path) ?Source`, `sig(path) string` and
+`invalidate(path)`. The compiler reads `@use`/`@forward` modules, source-map
+`sourcesContent` and dependency scans through it, so an overlay is visible to
+diagnostics, hover, definition and completion.
 
 ## Header directives
 
@@ -99,8 +123,8 @@ for w in check.warnings { println(w.msg()) }
 
 `check_source` parses all top-level chunks and returns all lexical/parse errors.
 If parsing succeeds, it compiles the file to collect `@warn` diagnostics and the
-first evaluation error. `Workspace.check_source` reuses the workspace module
-cache for long-lived sessions; it does not cache the parse of the open document.
+first evaluation error. `Compiler.check_source` reuses the compiler module cache for long-lived
+sessions; it does not cache the parse of the open document.
 
 For tools that parse once and then run several operations, keep a
 `ParsedSource`:
@@ -147,22 +171,24 @@ evaluates the document, so it is cheap and safe to call on every change.
 `resolve_module_path(base_file, path)` exposes the same relative-path resolution
 used by `@use` and `@forward`. It does not check existence or `--root`.
 
-## Workspace (long-lived sessions)
+## Long-lived sessions
 
 ```v
-ws := vcss.new_workspace()
-first := ws.compile_file('app.vcss')!
-second := ws.compile_file('app.vcss')!
-println(ws.cache_hits())
-exports := ws.inspect_module('tokens.vcss')!
+mut base := vcss.new_disk_provider()
+mut overlay := vcss.new_overlay(base)
+mut compiler := vcss.new_compiler(vcss.Config{}, overlay)
+overlay.set('tokens.vcss', '$brand: blue;\n')
+first := compiler.compile_file('app.vcss')!
+second := compiler.compile_file('app.vcss')!
+println(compiler.cache_hits())
+exports := compiler.inspect_module('tokens.vcss')!
 ```
 
-`Workspace` owns a `ModuleCache` and a `SourceCache` and is the in-process
-building block for LSP and watch-style tools. It is **not thread-safe**: use one
-workspace per goroutine/worker. Modules are read from disk: unsaved edits in an
-open imported file are not visible until that file is saved. The caches have no
-automatic eviction; long-lived servers should call `invalidate(path)` for files
-they know changed and `reset()` when the workspace grows or changes shape.
+`Compiler` owns a `ModuleCache`, a `SourceCache` and the `SourceProvider`. It is
+**not thread-safe**: use one compiler per goroutine/worker. Unsaved edits are
+visible when the provider is an `Overlay`. The caches have no automatic
+eviction; long-lived servers should call `invalidate(path)` for files they know
+changed and `reset()` when the compiler grows or changes shape.
 
 - `compile`, `compile_file`, `compile_parsed_result` and `inspect_module` share
   the same `ModuleCache` object; inspect-only entries use separate keys so they
@@ -174,9 +200,12 @@ they know changed and `reset()` when the workspace grows or changes shape.
 - `format_source` formats source text without touching the filesystem.
 - `source_index_file` returns cached module declarations, forwards and uses.
 - `invalidate(path)` drops cached state for one file; `reset()` drops every
-  cached module and parsed index. Both need a mutable workspace, as does
+  cached module and parsed index. Both need a mutable compiler, as does
   `source_index_file`; every other method accepts an immutable one.
-- `module_cache()`, `cache_hits()` and `cache_misses()` expose cache state.
+- `cache_hits()` and `cache_misses()` expose cache state.
+
+`Workspace` is a compatibility wrapper around `Compiler` for existing callers;
+new code should use `Compiler` directly.
 
 ## Incremental module cache
 
@@ -193,7 +222,7 @@ cache.clear()
 `ModuleCache` reuses evaluated modules across compilations. Entries are
 invalidated by `file_signature` (mtime, size, inode and a short-lived content
 hash) of the module and all of its dependencies, by configuration (`with`), and
-by emitter options (`flatten`, `source_map`, `root`, `no_io`). The flatten
+by emitter options (`flatten`, `source_map`, `root`). The flatten
 part of the key is the module's effective mode after its header directive, so
 a module with `/* @vcss: flatten */` is reused from nested and flat callers.
 Raw CSS is mode-independent and is reused across flatten modes. Modules that

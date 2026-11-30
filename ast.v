@@ -64,6 +64,7 @@ type Expr = NumberVal
 	| CallExpr
 	| RangeVal
 	| ArithExpr
+	| CssTextVal
 	| InvalidExpr
 
 struct NumberVal {
@@ -97,6 +98,38 @@ struct RawLit {
 pub:
 	segments []StringSeg
 	span     Span
+}
+
+// CssSeg is one piece of a CSS-text value: literal tokens, a variable
+// reference (with an optional parsed index), or an interpolation.
+type CssSeg = CssTokens | CssRef | CssInterp
+
+struct CssTokens {
+pub:
+	tokens []Token
+	span   Span
+}
+
+struct CssRef {
+pub:
+	ref    RefExpr
+	pre_ws string
+	span   Span
+}
+
+struct CssInterp {
+pub:
+	expr   Expr
+	pre_ws string
+	span   Span
+}
+
+// CssTextVal is a value that is emitted as CSS text: literal parts are
+// verbatim, references and interpolations are substituted.
+struct CssTextVal {
+pub:
+	segs []CssSeg
+	span Span
 }
 
 struct ListVal {

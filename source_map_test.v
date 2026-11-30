@@ -10,7 +10,8 @@ fn test_source_map_is_structural_json() {
 		src_line: 1
 		src_col:  0
 	}]
-	text := build_source_map(entries, 2, 'out.css', '', '', '')
+	mut fs := new_disk_provider()
+	text := build_source_map(entries, 2, 'out.css', '', '', '', mut fs)
 	decoded := json2.decode[SourceMapJson](text) or { panic(err.msg()) }
 	assert decoded.version == 3
 	assert decoded.file == 'out.css'
@@ -28,7 +29,8 @@ fn test_source_map_includes_root_content() {
 		src_line: 0
 		src_col:  0
 	}]
-	text := build_source_map(entries, 2, 'out.css', '', 'app.vcss', '.a { b: c; }')
+	mut fs := new_disk_provider()
+	text := build_source_map(entries, 2, 'out.css', '', 'app.vcss', '.a { b: c; }', mut fs)
 	decoded := json2.decode[SourceMapJson](text) or { panic(err.msg()) }
 	assert decoded.sources_content == ['.a { b: c; }']
 }

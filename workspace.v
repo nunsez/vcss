@@ -1,107 +1,107 @@
 module vcss
 
-// Workspace is a long-lived, in-process compilation session.
-// It owns a ModuleCache and SourceCache, so repeated diagnostics/completion/
-// watch rebuilds reuse unchanged modules and parsed indexes.
-//
-// A Workspace is not thread-safe: use one workspace per goroutine/worker.
+// Workspace is the compatibility wrapper around Compiler. New code should use
+// Compiler directly; Workspace remains for existing callers during migration.
 pub struct Workspace {
 mut:
-	opts    CompileOptions
-	cache   &ModuleCache
-	sources SourceCache
+	compiler &Compiler
 }
 
 // new_workspace creates a workspace. If opts.cache is set, it is reused.
+// method delegates to Compiler.
 pub fn new_workspace(opts CompileOptions) &Workspace {
-	cache := opts.cache or { new_module_cache() }
-	mut resolved := opts
-	resolved.cache = cache
+	config := Config{
+		root:            opts.root
+		flatten:         opts.flatten
+		source_map:      opts.source_map
+		source_map_file: opts.source_map_file
+		source_map_base: opts.source_map_base
+	}
+	mut compiler := new_compiler(config, provider_or_disk(opts.fs))
+	if cache := opts.cache {
+		compiler.cache = cache
+	}
 	return &Workspace{
-		opts:    resolved
-		cache:   cache
-		sources: new_source_cache()
+		compiler: compiler
 	}
 }
 
-// compile compiles an in-memory document using the workspace cache.
+// compile delegates to Compiler.
 pub fn (w &Workspace) compile(src string, filename string) !CompileResult {
-	return compile_result(src, filename, w.opts)
+	return w.compiler.compile(src, filename)
 }
 
-// compile_parsed_result compiles an already parsed document using the workspace cache.
+// compile_parsed_result delegates to Compiler.
 pub fn (w &Workspace) compile_parsed_result(parsed ParsedSource) !CompileResult {
-	return compile_parsed_result(parsed, w.opts)
+	return w.compiler.compile_parsed_result(parsed)
 }
 
-// compile_parsed is an alias for compile_parsed_result.
+// compile_parsed delegates to Compiler.
 pub fn (w &Workspace) compile_parsed(parsed ParsedSource) !CompileResult {
-	return w.compile_parsed_result(parsed)
+	return w.compiler.compile_parsed(parsed)
 }
 
-// parse parses a document and builds its tooling index.
+// parse delegates to Compiler.
 pub fn (w &Workspace) parse(src string, filename string) ParsedSource {
-	return parse_source(src, filename)
+	return w.compiler.parse(src, filename)
 }
 
-// source_index returns the tooling index for source text.
+// source_index delegates to Compiler.
 pub fn (w &Workspace) source_index(src string, filename string) SourceIndex {
-	return source_index(src, filename)
+	return w.compiler.source_index(src, filename)
 }
 
-// format_source formats source text without touching the filesystem.
+// format_source delegates to Compiler.
 pub fn (w &Workspace) format_source(src string, filename string, indent string) !string {
-	return format_source(src, filename, indent)
+	return w.compiler.format_source(src, filename, indent)
 }
 
-// check_source collects all syntax errors plus warnings for diagnostics.
+// check_source delegates to Compiler.
 pub fn (w &Workspace) check_source(src string, filename string) CheckResult {
-	return check_source(src, filename, w.opts)
+	return w.compiler.check_source(src, filename)
 }
 
-// check_parsed checks an already parsed document without reparsing it.
+// check_parsed delegates to Compiler.
 pub fn (w &Workspace) check_parsed(parsed ParsedSource) CheckResult {
-	return check_parsed(parsed, w.opts)
+	return w.compiler.check_parsed(parsed)
 }
 
-// source_index_file returns the cached tooling index for a module file.
+// source_index_file delegates to Compiler.
 pub fn (mut w Workspace) source_index_file(path string) !SourceIndex {
-	return w.sources.load(path) or { return error('cannot index ${path}') }
+	return w.compiler.source_index_file(path)
 }
 
-// compile_file reads and compiles a file using the workspace cache.
+// compile_file delegates to Compiler.
 pub fn (w &Workspace) compile_file(path string) !CompileResult {
-	return compile_file_result(path, w.opts)
+	return w.compiler.compile_file(path)
 }
 
-// inspect_module returns public exports of a module using the workspace cache.
+// inspect_module delegates to Compiler.
 pub fn (w &Workspace) inspect_module(path string) !ModuleExports {
-	return inspect_module_cached(path, w.cache)
+	return w.compiler.inspect_module(path)
 }
 
-// invalidate drops cached state for one file so the next request rereads it.
+// invalidate delegates to Compiler.
 pub fn (mut w Workspace) invalidate(path string) {
-	w.cache.invalidate(path)
-	w.sources.remove(path)
+	w.compiler.invalidate(path)
 }
 
-// reset drops every cached module and parsed index.
+// reset delegates to Compiler.
 pub fn (mut w Workspace) reset() {
-	w.cache.clear()
-	w.sources.clear()
+	w.compiler.reset()
 }
 
-// module_cache returns the workspace's module cache.
+// module_cache delegates to Compiler.
 pub fn (w &Workspace) module_cache() &ModuleCache {
-	return w.cache
+	return w.compiler.cache
 }
 
-// cache_hits returns the number of module-cache hits in this workspace.
+// cache_hits delegates to Compiler.
 pub fn (w &Workspace) cache_hits() int {
-	return w.cache.hits()
+	return w.compiler.cache_hits()
 }
 
-// cache_misses returns the number of module-cache misses in this workspace.
+// cache_misses delegates to Compiler.
 pub fn (w &Workspace) cache_misses() int {
-	return w.cache.misses()
+	return w.compiler.cache_misses()
 }

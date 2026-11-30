@@ -55,21 +55,37 @@ emitted literally.
 
 ## CSS text as a value
 
-In a declaration value, a selector or an at-rule prelude, text is emitted
-verbatim, so nothing has to be wrapped:
+A value position is either **one primary atom** or **CSS text**. The atom can
+be a number, a string, a raw literal, a reference, a list, a map, or `#{}`.
+Everything else is CSS text, emitted verbatim:
 
 ```vcss
-.x { width: calc(1rem + 2vw); }
+$shadow: 0 1px 2px rgb(0 0 0 / 20%);
+$font: Inter, system-ui, sans-serif;
+$size: 12px/1.5;
+$important: red !important;
+$gap: 8px;                 /* a single atom: a number */
+$name: Inter;              /* a single atom: text */
 ```
 
-A variable declaration, a map value, a list item and a mixin argument take an
-expression, so CSS text there is a quoted string. `$name` / `#{}` remove the
-quotes when the value is used:
+Arithmetic in a value position is written with `#{}`:
+
+```vcss
+$gap: #{1px + 2px};        /* 3px */
+$ratio: #{16px / 8px};     /* 2 */
+$x: #{($a + $b) * 2};
+```
+
+A bare parenthesized expression in a value position is an error; write
+`#{...}` instead. Parentheses still group inside an expression.
+
+CSS text may contain `$name`, `ns.$name`, `$name[...]`, `ns.$name[...]` and
+`#{}`:
 
 ```vcss
 $theme-derived: {
-	primary-bg-subtle: 'color-mix(in srgb, white 80%, var(--bs-primary))',
-	primary-border-subtle: 'color-mix(in srgb, white 60%, var(--bs-primary))'
+	primary-bg-subtle: color-mix(in srgb, white 80%, var(--bs-primary)),
+	primary-border-subtle: color-mix(in srgb, white 60%, var(--bs-primary))
 };
 
 :root {
@@ -78,70 +94,48 @@ $theme-derived: {
 	}
 }
 
-@include radius('var(--bs-radius)');
+.a {
+	color: $colors[$name];
+	margin: $space-values[$i] 0;
+}
 ```
 
-CSS keywords that belong to the value, such as `!important`, are CSS text too,
-so a variable that carries them stores a string. A bare `!` in an expression
-position is reserved for the `!default` and `!global` flags:
+An index must follow the name immediately: `$list[$i]` is an index,
+`$list [$attr]` is CSS text. A list or map cannot be substituted as a scalar;
+select a member or use `#{...}`.
+
+`!important` is part of the value. `!default` and `!global` are flags, not
+value text: the value parser stops at any top-level `!ident` except
+`!important`, and the flag parser accepts only `!default` / `!global` in a
+variable declaration (and only `!default` in `@use ... with`):
 
 ```vcss
-$shadow: "0 1px 2px rgb(0 0 0 / 20%) !important";
-.x { box-shadow: $shadow; }   /* box-shadow: 0 1px 2px rgb(0 0 0 / 20%) !important; */
-
-$brand: red !default;         /* flags are only !default and !global */
+$shadow: 0 1px 2px rgb(0 0 0 / 20%) !important;   /* CSS text */
+$brand: red !default;                              /* value "red", flag default */
+$count: 0 !global;                                 /* value "0", flag global */
+$a: red !important !default;                       /* value "red !important", flag default */
+$a: red !default !important;                       /* error: flags come last */
+$a: red !foo;                                      /* error: unknown flag */
+$a: `red !foo`;                                    /* literal CSS text */
 ```
 
-Unquoted CSS text in an expression position is an error that echoes the value
-and suggests the quoted form:
-
-```text
-$x: red !important;
-error: CSS text is not allowed in an expression position; write it as a quoted string: "red !important"
-```
-
-A long value continues on the next line — a string literal that starts on a new
-line after another one continues it:
+Strings are never concatenated. `'a' 'b'`, `` `a``b` `` and `'a' \`b\`` are
+errors. Multi-line text is one raw literal with a newline inside:
 
 ```vcss
-$font: 'system-ui,'
-	' "Segoe UI", sans-serif';
-
-$theme-derived: {
-	primary-bg-subtle: 'color-mix(in srgb, white 80%,'
-		' var(--bs-primary))',
-	primary-border-subtle: 'color-mix(in srgb, white 60%,'
-		' var(--bs-primary))'
-};
+$font: `system-ui,
+  "Segoe UI", sans-serif`;
 ```
 
-Use `'...'` for text that contains `"` and `"..."` for text that contains `'`;
-there is no need to escape either one. A quoted string is logical text: CSS
-escapes such as `\62` are decoded once, so `string.length("a\62 c")` is `3`.
-String builtins, comparisons and map keys all use the decoded text; output is
-serialized and escaped for its context. A text value is not a number:
-arithmetic on it is an error. A quoted string cannot hold a raw newline (CSS
-forbids it in a string); use `\a` for a newline in the value, or a backslash
-before the newline to continue the source line.
-
-Two literals on the same line are not concatenated: in a CSS position
-`'a' 'b'` is two CSS strings, so `$v: 'a' 'b';` stays a syntax error instead of
-meaning one thing here and another there.
-
-Raw CSS text uses backticks:
-
-```vcss
-$shadow: `0 1px 2px rgb(0 0 0 / 20%)`;
-$icon: `url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'></svg>")`;
-$content: `"\2014"`;
-```
-
-A raw literal is emitted verbatim: no quotes are added, CSS escapes are not
-decoded, and a raw newline is allowed. `#{}` interpolates; `$` stays literal.
-`` \` `` writes a literal backtick and `\#{` escapes interpolation. A raw value
-bypasses the structure check when it is substituted, because the author opted
-out of vcss's quoting and escaping rules. Use a quoted string for data and a raw
-literal for verbatim CSS text.
+Use `'...'` for text that contains `"` and `"..."` for text that contains `'`.
+A quoted string is logical text: CSS escapes such as `\62` are decoded once, so
+`string.length("a\62 c")` is `3`. String builtins, comparisons and map keys use
+the decoded text; output is serialized and escaped for its context. A quoted
+string cannot hold a raw newline (CSS forbids it in a string); use `\a` for a
+newline in the value. A raw literal is emitted verbatim: no quotes are added,
+CSS escapes are not decoded, and a raw newline is allowed. `#{}` interpolates;
+`$` stays literal. `` \` `` writes a literal backtick and `\#{` escapes
+interpolation.
 
 ## Conditions and loops
 
@@ -161,14 +155,15 @@ literal for verbatim CSS text.
 
 ## Arithmetic
 
-Arithmetic is allowed only in expressions: variable declarations, `#{}`,
-indexes, collections and conditions.
+Arithmetic is allowed only in expression positions: conditions, indexes,
+range bounds, map keys, builtin function arguments and inside `#{}`.
 
 ```vcss
 $base: 4px;
-$gap: $base * 2 + 1px;   /* 9px */
-$ratio: 16px / 8px;      /* 2 */
-$mod: 7 % 3;             /* 1 */
+$gap: #{1px + 2px};      /* 3px */
+$ratio: #{16px / 8px};   /* 2 */
+$mod: #{7 % 3};          /* 1 */
+@if $base * 2 == 8px { .a { x: y; } }
 ```
 
 Rules:
@@ -178,7 +173,8 @@ Rules:
 - `/` by zero is an error; same units produce a unitless ratio.
 - `%` requires unitless integers.
 
-CSS values do not accept arithmetic; use `calc()` there.
+In a CSS declaration, `12px/1.5` is CSS text, not arithmetic. Use `#{}` or
+`calc()` when you want a computed value.
 
 ## Mixins
 
@@ -284,8 +280,8 @@ is an error.
 ```
 
 `@forward` supports `show`, `hide`, `as prefix-*`, `with (...)`, transitive
-forwards and load-once CSS. `--root <dir>` restricts file modules. `--no-io`
-disables file modules but still allows `vcss:*`.
+forwards and load-once CSS. `--root <dir>` restricts file modules. Builtin
+`vcss:*` modules do not read the disk.
 
 Builtin modules: `vcss:list`, `vcss:map`, `vcss:string`, `vcss:math`.
 
@@ -327,8 +323,8 @@ vcss fmt - < styles.vcss
 The formatter only changes leading whitespace; it preserves comments,
 selectors and value spacing. Braces, brackets and parentheses open a
 continuation level, so multi-line maps, lists and wrapped arguments stay
-aligned. A continued text value also opens one level, and a comment between its
-parts stays with it. The formatter always uses tabs.
+aligned. A raw literal keeps its own newlines; the formatter never joins literals.
+The formatter always uses tabs.
 
 
 ## Output formatting

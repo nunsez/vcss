@@ -67,12 +67,75 @@ fn unescape_raw_backticks(s string) string {
 	return s.replace('\\`', '`')
 }
 
-fn inline_declaration_text(n Declaration) string {
+fn inline_declaration_text(n Declaration, pad string) string {
 	mut b := strings.Builder{}
-	b.write_string(tokens_text_strip_first(n.prelude))
+	b.write_string(render_tokens(n.prelude, true, pad, '  ', false))
 	b.write_string(': ')
-	b.write_string(tokens_text_strip_first(n.value))
+	b.write_string(render_tokens(n.value, true, pad, '  ', true))
 	b.write_u8(`;`)
+	return b.str()
+}
+
+// reindent_ws rewrites the whitespace before a token when it starts a new
+// source line. Selector/prelude continuations align with the construct's pad;
+// value continuations grow by one unit per open bracket/paren. The source
+// indentation is never copied into the output.
+fn reindent_ws(pre_ws string, base_pad string, indent_unit string, value_mode bool, depth int) string {
+	if !pre_ws.contains('\n') {
+		return pre_ws
+	}
+	mut newlines := 0
+	for c in pre_ws {
+		if c == `\n` {
+			newlines++
+		}
+	}
+	mut indent := base_pad
+	if value_mode {
+		for _ in 0 .. depth {
+			indent += indent_unit
+		}
+	}
+	mut out := strings.Builder{}
+	for _ in 0 .. newlines {
+		out.write_u8(`\n`)
+	}
+	out.write_string(indent)
+	return out.str()
+}
+
+// render_tokens serializes tokens with emitter-controlled continuation
+// indentation. `strip_first` drops the leading whitespace of the first token.
+fn render_tokens(tokens []Token, strip_first bool, base_pad string, indent_unit string, value_mode bool) string {
+	mut b := strings.Builder{}
+	mut depth := 0
+	for i, t in tokens {
+		mut line_depth := depth
+		if value_mode && t.kind == .punct {
+			if t.text == ')' || t.text == ']' || t.text == '}' {
+				if line_depth > 0 {
+					line_depth--
+				}
+			}
+		}
+		if !(strip_first && i == 0) {
+			b.write_string(reindent_ws(t.pre_ws, base_pad, indent_unit, value_mode, line_depth))
+		}
+		b.write_string(t.text)
+		if value_mode && t.kind == .punct {
+			match t.text {
+				'(', '[', '{' {
+					depth++
+				}
+				')', ']', '}' {
+					if depth > 0 {
+						depth--
+					}
+				}
+				else {}
+			}
+		}
+	}
 	return b.str()
 }
 
@@ -91,12 +154,18 @@ struct RenderedAtRule {
 
 struct FlatFrame {
 mut:
-	selectors  []string
-	span       Span
-	source     string
-	pad        string
-	entries    []FlatEntry
-	keep_empty bool
+	selectors []string
+	// display is the authored selector text for a root rule. It preserves the
+	// author's line breaks and comma spacing when no expansion is needed.
+	display      string
+	multiline    bool
+	inline       bool
+	has_non_decl bool
+	span         Span
+	source       string
+	pad          string
+	entries      []FlatEntry
+	keep_empty   bool
 }
 
 struct BufferedDecl {
@@ -141,21 +210,16 @@ fn (mut e Emitter) write(text string) {
 	}
 }
 
-fn (mut e Emitter) write_tokens(tokens []Token, strip_first bool) {
-	for i, t in tokens {
-		if !(strip_first && i == 0) {
-			e.write(t.pre_ws)
-		}
-		e.write(t.text)
-	}
+fn (mut e Emitter) write_tokens(tokens []Token, strip_first bool, base_pad string, value_mode bool) {
+	e.write(render_tokens(tokens, strip_first, base_pad, e.indent_unit, value_mode))
 }
 
-fn (mut e Emitter) write_declaration(decl Declaration) {
-	e.write_tokens(decl.prelude, true)
+fn (mut e Emitter) write_declaration(decl Declaration, pad string) {
+	e.write_tokens(decl.prelude, true, pad, false)
 	// Always a space after the colon: an empty custom property is `--x: ;`,
 	// because `--x:;` has no value token and is not a valid declaration.
 	e.write(': ')
-	e.write_tokens(decl.value, true)
+	e.write_tokens(decl.value, true, pad, true)
 	e.write(';')
 }
 
@@ -170,7 +234,7 @@ fn (mut e Emitter) ensure_block() {
 	for bd in e.buffered_decls {
 		e.mark(bd.decl.span, bd.decl.source)
 		e.write(bd.pad)
-		e.write_declaration(bd.decl)
+		e.write_declaration(bd.decl, bd.pad)
 		e.write('\n')
 	}
 	e.buffered_decls.clear()
@@ -233,6 +297,28 @@ fn (e &Emitter) flat_entry_pad(fallback string) string {
 	return fallback
 }
 
+fn prelude_has_newline(prelude []Token) bool {
+	for i, t in prelude {
+		if i == 0 {
+			continue
+		}
+		if t.pre_ws.contains('\n') {
+			return true
+		}
+	}
+	return false
+}
+
+fn (e &Emitter) flat_selectors_text(frame FlatFrame) string {
+	if frame.display != '' {
+		return frame.display
+	}
+	if frame.multiline {
+		return frame.selectors.join(',\n' + frame.pad)
+	}
+	return frame.selectors.join(', ')
+}
+
 fn (mut e Emitter) flush_current() {
 	if e.frames.len == 0 {
 		return
@@ -242,7 +328,7 @@ fn (mut e Emitter) flush_current() {
 		if frame.keep_empty && frame.selectors.len > 0 {
 			e.mark(frame.span, frame.source)
 			e.write(frame.pad)
-			e.write(frame.selectors.join(', '))
+			e.write(e.flat_selectors_text(frame))
 			e.write(' {\n')
 			e.write(frame.pad)
 			e.write('}\n')
@@ -254,10 +340,22 @@ fn (mut e Emitter) flush_current() {
 		for entry in frame.entries {
 			e.write_flat_entry(entry)
 		}
+	} else if frame.inline && !frame.has_non_decl {
+		e.mark(frame.span, frame.source)
+		e.write(frame.pad)
+		e.write(e.flat_selectors_text(frame))
+		e.write(' { ')
+		for i, entry in frame.entries {
+			if i > 0 {
+				e.write(' ')
+			}
+			e.write(entry.text.trim_space())
+		}
+		e.write(' }\n')
 	} else {
 		e.mark(frame.span, frame.source)
 		e.write(frame.pad)
-		e.write(frame.selectors.join(', '))
+		e.write(e.flat_selectors_text(frame))
 		e.write(' {\n')
 		for entry in frame.entries {
 			e.write_flat_entry(entry)
@@ -266,6 +364,29 @@ fn (mut e Emitter) flush_current() {
 		e.write('}\n')
 	}
 	frame.entries.clear()
+	frame.keep_empty = false
+	e.frames << frame
+}
+
+// mark_flat_non_decl makes the current flat frame ineligible for inline layout.
+fn (mut e Emitter) mark_flat_non_decl() {
+	if e.frames.len == 0 {
+		return
+	}
+	mut frame := e.frames.pop()
+	frame.inline = false
+	frame.has_non_decl = true
+	e.frames << frame
+}
+
+// mark_flat_nested records that a rule is hoisted out of the current frame. A
+// parent that becomes empty only because of hoisted children is not emitted.
+fn (mut e Emitter) mark_flat_nested() {
+	if e.frames.len == 0 {
+		return
+	}
+	mut frame := e.frames.pop()
+	frame.inline = false
 	frame.keep_empty = false
 	e.frames << frame
 }
@@ -322,8 +443,9 @@ fn (mut ctx EvalCtx) resolve_declaration(n Declaration, opts EvalOpts) !Declarat
 fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string) ! {
 	prelude := ctx.resolve_tokens(n.prelude, false)!
 	selector := tokens_text_strip_first(prelude)
+	rendered_selector := render_tokens(prelude, true, pad, e.indent_unit, false)
 	ctx.check_selector_text(selector, n.span)!
-	if !e.flatten && opts.rule_depth == 0 && has_parent_ref(selector) {
+	if opts.rule_depth == 0 && has_parent_ref(selector) {
 		return ctx.err(n.span, .structure, '`&` is not allowed at the root')
 	}
 	child := EvalOpts{
@@ -331,14 +453,23 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 		container:  .rule
 	}
 	source := if n.source == '' { ctx.filename } else { n.source }
-	if e.flatten {
-		selectors := combine_selectors(e.selectors, prelude, n.span, source)!
+	if e.flatten && !(e.selectors.len == 0 && body_is_declarations(n.body)) {
+		root := e.selectors.len == 0
+		selectors := if root {
+			split_selector_list(selector)
+		} else {
+			combine_selectors(e.selectors, prelude, n.span, source)!
+		}
 		old_selectors := e.selectors
 		rule_pad := if e.frames.len > 0 { e.frames[e.frames.len - 1].pad } else { pad }
 		e.selectors = selectors
+		e.mark_flat_nested()
 		e.flush_current()
 		e.frames << FlatFrame{
 			selectors:  selectors
+			display:    if root { rendered_selector } else { '' }
+			multiline:  prelude_has_newline(prelude)
+			inline:     n.layout.mode == .inline && body_is_declarations(n.body)
 			span:       n.span
 			source:     source
 			pad:        rule_pad
@@ -366,13 +497,13 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 					if i == 0 {
 						e.mark(n.span, source)
 						e.write(pad)
-						e.write(selector)
+						e.write(rendered_selector)
 						e.write(' { ')
 					} else {
 						e.write(' ')
 					}
 					e.mark(decl.span, decl.source)
-					e.write_declaration(decl)
+					e.write_declaration(decl, pad)
 				}
 				else {}
 			}
@@ -382,7 +513,7 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 		return
 	}
 	if n.layout.mode == .inline {
-		e.emit_inline_body(mut ctx, n, child, pad, selector, source) or {
+		e.emit_inline_body(mut ctx, n, child, pad, rendered_selector, source) or {
 			ctx.pop_scope()
 			return err
 		}
@@ -391,7 +522,7 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 	}
 	e.mark(n.span, source)
 	e.write(pad)
-	e.write(selector)
+	e.write(rendered_selector)
 	e.write(' {\n')
 	e.emit_items(mut ctx, n.body, child, pad + e.indent_unit) or {
 		ctx.pop_scope()
@@ -431,7 +562,7 @@ fn (mut e Emitter) emit_inline_body(mut ctx EvalCtx, n Rule, child EvalOpts, pad
 				e.write(' ')
 			}
 			e.mark(bd.decl.span, bd.decl.source)
-			e.write_declaration(bd.decl)
+			e.write_declaration(bd.decl, bd.pad)
 		}
 		e.write(' }\n')
 		return
@@ -465,7 +596,7 @@ fn (mut e Emitter) emit_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad str
 	source := if n.source == '' { ctx.filename } else { n.source }
 	mut text := '@' + n.name
 	if prelude.len > 0 {
-		text += tokens_text(prelude)
+		text += render_tokens(prelude, false, pad, e.indent_unit, false)
 	}
 	name_lower := n.name.to_lower()
 	is_group := is_group_atrule(name_lower)
@@ -499,6 +630,7 @@ fn (mut e Emitter) emit_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad str
 	}
 	if e.flatten && e.frames.len > 0 {
 		// Non-group at-rules inside a flat rule are part of its body.
+		e.mark_flat_non_decl()
 		at_pad := e.frames[e.frames.len - 1].pad
 		rendered := e.render_atrule(mut ctx, n, opts, at_pad + e.indent_unit)!
 		e.add_flat_entry(FlatEntry{
@@ -833,19 +965,17 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 						decl: decl
 						pad:  pad
 					}
-				} else if e.flatten {
-					if e.frames.len > 0 {
-						e.add_flat_entry(FlatEntry{
-							text:   e.flat_entry_pad(pad) + inline_declaration_text(decl) + '\n'
-							span:   decl.span
-							source: decl.source
-							mark:   true
-						})
-					}
+				} else if e.flatten && e.frames.len > 0 {
+					e.add_flat_entry(FlatEntry{
+						text:   e.flat_entry_pad(pad) + inline_declaration_text(decl, pad) + '\n'
+						span:   decl.span
+						source: decl.source
+						mark:   true
+					})
 				} else {
 					e.mark(decl.span, decl.source)
 					e.write(pad)
-					e.write_declaration(decl)
+					e.write_declaration(decl, pad)
 					e.write('\n')
 				}
 			}
@@ -859,6 +989,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				}
 				e.ensure_block()
 				if e.flatten && e.frames.len > 0 {
+					e.mark_flat_non_decl()
 					e.add_flat_entry(FlatEntry{
 						text: e.flat_entry_pad(pad) + n.text + '\n'
 						span: n.span

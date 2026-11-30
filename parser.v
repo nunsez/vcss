@@ -446,47 +446,43 @@ fn (mut p Parser) parse_var_decl() Node {
 	name := p.expect_ident()
 	p.skip_comments()
 	p.expect_punct(':')
-	expr_start := p.i
-	expr := p.parse_expr()
-	expr_end := p.i
+	expr := p.parse_value([';'], false, true, false)
 	p.skip_comments()
 	mut is_default := false
 	mut is_global := false
 	for p.peek().kind == .punct && p.peek().text == '!' {
-		if p.bang_important() {
-			// `!important` is CSS text: point at the value and keep the flags
-			// that may follow it.
-			p.css_text_error_text(p.important_suggestion(expr_start, expr_end))
-			p.advance() // '!'
-			p.advance() // 'important'
+		nt := p.peek_ahead(1)
+		if nt.kind != .ident {
+			p.error(p.peek().span, 'expected a flag after "!"')
+			p.skip_to_delims([';'])
+			break
+		}
+		if nt.text == 'important' {
+			p.error(nt.span, '!important is part of the value and must come before flags')
+			p.advance()
+			p.advance()
 			p.skip_comments()
 			continue
 		}
-		nt := p.peek_ahead(1)
-		if nt.kind != .ident || (nt.text != 'default' && nt.text != 'global') {
-			p.error(p.peek().span,
-				'expected "default" or "global" after "!" in variable declaration')
-			p.skip_to_delims([';'])
-			break
+		if nt.text != 'default' && nt.text != 'global' {
+			p.error(nt.span,
+				'unknown flag "!${nt.text}"; flags are !default and !global (use backticks for literal CSS)')
+			p.advance()
+			p.advance()
+			p.skip_comments()
+			continue
 		}
 		if is_default || is_global {
 			p.error(p.peek().span, 'only one of !default or !global is allowed')
 		}
 		p.advance() // '!'
 		p.advance() // 'default' | 'global'
-		is_default = nt.text == 'default'
-		is_global = nt.text == 'global'
-		p.skip_comments()
-	}
-	if p.css_text_in_expr(expr_start, [';']) {
-		p.consume_semicolon()
-		return VarDecl{
-			span:       dollar.span
-			name:       name
-			expr:       expr
-			is_default: is_default
-			is_global:  is_global
+		if nt.text == 'default' {
+			is_default = true
+		} else {
+			is_global = true
 		}
+		p.skip_comments()
 	}
 	p.consume_semicolon()
 	return VarDecl{
@@ -797,32 +793,34 @@ fn (mut p Parser) parse_config_entries() []ConfigEntry {
 		name := p.expect_ident()
 		p.skip_comments()
 		p.expect_punct(':')
-		value_start := p.i
-		value := p.parse_expr()
-		value_end := p.i
+		value := p.parse_value([',', ')'], true, true, false)
 		p.skip_comments()
 		mut is_default := false
 		if p.peek().kind == .punct && p.peek().text == '!' {
 			nt := p.peek_ahead(1)
-			if p.bang_important() {
-				p.css_text_error_text(p.important_suggestion(value_start, value_end))
-				p.advance() // '!'
-				p.advance() // 'important'
-			} else if nt.kind == .ident && nt.text == 'default' {
+			if nt.kind != .ident {
+				p.error(p.peek().span, 'expected "default" after "!" in configuration')
+				p.skip_to_delims([',', ')'])
+			} else if nt.text == 'default' {
 				p.advance()
 				p.advance()
 				is_default = true
-			} else if nt.kind == .ident && nt.text == 'global' {
+			} else if nt.text == 'global' {
 				p.error(nt.span, 'only !default is allowed in configuration')
 				p.advance()
 				p.advance()
+			} else if nt.text == 'important' {
+				p.error(nt.span, '!important is part of the value and must come before flags')
+				p.advance()
+				p.advance()
 			} else {
-				p.error(p.peek().span, 'expected "default" after "!" in configuration')
-				p.skip_to_delims([',', ')'])
+				p.error(nt.span,
+					'unknown flag "!${nt.text}"; only !default is allowed in configuration')
+				p.advance()
+				p.advance()
 			}
 			p.skip_comments()
 		}
-		p.css_text_in_expr(value_start, [',', ')'])
 		out << ConfigEntry{
 			name:    name
 			value:   value
@@ -1097,7 +1095,7 @@ fn (mut p Parser) parse_include(at Token) Node {
 		name = p.expect_ident()
 		p.skip_comments()
 	}
-	args := p.parse_call_args('@include arguments')
+	args := p.parse_call_args('@include arguments', true)
 	p.skip_comments()
 	mut using := []string{}
 	mut using_spans := []Span{}
@@ -1144,7 +1142,7 @@ fn (mut p Parser) parse_include(at Token) Node {
 
 fn (mut p Parser) parse_content(at Token) Node {
 	p.skip_comments()
-	args := p.parse_call_args('@content arguments')
+	args := p.parse_call_args('@content arguments', false)
 	p.consume_semicolon()
 	return ContentDir{
 		span: at.span
@@ -1152,7 +1150,7 @@ fn (mut p Parser) parse_content(at Token) Node {
 	}
 }
 
-fn (mut p Parser) parse_call_args(what string) []Expr {
+fn (mut p Parser) parse_call_args(what string, value_args bool) []Expr {
 	mut args := []Expr{}
 	if p.peek().kind != .punct || p.peek().text != '(' {
 		return args
@@ -1164,8 +1162,11 @@ fn (mut p Parser) parse_call_args(what string) []Expr {
 			p.advance()
 			break
 		}
-		arg_start := p.i
-		args << p.parse_expr()
+		if value_args {
+			args << p.parse_value([',', ')'], true, false, false)
+		} else {
+			args << p.parse_expr()
+		}
 		p.skip_comments()
 		if p.peek().kind == .punct && p.peek().text == ',' {
 			p.advance()
@@ -1173,16 +1174,6 @@ fn (mut p Parser) parse_call_args(what string) []Expr {
 		}
 		if p.peek().kind == .punct && p.peek().text == ')' {
 			p.advance()
-			break
-		}
-		if p.css_text_in_expr(arg_start, [',', ')']) {
-			if p.peek().kind == .punct && p.peek().text == ',' {
-				p.advance()
-				continue
-			}
-			if p.peek().kind == .punct && p.peek().text == ')' {
-				p.advance()
-			}
 			break
 		}
 		p.error(p.peek().span, 'expected "," or ")" in ${what}')
@@ -1478,6 +1469,290 @@ fn arith_op(t Token) string {
 	return ''
 }
 
+fn can_start_primary(t Token) bool {
+	match t.kind {
+		.number, .str_lit, .raw_lit, .ident, .hash, .interp { return true }
+		.punct { return t.text == '$' || t.text == '[' || t.text == '{' || t.text == '-' }
+		else { return false }
+	}
+}
+
+fn (p &Parser) at_value_end(delims []string, comma_is_delim bool) bool {
+	t := p.peek()
+	if t.kind == .eof {
+		return true
+	}
+	if t.kind == .punct {
+		if t.text == ';' || t.text == ')' || t.text == ']' || t.text == '}' {
+			return true
+		}
+		if comma_is_delim && t.text == ',' {
+			return true
+		}
+		for d in delims {
+			if t.text == d {
+				return true
+			}
+		}
+		if t.text == '!' && !p.bang_important() {
+			return true
+		}
+	}
+	return false
+}
+
+// scan_value_end returns the index of the first token that is not part of the
+// value. It does not consume anything.
+fn (mut p Parser) scan_value_end(delims []string, comma_is_delim bool) int {
+	mut i := p.i
+	mut paren := 0
+	mut brack := 0
+	mut brace := 0
+	for i < p.tokens.len {
+		t := p.tokens[i]
+		if t.kind == .eof {
+			return i
+		}
+		if t.kind == .punct {
+			match t.text {
+				'(' {
+					paren++
+				}
+				')' {
+					if paren > 0 {
+						paren--
+					} else if brack == 0 && brace == 0 {
+						return i
+					}
+				}
+				'[' {
+					brack++
+				}
+				']' {
+					if brack > 0 {
+						brack--
+					} else if paren == 0 && brace == 0 {
+						return i
+					}
+				}
+				'{' {
+					brace++
+				}
+				'}' {
+					if brace > 0 {
+						brace--
+					} else if paren == 0 && brack == 0 {
+						return i
+					}
+				}
+				';' {
+					if paren == 0 && brack == 0 && brace == 0 {
+						return i
+					}
+				}
+				',' {
+					if comma_is_delim && paren == 0 && brack == 0 && brace == 0 {
+						return i
+					}
+				}
+				'!' {
+					if paren == 0 && brack == 0 && brace == 0 {
+						nt := if i + 1 < p.tokens.len { p.tokens[i + 1] } else { t }
+						if !(nt.kind == .ident && nt.text == 'important') {
+							return i
+						}
+					}
+				}
+				else {
+					if paren == 0 && brack == 0 && brace == 0 {
+						for d in delims {
+							if t.text == d {
+								return i
+							}
+						}
+					}
+				}
+			}
+		}
+		i++
+	}
+	return i
+}
+
+fn flush_css_tokens(mut segs []CssSeg, mut lit []Token) {
+	if lit.len == 0 {
+		return
+	}
+	segs << CssTokens{
+		tokens: lit
+		span:   lit[0].span
+	}
+	lit = []Token{}
+}
+
+fn (mut p Parser) parse_css_value(delims []string, comma_is_delim bool) Expr {
+	p.skip_comments()
+	start := p.i
+	end := p.scan_value_end(delims, comma_is_delim)
+	mut segs := []CssSeg{}
+	mut lit := []Token{}
+	mut last_literal := false
+	mut i := start
+	for i < end {
+		t := p.tokens[i]
+		if t.kind == .comment {
+			lit << t
+			i++
+			continue
+		}
+		// ns.$name, ns.$name[...]
+		if t.kind == .ident && i + 2 < end && p.tokens[i + 1].kind == .punct
+			&& p.tokens[i + 1].text == '.' && p.tokens[i + 2].kind == .punct
+			&& p.tokens[i + 2].text == '$' {
+			flush_css_tokens(mut segs, mut lit)
+			p.i = i
+			ns := p.advance().text
+			p.advance() // '.'
+			ref := p.parse_ref_ns(ns)
+			match ref {
+				RefExpr {
+					segs << CssRef{
+						ref:    ref
+						pre_ws: t.pre_ws
+						span:   t.span
+					}
+				}
+				else {}
+			}
+			i = p.i
+			last_literal = false
+			continue
+		}
+		// $name, $name[...]
+		if t.kind == .punct && t.text == '$' && i + 1 < end && p.tokens[i + 1].kind == .ident {
+			flush_css_tokens(mut segs, mut lit)
+			p.i = i
+			ref := p.parse_ref_ns('')
+			match ref {
+				RefExpr {
+					segs << CssRef{
+						ref:    ref
+						pre_ws: t.pre_ws
+						span:   t.span
+					}
+				}
+				else {}
+			}
+			i = p.i
+			last_literal = false
+			continue
+		}
+		if t.kind == .interp {
+			flush_css_tokens(mut segs, mut lit)
+			expr, errs := parse_expr_source(t.inner, t.inner_span, p.filename, p.lines)
+			p.errors << errs
+			segs << CssInterp{
+				expr:   expr
+				pre_ws: t.pre_ws
+				span:   t.span
+			}
+			i++
+			last_literal = false
+			continue
+		}
+		if t.kind == .str_lit || t.kind == .raw_lit {
+			if last_literal {
+				p.error(t.span,
+					'string literals cannot be concatenated; use a single raw literal with a newline')
+			}
+			last_literal = true
+			lit << t
+			i++
+			continue
+		}
+		last_literal = false
+		lit << t
+		i++
+	}
+	flush_css_tokens(mut segs, mut lit)
+	p.i = end
+	if segs.len == 0 {
+		p.error(p.tokens[start].span, 'expected value')
+		return InvalidExpr{
+			span: p.tokens[start].span
+		}
+	}
+	first_span := if start < p.tokens.len { p.tokens[start].span } else { Span{} }
+	return CssTextVal{
+		segs: segs
+		span: first_span
+	}
+}
+
+// parse_value parses a value position: either one primary expression atom or a
+// CSS-text value. Arithmetic in a value position is written with #{...}.
+fn (mut p Parser) parse_value(delims []string, comma_is_delim bool, stop_flags bool, allow_range bool) Expr {
+	p.skip_comments()
+	start := p.i
+	t := p.peek()
+	if t.kind == .punct && t.text == '(' {
+		p.error_cat(t.span, .parse,
+			'parenthesized expression in a value position must be written #{...}')
+		_ := p.parse_css_value(delims, comma_is_delim)
+		return InvalidExpr{
+			span: t.span
+		}
+	}
+	if t.kind == .punct && t.text == '!' && !p.bang_important() {
+		p.error(t.span, 'expected value before flag')
+		return InvalidExpr{
+			span: t.span
+		}
+	}
+	mut result := Expr(InvalidExpr{
+		span: t.span
+	})
+	if can_start_primary(t) {
+		result = p.parse_primary()
+		if allow_range && p.peek().kind == .dots {
+			p.advance()
+			if p.peek().kind == .punct && p.peek().text == '=' {
+				p.error(p.peek().span, 'inclusive ranges [1..=3] are not supported; use [1..3]')
+				p.advance()
+			}
+			end := p.parse_primary()
+			if !(result is NumberVal) && !(result is RefExpr) {
+				p.error(expr_span(result), 'range bounds must be numbers or variable references')
+			}
+			if !(end is NumberVal) && !(end is RefExpr) {
+				p.error(expr_span(end), 'range bounds must be numbers or variable references')
+			}
+			return RangeVal{
+				start: expr_to_range_bound(result)
+				end:   expr_to_range_bound(end)
+				span:  expr_span(result)
+			}
+		}
+		if p.at_value_end(delims, comma_is_delim) {
+			if p.peek().kind == .punct && p.peek().text == '!' && !p.bang_important()
+				&& !stop_flags {
+				p.error(p.peek().span,
+					'flags are only valid in variable declarations or @use configuration; use backticks for literal CSS')
+				p.skip_to_delims(delims)
+			}
+			return result
+		}
+		p.i = start
+	}
+	result = p.parse_css_value(delims, comma_is_delim)
+	if p.peek().kind == .punct && p.peek().text == '!' && !p.bang_important() && !stop_flags {
+		p.error(p.peek().span,
+			'flags are only valid in variable declarations or @use configuration; use backticks for literal CSS')
+		p.skip_to_delims(delims)
+	}
+	return result
+}
+
 fn (mut p Parser) parse_expr() Expr {
 	p.skip_comments()
 	first := p.parse_primary()
@@ -1551,6 +1826,12 @@ fn (mut p Parser) parse_primary() Expr {
 			p.advance()
 			return p.parse_raw_lit(t)
 		}
+		.interp {
+			p.advance()
+			expr, errs := parse_expr_source(t.inner, t.inner_span, p.filename, p.lines)
+			p.errors << errs
+			return expr
+		}
 		.ident {
 			if p.peek_ahead(1).kind == .punct && p.peek_ahead(1).text == '.'
 				&& p.peek_ahead(2).kind == .punct && p.peek_ahead(2).text == '$' {
@@ -1565,7 +1846,7 @@ fn (mut p Parser) parse_primary() Expr {
 				p.advance() // '.'
 				name := p.advance().text
 				p.skip_comments()
-				args := p.parse_call_args('function arguments')
+				args := p.parse_call_args('function arguments', false)
 				return CallExpr{
 					namespace: ns
 					name:      name
@@ -1657,7 +1938,7 @@ fn (mut p Parser) parse_ref_ns(ns string) Expr {
 	mut index := []Expr{}
 	mut slice := []Expr{}
 	mut is_slice := false
-	for p.peek().kind == .punct && p.peek().text == '[' {
+	for p.peek().kind == .punct && p.peek().text == '[' && p.peek().pre_ws == '' {
 		p.advance()
 		start_idx := p.i
 		start := p.parse_expr()
@@ -1730,8 +2011,7 @@ fn (mut p Parser) parse_list() Expr {
 			p.limit_error(t.span, 'list has too many items (max ${max_collection_items})')
 			break
 		}
-		item_start := p.i
-		items << p.parse_list_item()
+		items << p.parse_value([',', ']'], true, false, true)
 		p.skip_comments()
 		t2 := p.peek()
 		if t2.kind == .punct && t2.text == ',' {
@@ -1740,16 +2020,6 @@ fn (mut p Parser) parse_list() Expr {
 		}
 		if t2.kind == .punct && t2.text == ']' {
 			p.advance()
-			break
-		}
-		if p.css_text_in_expr(item_start, [',', ']']) {
-			if p.peek().kind == .punct && p.peek().text == ',' {
-				p.advance()
-				continue
-			}
-			if p.peek().kind == .punct && p.peek().text == ']' {
-				p.advance()
-			}
 			break
 		}
 		p.error(t2.span, 'expected "," or "]" in list')
@@ -1775,33 +2045,6 @@ fn (mut p Parser) parse_list() Expr {
 		items: items
 		span:  open.span
 	}
-}
-
-fn (mut p Parser) parse_list_item() Expr {
-	e := p.parse_expr()
-	p.skip_comments()
-	if p.peek().kind == .dots {
-		p.advance()
-		if p.peek().kind == .punct && p.peek().text == '=' {
-			p.error(p.peek().span, 'inclusive ranges [1..=3] are not supported; use [1..3]')
-			p.advance()
-		}
-		end := p.parse_expr()
-		if !(e is NumberVal) && !(e is RefExpr) {
-			p.error(expr_span(e), 'range bounds must be numbers or variable references')
-		}
-		if !(end is NumberVal) && !(end is RefExpr) {
-			p.error(expr_span(end), 'range bounds must be numbers or variable references')
-		}
-		start_bound := expr_to_range_bound(e)
-		end_bound := expr_to_range_bound(end)
-		return RangeVal{
-			start: start_bound
-			end:   end_bound
-			span:  expr_span(e)
-		}
-	}
-	return e
 }
 
 fn expr_to_range_bound(e Expr) RangeBound {
@@ -1866,8 +2109,7 @@ fn (mut p Parser) parse_map() Expr {
 				p.advance()
 			}
 		}
-		value_start := p.i
-		value := p.parse_expr()
+		value := p.parse_value([',', '}'], true, false, false)
 		entries << MapEntry{
 			key:   key
 			value: value
@@ -1880,16 +2122,6 @@ fn (mut p Parser) parse_map() Expr {
 		}
 		if t2.kind == .punct && t2.text == '}' {
 			p.advance()
-			break
-		}
-		if p.css_text_in_expr(value_start, [',', '}']) {
-			if p.peek().kind == .punct && p.peek().text == ',' {
-				p.advance()
-				continue
-			}
-			if p.peek().kind == .punct && p.peek().text == '}' {
-				p.advance()
-			}
 			break
 		}
 		p.error(t2.span, 'expected "," or "}" in map')
@@ -1940,7 +2172,7 @@ fn (mut p Parser) parse_map_key() Expr {
 				p.advance() // '.'
 				name := p.advance().text
 				p.skip_comments()
-				args := p.parse_call_args('function arguments')
+				args := p.parse_call_args('function arguments', false)
 				return CallExpr{
 					namespace: ns
 					name:      name
@@ -2192,24 +2424,15 @@ fn expr_span(e Expr) Span {
 		CallExpr { e.span }
 		RangeVal { e.span }
 		ArithExpr { e.span }
+		CssTextVal { e.span }
 		InvalidExpr { e.span }
 	}
 }
 
-// parse_string_lit builds a text literal from t and appends the literals that
-// continue it. A literal that starts on a new line continues the previous one,
-// so a long value can be wrapped. Same-line adjacency stays an error: in a CSS
-// position `'a' 'b'` is two CSS strings, so one spelling would mean two
-// different things depending on where it appears.
+// parse_string_lit builds a text literal from one string token. Adjacent
+// literals are never concatenated; use a single raw literal for multi-line CSS.
 fn (mut p Parser) parse_string_lit(t Token) StringLit {
-	mut segs, mut errs := split_segments_source(t.inner, t.inner_span, p.filename, p.lines)
-	for {
-		more := p.continuation_string() or { break }
-		more_segs, more_errs := split_segments_source(more.inner, more.inner_span, p.filename,
-			p.lines)
-		segs << more_segs
-		errs << more_errs
-	}
+	segs, errs := split_segments_source(t.inner, t.inner_span, p.filename, p.lines)
 	p.errors << errs
 	quote := if t.text.len > 0 { t.text[0..1] } else { '"' }
 	return StringLit{
@@ -2225,27 +2448,6 @@ fn (mut p Parser) parse_raw_lit(t Token) RawLit {
 	return RawLit{
 		segments: segs
 		span:     t.span
-	}
-}
-
-// continuation_string consumes comments and returns the next token when it is a
-// string literal that starts on a new line.
-fn (mut p Parser) continuation_string() ?Token {
-	mut newline := false
-	for {
-		t := p.peek()
-		if t.kind == .comment {
-			newline = newline || t.pre_ws.contains('\n')
-			p.advance()
-			continue
-		}
-		if t.kind != .str_lit {
-			return none
-		}
-		if !newline && !t.pre_ws.contains('\n') {
-			return none
-		}
-		return p.advance()
 	}
 }
 

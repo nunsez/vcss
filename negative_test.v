@@ -140,9 +140,10 @@ fn test_bare_var_breaks_value() {
 	expect_err('$n: "a;b";\n.x { y: #{$n}; }\n', 'breaks the surrounding structure')
 }
 
-fn test_bare_var_index_needs_interp() {
-	expect_err('$l: [a, b];\n.x { y: $l[2]; }\n', 'is not supported in CSS text')
-	expect_err('$s: "abc";\n.x { y: $s[1]; }\n', 'is not supported in CSS text')
+fn test_bare_var_index_in_css_text() {
+	out := compile('$l: [a, b];\n.x { y: $l[2]; }\n', '<stdin>')!
+	assert out.contains('y: b;')
+	expect_err('$s: "abc";\n.x { y: $s[1]; }\n', 'cannot index a scalar value')
 }
 
 fn test_bare_var_qualified_requires_export() {
@@ -187,53 +188,53 @@ fn test_newline_in_string() {
 	expect_err('$x: "a\nb";\n', 'newline in string')
 }
 
-fn test_important_in_var_decl() {
-	// `!important` is CSS text: in an expression position it must be quoted.
-	expect_err('$x: red !important;\n',
-		'CSS text is not allowed in an expression position; write it as a quoted string: "red !important"')
+fn test_css_text_is_a_value() {
+	out := compile('$x: red !important;\n.a { color: $x; }\n', '<stdin>')!
+	assert out.contains('color: red !important;')
+	out2 := compile('$x: 1px solid red;\n.a { border: $x; }\n', '<stdin>')!
+	assert out2.contains('border: 1px solid red;')
+	out3 := compile('$x: 12px/1.5;\n.a { font: $x; }\n', '<stdin>')!
+	assert out3.contains('font: 12px/1.5;')
 }
 
-fn test_css_text_in_expression_position() {
-	// Every expression position points at the value and echoes it in the fix.
-	hint := 'write it as a quoted string: "red !important"'
-	expect_err('$x: 1px solid red;\n', 'write it as a quoted string: "1px solid red"')
-	expect_err('$x: red ! important;\n', hint)
-	expect_err('$x: red!important;\n', hint)
-	expect_err('@include m(red !important);\n', hint)
-	expect_err('@use "a" with ($x: red !important);\n', hint)
-	expect_err('$m: {a: red !important};\n', hint)
-	expect_err('$l: [1, red !important];\n', hint)
-	expect_err('$x: (red !important);\n', hint)
+fn test_css_text_in_value_positions() {
+	out := compile('@mixin m($v) { a: $v; }\n.a { @include m(red !important); }\n',
+		'<stdin>')!
+	assert out.contains('a: red !important;')
+	out2 := compile('$m: {a: red !important};\n.a { color: $m[a]; }\n', '<stdin>')!
+	assert out2.contains('color: red !important;')
+	out3 := compile('$l: [1, red !important];\n.a { x: $l[2]; }\n', '<stdin>')!
+	assert out3.contains('x: red !important;')
+}
+
+fn test_css_text_in_expression_positions_is_rejected() {
+	hint := 'CSS text is not allowed in an expression position'
+	expect_err('@if 1px solid red { .a { x: y; } }\n', hint)
+	expect_err('$l: [1];\n.a { x: $l[red !important]; }\n', hint)
 	expect_err('@each $y in (red !important) { .a { b: $y; } }\n', hint)
-	expect_err('@if $x == red !important { .a { b: c; } }\n', hint)
 	expect_err('@mixin m($v: red !important) { b: $v; }\n', hint)
-	expect_err('$l: [1, 2];\n$x: $l[red !important];\n', hint)
 }
 
-fn test_arith_diagnostic_is_the_same_in_every_expression_position() {
-	// A leftover operator is arithmetic everywhere, not CSS text.
-	arith := 'arithmetic is only allowed in expressions'
-	expect_err('$x: 1px-2px;\n', arith)
-	expect_err('$l: [1px-2px];\n', arith)
-	expect_err('$m: {a: 1px-2px};\n', arith)
-	expect_err('@include m(1px-2px);\n', arith)
-	expect_err('@each $y in 1px-2px { .a { b: $y; } }\n', arith)
+fn test_value_arithmetic_requires_interpolation() {
+	out := compile('$x: 1px + 2px;\n.a { x: $x; }\n', '<stdin>')!
+	assert out.contains('x: 1px + 2px;')
+	out2 := compile('$x: #{1px + 2px};\n.a { x: $x; }\n', '<stdin>')!
+	assert out2.contains('x: 3px;')
+	expect_err('$x: (1px + 2px);\n', 'must be written #{...}')
+	// Expression positions keep arithmetic.
+	expect_err('@if 1px + 1em == 2px { .a { x: y; } }\n', 'different units')
 }
 
-fn test_adjacent_string_literals_need_a_newline() {
-	// Two strings on one line are a continuation mistake, not CSS text.
-	adjacent := 'a string literal continues a value only when it starts on a new line'
+fn test_adjacent_string_literals_are_rejected() {
+	adjacent := 'string literals cannot be concatenated'
 	expect_err("$x: 'a' 'b';\n", adjacent)
 	expect_err("@include m('a' 'b');\n", adjacent)
+	expect_err('$x: `a``b`;\n', adjacent)
 }
 
-fn test_css_text_in_expr_reports_one_error() {
-	msg := cerr('$x: red !important;\n')
-	assert msg.count('error:') == 1, msg
-}
-
-fn test_css_text_hint_drops_outer_quotes() {
-	expect_err('$x: "red" !important;\n', 'write it as a quoted string: "red !important"')
+fn test_quoted_text_inside_css_value() {
+	out := compile('$x: "red" !important;\n.a { color: $x; }\n', '<stdin>')!
+	assert out.contains('color: "red" !important;')
 }
 
 fn test_quoted_css_text_is_valid() {
@@ -302,8 +303,9 @@ fn test_range_bad_bound() {
 	expect_err('$x: ["a"..3];\n', 'range bounds')
 }
 
-fn test_number_adjacent_arithmetic() {
-	expect_err('$x: 1px-2px;\n', 'arithmetic is only allowed in expressions')
+fn test_number_adjacent_is_css_text_in_value() {
+	out := compile('$x: 1px-2px;\n.a { x: $x; }\n', '<stdin>')!
+	assert out.contains('x: 1px-2px;')
 }
 
 fn test_deep_collection() {
@@ -484,7 +486,7 @@ fn test_diagnostic_messages_strip_control_chars() {
 }
 
 fn test_deep_parentheses_is_a_limit_error() {
-	expect_err('$x: ' + '('.repeat(200) + '1' + ')'.repeat(200) + ';\n', 'expression nesting is too deep')
+	expect_err('$x: #{' + '('.repeat(200) + '1' + ')'.repeat(200) + '};\n', 'expression nesting is too deep')
 }
 
 fn test_deep_unary_minus_is_a_limit_error() {

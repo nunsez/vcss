@@ -120,15 +120,15 @@ fn test_compile_root_allows_use_inside() {
 	assert out.contains('.p {')
 }
 
-fn test_compile_no_io_blocks_use() {
-	dir := temp_root('no-io')
+fn test_empty_provider_blocks_use() {
+	dir := temp_root('empty-provider')
 	write(os.join_path(dir, 'p.vcss'), '.p { x: y; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "p.vcss";\n')
-	if _ := compile_file(main, no_io: true) {
+	if _ := compile_file(main, fs: EmptyProvider{}) {
 		assert false, 'expected an error'
 	} else {
-		assert err.msg().contains('@use is disabled')
+		assert err.msg().contains('cannot read file')
 	}
 }
 
@@ -753,7 +753,7 @@ fn test_collect_dependencies_uses_the_parser() {
 	assert os.join_path(dir, 'commented.vcss') !in deps
 }
 
-fn test_collect_dependencies_transitive_and_no_io() {
+fn test_collect_dependencies_transitive() {
 	dir := temp_root('collect-transitive')
 	write(os.join_path(dir, 'a.vcss'), '@use "b.vcss";\n')
 	write(os.join_path(dir, 'b.vcss'), '.b { x: y; }\n')
@@ -762,8 +762,6 @@ fn test_collect_dependencies_transitive_and_no_io() {
 	src := os.read_file(main) or { panic(err.msg()) }
 	deps := collect_dependencies(src, main)
 	assert deps == [main, os.join_path(dir, 'a.vcss'), os.join_path(dir, 'b.vcss')]
-	only_root := collect_dependencies(src, main, no_io: true)
-	assert only_root == [main]
 }
 
 fn test_collect_dependencies_respects_root() {

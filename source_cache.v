@@ -22,10 +22,17 @@ pub fn new_source_cache() SourceCache {
 	}
 }
 
-// load returns the cached index for path, parsing it on a miss.
+// load returns the cached index for path, parsing it on a miss. It reads from
+// disk; long-lived sessions should use load_with and pass their provider.
 pub fn (mut c SourceCache) load(path string) ?SourceIndex {
+	mut fs := new_disk_provider()
+	return c.load_with(path, mut fs)
+}
+
+// load_with returns the cached index for path through a source provider.
+pub fn (mut c SourceCache) load_with(path string, mut fs SourceProvider) ?SourceIndex {
 	key := os.norm_path(path)
-	signature := file_signature(path)
+	signature := fs.sig(path)
 	if signature == 'missing' {
 		c.entries.delete(key)
 		return none
@@ -36,8 +43,8 @@ pub fn (mut c SourceCache) load(path string) ?SourceIndex {
 		}
 		c.entries.delete(key)
 	}
-	src := os.read_file(path) or { return none }
-	index := source_index(src, path)
+	source := fs.load(path) or { return none }
+	index := source_index(source.text, path)
 	c.entries[key] = SourceCacheEntry{
 		signature: signature
 		index:     index

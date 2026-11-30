@@ -37,12 +37,12 @@ fn resolve_relative_path(base_path string, rel string) string {
 	return vcss.resolve_module_path(base_path, rel)
 }
 
-fn resolve_module_member(path string, name string, kind vcss.DeclarationKind, mut cache vcss.SourceCache) ?ResolvedDeclaration {
+fn resolve_module_member(path string, name string, kind vcss.DeclarationKind, mut comp vcss.Compiler) ?ResolvedDeclaration {
 	mut visited := map[string]bool{}
-	return resolve_module_member_inner(path, name, kind, mut cache, mut visited, 0)
+	return resolve_module_member_inner(path, name, kind, mut comp, mut visited, 0)
 }
 
-fn resolve_module_member_inner(path string, name string, kind vcss.DeclarationKind, mut cache vcss.SourceCache, mut visited map[string]bool, depth int) ?ResolvedDeclaration {
+fn resolve_module_member_inner(path string, name string, kind vcss.DeclarationKind, mut comp vcss.Compiler, mut visited map[string]bool, depth int) ?ResolvedDeclaration {
 	if depth > max_forward_depth {
 		return none
 	}
@@ -54,7 +54,7 @@ fn resolve_module_member_inner(path string, name string, kind vcss.DeclarationKi
 	defer {
 		visited.delete(key)
 	}
-	module := cache.load(path) or { return none }
+	module := comp.source_index_file(path) or { return none }
 	if d := vcss.find_export_declaration(module.declarations, kind, name) {
 		return ResolvedDeclaration{
 			path: path
@@ -96,7 +96,7 @@ fn resolve_module_member_inner(path string, name string, kind vcss.DeclarationKi
 		if next == '' {
 			continue
 		}
-		if res := resolve_module_member_inner(next, member, kind, mut cache, mut visited, depth + 1) {
+		if res := resolve_module_member_inner(next, member, kind, mut comp, mut visited, depth + 1) {
 			return res
 		}
 	}
@@ -282,22 +282,22 @@ fn cursor_on_namespace(doc Document, line int, character int, q LspQualified) bo
 	return bounds.word == q.ns && bounds.end < runes.len && runes[bounds.end] == `.`
 }
 
-fn qualified_hover(doc Document, uri string, q LspQualified, mut cache vcss.SourceCache) ?string {
+fn qualified_hover(doc Document, uri string, q LspQualified, mut comp vcss.Compiler) ?string {
 	if q.ns == '' {
 		return none
 	}
 	path := module_path_for_namespace(doc.parsed.index, uri, q.ns) or { return none }
 	kind := if q.is_var { vcss.DeclarationKind.variable } else { vcss.DeclarationKind.mixin }
-	if res := resolve_module_member(path, q.member, kind, mut cache) {
+	if res := resolve_module_member(path, q.member, kind, mut comp) {
 		return hover_markdown(res.decl, res.path)
 	}
 	return none
 }
 
-fn mixin_hover(doc Document, uri string, r MixinRef, mut cache vcss.SourceCache) ?string {
+fn mixin_hover(doc Document, uri string, r MixinRef, mut comp vcss.Compiler) ?string {
 	if r.namespace != '' {
 		path := module_path_for_namespace(doc.parsed.index, uri, r.namespace) or { return none }
-		if res := resolve_module_member(path, r.name, .mixin, mut cache) {
+		if res := resolve_module_member(path, r.name, .mixin, mut comp) {
 			return hover_markdown(res.decl, res.path)
 		}
 		return none
@@ -308,16 +308,16 @@ fn mixin_hover(doc Document, uri string, r MixinRef, mut cache vcss.SourceCache)
 	return none
 }
 
-fn hover_text(doc Document, uri string, line int, character int, mut cache vcss.SourceCache) string {
+fn hover_text(doc Document, uri string, line int, character int, mut comp vcss.Compiler) string {
 	q := qualified_at(doc, line, character)
 	if q.ns != '' && !cursor_on_namespace(doc, line, character, q) {
-		if hover := qualified_hover(doc, uri, q, mut cache) {
+		if hover := qualified_hover(doc, uri, q, mut comp) {
 			return hover
 		}
 		return module_hover(doc, line, character)
 	}
 	if r := mixin_ref_at(doc, line, character) {
-		if hover := mixin_hover(doc, uri, r, mut cache) {
+		if hover := mixin_hover(doc, uri, r, mut comp) {
 			return hover
 		}
 	}
@@ -335,7 +335,7 @@ fn hover_text(doc Document, uri string, line int, character int, mut cache vcss.
 	return module_hover(doc, line, character)
 }
 
-fn definition_result(doc Document, uri string, line int, character int, mut cache vcss.SourceCache) ?map[string]json2.Any {
+fn definition_result(doc Document, uri string, line int, character int, mut comp vcss.Compiler) ?map[string]json2.Any {
 	q := qualified_at(doc, line, character)
 	if q.ns != '' {
 		if cursor_on_namespace(doc, line, character, q) {
@@ -343,7 +343,7 @@ fn definition_result(doc Document, uri string, line int, character int, mut cach
 		}
 		path := module_path_for_namespace(doc.parsed.index, uri, q.ns) or { return none }
 		kind := if q.is_var { vcss.DeclarationKind.variable } else { vcss.DeclarationKind.mixin }
-		if res := resolve_module_member(path, q.member, kind, mut cache) {
+		if res := resolve_module_member(path, q.member, kind, mut comp) {
 			return declaration_location_file(res.path, res.decl)
 		}
 		return none
@@ -351,7 +351,7 @@ fn definition_result(doc Document, uri string, line int, character int, mut cach
 	if r := mixin_ref_at(doc, line, character) {
 		if r.namespace != '' {
 			path := module_path_for_namespace(doc.parsed.index, uri, r.namespace) or { return none }
-			if res := resolve_module_member(path, r.name, .mixin, mut cache) {
+			if res := resolve_module_member(path, r.name, .mixin, mut comp) {
 				return declaration_location_file(res.path, res.decl)
 			}
 			return none

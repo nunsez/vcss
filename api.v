@@ -11,8 +11,6 @@ pub struct CompileOptions {
 pub mut:
 	// root, when set, restricts @use/@forward to this directory (including subdirs).
 	root string
-	// no_io disables file modules; only the in-memory source is compiled.
-	no_io bool
 	// flatten converts nested rules and `&` into flat CSS.
 	flatten bool
 	// source_map requests a minimal standard source map.
@@ -24,6 +22,8 @@ pub mut:
 	source_map_base string
 	// cache, when set, reuses evaluated modules across compilations.
 	cache ?&ModuleCache
+	// fs supplies module files. When nil, a disk provider is used.
+	fs ?SourceProvider
 }
 
 fn compile_error(filename string, cat ErrCategory, msg string) IError {
@@ -93,6 +93,7 @@ fn (p Pragma) apply(opts CompileOptions) CompileOptions {
 
 fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root string) !CompileResult {
 	filename := parsed.filename
+	mut fs := provider_or_disk(opts.fs)
 	if parsed.errors.len > 0 {
 		return IError(CompileErrors{
 			errors: parsed.errors
@@ -105,7 +106,6 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 		lines:             lines
 		scopes:            [map[string]Value{}]
 		root:              root
-		no_io:             resolved.no_io
 		flatten:           resolved.flatten
 		mixins:            map[string]MixinDir{}
 		segment_cache:     map[string]CachedSegments{}
@@ -123,6 +123,7 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 		emit_module_css:   true
 		track_source_map:  resolved.source_map
 		cache:             resolved.cache
+		fs:                fs
 	}
 	ctx.add_dep(filename)
 	indent_unit := '  '
@@ -150,7 +151,7 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 	mut source_map := ''
 	if resolved.source_map {
 		source_map = build_source_map(emitter.entries, emitter.pos.line + 1, resolved.source_map_file,
-			resolved.source_map_base, filename, parsed.lines.join('\n'))
+			resolved.source_map_base, filename, parsed.lines.join('\n'), mut fs)
 	}
 	warnings := ctx.all_warnings(parsed.warnings)
 	return CompileResult{
@@ -211,15 +212,18 @@ pub fn compile_file(path string, opts CompileOptions) !string {
 
 // compile_file_result reads and compiles a .vcss file and returns its deps.
 pub fn compile_file_result(path string, opts CompileOptions) !CompileResult {
-	src := os.read_file(path) or {
+	mut fs := provider_or_disk(opts.fs)
+	source := fs.load(path) or {
 		return IError(CompileErrors{
 			errors: [CompileError{
 				path:     path
 				span:     Span{ line: 1, col: 1 }
 				category: .io
-				message:  'cannot read file: ${err.msg()}'
+				message:  'cannot read file'
 			}]
 		})
 	}
-	return compile_result(src, path, opts)
+	mut effective := opts
+	effective.fs = fs
+	return compile_result(source.text, path, effective)
 }

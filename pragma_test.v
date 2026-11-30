@@ -19,7 +19,7 @@ fn test_pragma_is_empty() {
 fn test_pragma_flatten_enables_bem() {
 	src := '/* @vcss: flatten */\n.card {\n\tcolor: red;\n\t&__title { font-weight: bold; }\n}\n'
 	out := compile(src, '<stdin>')!
-	assert out == '.card {\n  color: red;\n}\n.card__title {\n  font-weight: bold;\n}\n'
+	assert out == '.card {\n  color: red;\n}\n.card__title { font-weight: bold; }\n'
 }
 
 fn test_pragma_no_flatten_overrides_option() {

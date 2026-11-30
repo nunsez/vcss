@@ -64,6 +64,7 @@ fn (ctx &EvalCtx) path_within_root(p string) bool {
 // best-effort, which is what incremental rebuilders need after a failed
 // compilation.
 pub fn collect_dependencies(src string, filename string, opts CompileOptions) []string {
+	mut fs := provider_or_disk(opts.fs)
 	mut out := []string{}
 	mut seen := map[string]bool{}
 	mut queued := map[string]bool{}
@@ -84,14 +85,11 @@ pub fn collect_dependencies(src string, filename string, opts CompileOptions) []
 	queued[start] = true
 	queue << start
 	texts[start] = src
-	if opts.no_io {
-		return out
-	}
 	mut i := 0
 	for i < queue.len {
 		current := queue[i]
 		i++
-		text := texts[current] or { os.read_file(current) or { '' } }
+		text := texts[current] or { fs.load(current) or { Source{} }.text }
 		if text == '' {
 			continue
 		}
