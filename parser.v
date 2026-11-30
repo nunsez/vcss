@@ -44,31 +44,31 @@ fn (mut p Parser) advance() Token {
 }
 
 fn (mut p Parser) error(span Span, msg string) {
-	if p.aborted {
-		return
-	}
-	snippet := if span.line >= 1 && span.line <= p.lines.len {
-		p.lines[span.line - 1]
-	} else {
-		''
-	}
-	p.errors << CompileError{
-		path:     p.filename
-		span:     span
-		category: .parse
-		message:  msg
-		snippet:  snippet
-	}
+	p.error_cat(span, .parse, msg)
 }
 
 fn (mut p Parser) error_cat(span Span, cat ErrCategory, msg string) {
 	if p.aborted {
 		return
 	}
+	if p.errors.len > max_errors {
+		return
+	}
 	snippet := if span.line >= 1 && span.line <= p.lines.len {
 		p.lines[span.line - 1]
 	} else {
 		''
+	}
+	if p.errors.len == max_errors {
+		p.errors << CompileError{
+			path:     p.filename
+			span:     span
+			category: .limit
+			message:  'too many parse errors (max ${max_errors})'
+			snippet:  snippet
+		}
+		p.aborted = true
+		return
 	}
 	p.errors << CompileError{
 		path:     p.filename
@@ -2563,7 +2563,7 @@ fn split_segments_source(inner string, base Span, filename string, lines []strin
 	for i < inner.len {
 		ch := inner[i]
 		if ch == `\\` {
-			i += 2
+			i = scan_escape(inner, i)
 			continue
 		}
 		if ch == `#` && i + 1 < inner.len && inner[i + 1] == `{` {
@@ -2573,70 +2573,8 @@ fn split_segments_source(inner string, base Span, filename string, lines []strin
 				})
 			}
 			start_idx := i + 2
-			mut depth := 1
-			mut j := start_idx
-			mut closed := false
-			for j < inner.len {
-				c := inner[j]
-				if c == `\\` {
-					j += 2
-					continue
-				}
-				if c == `"` || c == `'` {
-					q := c
-					j++
-					for j < inner.len {
-						ch2 := inner[j]
-						if ch2 == `\\` {
-							j += 2
-							continue
-						}
-						j++
-						if ch2 == q {
-							break
-						}
-					}
-					continue
-				}
-				if c == `\`` {
-					j++
-					for j < inner.len {
-						ch2 := inner[j]
-						if ch2 == `\\` {
-							j += 2
-							continue
-						}
-						j++
-						if ch2 == `\`` {
-							break
-						}
-					}
-					continue
-				}
-				if c == `/` && j + 1 < inner.len && inner[j + 1] == `*` {
-					j += 2
-					for j + 1 < inner.len {
-						if inner[j] == `*` && inner[j + 1] == `/` {
-							j += 2
-							break
-						}
-						j++
-					}
-					continue
-				}
-				if c == `{` {
-					depth++
-				}
-				if c == `}` {
-					depth--
-					if depth == 0 {
-						closed = true
-						break
-					}
-				}
-				j++
-			}
-			if !closed {
+			scan := scan_interpolation(inner, start_idx)
+			if !scan.closed {
 				snippet := if base.line >= 1 && base.line <= lines.len {
 					lines[base.line - 1]
 				} else {
@@ -2651,14 +2589,15 @@ fn split_segments_source(inner string, base Span, filename string, lines []strin
 				}
 				break
 			}
-			expr_src := inner[start_idx..j]
+			expr_end := scan.end - 1
+			expr_src := inner[start_idx..expr_end]
 			sp := position_at(base, inner, start_idx)
 			e, es := parse_expr_source(expr_src, sp, filename, lines)
 			errs << es
 			segs << StringSeg(StrExpr{
 				expr: e
 			})
-			i = j + 1
+			i = scan.end
 			text_start = i
 			continue
 		}

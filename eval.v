@@ -544,36 +544,28 @@ fn (ctx &EvalCtx) check_logical_structure(text string, span Span) ! {
 	mut i := 0
 	for i < text.len {
 		c := text[i]
-		if c == `#` && i + 1 < text.len && text[i + 1] == `{` {
-			mut depth := 1
-			i += 2
-			for i < text.len && depth > 0 {
-				if text[i] == `{` {
-					depth++
-				} else if text[i] == `}` {
-					depth--
+		if c == `\\` {
+			if i + 2 < text.len && text[i + 1] == `#` && text[i + 2] == `{` {
+				scan := scan_interpolation(text, i + 3)
+				if scan.closed {
+					i = scan.end
+				} else {
+					i = text.len
 				}
-				i++
+				continue
 			}
-			if depth != 0 {
-				return ctx.err(span, .structure, 'interpolated value contains an unclosed #{...}')
+			if i + 1 >= text.len {
+				return ctx.err(span, .structure, 'interpolated value ends with a backslash')
 			}
+			i = scan_escape(text, i)
 			continue
 		}
 		if c == `/` && i + 1 < text.len && text[i + 1] == `*` {
-			i += 2
-			mut closed := false
-			for i + 1 < text.len {
-				if text[i] == `*` && text[i + 1] == `/` {
-					i += 2
-					closed = true
-					break
-				}
-				i++
-			}
-			if !closed {
+			end := scan_comment(text, i)
+			if end == text.len && !(end >= 2 && text[end - 2] == `*` && text[end - 1] == `/`) {
 				return ctx.err(span, .structure, 'interpolated value contains an unclosed comment')
 			}
+			i = end
 			continue
 		}
 		if in_q != 0 {
@@ -586,6 +578,15 @@ fn (ctx &EvalCtx) check_logical_structure(text string, span Span) ! {
 		if c == `"` || c == `'` {
 			in_q = c
 			i++
+			continue
+		}
+		if c == `#` && i + 1 < text.len && text[i + 1] == `{` {
+			// A logical value has already had interpolation evaluated. Any
+			// remaining `#{` came from an escaped `\#{` in the source and is
+			// literal text. Skip the marker (and a balanced body) without
+			// treating its braces as CSS structure.
+			scan := scan_interpolation(text, i + 2)
+			i = if scan.closed { scan.end } else { i + 2 }
 			continue
 		}
 		if c == `;` || c == `{` || c == `}` {

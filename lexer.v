@@ -120,11 +120,30 @@ fn (mut l Lexer) advance() rune {
 	return ch
 }
 
+fn (mut l Lexer) advance_to_byte(target int) {
+	for l.i < l.n && l.byte_off < target {
+		l.advance()
+	}
+}
+
 fn (mut l Lexer) error(span Span, msg string) {
+	if l.errors.len > max_errors {
+		return
+	}
 	snippet := if span.line >= 1 && span.line <= l.lines.len {
 		l.lines[span.line - 1]
 	} else {
 		''
+	}
+	if l.errors.len == max_errors {
+		l.errors << CompileError{
+			path:     l.filename
+			span:     span
+			category: .limit
+			message:  'too many lexical errors (max ${max_errors})'
+			snippet:  snippet
+		}
+		return
 	}
 	l.errors << CompileError{
 		path:     l.filename
@@ -237,32 +256,22 @@ fn (mut l Lexer) scan_string(pre_ws string) Token {
 	q := l.runes[l.i]
 	l.advance()
 	inner_start := l.pos()
-	mut inner_end := l.byte_off
-	mut terminated := false
-	for l.i < l.n {
-		ch := l.runes[l.i]
-		if ch == `\n` {
-			l.error(l.pos(), 'unescaped newline in string')
-			break
-		}
-		if ch == `\\` {
-			l.advance()
-			if l.i < l.n {
-				l.advance()
-			}
-			continue
-		}
-		if ch == q {
-			inner_end = l.byte_off
-			l.advance()
-			terminated = true
-			break
-		}
-		l.advance()
-	}
-	if !terminated && l.i >= l.n {
-		l.error(start, 'unclosed string')
+	rel_start := l.byte_off - l.base_off
+	scan := scan_quoted(l.src, rel_start, u8(q), true)
+	target := l.base_off + scan.end
+	mut inner_end := target
+	if scan.newline >= 0 {
+		l.advance_to_byte(target)
+		l.error(l.pos(), 'unescaped newline in string')
 		inner_end = l.byte_off
+	} else {
+		l.advance_to_byte(target)
+		if scan.closed {
+			inner_end = target - 1
+		} else {
+			l.error(start, 'unclosed string')
+			inner_end = l.byte_off
+		}
 	}
 	return Token{
 		kind:       .str_lit
@@ -279,26 +288,14 @@ fn (mut l Lexer) scan_raw(pre_ws string) Token {
 	start := l.pos()
 	l.advance() // backtick
 	inner_start := l.pos()
-	mut inner_end := l.byte_off
-	mut terminated := false
-	for l.i < l.n {
-		ch := l.runes[l.i]
-		if ch == `\\` {
-			l.advance()
-			if l.i < l.n {
-				l.advance()
-			}
-			continue
-		}
-		if ch == rune(96) {
-			inner_end = l.byte_off
-			l.advance()
-			terminated = true
-			break
-		}
-		l.advance()
-	}
-	if !terminated && l.i >= l.n {
+	rel_start := l.byte_off - l.base_off
+	scan := scan_raw(l.src, rel_start)
+	target := l.base_off + scan.end
+	l.advance_to_byte(target)
+	mut inner_end := target
+	if scan.closed {
+		inner_end = target - 1
+	} else {
 		l.error(start, 'unclosed raw text')
 		inner_end = l.byte_off
 	}
@@ -318,69 +315,14 @@ fn (mut l Lexer) scan_interp(pre_ws string) Token {
 	l.advance() // '#'
 	l.advance() // '{'
 	inner_start := l.pos()
-	mut inner_end := l.byte_off
-	mut depth := 1
-	mut terminated := false
-	for l.i < l.n {
-		ch := l.runes[l.i]
-		if ch == `"` || ch == `'` || ch == rune(96) {
-			q := ch
-			l.advance()
-			for l.i < l.n {
-				c := l.runes[l.i]
-				if c == `\\` {
-					l.advance()
-					if l.i < l.n {
-						l.advance()
-					}
-					continue
-				}
-				l.advance()
-				if c == q {
-					break
-				}
-			}
-			continue
-		}
-		if ch == `/` && l.peek(1) == `*` {
-			l.advance()
-			l.advance()
-			for l.i < l.n {
-				if l.runes[l.i] == `*` && l.peek(1) == `/` {
-					l.advance()
-					l.advance()
-					break
-				}
-				l.advance()
-			}
-			continue
-		}
-		if ch == `\\` {
-			l.advance()
-			if l.i < l.n {
-				l.advance()
-			}
-			continue
-		}
-		if ch == `{` {
-			depth++
-			l.advance()
-			continue
-		}
-		if ch == `}` {
-			depth--
-			if depth == 0 {
-				inner_end = l.byte_off
-				l.advance()
-				terminated = true
-				break
-			}
-			l.advance()
-			continue
-		}
-		l.advance()
-	}
-	if !terminated {
+	rel_start := l.byte_off - l.base_off
+	scan := scan_interpolation(l.src, rel_start)
+	target := l.base_off + scan.end
+	l.advance_to_byte(target)
+	mut inner_end := target
+	if scan.closed {
+		inner_end = target - 1
+	} else {
 		l.error(start, 'unclosed interpolation')
 		inner_end = l.byte_off
 	}
@@ -406,27 +348,22 @@ fn (mut l Lexer) scan_url(pre_ws string, start Span) Token {
 		if ch == `"` || ch == `'` || ch == rune(96) {
 			q := ch
 			l.advance()
-			for l.i < l.n {
-				c := l.runes[l.i]
-				if c == `\\` {
-					l.advance()
-					if l.i < l.n {
-						l.advance()
-					}
-					continue
-				}
-				l.advance()
-				if c == q {
-					break
-				}
-			}
+			rel := l.byte_off - l.base_off
+			scan := scan_quoted(l.src, rel, u8(q), false)
+			l.advance_to_byte(l.base_off + scan.end)
+			continue
+		}
+		if ch == `#` && l.peek(1) == `{` {
+			l.advance()
+			l.advance()
+			rel := l.byte_off - l.base_off
+			scan := scan_interpolation(l.src, rel)
+			l.advance_to_byte(l.base_off + scan.end)
 			continue
 		}
 		if ch == `\\` {
-			l.advance()
-			if l.i < l.n {
-				l.advance()
-			}
+			rel := l.byte_off - l.base_off
+			l.advance_to_byte(l.base_off + scan_escape(l.src, rel))
 			continue
 		}
 		if ch == `(` {
@@ -516,41 +453,13 @@ fn (mut l Lexer) scan_dots(pre_ws string) Token {
 fn (mut l Lexer) scan_escape(pre_ws string) Token {
 	start := l.pos()
 	l.advance() // '\\'
-	if l.i >= l.n {
-		return Token{
-			kind:   .escape
-			text:   l.src_slice(start.offset, l.byte_off)
-			pre_ws: pre_ws
-			span:   start
-		}
-	}
-	if l.runes[l.i] == `#` && l.peek(1) == `{` {
+	if l.i < l.n && l.runes[l.i] == `#` && l.peek(1) == `{` {
 		l.advance()
 		l.advance()
-		mut depth := 1
-		for l.i < l.n {
-			ch := l.runes[l.i]
-			if ch == `\\` {
-				l.advance()
-				if l.i < l.n {
-					l.advance()
-				}
-				continue
-			}
-			if ch == `{` {
-				depth++
-			}
-			if ch == `}` {
-				depth--
-				l.advance()
-				if depth == 0 {
-					break
-				}
-				continue
-			}
-			l.advance()
-		}
-	} else {
+		rel := l.byte_off - l.base_off
+		scan := scan_interpolation(l.src, rel)
+		l.advance_to_byte(l.base_off + scan.end)
+	} else if l.i < l.n {
 		l.advance()
 	}
 	return Token{

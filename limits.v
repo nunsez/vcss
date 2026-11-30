@@ -19,5 +19,6 @@ const max_selector_expansions = 10_000
 const max_mixin_depth = 32
 const max_content_depth = 32
 const max_range_items = 10_000
+const max_errors = 1000
 const max_snippet_runes = 200
 const snippet_context_runes = 80

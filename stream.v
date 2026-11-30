@@ -333,6 +333,7 @@ fn (mut e Emitter) flush_current() {
 			e.write(frame.pad)
 			e.write('}\n')
 		}
+		frame.keep_empty = false
 		e.frames << frame
 		return
 	}
@@ -602,6 +603,7 @@ fn (mut e Emitter) emit_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad str
 	is_group := is_group_atrule(name_lower)
 	if e.flatten && n.has_body && is_group {
 		at_pad := if e.frames.len > 0 { e.frames[e.frames.len - 1].pad } else { pad }
+		e.mark_flat_nested()
 		e.flush_current()
 		e.mark(n.span, source)
 		e.write(at_pad)
