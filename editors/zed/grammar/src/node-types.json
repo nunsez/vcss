@@ -4902,6 +4902,10 @@
           "named": true
         },
         {
+          "type": "raw_string",
+          "named": true
+        },
+        {
           "type": "string_content",
           "named": true
         }
@@ -6117,6 +6121,10 @@
   },
   {
     "type": "plain_value",
+    "named": true
+  },
+  {
+    "type": "raw_string",
     "named": true
   },
   {

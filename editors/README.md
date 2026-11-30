@@ -8,9 +8,10 @@
   highlighting, indentation, textobjects and comment injection.
 
 All three highlight `$name` in values, selectors (`.col-$i`) and at-rule
-preludes; `#{expr}` keeps its own scope. VS Code splits a custom property name
-like `--bs-$name` into a property prefix and a variable; the Tree-sitter
-grammars keep it one `property_name` token.
+preludes; `#{expr}` keeps its own scope. Quoted and backtick raw strings are
+recognized, including raw strings that span lines. VS Code splits a custom
+property name like `--bs-$name` into a property prefix and a variable; the
+Tree-sitter grammars keep it one `property_name` token.
 
 ## Zed
 

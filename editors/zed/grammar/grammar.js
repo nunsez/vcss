@@ -536,6 +536,14 @@ module.exports = grammar(CSS, {
 
     interpolation: _ => token(prec(10, /#\{[^}]*\}/)),
 
+    // Raw literals are backtick-delimited and may contain newlines. The whole
+    // literal is one token: braces and `#{}` inside it are content, not
+    // structure. A backslash escapes the next byte, so `\`` closes nothing.
+    raw_string: _ => token(prec(1, /`(?:[^`\\]|\\[\s\S])*`/)),
+
+    // Raw literals are valid wherever a quoted string is valid.
+    string_value: ($, original) => choice(original, $.raw_string),
+
     placeholder: $ => seq('%', $.identifier),
 
     _concatenated_identifier: $ => choice(

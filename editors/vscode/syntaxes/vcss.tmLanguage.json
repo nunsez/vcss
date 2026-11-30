@@ -89,12 +89,26 @@
               "include": "#interpolation"
             }
           ]
+        },
+        {
+          "name": "string.quoted.other.raw.vcss",
+          "begin": "`",
+          "end": "`",
+          "patterns": [
+            {
+              "name": "constant.character.escape.vcss",
+              "match": "\\\\`"
+            },
+            {
+              "include": "#interpolation"
+            }
+          ]
         }
       ]
     },
     "interpolation": {
       "name": "meta.interpolation.vcss",
-      "begin": "#\\{",
+      "begin": "(?<!\\\\)#\\{",
       "end": "\\}",
       "patterns": [
         {
