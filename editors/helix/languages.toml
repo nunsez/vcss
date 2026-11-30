@@ -30,4 +30,4 @@ grammar = "vcss"
 
 [[grammar]]
 name = "vcss"
-source = { git = "https://github.com/vcss-lang/vcss", rev = "4b6bb3e5c040f7f7d0aed151168e9a5f89155813", subpath = "editors/zed/grammar" }
+source = { git = "https://github.com/vcss-lang/vcss", rev = "e6e0cfaea1a2ea22794b6886bcbd3feecdcbdb48", subpath = "editors/zed/grammar" }
