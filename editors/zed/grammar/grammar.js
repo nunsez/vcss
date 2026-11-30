@@ -534,7 +534,11 @@ module.exports = grammar(CSS, {
 
     range_expression: $ => prec.left(seq($._value, '..', $._value)),
 
-    interpolation: _ => token(prec(10, /#\{[^}]*\}/)),
+    // The token skips quoted/raw strings and one level of nested braces, so
+    // `#{ "a}b" }` and `#{ {a: 1}[a] }` stay one interpolation. Tree-sitter
+    // tokens cannot balance arbitrary nesting; the compiler's scanner remains
+    // the authority for deeply nested expressions.
+    interpolation: _ => token(prec(10, /#\{(?:[^}"'`{}]|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\[\s\S])*`|\{[^{}]*\})*\}/)),
 
     // Raw literals are backtick-delimited and may contain newlines. The whole
     // literal is one token: braces and `#{}` inside it are content, not
