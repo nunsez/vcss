@@ -536,3 +536,11 @@ fn test_mixin_inside_if_is_rejected() {
 		assert err.msg().contains('mixin definitions are only allowed at the top level')
 	}
 }
+
+fn test_map_literal_rejects_non_scalar_keys() {
+	if _ := compile('$k: [1, 2];\n$m: { $k: value };\n', '<stdin>') {
+		assert false, 'expected map key type error'
+	} else {
+		assert err.msg().contains('map keys must be numbers or text')
+	}
+}

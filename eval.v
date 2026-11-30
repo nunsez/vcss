@@ -468,6 +468,10 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 					return ctx.err(e.span, .type_, 'map has too many entries (max ${max_collection_items})')
 				}
 				k := ctx.eval_expr(ent.key)!
+				ks := map_key(k)
+				if ks == '' {
+					return ctx.err(expr_span(ent.key), .type_, 'map keys must be numbers or text')
+				}
 				if _ := map_entry_index(VMap{
 					entries: entries
 					index:   index
@@ -475,10 +479,7 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 					return ctx.err(expr_span(ent.key), .name, 'duplicate map key')
 				}
 				v := ctx.eval_expr(ent.value)!
-				ks := map_key(k)
-				if ks != '' {
-					index[ks] = entries.len
-				}
+				index[ks] = entries.len
 				entries << VMapEntry{
 					key:   k
 					value: v
