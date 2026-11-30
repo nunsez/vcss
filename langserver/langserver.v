@@ -14,14 +14,6 @@ struct RpcIn {
 	params ?json2.Any
 }
 
-fn lsp_is_ident_start(ch rune) bool {
-	return (ch >= `a` && ch <= `z`) || (ch >= `A` && ch <= `Z`) || ch == `_` || ch == `-`
-}
-
-fn lsp_is_ident_char(ch rune) bool {
-	return lsp_is_ident_start(ch) || (ch >= `0` && ch <= `9`)
-}
-
 fn any_map(v json2.Any) map[string]json2.Any {
 	if v is map[string]json2.Any {
 		return v
@@ -158,10 +150,6 @@ fn read_message() ?string {
 	return read_stdin_exact(length) or { none }
 }
 
-fn lsp_range(line int, col int) map[string]json2.Any {
-	return lsp_range_width(line, col, 1)
-}
-
 // lsp_range_width builds a range from UTF-16 columns.
 fn lsp_range_width(line int, col int, width int) map[string]json2.Any {
 	return map[string]json2.Any{
@@ -271,7 +259,7 @@ fn diagnostic_token_width(runes []rune, start int) int {
 	c := runes[start]
 	if c == `$` || c == `@` {
 		mut end := start + 1
-		for end < runes.len && lsp_is_ident_char(runes[end]) {
+		for end < runes.len && vcss.is_css_ident_char(runes[end]) {
 			end++
 		}
 		return if end > start + 1 { end - start } else { 1 }
@@ -294,9 +282,9 @@ fn diagnostic_token_width(runes []rune, start int) int {
 	if c == `/` && start + 1 < runes.len && runes[start + 1] == `*` {
 		return runes.len - start
 	}
-	if lsp_is_ident_char(c) {
+	if vcss.is_css_ident_char(c) {
 		mut end := start + 1
-		for end < runes.len && lsp_is_ident_char(runes[end]) {
+		for end < runes.len && vcss.is_css_ident_char(runes[end]) {
 			end++
 		}
 		return end - start
@@ -610,7 +598,7 @@ fn lsp_worker(tasks chan LspTask, results chan LspResult) {
 	// The signature cache wraps the disk, so it sits below the overlay:
 	// unsaved buffers must never be memoised as if they were disk content.
 	mut overlay := vcss.new_overlay(vcss.cached_provider(vcss.new_disk_provider()))
-	mut comp := vcss.new_compiler(vcss.Config{}, overlay)
+	mut comp := vcss.new_compiler(vcss.CompileOptions{}, overlay)
 	mut export_cache := map[string]LspExportEntry{}
 	for {
 		task := <-tasks
@@ -677,11 +665,11 @@ fn qualified_at(doc Document, line int, character int) LspQualified {
 		return LspQualified{}
 	}
 	mut start := character
-	for start > 0 && (lsp_is_ident_char(runes[start - 1]) || runes[start - 1] == `$`) {
+	for start > 0 && (vcss.is_css_ident_char(runes[start - 1]) || runes[start - 1] == `$`) {
 		start--
 	}
 	mut end := character
-	for end < runes.len && (lsp_is_ident_char(runes[end]) || runes[end] == `$`) {
+	for end < runes.len && (vcss.is_css_ident_char(runes[end]) || runes[end] == `$`) {
 		end++
 	}
 	word := runes[start..end].string()
@@ -698,7 +686,7 @@ fn qualified_at(doc Document, line int, character int) LspQualified {
 	if member_start > 0 && runes[member_start - 1] == `.` {
 		mut ns_end := member_start - 1
 		mut ns_start := ns_end
-		for ns_start > 0 && lsp_is_ident_char(runes[ns_start - 1]) {
+		for ns_start > 0 && vcss.is_css_ident_char(runes[ns_start - 1]) {
 			ns_start--
 		}
 		return LspQualified{
@@ -710,7 +698,7 @@ fn qualified_at(doc Document, line int, character int) LspQualified {
 	if end < runes.len && runes[end] == `.` {
 		mut next_start := end + 1
 		mut next_end := next_start
-		for next_end < runes.len && lsp_is_ident_char(runes[next_end]) {
+		for next_end < runes.len && vcss.is_css_ident_char(runes[next_end]) {
 			next_end++
 		}
 		return LspQualified{

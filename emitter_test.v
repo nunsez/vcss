@@ -51,7 +51,7 @@ fn test_overlay_is_used_for_use_and_source_index() {
 	mut base := new_disk_provider()
 	mut overlay := new_overlay(base)
 	overlay.set(tokens, '$brand: blue;\n')
-	mut compiler := new_compiler(Config{}, overlay)
+	mut compiler := new_compiler(CompileOptions{}, overlay)
 	out := compiler.compile_file(main)!
 	assert out.css.contains('color: blue;')
 	index := compiler.source_index_file(tokens)!

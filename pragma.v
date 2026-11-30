@@ -50,7 +50,7 @@ fn parse_pragma(src string, filename string) (Pragma, []CompileWarning) {
 			}
 			body := src[i + 2..i + 2 + rel]
 			next := i + 2 + rel + 2
-			trimmed := body.trim_space()
+			trimmed := normalize_pragma_comment(body)
 			if !trimmed.starts_with(pragma_prefix) && trimmed.starts_with('@vcss') {
 				warnings << pragma_warning(src, filename, i, pragma_malformed_message)
 			} else if trimmed.starts_with(pragma_prefix) {
@@ -82,8 +82,22 @@ fn parse_pragma(src string, filename string) (Pragma, []CompileWarning) {
 
 // parse_pragma_directive parses the body of a directive comment. It returns
 // none when the body is not a syntactically valid directive.
+fn normalize_pragma_comment(body string) string {
+	mut parts := []string{}
+	for line in body.split_into_lines() {
+		mut text := line.trim_space()
+		if text.starts_with('*') {
+			text = text[1..].trim_space()
+		}
+		if text != '' {
+			parts << text
+		}
+	}
+	return parts.join(' ')
+}
+
 fn parse_pragma_directive(body string, offset int) ?PragmaDirective {
-	text := body.trim_space()
+	text := normalize_pragma_comment(body)
 	if !text.starts_with(pragma_prefix) {
 		return none
 	}

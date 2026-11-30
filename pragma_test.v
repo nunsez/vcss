@@ -90,8 +90,8 @@ fn test_pragma_survives_after_leading_comments() {
 
 fn test_workspace_diagnostics_respect_pragma() {
 	parsed := parse_source('/* @vcss: flatten */\n.card { &__el { color: red; } }\n', 'app.vcss')
-	mut ws := new_workspace()
-	check := ws.check_parsed(parsed)
+	mut comp := new_compiler(CompileOptions{}, new_disk_provider())
+	check := comp.check_parsed(parsed)
 	assert check.errors.len == 0
 	assert check.warnings.len == 0
 }
@@ -179,4 +179,10 @@ fn test_pragma_inside_raw_literal_is_ignored() {
 	src := '$x: `/* @vcss: flatten */`;\n.a { &__b { x: y; } }\n'
 	_, warnings := parse_pragma(src, '<stdin>')
 	assert warnings.len == 0
+}
+
+fn test_jsdoc_style_pragma() {
+	src := '/*\n * @vcss: flatten\n */\n.a { &__b { x: y; } }\n'
+	out := compile(src, '<stdin>') or { panic(err.msg()) }
+	assert out.contains('.a__b')
 }

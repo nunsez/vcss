@@ -68,12 +68,22 @@ fn is_digit(ch rune) bool {
 	return ch >= `0` && ch <= `9`
 }
 
-fn is_ident_start(ch rune) bool {
+// is_css_ident_start reports whether ch can start a CSS/vcss identifier.
+pub fn is_css_ident_start(ch rune) bool {
 	return (ch >= `a` && ch <= `z`) || (ch >= `A` && ch <= `Z`) || ch == `_` || ch == `-`
 }
 
+// is_css_ident_char reports whether ch can continue a CSS/vcss identifier.
+pub fn is_css_ident_char(ch rune) bool {
+	return is_css_ident_start(ch) || (ch >= `0` && ch <= `9`)
+}
+
+fn is_ident_start(ch rune) bool {
+	return is_css_ident_start(ch)
+}
+
 fn is_ident_char(ch rune) bool {
-	return is_ident_start(ch) || is_digit(ch)
+	return is_css_ident_char(ch)
 }
 
 fn is_hash_char(ch rune) bool {
@@ -482,6 +492,21 @@ fn (mut l Lexer) scan_number(pre_ws string) Token {
 		l.advance()
 		for l.i < l.n && is_digit(l.runes[l.i]) {
 			l.advance()
+		}
+	}
+	if l.i < l.n && (l.runes[l.i] == `e` || l.runes[l.i] == `E`) {
+		mut j := l.i + 1
+		if j < l.n && (l.runes[j] == `+` || l.runes[j] == `-`) {
+			j++
+		}
+		if j < l.n && is_digit(l.runes[j]) {
+			l.advance()
+			if l.i < l.n && (l.runes[l.i] == `+` || l.runes[l.i] == `-`) {
+				l.advance()
+			}
+			for l.i < l.n && is_digit(l.runes[l.i]) {
+				l.advance()
+			}
 		}
 	}
 	if l.i < l.n && l.runes[l.i] == `%` {

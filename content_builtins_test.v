@@ -424,3 +424,39 @@ fn test_content_forwarding_without_content_is_noop() {
 	out := compile(src, '<stdin>') or { panic(err.msg()) }
 	assert out == '.a {\n}\n'
 }
+
+fn test_interpolation_inside_string_handles_quotes_and_braces() {
+	src := '.a { a: "#{ "x}y" }"; b: \'#{ \'c}d\' }\'; }\n'
+	out := c2(src)
+	assert out.contains('a: "x}y";')
+	assert out.contains("b: 'c}d';")
+}
+
+fn test_interpolation_inside_url_string_handles_quotes_and_braces() {
+	src := '.a { background: url("#{ "x}y" }"); }\n'
+	assert c2(src).contains('url("x}y")')
+}
+
+fn test_map_keys_are_canonical_numbers() {
+	src := '@use "vcss:map";\n$m: { 1: a };\n.a { v: #{map.get($m, 1.0, nope)}; }\n$z: { 0: b };\n.b { v: #{map.get($z, 0px, nope)}; }\n'
+	out := c2(src)
+	assert out.contains('.a { v: a; }')
+	assert out.contains('.b { v: b; }')
+}
+
+fn test_collection_builtins_enforce_item_limit() {
+	src := '@use "vcss:list";\n$l: [1, 2];\n@each $i in [1..17] { $l: #{list.join($l, $l)} !global; }\n'
+	if _ := compile(src, '<stdin>') {
+		assert false, 'expected list.join limit error'
+	} else {
+		assert err.msg().contains('too many items')
+	}
+}
+
+fn test_css_scientific_notation_is_a_number() {
+	src := '$x: 1e3;\n.a { v: #{$x + 1}; w: 1e-3px; x: 1em; }\n'
+	out := c2(src)
+	assert out.contains('v: 1001;')
+	assert out.contains('w: 1e-3px;')
+	assert out.contains('x: 1em;')
+}

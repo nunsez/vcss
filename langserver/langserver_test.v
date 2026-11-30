@@ -94,14 +94,14 @@ fn test_lsp_exports_cache_invalidates_by_mtime() {
 	os.write_file(part, '@forward "dep.vcss";\n') or { panic(err.msg()) }
 	mut cache := map[string]LspExportEntry{}
 	mut prov := vcss.new_disk_provider()
-	mut comp := vcss.new_compiler(vcss.Config{}, prov)
+	mut comp := vcss.new_compiler(vcss.CompileOptions{}, prov)
 	first := cached_exports(part, mut cache, mut comp) or { panic('inspect failed') }
 	assert first.variables == ['x']
 	second := cached_exports(part, mut cache, mut comp) or { panic('inspect failed') }
 	assert second.variables == ['x']
 	os.write_file(dep, '$y: 2;\n') or { panic(err.msg()) }
 	mut prov2 := vcss.new_disk_provider()
-	comp = vcss.new_compiler(vcss.Config{}, prov2)
+	comp = vcss.new_compiler(vcss.CompileOptions{}, prov2)
 	third := cached_exports(part, mut cache, mut comp) or { panic('inspect failed') }
 	assert third.variables == ['y']
 	builtin := cached_exports('vcss:list', mut cache, mut comp) or { panic('inspect failed') }
@@ -312,7 +312,7 @@ fn test_lsp_hover_and_definition_for_local_declarations() {
 	text := '/* Brand color */\n$brand: #06c;\n\n/* Button */\n@mixin button($bg: #333) {\n  color: $bg;\n}\n.a {\n  color: #{$brand};\n  @include button(#333);\n}\n'
 	uri := 'file:///tmp/vcss-lsp-local.vcss'
 	mut prov := vcss.new_disk_provider()
-	mut cache := vcss.new_compiler(vcss.Config{}, prov)
+	mut cache := vcss.new_compiler(vcss.CompileOptions{}, prov)
 	assert hover_at(text, uri, 8, 15, mut cache).contains('Brand color')
 	assert hover_at(text, uri, 9, 12, mut cache).contains('Button')
 	loc := definition_at(text, uri, 8, 15, mut cache) or { panic('no variable definition') }
@@ -347,7 +347,7 @@ fn test_lsp_definition_follows_forward_chain() {
 	text := '@use "index.vcss";\n.a { color: #{$index.$p-brand}; }\n'
 	uri := path_to_uri(main)
 	mut prov := vcss.new_disk_provider()
-	mut cache := vcss.new_compiler(vcss.Config{}, prov)
+	mut cache := vcss.new_compiler(vcss.CompileOptions{}, prov)
 	col := text.split_into_lines()[1].index('$p-brand') or { panic('no member') }
 	assert hover_at(text, uri, 1, col + 1, mut cache).contains('Base brand')
 	loc := definition_at(text, uri, 1, col + 1, mut cache) or { panic('no forwarded definition') }
@@ -365,7 +365,7 @@ fn test_lsp_forward_show_hide_limits_definition() {
 	text := '@use "index.vcss";\n.a { x: #{$index.$a}; y: #{$index.$b}; }\n'
 	uri := path_to_uri(main)
 	mut prov := vcss.new_disk_provider()
-	mut cache := vcss.new_compiler(vcss.Config{}, prov)
+	mut cache := vcss.new_compiler(vcss.CompileOptions{}, prov)
 	line := text.split_into_lines()[1]
 	a_col := line.index('$a') or { panic('no a') }
 	b_col := line.index('$b') or { panic('no b') }
@@ -381,7 +381,7 @@ fn test_lsp_forward_show_distinguishes_kind() {
 	os.write_file(base, '$brand: 1;\n@mixin brand { x: y; }\n') or { panic(err.msg()) }
 	os.write_file(index, '@forward "base.vcss" show $brand;\n') or { panic(err.msg()) }
 	mut prov := vcss.new_disk_provider()
-	mut comp := vcss.new_compiler(vcss.Config{}, prov)
+	mut comp := vcss.new_compiler(vcss.CompileOptions{}, prov)
 	assert resolve_module_member(index, 'brand', .variable, mut comp) != none
 	assert resolve_module_member(index, 'brand', .mixin, mut comp) == none
 }
@@ -397,7 +397,7 @@ fn test_lsp_module_mixin_hover_and_definition() {
 	text := '@use "parts.vcss";\n.a { @include parts.primary(#06c); }\n'
 	uri := path_to_uri(main)
 	mut prov := vcss.new_disk_provider()
-	mut comp := vcss.new_compiler(vcss.Config{}, prov)
+	mut comp := vcss.new_compiler(vcss.CompileOptions{}, prov)
 	col := text.split_into_lines()[1].index('primary') or { panic('no mixin') }
 	assert hover_at(text, uri, 1, col + 1, mut comp).contains('Primary button')
 	loc := definition_at(text, uri, 1, col + 1, mut comp) or { panic('no module mixin definition') }
@@ -416,7 +416,7 @@ fn test_lsp_forward_cycle_returns_none() {
 	os.write_file(a, '@forward "b.vcss";\n') or { panic(err.msg()) }
 	os.write_file(b, '@forward "a.vcss";\n') or { panic(err.msg()) }
 	mut prov := vcss.new_disk_provider()
-	mut comp := vcss.new_compiler(vcss.Config{}, prov)
+	mut comp := vcss.new_compiler(vcss.CompileOptions{}, prov)
 	assert resolve_module_member(a, 'missing', .variable, mut comp) == none
 }
 
@@ -439,7 +439,7 @@ fn test_lsp_hover_and_definition_for_mixin_parameters() {
 	text := '@mixin m($bg: #333, $fg: white) {\n  color: $bg;\n  .x { background: $fg; }\n}\n$bg: red;\n.a { color: $bg; }\n'
 	uri := 'file:///tmp/vcss-lsp-params.vcss'
 	mut prov := vcss.new_disk_provider()
-	mut cache := vcss.new_compiler(vcss.Config{}, prov)
+	mut cache := vcss.new_compiler(vcss.CompileOptions{}, prov)
 	lines := text.split_into_lines()
 	bg_col := lines[1].index('$bg') or { panic('no bg usage') }
 	assert hover_at(text, uri, 1, bg_col + 1, mut cache).contains('mixin parameter')
@@ -471,7 +471,7 @@ fn test_lsp_hover_and_definition_for_each_variables() {
 	text := '@each $item, $i in $items {\n  .x-#{$i} { color: $item; }\n}\n.a { color: $item; }\n'
 	uri := 'file:///tmp/vcss-lsp-each.vcss'
 	mut prov := vcss.new_disk_provider()
-	mut cache := vcss.new_compiler(vcss.Config{}, prov)
+	mut cache := vcss.new_compiler(vcss.CompileOptions{}, prov)
 	lines := text.split_into_lines()
 	item_col := lines[1].index('$item') or { panic('no item usage') }
 	assert hover_at(text, uri, 1, item_col + 1, mut cache).contains('@each variable')
@@ -518,7 +518,7 @@ fn test_lsp_hover_and_definition_for_include_using() {
 	text := '@include m using ($x, $y) {\n  .a { v: #{$x}; w: #{$y}; }\n}\n.b { v: #{$x}; }\n'
 	uri := 'file:///tmp/vcss-lsp-using.vcss'
 	mut prov := vcss.new_disk_provider()
-	mut cache := vcss.new_compiler(vcss.Config{}, prov)
+	mut cache := vcss.new_compiler(vcss.CompileOptions{}, prov)
 	lines := text.split_into_lines()
 	x_col := lines[1].index('$x') or { panic('no x usage') }
 	assert hover_at(text, uri, 1, x_col + 1, mut cache).contains('content parameter')
@@ -545,7 +545,7 @@ fn test_lsp_content_arguments_resolve_mixin_locals() {
 	text := '@mixin m($a: 1) {\n  @content($a);\n}\n@include m(2) using ($x) {\n  .a { v: #{$x}; }\n}\n'
 	uri := 'file:///tmp/vcss-lsp-content-args.vcss'
 	mut prov := vcss.new_disk_provider()
-	mut cache := vcss.new_compiler(vcss.Config{}, prov)
+	mut cache := vcss.new_compiler(vcss.CompileOptions{}, prov)
 	lines := text.split_into_lines()
 	a_col := lines[1].index('$a') or { panic('no content argument') }
 	assert hover_at(text, uri, 1, a_col + 1, mut cache).contains('mixin parameter')
@@ -562,7 +562,7 @@ fn test_lsp_diagnostics_collect_all_syntax_errors() {
 	text := '$x: ;\n$y: ;\n'
 	uri := 'file:///tmp/vcss-lsp-all-errors.vcss'
 	mut prov := vcss.new_disk_provider()
-	mut comp := vcss.new_compiler(vcss.Config{}, prov)
+	mut comp := vcss.new_compiler(vcss.CompileOptions{}, prov)
 	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp)
 	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
 	assert any_int(any_mget(params, 'version')) == 1
@@ -591,7 +591,7 @@ fn test_lsp_diagnostics_publish_warnings() {
 	text := '@warn "deprecated";\n$brand: red;\n'
 	uri := 'file:///tmp/vcss-lsp-warnings.vcss'
 	mut prov := vcss.new_disk_provider()
-	mut comp := vcss.new_compiler(vcss.Config{}, prov)
+	mut comp := vcss.new_compiler(vcss.CompileOptions{}, prov)
 	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp)
 	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
 	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
@@ -618,7 +618,7 @@ fn test_lsp_module_warning_points_at_include_site() {
 	uri := path_to_uri(main)
 	text := os.read_file(main) or { panic(err.msg()) }
 	mut prov := vcss.new_disk_provider()
-	mut comp := vcss.new_compiler(vcss.Config{}, prov)
+	mut comp := vcss.new_compiler(vcss.CompileOptions{}, prov)
 	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp)
 	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
 	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
@@ -649,7 +649,7 @@ fn test_lsp_module_error_points_at_include_site() {
 	uri := path_to_uri(main)
 	text := os.read_file(main) or { panic(err.msg()) }
 	mut prov := vcss.new_disk_provider()
-	mut comp := vcss.new_compiler(vcss.Config{}, prov)
+	mut comp := vcss.new_compiler(vcss.CompileOptions{}, prov)
 	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp)
 	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
 	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
@@ -685,7 +685,7 @@ fn test_lsp_completion_uses_parsed_declarations() {
 	uri := 'file:///tmp/vcss-lsp-completion.vcss'
 	doc := doc_for(text, uri)
 	mut prov := vcss.new_disk_provider()
-	mut comp := vcss.new_compiler(vcss.Config{}, prov)
+	mut comp := vcss.new_compiler(vcss.CompileOptions{}, prov)
 	mut exports := map[string]LspExportEntry{}
 	payload := completion_payload(doc, uri, 0, 0, mut comp, mut exports)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
@@ -723,7 +723,7 @@ fn test_lsp_diagnostics_use_overlay_module() {
 	mut prov := vcss.new_disk_provider()
 	mut overlay := vcss.new_overlay(prov)
 	overlay.set(tokens, '$brand: blue;\n')
-	mut comp := vcss.new_compiler(vcss.Config{}, overlay)
+	mut comp := vcss.new_compiler(vcss.CompileOptions{}, overlay)
 	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp)
 	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
 	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
@@ -797,4 +797,38 @@ fn test_lsp_worker_uses_unsaved_module_overlay() {
 	assert out.split('publishDiagnostics').len >= 3, out
 	assert !out.contains('not exported'), out
 	assert out.contains('"diagnostics":[]'), out
+}
+
+fn test_lsp_empty_overlay_replaces_previous_buffer() {
+	dir := temp_test_dir('empty-overlay')
+	defer { remove_test_dir(dir) }
+	main := os.join_path(dir, 'main.vcss')
+	tokens := os.join_path(dir, 'tokens.vcss')
+	main_text := '@use "tokens.vcss";\n.a { color: tokens.$brand; }\n'
+	os.write_file(tokens, '$other: 1;\n') or { panic(err.msg()) }
+	os.write_file(main, main_text) or { panic(err.msg()) }
+	tokens_uri := path_to_uri(tokens)
+	main_uri := path_to_uri(main)
+	mut overlay := vcss.new_overlay(vcss.new_disk_provider())
+	mut comp := vcss.new_compiler(vcss.CompileOptions{}, overlay)
+	mut cache := map[string]LspExportEntry{}
+	mut results := chan LspResult{cap: 1}
+	process_task(LspTask{
+		kind:    .diagnostics
+		uri:     tokens_uri
+		doc:     doc_for('$brand: blue;\n', tokens_uri)
+		version: 1
+		text:    '$brand: blue;\n'
+	}, mut comp, mut overlay, mut cache, results)
+	_ := <-results
+	process_task(LspTask{
+		kind:    .diagnostics
+		uri:     tokens_uri
+		doc:     doc_for('', tokens_uri)
+		version: 2
+		text:    ''
+	}, mut comp, mut overlay, mut cache, results)
+	_ := <-results
+	payload := diagnostics_payload(doc_for(main_text, main_uri), main_uri, 1, mut comp)
+	assert payload.contains('not exported') || payload.contains('brand'), payload
 }

@@ -160,28 +160,6 @@ fn (mut ctx EvalCtx) module_dep_sigs(paths []string) map[string]SourceSig {
 	return out
 }
 
-fn clone_mixin(d MixinDir) MixinDir {
-	mut root := map[string]Value{}
-	for k, v in d.root {
-		root[k] = v
-	}
-	mut uses := map[string]string{}
-	for k, v in d.uses {
-		uses[k] = v
-	}
-	return MixinDir{
-		span:       d.span
-		source:     d.source
-		lines:      d.lines.clone()
-		name:       d.name
-		params:     d.params.clone()
-		body:       d.body.clone()
-		module_key: d.module_key
-		root:       root
-		uses:       uses
-	}
-}
-
 fn (mut c ModuleCache) peek(key string, fs SourceProvider) ?&Module {
 	entry := c.entries[key] or { return none }
 	for path, sig in entry.mod.dep_sigs {

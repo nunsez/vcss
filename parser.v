@@ -1336,7 +1336,7 @@ fn (mut p Parser) scan_prelude(custom_props bool, eof_msg string) PreludeScan {
 fn (mut p Parser) parse_generic_at(at Token, name string) Node {
 	start_idx := p.i
 	scan := p.scan_prelude(false, 'unexpected end of file in at-rule')
-	prelude := unsafe { p.tokens[start_idx..scan.end_idx] }
+	prelude := p.tokens[start_idx..scan.end_idx].clone()
 	if scan.ended == 'block' {
 		body_start := p.tokens[p.i - 1].span
 		body := p.parse_block_items()
@@ -1363,7 +1363,7 @@ fn (mut p Parser) parse_prelude_item() Node {
 	first := p.peek()
 	start_idx := p.i
 	scan := p.scan_prelude(true, '')
-	prelude := unsafe { p.tokens[start_idx..scan.end_idx] }
+	prelude := p.tokens[start_idx..scan.end_idx].clone()
 	if scan.ended == 'block' {
 		if prelude.len == 0 {
 			p.error(first.span, 'expected selector before "{"')
@@ -1442,8 +1442,8 @@ fn (mut p Parser) parse_prelude_item() Node {
 	}
 	return Declaration{
 		span:    first.span
-		prelude: unsafe { prelude[..colon_idx] }
-		value:   unsafe { prelude[colon_idx + 1..] }
+		prelude: prelude[..colon_idx].clone()
+		value:   prelude[colon_idx + 1..].clone()
 	}
 }
 
@@ -1453,8 +1453,26 @@ fn token_number(t Token) (f64, string) {
 	if text.len > 0 && (text[0] == `+` || text[0] == `-`) {
 		i++
 	}
-	for i < text.len && (is_digit(rune(text[i])) || text[i] == `.`) {
+	for i < text.len && is_digit(rune(text[i])) {
 		i++
+	}
+	if i < text.len && text[i] == `.` {
+		i++
+		for i < text.len && is_digit(rune(text[i])) {
+			i++
+		}
+	}
+	if i < text.len && (text[i] == `e` || text[i] == `E`) {
+		mut j := i + 1
+		if j < text.len && (text[j] == `+` || text[j] == `-`) {
+			j++
+		}
+		if j < text.len && is_digit(rune(text[j])) {
+			i = j + 1
+			for i < text.len && is_digit(rune(text[i])) {
+				i++
+			}
+		}
 	}
 	return text[..i].f64(), text[i..].to_lower()
 }

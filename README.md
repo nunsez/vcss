@@ -177,9 +177,7 @@ Check exact versions on caniuse for your project.
 
 - Source maps are structural: rule and declaration starts are mapped, while
   at-rule preludes, values, comments and raw `.css` modules are not.
-- The LSP reads imported modules from disk; unsaved edits in an open imported
-  file are not visible until the file is saved.
-- Long-lived `Workspace`/LSP caches have no automatic eviction. Call
+- Long-lived `Compiler`/LSP caches have no automatic eviction. Call
   `invalidate(path)` or `reset()` when the workspace changes substantially.
 
 ## Tests

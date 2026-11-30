@@ -202,7 +202,7 @@ fn test_overlay_above_signature_cache_sees_unsaved_module() {
 	// The signature cache wraps the disk, never the overlay: memoising an
 	// unsaved buffer would freeze it until the next save.
 	mut overlay := new_overlay(cached_provider(new_disk_provider()))
-	mut comp := new_compiler(Config{}, overlay)
+	mut comp := new_compiler(CompileOptions{}, overlay)
 	first := comp.compile_file(app) or { panic(err.msg()) }
 	assert first.css.contains('color: #06c;')
 	overlay.set(tokens, '$brand: #c00;\n')
@@ -244,4 +244,40 @@ fn test_module_cache_hit_returns_the_same_module() {
 	assert uint(first) == uint(second), 'a cache hit must not copy the module'
 	assert cache.hits() == 2
 	assert cache.misses() == 0
+}
+
+fn test_compiler_reset_clears_provider_signature_cache() {
+	dir := prov_temp_dir('reset-sig')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	dep := os.join_path(dir, 'dep.vcss')
+	prov_write(dep, '.dep { x: 1; }\n')
+	mut cached := cached_provider(new_disk_provider())
+	mut comp := new_compiler(CompileOptions{}, cached)
+	comp.compile_file(dep) or { panic(err.msg()) }
+	assert cached.cache.len() > 0
+	comp.reset()
+	assert cached.cache.len() == 0
+}
+
+fn test_overlay_canonicalizes_symlink_paths() {
+	$if windows {
+		return
+	}
+	dir := prov_temp_dir('overlay-symlink')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	real := os.join_path(dir, 'real.vcss')
+	link := os.join_path(dir, 'link.vcss')
+	app := os.join_path(dir, 'app.vcss')
+	prov_write(real, '$brand: #06c;\n')
+	prov_write(app, "@use 'link.vcss';\n.a { color: #{link.$brand}; }\n")
+	os.symlink(real, link) or { return }
+	mut overlay := new_overlay(new_disk_provider())
+	overlay.set(link, '$brand: #c00;\n')
+	mut comp := new_compiler(CompileOptions{}, overlay)
+	out := comp.compile_file(app) or { panic(err.msg()) }
+	assert out.css.contains('color: #c00;')
 }

@@ -118,9 +118,10 @@ spellings share one code path, so their type and structure rules are identical.
 
 In CSS text a plain `$name` and a module-qualified `ns.$name` substitute a
 scalar. Indexing is an expression form: write `#{$list[1]}` or
-`#{ns.$list[1]}`. `$name[attr]` and `$name [attr]` both stay literal CSS. A name
-is taken as the whole identifier, so `$name-suffix` is one variable; write
-`#{$name}-suffix` for a boundary.
+`#{ns.$list[1]}`. A value-position `$name[attr]` / `$name [attr]` is parsed as
+an index and rejected with a hint to use `#{}`; use a string or raw literal
+when the brackets must be literal CSS. A name is taken as the whole identifier,
+so `$name-suffix` is one variable; write `#{$name}-suffix` for a boundary.
 
 Arithmetic (`+ - * / %`) is allowed in expression positions, not in CSS text;
 write `#{...}` to compute a value.
@@ -233,7 +234,8 @@ $acc: [] !global;       /* write to the current module root */
 @use "vcss:list";
 ```
 
-- Top-level only, and before other rules except the CSS prelude
+- Top-level only (not inside `@if`, `@each`, a rule, a mixin or a group
+  at-rule), and before other rules except the CSS prelude
   (`@charset`/`@import`/`@namespace`) in the entry file.
 - The path is exact: no automatic extension, `_partial`, `index`, or globs.
 - `.vcss` is parsed as a module; any other extension or no extension is raw
@@ -261,7 +263,8 @@ $acc: [] !global;       /* write to the current module root */
   entry in one compilation and a module in another.
 - `@charset` must be the first CSS rule and may appear once. `@import` must
   precede style rules and `@namespace`; `@namespace` must precede style rules.
-  These at-rules are rejected inside a rule or group at-rule.
+  These at-rules are rejected inside a rule, a group at-rule, or a conditional
+  branch such as `@if`.
 
 ### 7.2 `@forward`
 
@@ -405,6 +408,7 @@ CLI to stderr. `@error` stops compilation with a source position.
 
 - A file may declare directives in header comments, before the first
   non-comment content: `/* @vcss: name */` or `/* @vcss: name = value */`.
+  A JSDoc-style block (`/*`, then ` * @vcss: name`, then ` */`) is accepted too.
 - Directives apply to the file they are written in, including when it is
   pulled in with `@use`, so one output can mix flat and nested files. A module
   without a directive inherits the mode of the file that includes it. A mixin
@@ -443,8 +447,8 @@ empty file empty. `fmt --verify` exits 1 when those rules would change the file.
 | `--warnings-as-errors` | treat warnings as errors |
 | `--diagnostics=json` | errors and warnings as JSON; check-only |
 | `--deps`, `--deps=json` | dependency graph; works on broken sources |
-| `--debug` | module graph to stderr |
-| `--watch` | rebuild on `file_signature` changes |
+| `--debug` | dependency paths to stderr |
+| `--watch` | rebuild when a dependency changes (stat fast path + content hash) |
 | `--source-map` | `<out>.map` (requires `-o` when writing CSS) |
 | `--filename <path>` | name for stdin only |
 | `-h`, `-V` | help/version |
@@ -476,8 +480,12 @@ An error contains a path, line, column, category, and snippet. Categories:
 | condition depth | 32 |
 | expression/collection depth | 32 |
 | collection elements | 100,000 |
+| text/string result | 64 MiB |
+| source map size | 64 MiB |
+| parser/lexer errors | 1,000 |
 | evaluation steps | 1,000,000 |
 | mixin/content nesting | 32 |
+| parent references / selector expansions | 32 / 10,000 |
 | snippet | 200 runes |
 
 ---
@@ -517,13 +525,19 @@ The compiler is a pipeline of small modules with one job each:
 5. **Emission** streams CSS through one emitter that handles indentation,
    nesting, `--flatten`, `@content` and source-map positions.
 6. **Tooling** layers build on the same core: the public API, the long-lived
-   `Workspace` (shared module and index caches), the CLI and the LSP. The core
+   `Compiler` (shared module and index caches), the CLI and the LSP. The core
    never depends on the CLI or the LSP.
 
 Memory: chunked lexing/parsing and a streaming emitter. Tokens are not
 retained; the parsed chunk ASTs are retained for the document. Modules are
-cached in `ModuleRegistry` and emitted once. Recursive module
-loading is limited to depth 128. `Workspace` reuses `ModuleCache` across
-compilations in LSP and watch. `ModuleCache` reuses modules across compilations
-(`--watch`, API), invalidating by `file_signature`, configuration, and emitter
-options.
+cached in `ModuleCache` and emitted once. Recursive module loading is limited to
+depth 128. `Compiler` reuses `ModuleCache` across compilations in the LSP and
+watch. `ModuleCache` reuses modules across compilations (`--watch`, API),
+invalidating by source signature, configuration, and emitter options.
+
+All source scanning goes through one set of primitives (`scan.v`): strings,
+raw literals, comments, escapes and `#{...}` interpolation. The lexer, chunker,
+selector scanner, pragma parser and structure checker use those primitives, so
+quote/escape/interpolation rules cannot drift between passes. Entry files and
+modules share `parse_document`; a module parse error carries the same
+`included from` frames as an evaluation error.

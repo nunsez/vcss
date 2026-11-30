@@ -118,11 +118,11 @@ fn word_bounds_at(doc Document, line int, character int) WordBounds {
 		return WordBounds{}
 	}
 	mut start := character
-	for start > 0 && (lsp_is_ident_char(runes[start - 1]) || runes[start - 1] == `$`) {
+	for start > 0 && (vcss.is_css_ident_char(runes[start - 1]) || runes[start - 1] == `$`) {
 		start--
 	}
 	mut end := character
-	for end < runes.len && (lsp_is_ident_char(runes[end]) || runes[end] == `$`) {
+	for end < runes.len && (vcss.is_css_ident_char(runes[end]) || runes[end] == `$`) {
 		end++
 	}
 	return WordBounds{

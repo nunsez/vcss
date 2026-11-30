@@ -108,6 +108,16 @@ fn parse_document(src string, filename string, mode ParseMode) ParsedDocument {
 		items, mut errs := parse_chunk(chunk, filename, lines)
 		errors << errs
 		chunks << items
+		if errors.len >= max_errors {
+			errors = errors[..max_errors]
+			errors << CompileError{
+				path:     filename
+				span:     Span{ line: 1, col: 1 }
+				category: .limit
+				message:  'too many syntax errors (max ${max_errors}); parsing stopped'
+			}
+			break
+		}
 	}
 	if errors.len > 0 {
 		sort_errors(mut errors)

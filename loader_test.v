@@ -728,12 +728,12 @@ fn test_workspace_reuses_modules_and_exports() {
 	write(os.join_path(dir, 'part.vcss'), '$x: 1;\n.p { v: #{$x}; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "part.vcss";\n.a { v: #{part.$x}; }\n')
-	mut ws := new_workspace()
-	first := ws.compile_file(main) or { panic(err.msg()) }
-	second := ws.compile_file(main) or { panic(err.msg()) }
+	mut comp := new_compiler(CompileOptions{}, new_disk_provider())
+	first := comp.compile_file(main) or { panic(err.msg()) }
+	second := comp.compile_file(main) or { panic(err.msg()) }
 	assert first.css == second.css
-	assert ws.cache_hits() > 0
-	exports := ws.inspect_module(os.join_path(dir, 'part.vcss')) or { panic(err.msg()) }
+	assert comp.cache_hits() > 0
+	exports := comp.inspect_module(os.join_path(dir, 'part.vcss')) or { panic(err.msg()) }
 	assert 'x' in exports.variables
 }
 
@@ -910,4 +910,31 @@ fn test_module_using_builtin_is_cacheable() {
 	_ := compile_file_result(main, cache: cache) or { panic(err.msg()) }
 	_ := compile_file_result(main, cache: cache) or { panic(err.msg()) }
 	assert cache.hits() > 0
+}
+
+fn test_module_parse_error_has_include_frame() {
+	dir := temp_root('module-parse-frame')
+	write(os.join_path(dir, 'bad.vcss'), '.x { color: ; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '/* header */\n\n@use "bad.vcss";\n')
+	if _ := compile_file_result(main) {
+		assert false, 'expected module parse error'
+	} else {
+		assert err.msg().contains('declaration value is empty')
+		assert err.msg().contains('included from')
+		assert err.msg().contains('main.vcss:3:1')
+	}
+}
+
+fn test_module_source_size_is_checked_before_reading() {
+	dir := temp_root('module-size')
+	big := os.join_path(dir, 'big.vcss')
+	os.write_file(big, 'x'.repeat(max_source_bytes + 1)) or { panic(err.msg()) }
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "big.vcss";\n')
+	if _ := compile_file_result(main) {
+		assert false, 'expected module size limit'
+	} else {
+		assert err.msg().contains('too large')
+	}
 }

@@ -1,60 +1,46 @@
 module vcss
 
-// Config is the long-lived compiler configuration. It deliberately does not
-// include caches or providers: those belong to Compiler.
-pub struct Config {
-pub mut:
-	root            string
-	flatten         bool
-	source_map      bool
-	source_map_file string
-	source_map_base string
-}
-
 // Compiler owns a source provider and the caches for one session. It is not
-// thread-safe: use one compiler per goroutine/worker.
-//
-// Signature memoisation is not added here: caching must wrap the layer that
-// actually performs I/O, and an Overlay must stay above it. Compose explicitly,
-// e.g. `new_compiler(config, new_overlay(cached_provider(new_disk_provider())))`.
+// thread-safe: use one compiler per goroutine/worker. Its options are the same
+// CompileOptions used by the one-shot API, so there is only one configuration
+// vocabulary in the project.
 pub struct Compiler {
 pub mut:
-	config  Config
+	options CompileOptions
 	fs      SourceProvider
 	cache   &ModuleCache
 	sources SourceCache
 }
 
 // new_compiler creates a compiler with fresh module and source caches.
-pub fn new_compiler(config Config, fs SourceProvider) &Compiler {
+pub fn new_compiler(opts CompileOptions, fs SourceProvider) &Compiler {
+	cache := opts.cache or { new_module_cache() }
+	mut resolved := opts
+	resolved.fs = fs
+	resolved.cache = cache
 	return &Compiler{
-		config:  config
+		options: resolved
 		fs:      fs
-		cache:   new_module_cache()
+		cache:   cache
 		sources: new_source_cache()
 	}
 }
 
-fn (c &Compiler) options() CompileOptions {
-	return CompileOptions{
-		root:            c.config.root
-		flatten:         c.config.flatten
-		source_map:      c.config.source_map
-		source_map_file: c.config.source_map_file
-		source_map_base: c.config.source_map_base
-		cache:           c.cache
-		fs:              c.fs
-	}
+fn (c &Compiler) compile_options() CompileOptions {
+	mut opts := c.options
+	opts.fs = c.fs
+	opts.cache = c.cache
+	return opts
 }
 
 // compile compiles an in-memory document.
 pub fn (c &Compiler) compile(src string, filename string) !CompileResult {
-	return compile_result(src, filename, c.options())
+	return compile_result(src, filename, c.compile_options())
 }
 
 // compile_parsed_result compiles an already parsed document.
 pub fn (c &Compiler) compile_parsed_result(parsed ParsedSource) !CompileResult {
-	return compile_parsed_result(parsed, c.options())
+	return compile_parsed_result(parsed, c.compile_options())
 }
 
 // compile_parsed is an alias for compile_parsed_result.
@@ -79,17 +65,17 @@ pub fn (c &Compiler) format_source(src string, filename string, indent string) !
 
 // check_source collects syntax errors and warnings for diagnostics.
 pub fn (c &Compiler) check_source(src string, filename string) CheckResult {
-	return check_source(src, filename, c.options())
+	return check_source(src, filename, c.compile_options())
 }
 
 // check_parsed checks an already parsed document.
 pub fn (c &Compiler) check_parsed(parsed ParsedSource) CheckResult {
-	return check_parsed(parsed, c.options())
+	return check_parsed(parsed, c.compile_options())
 }
 
 // compile_file reads and compiles a file through the provider.
 pub fn (c &Compiler) compile_file(path string) !CompileResult {
-	return compile_file_result(path, c.options())
+	return compile_file_result(path, c.compile_options())
 }
 
 // inspect_module returns public exports of a module.

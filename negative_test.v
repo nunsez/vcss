@@ -506,3 +506,25 @@ fn test_value_position_rejects_unwrapped_computed_atoms() {
 	negative := compile('$x: -1px;\n.a { v: $x; }\n', '<stdin>')!
 	assert negative.contains('v: -1px;')
 }
+
+fn test_empty_normal_declaration_is_rejected() {
+	if _ := compile('.x { color: ; }\n', '<stdin>') {
+		assert false, 'expected empty declaration error'
+	} else {
+		assert err.msg().contains('declaration value is empty')
+	}
+}
+
+fn test_prelude_atrule_inside_if_is_rejected() {
+	if _ := compile('@if 1 == 1 { @charset "utf-8"; }\n.a { x: y; }\n', '<stdin>') {
+		assert false, 'expected @charset placement error'
+	} else {
+		assert err.msg().contains('@charset is only allowed at the top level')
+	}
+}
+
+fn test_global_syntax_error_cap() {
+	res := check_source('}\n'.repeat(max_errors + 50), '<stdin>')
+	assert res.errors.len <= max_errors + 1
+	assert res.errors.any(it.category == .limit)
+}

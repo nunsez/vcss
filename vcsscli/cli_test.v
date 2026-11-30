@@ -387,3 +387,7 @@ fn test_watch_picks_up_new_module_and_rebuilds() {
 	time.sleep(1200 * time.millisecond)
 	assert (os.read_file(out) or { '' }).contains('color: blue;')
 }
+
+fn test_dep_escape_backslash_first() {
+	assert dep_escape('C:\\styles\\a b.vcss') == 'C:\\\\styles\\\\a\\ b.vcss'
+}

@@ -62,10 +62,9 @@ Exit codes: `0` success, `1` compile/I/O error or a failed warning gate,
 without compiling, so they also work when the source has syntax errors or
 missing modules. Add `--check` to validate as well.
 
-`--deps` preserves the path form of the input: a relative input produces
-relative dependency paths (convenient for Make/Ninja depfiles), while
-`compile_result.deps` in the API normalizes paths to absolute real paths.
-`--debug` prints the normalized form.
+`--deps` keeps the entry path exactly as written on the command line; module
+paths are resolved and canonicalized. `compile_result.deps` in the API follows
+the same rule. `--debug` prints the dependency paths to stderr.
 
 ## Diagnostics JSON
 

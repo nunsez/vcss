@@ -52,7 +52,7 @@ css := vcss.compile(src, 'app.vcss', opts)!
 
 ```v
 provider := vcss.new_disk_provider()
-mut compiler := vcss.new_compiler(vcss.Config{ root: 'styles' }, provider)
+mut compiler := vcss.new_compiler(vcss.CompileOptions{ root: 'styles' }, provider)
 result := compiler.compile_file('styles/app.vcss')!
 ```
 
@@ -66,7 +66,7 @@ signature cache on the disk side, below the overlay:
 ```v
 mut overlay := vcss.new_overlay(vcss.cached_provider(vcss.new_disk_provider()))
 overlay.set('/abs/tokens.vcss', '$brand: blue;\n')
-mut compiler := vcss.new_compiler(vcss.Config{}, overlay)
+mut compiler := vcss.new_compiler(vcss.CompileOptions{}, overlay)
 ```
 
 The ordering matters. `cached_provider` memoises signatures, so it must wrap the
@@ -75,11 +75,13 @@ buffers are never frozen by a stale cache entry. `new_compiler` deliberately
 does not add a cache layer of its own.
 
 `SourceProvider` has non-mut methods: `load(path) ?Source`, `sig(path) SourceSig`,
-`invalidate(path)` and `is_virtual() bool`. The compiler reads `@use`/`@forward`
-modules, source-map `sourcesContent` and dependency scans through it, so an
-overlay is visible to diagnostics, hover, definition and completion. Because the
-methods take an immutable receiver, one provider can be shared by several
-compilers; keep the mutable `SigCache` per compiler or guard it yourself.
+`size(path) ?i64`, `invalidate(path)`, `clear()` and `is_virtual() bool`.
+`size` lets the compiler enforce the 16 MiB input limit before reading a file.
+The compiler reads `@use`/`@forward` modules, source-map `sourcesContent` and
+dependency scans through it, so an overlay is visible to diagnostics, hover,
+definition and completion. `CachedProvider` and `Overlay` mutate internal maps
+despite immutable receivers, so a provider is not thread-safe; share only a
+genuinely immutable provider, or one provider per compiler.
 
 ## Signatures and virtual trees
 
@@ -227,7 +229,7 @@ used by `@use` and `@forward`. It does not check existence or `--root`. Pass
 
 ```v
 mut overlay := vcss.new_overlay(vcss.cached_provider(vcss.new_disk_provider()))
-mut compiler := vcss.new_compiler(vcss.Config{}, overlay)
+mut compiler := vcss.new_compiler(vcss.CompileOptions{}, overlay)
 overlay.set('tokens.vcss', '$brand: blue;\n')
 first := compiler.compile_file('app.vcss')!
 second := compiler.compile_file('app.vcss')!
@@ -251,12 +253,13 @@ changed and `reset()` when the compiler grows or changes shape.
 - `format_source` formats source text without touching the filesystem.
 - `source_index_file` returns cached module declarations, forwards and uses.
 - `invalidate(path)` drops cached state for one file; `reset()` drops every
-  cached module and parsed index. Both need a mutable compiler, as does
-  `source_index_file`; every other method accepts an immutable one.
+  cached module and parsed index and calls `SourceProvider.clear()`. Both need
+  a mutable compiler, as does `source_index_file`; every other method accepts
+  an immutable one.
 - `cache_hits()` and `cache_misses()` expose cache state.
 
-`Workspace` is a compatibility wrapper around `Compiler` for existing callers;
-new code should use `Compiler` directly.
+There is one long-lived configuration type: `CompileOptions`. `new_compiler`
+takes it directly, so the one-shot and session APIs cannot drift.
 
 ## Incremental module cache
 

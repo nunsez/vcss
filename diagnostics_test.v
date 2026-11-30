@@ -75,3 +75,8 @@ fn test_diagnostic_code_is_stable_for_tooling() {
 	assert ErrCategory.type_.diagnostic_code() == 'type'
 	assert ErrCategory.parse.diagnostic_code() == 'parse'
 }
+
+fn test_sanitize_snippet_strips_bidi_and_c1_controls() {
+	got := sanitize_snippet('a\x7fb\u0085c\u202ed')
+	assert got == 'a?b?c?d'
+}

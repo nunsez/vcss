@@ -109,9 +109,10 @@ $theme-derived: {
 }
 ```
 
-Indexing is an expression form: in CSS text write `#{$list[$i]}`. Both
-`$name[attr]` and `$name [attr]` stay literal CSS. A list or map cannot be
-substituted as a scalar; select a member or use `#{...}`.
+Indexing is an expression form: in CSS text write `#{$list[$i]}`. A value
+position `$name[attr]` / `$name [attr]` is parsed as an index and rejected with
+a hint to use `#{}`; put literal brackets in a string or raw literal. A list or
+map cannot be substituted as a scalar; select a member or use `#{...}`.
 
 `!important` is part of the value. `!default` and `!global` are flags, not
 value text: the value parser stops at any top-level `!ident` except
@@ -308,7 +309,8 @@ Builtin modules: `vcss:list`, `vcss:map`, `vcss:string`, `vcss:math`.
 and `@namespace` are allowed only in the entry file, before `@use`/`@forward`
 and ordinary rules. `@charset` must be first and appear once; `@import` must
 precede style rules and `@namespace`; `@namespace` must precede style rules.
-They are rejected inside rules and group at-rules.
+They are rejected inside rules, group at-rules and conditional branches such as
+`@if`. `@use`/`@forward` are also top-level only.
 
 A bundle is one entry file plus `@use` / `@forward`: every reachable module
 contributes its CSS once, in dependency order. See

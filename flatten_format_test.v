@@ -371,3 +371,9 @@ fn test_flatten_selector_expansion_limit() {
 		assert err.msg().contains('selector expansion is too large')
 	}
 }
+
+fn test_flatten_parent_with_only_group_atrule_emits_once() {
+	src := '.a { @media (min-width: 1px) { color: red; } }\n'
+	out := flat(src)
+	assert out == '@media (min-width: 1px) {\n  .a {\n    color: red;\n  }\n}\n'
+}
