@@ -381,6 +381,11 @@ fn (mut s OverlayState) put(key string, src Source) {
 	defer {
 		s.mutex.unlock()
 	}
+	if existing := s.files[key] {
+		if existing.text == src.text {
+			return
+		}
+	}
 	s.files[key] = src
 	s.revision++
 }
