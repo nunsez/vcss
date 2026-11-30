@@ -1,7 +1,7 @@
 module vcss
 
 // This file owns the low-level source scanning rules shared by the lexer,
-// chunker and parser. Every construct that can contain arbitrary text
+// chunker, parser, selector scanner and pragma reader. Every construct that can contain arbitrary text
 // (strings, raw literals, comments and `#{...}` expressions) is scanned by one
 // implementation here, so the three front-end stages cannot disagree about
 // quotes, escapes or nested interpolation.

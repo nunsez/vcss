@@ -90,7 +90,7 @@ fn test_pragma_survives_after_leading_comments() {
 
 fn test_workspace_diagnostics_respect_pragma() {
 	parsed := parse_source('/* @vcss: flatten */\n.card { &__el { color: red; } }\n', 'app.vcss')
-	mut comp := new_compiler(CompileOptions{}, new_disk_provider())
+	mut comp := new_compiler(CompileOptions{ fs: SourceProvider(new_disk_provider()) })
 	check := comp.check_parsed(parsed)
 	assert check.errors.len == 0
 	assert check.warnings.len == 0

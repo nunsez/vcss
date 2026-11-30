@@ -198,10 +198,15 @@ mut:
 	seen_charset   bool
 	seen_namespace bool
 	seen_other_at  bool
+	overflow       bool
 }
 
 fn (mut e Emitter) write(text string) {
-	if e.silent {
+	if e.silent || text == '' || e.overflow {
+		return
+	}
+	if e.b.len + text.len > max_output_bytes {
+		e.overflow = true
 		return
 	}
 	e.b.write_string(text)

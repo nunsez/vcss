@@ -468,11 +468,14 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 					return ctx.err(e.span, .type_, 'map has too many entries (max ${max_collection_items})')
 				}
 				k := ctx.eval_expr(ent.key)!
-				ks := map_key(k)
-				if ks != '' && ks in index {
+				if _ := map_entry_index(VMap{
+					entries: entries
+					index:   index
+				}, k) {
 					return ctx.err(expr_span(ent.key), .name, 'duplicate map key')
 				}
 				v := ctx.eval_expr(ent.value)!
+				ks := map_key(k)
 				if ks != '' {
 					index[ks] = entries.len
 				}
@@ -688,28 +691,59 @@ fn (mut ctx EvalCtx) eval_range_bound(b RangeBound) !VNumber {
 
 fn map_key(v Value) string {
 	match v {
-		VNumber {
-			// Map keys compare by numeric value, not by source spelling. Zero
-			// is unit-compatible with every unit in values_equal, so it gets a
-			// unit-less canonical key; other numbers keep their unit.
-			if v.value == 0 {
-				return 'n:0'
-			}
-			return 'n:' + v.value.str() + ':' + v.unit
-		}
+		VNumber { return 'n:' + v.value.str() + ':' + v.unit }
 		VText { return 't:' + v.text }
 		else { return '' }
 	}
 }
 
+fn zero_key_compatible(a Value, b Value) bool {
+	match a {
+		VNumber {
+			match b {
+				VNumber {
+					return a.value == 0 && b.value == 0
+						&& (a.unit == b.unit || a.unit == '' || b.unit == '')
+				}
+				else { return false }
+			}
+		}
+		else { return false }
+	}
+}
+
 // map_entry_index finds an entry by value semantics. The index is canonical,
 // so equivalent spellings (`1`, `1.0`) share one slot and lookup stays O(1).
+// Unitless zero is compatible with any unit, matching values_equal; that
+// fallback only scans zero-valued entries.
 fn map_entry_index(m VMap, key Value) ?int {
 	k := map_key(key)
 	if k != '' && k in m.index {
 		return m.index[k]
 	}
+	match key {
+		VNumber {
+			if key.value == 0 {
+				for i, ent in m.entries {
+					if zero_key_compatible(key, ent.key) {
+						return i
+					}
+				}
+			}
+		}
+		else {}
+	}
 	return none
+}
+
+fn map_replace_at(mut entries []VMapEntry, mut index map[string]int, idx int, ent VMapEntry) {
+	old_key := map_key(entries[idx].key)
+	new_key := map_key(ent.key)
+	if old_key != new_key {
+		index.delete(old_key)
+	}
+	index[new_key] = idx
+	entries[idx] = ent
 }
 
 fn (mut ctx EvalCtx) index_value(coll Value, key Value, span Span) !Value {
@@ -1304,13 +1338,20 @@ fn (mut ctx EvalCtx) resolve_tokens(tokens []Token, check_value bool) ![]Token {
 				}
 			}
 			.str_lit {
-				tok.text = ctx.resolve_string_token(t)!
+				// A plain string in CSS text is opaque. Only rebuild it when it
+				// contains interpolation; otherwise a `$` elsewhere in the same
+				// value would strip its quotes or normalize its escapes.
+				if has_unescaped_interp(t.inner) {
+					tok.text = ctx.resolve_string_token(t)!
+				}
 			}
 			.raw_lit {
 				tok.text = ctx.resolve_raw_token(t)!
 			}
 			.url {
-				tok.text = ctx.resolve_url_token(t)!
+				if has_unescaped_interp(t.inner) || find_bare_url_var(t.inner) != none {
+					tok.text = ctx.resolve_url_token(t)!
+				}
 			}
 			else {}
 		}

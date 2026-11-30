@@ -52,7 +52,7 @@ css := vcss.compile(src, 'app.vcss', opts)!
 
 ```v
 provider := vcss.new_disk_provider()
-mut compiler := vcss.new_compiler(vcss.CompileOptions{ root: 'styles' }, provider)
+mut compiler := vcss.new_compiler(vcss.CompileOptions{ root: 'styles', fs: vcss.SourceProvider(provider) })
 result := compiler.compile_file('styles/app.vcss')!
 ```
 
@@ -66,15 +66,17 @@ signature cache on the disk side, below the overlay:
 ```v
 mut overlay := vcss.new_overlay(vcss.cached_provider(vcss.new_disk_provider()))
 overlay.set('/abs/tokens.vcss', '$brand: blue;\n')
-mut compiler := vcss.new_compiler(vcss.CompileOptions{}, overlay)
+mut compiler := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(overlay) })
 ```
 
 The ordering matters. `cached_provider` memoises signatures, so it must wrap the
 layer that performs I/O; an overlay placed above it always wins, and unsaved
-buffers are never frozen by a stale cache entry. `new_compiler` deliberately
-does not add a cache layer of its own. `Overlay` canonicalizes keys the same way
-the compiler does (real path for disk-backed providers, normalised path for
-virtual providers), so an unsaved buffer opened through a symlink still wins.
+buffers are never frozen by a stale cache entry. `new_compiler` takes the same
+`CompileOptions` as the one-shot API. When `fs` is omitted it uses a disk
+provider with a per-session signature cache; an explicit provider is used as-is.
+`Overlay` canonicalizes keys the same way the compiler does (real path for
+disk-backed providers, normalised path for virtual providers), so an unsaved
+buffer opened through a symlink still wins.
 
 `SourceProvider` has non-mut methods: `load(path) ?Source`, `sig(path) SourceSig`,
 `size(path) ?i64`, `invalidate(path)`, `clear()` and `is_virtual() bool`.
@@ -231,7 +233,7 @@ used by `@use` and `@forward`. It does not check existence or `--root`. Pass
 
 ```v
 mut overlay := vcss.new_overlay(vcss.cached_provider(vcss.new_disk_provider()))
-mut compiler := vcss.new_compiler(vcss.CompileOptions{}, overlay)
+mut compiler := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(overlay) })
 overlay.set('tokens.vcss', '$brand: blue;\n')
 first := compiler.compile_file('app.vcss')!
 second := compiler.compile_file('app.vcss')!

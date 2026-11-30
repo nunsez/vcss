@@ -526,7 +526,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				}
 			}
 			MixinDir {
-				if opts.container != .root || ctx.scopes.len != 1 {
+				if opts.container != .root || ctx.scopes.len != 1 || opts.conditional_depth > 0 {
 					return ctx.err(n.span, .structure,
 						'mixin definitions are only allowed at the top level')
 				}
@@ -616,5 +616,8 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				return ctx.err(n.span, .user, msg)
 			}
 		}
+	}
+	if e.overflow {
+		return ctx.err(Span{}, .limit, 'output is too large (max ${max_output_bytes} bytes)')
 	}
 }

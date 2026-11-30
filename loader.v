@@ -74,6 +74,15 @@ fn (ctx &EvalCtx) path_within_root(p string) bool {
 	return path_within_root(ctx.root, p, ctx.virtual)
 }
 
+fn load_dependency_text(fs SourceProvider, path string) string {
+	if size := fs.size(path) {
+		if size > max_source_bytes {
+			return ''
+		}
+	}
+	return fs.load(path) or { Source{} }.text
+}
+
 // collect_dependencies returns the dependency graph of a document without
 // compiling it. Paths are resolved like `@use`/`@forward`: built-in `vcss:*`
 // modules are skipped, missing files are kept so watch tools can wait for them,
@@ -103,7 +112,7 @@ pub fn collect_dependencies(src string, filename string, opts CompileOptions) []
 	for i < queue.len {
 		current := queue[i]
 		i++
-		text := texts[current] or { fs.load(current) or { Source{} }.text }
+		text := texts[current] or { load_dependency_text(fs, current) }
 		if text == '' {
 			continue
 		}

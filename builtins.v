@@ -405,12 +405,14 @@ fn (mut ctx EvalCtx) call_map(name string, args []Value, span Span) !Value {
 			mut entries := base.entries.clone()
 			mut index := base.index.clone()
 			for ent in overrides.entries {
-				k := map_key(ent.key)
-				if k != '' && k in index {
-					entries[index[k]] = ent
+				if idx := map_entry_index(VMap{
+					entries: entries
+					index:   index
+				}, ent.key) {
+					map_replace_at(mut entries, mut index, idx, ent)
 				} else {
 					ctx.check_collection_size(entries.len + 1, span, 'map.merge result')!
-					index[k] = entries.len
+					index[map_key(ent.key)] = entries.len
 					entries << ent
 				}
 			}
@@ -465,11 +467,10 @@ fn map_with_value(m VMap, key Value, value Value) VMap {
 	mut entries := m.entries.clone()
 	mut index := m.index.clone()
 	if idx := map_entry_index(m, key) {
-		entries[idx] = VMapEntry{
+		map_replace_at(mut entries, mut index, idx, VMapEntry{
 			key:   key
 			value: value
-		}
-		index[map_key(key)] = idx
+		})
 	} else {
 		index[map_key(key)] = entries.len
 		entries << VMapEntry{

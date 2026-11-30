@@ -728,7 +728,7 @@ fn test_workspace_reuses_modules_and_exports() {
 	write(os.join_path(dir, 'part.vcss'), '$x: 1;\n.p { v: #{$x}; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "part.vcss";\n.a { v: #{part.$x}; }\n')
-	mut comp := new_compiler(CompileOptions{}, new_disk_provider())
+	mut comp := new_compiler(CompileOptions{ fs: SourceProvider(new_disk_provider()) })
 	first := comp.compile_file(main) or { panic(err.msg()) }
 	second := comp.compile_file(main) or { panic(err.msg()) }
 	assert first.css == second.css

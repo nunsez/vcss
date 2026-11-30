@@ -528,3 +528,11 @@ fn test_global_syntax_error_cap() {
 	assert res.errors.len <= max_errors + 1
 	assert res.errors.any(it.category == .limit)
 }
+
+fn test_mixin_inside_if_is_rejected() {
+	if _ := compile('@if 1 == 1 { @mixin m { x: y; } }\n', '<stdin>') {
+		assert false, 'expected mixin placement error'
+	} else {
+		assert err.msg().contains('mixin definitions are only allowed at the top level')
+	}
+}

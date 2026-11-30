@@ -1,7 +1,5 @@
 module vcss
 
-import os
-
 // SourceCache caches parsed source indexes for module files. Entries are
 // invalidated by the provider's SourceSig. It is not thread-safe.
 pub struct SourceCache {
@@ -35,7 +33,7 @@ pub fn (mut c SourceCache) load_with(path string, fs SourceProvider) ?SourceInde
 			return none
 		}
 	}
-	key := os.norm_path(path)
+	key := canonical_path(path, fs.is_virtual())
 	signature := fs.sig(path)
 	if signature.is_missing() {
 		c.entries.delete(key)
@@ -56,9 +54,14 @@ pub fn (mut c SourceCache) load_with(path string, fs SourceProvider) ?SourceInde
 	return index
 }
 
-// remove drops one cached entry.
+// remove drops one cached entry using disk path canonicalisation.
 pub fn (mut c SourceCache) remove(path string) {
-	c.entries.delete(os.norm_path(path))
+	c.remove_with(path, new_disk_provider())
+}
+
+// remove_with drops one cached entry using the provider's path rules.
+pub fn (mut c SourceCache) remove_with(path string, fs SourceProvider) {
+	c.entries.delete(canonical_path(path, fs.is_virtual()))
 }
 
 // clear drops every cached entry.

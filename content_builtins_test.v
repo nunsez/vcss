@@ -460,3 +460,18 @@ fn test_css_scientific_notation_is_a_number() {
 	assert out.contains('w: 1e-3px;')
 	assert out.contains('x: 1em;')
 }
+
+fn test_css_text_preserves_plain_string_escapes_next_to_substitution() {
+	src := '$x: a;\n.a { v: "\\61" $x; w: "a\\\"b" $x; }\n'
+	out := c2(src)
+	assert out.contains('v: "\\61" a;')
+	assert out.contains('w: "a\\\"b" a;')
+}
+
+fn test_map_zero_units_follow_value_equality() {
+	src := '@use "vcss:map";\n$m: { 0px: a, 0em: b };\n.a { x: #{map.get($m, 0px, nope)}; y: #{map.get($m, 0em, nope)}; z: #{map.get($m, 0, nope)}; }\n'
+	out := c2(src)
+	assert out.contains('x: a;')
+	assert out.contains('y: b;')
+	assert out.contains('z: a;')
+}

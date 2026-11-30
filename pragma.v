@@ -201,37 +201,12 @@ fn is_pragma_name_byte(b u8) bool {
 
 // skip_pragma_string returns the offset just past the string starting at start.
 fn skip_pragma_string(src string, start int) int {
-	quote := src[start]
-	mut i := start + 1
-	for i < src.len {
-		c := src[i]
-		if c == `\\` {
-			i += 2
-			continue
-		}
-		if c == quote {
-			return i + 1
-		}
-		i++
-	}
-	return src.len
+	return scan_quoted(src, start + 1, src[start], false).end
 }
 
 // skip_pragma_raw returns the offset just past the raw literal starting at start.
 fn skip_pragma_raw(src string, start int) int {
-	mut i := start + 1
-	for i < src.len {
-		c := src[i]
-		if c == `\\` {
-			i += 2
-			continue
-		}
-		if c == `\`` {
-			return i + 1
-		}
-		i++
-	}
-	return src.len
+	return scan_raw(src, start + 1).end
 }
 
 fn pragma_warning(src string, filename string, offset int, message string) CompileWarning {

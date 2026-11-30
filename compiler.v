@@ -12,8 +12,10 @@ pub mut:
 	sources SourceCache
 }
 
-// new_compiler creates a compiler with fresh module and source caches.
-pub fn new_compiler(opts CompileOptions, fs SourceProvider) &Compiler {
+// new_compiler creates a compiler from the same options as the one-shot API.
+// `opts.fs` selects the provider; `opts.cache` reuses a module cache.
+pub fn new_compiler(opts CompileOptions) &Compiler {
+	fs := provider_or_disk(opts.fs)
 	cache := opts.cache or { new_module_cache() }
 	mut resolved := opts
 	resolved.fs = fs
@@ -91,7 +93,7 @@ pub fn (mut c Compiler) source_index_file(path string) !SourceIndex {
 // invalidate drops cached state for one file.
 pub fn (mut c Compiler) invalidate(path string) {
 	c.cache.invalidate(path, virtual: c.fs.is_virtual())
-	c.sources.remove(path)
+	c.sources.remove_with(path, c.fs)
 	c.fs.invalidate(path)
 }
 

@@ -202,7 +202,7 @@ fn test_overlay_above_signature_cache_sees_unsaved_module() {
 	// The signature cache wraps the disk, never the overlay: memoising an
 	// unsaved buffer would freeze it until the next save.
 	mut overlay := new_overlay(cached_provider(new_disk_provider()))
-	mut comp := new_compiler(CompileOptions{}, overlay)
+	mut comp := new_compiler(CompileOptions{ fs: SourceProvider(overlay) })
 	first := comp.compile_file(app) or { panic(err.msg()) }
 	assert first.css.contains('color: #06c;')
 	overlay.set(tokens, '$brand: #c00;\n')
@@ -254,7 +254,7 @@ fn test_compiler_reset_clears_provider_signature_cache() {
 	dep := os.join_path(dir, 'dep.vcss')
 	prov_write(dep, '.dep { x: 1; }\n')
 	mut cached := cached_provider(new_disk_provider())
-	mut comp := new_compiler(CompileOptions{}, cached)
+	mut comp := new_compiler(CompileOptions{ fs: SourceProvider(cached) })
 	comp.compile_file(dep) or { panic(err.msg()) }
 	assert cached.cache.len() > 0
 	comp.reset()
@@ -277,7 +277,7 @@ fn test_overlay_canonicalizes_symlink_paths() {
 	os.symlink(real, link) or { return }
 	mut overlay := new_overlay(new_disk_provider())
 	overlay.set(link, '$brand: #c00;\n')
-	mut comp := new_compiler(CompileOptions{}, overlay)
+	mut comp := new_compiler(CompileOptions{ fs: SourceProvider(overlay) })
 	out := comp.compile_file(app) or { panic(err.msg()) }
 	assert out.css.contains('color: #c00;')
 }
