@@ -367,7 +367,12 @@ fn run_fmt(args []string) !int {
 		fail_fmt_usage('--filename is only valid with stdin (-)')!
 	}
 	src := if input == '-' {
-		read_stdin()
+		read_stdin() or {
+			return report_error(CliError{
+				code:    1
+				message: err.msg()
+			})
+		}
 	} else {
 		read_source_file(input) or {
 			return report_error(CliError{
@@ -402,14 +407,34 @@ fn run_fmt(args []string) !int {
 	return 0
 }
 
-const fmt_help_text = 'usage: vcss fmt [options] <path>\n\narguments:\n  <path>               path to a .vcss file, or - for stdin\n\noptions:\n  --verify             exit 1 if the file is not formatted\n  -w, --write          write the formatted source back to <path>\n  --filename <path>    virtual filename for stdin diagnostics\n  -h, --help           show this help\n  --                   end of options; everything after is <path>\n\nBy default the formatted source is printed to stdout.\n'
+const fmt_help_text = 'usage: vcss fmt [options] <path>\n\narguments:\n  <path>               path to a .vcss file, or - for stdin\n\noptions:\n  --verify             exit 1 if the file is not formatted\n  -w, --write          write the formatted source back to <path>\n  --filename <path>    virtual filename for stdin diagnostics\n  -h, --help           show this help\n  --                   end of options; everything after is <path>\n\nBy default the formatted source is printed to stdout.\n\nfmt validates syntax and formatting only; use `vcss --check` or a compile\nfor semantic errors.\n'
 
 fn version_string() string {
 	return vcss.version()
 }
 
-fn read_stdin() string {
-	return os.get_raw_stdin().bytestr()
+// read_stdin reads stdin in bounded chunks. The CLI must never allocate an
+// arbitrarily large buffer before the source-size check runs.
+fn read_stdin() !string {
+	mut stdin := os.stdin()
+	mut buf := []u8{len: 8192}
+	mut out := []u8{}
+	for {
+		n := stdin.read(mut buf) or {
+			if err is os.Eof {
+				break
+			}
+			return error('cannot read stdin: ${err.msg()}')
+		}
+		if n == 0 {
+			break
+		}
+		if out.len + n > vcss.max_source_bytes {
+			return error('input is too large (max ${vcss.max_source_bytes} bytes)')
+		}
+		out << buf[..n]
+	}
+	return out.bytestr()
 }
 
 fn normalized(path string) string {
@@ -580,7 +605,9 @@ fn read_source_file(path string) !string {
 
 fn input_source(opts Options) !(string, string) {
 	source := if opts.input == '-' {
-		read_stdin()
+		read_stdin() or {
+			return error(err.msg())
+		}
 	} else {
 		read_source_file(opts.input) or {
 			return error(err.msg())

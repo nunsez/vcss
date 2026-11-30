@@ -43,6 +43,12 @@ so a path may start with `-`.
 newline. An empty file stays empty, so `fmt --verify` succeeds on it. Input
 without a final newline is rewritten, and `--verify` reports it as unformatted.
 
+`fmt` is deliberately syntax-only. It formats a syntactically valid document
+even when the compiler would later reject it for a semantic error (for example
+an empty normal declaration). Use `vcss --check` or a normal compile when the
+goal is semantic validation; `--verify` only answers whether formatting is
+up to date.
+
 `lsp` is not part of the default `vcss` build. Either embed it:
 
 ```sh

@@ -1,6 +1,7 @@
 module vcss
 
 import os
+import sync
 
 // SigOrigin records where a source signature came from. Tooling (watch, CI,
 // editor integrations) uses it to tell an unsaved buffer from a file on disk;
@@ -67,8 +68,9 @@ pub:
 // SourceProvider is the only way the compiler reads files. A long-lived
 // session can replace the disk with an overlay of unsaved editor buffers, or
 // with a fully virtual tree. Methods do not take a mutable receiver, so one
-// provider can be shared by several compilers and goroutines as long as the
-// implementation is itself safe to share; see SigCache for memoisation.
+// provider can be shared by several compilers and goroutines; implementations
+// that mutate internal state must synchronize it themselves. CachedProvider and
+// Overlay do so with a mutex.
 //
 // `is_virtual` tells the compiler whether the provider serves content that
 // does not exist on the local filesystem. When it returns true the compiler
@@ -84,6 +86,10 @@ pub interface SourceProvider {
 	invalidate(path string)
 	clear()
 	is_virtual() bool
+	// revision changes whenever the provider's visible content can change
+	// without an explicit invalidate call. CachedProvider uses it to drop
+	// stale signatures when an overlay is updated.
+	revision() int
 }
 
 // DiskProvider reads files from disk. It holds no state, so it can be shared
@@ -128,6 +134,11 @@ pub fn (p &DiskProvider) is_virtual() bool {
 	return false
 }
 
+// revision is always 0: disk content changes are reported through invalidate.
+pub fn (p &DiskProvider) revision() int {
+	return 0
+}
+
 // EmptyProvider provides no files. It is useful in tests and in tools that
 // want to compile only an in-memory document.
 pub struct EmptyProvider {}
@@ -158,13 +169,19 @@ pub fn (p &EmptyProvider) is_virtual() bool {
 	return true
 }
 
-// SigCache memoises provider signatures for one session. It is not
-// thread-safe: give each worker its own cache. Invalidate a path after an
-// external change, exactly like a DiskProvider without a cache would require.
+// revision is always 0: an empty provider never changes.
+pub fn (p &EmptyProvider) revision() int {
+	return 0
+}
+
+// SigCache memoises provider signatures for one session. Its mutex makes the
+// cache safe to share between readers even though the SourceProvider interface
+// deliberately has non-mut methods.
 @[heap]
 pub struct SigCache {
 mut:
 	entries map[string]SourceSig
+	mutex   sync.Mutex
 }
 
 // new_sig_cache creates an empty signature cache.
@@ -176,6 +193,10 @@ pub fn new_sig_cache() &SigCache {
 
 // get returns the cached signature for path.
 pub fn (mut c SigCache) get(path string) ?SourceSig {
+	c.mutex.lock()
+	defer {
+		c.mutex.unlock()
+	}
 	if sig := c.entries[os.norm_path(path)] {
 		return sig
 	}
@@ -184,31 +205,67 @@ pub fn (mut c SigCache) get(path string) ?SourceSig {
 
 // put stores the signature for path.
 pub fn (mut c SigCache) put(path string, sig SourceSig) {
+	c.mutex.lock()
+	defer {
+		c.mutex.unlock()
+	}
 	c.entries[os.norm_path(path)] = sig
 }
 
 // invalidate drops the cached signature for path.
 pub fn (mut c SigCache) invalidate(path string) {
+	c.mutex.lock()
+	defer {
+		c.mutex.unlock()
+	}
 	c.entries.delete(os.norm_path(path))
 }
 
 // clear drops every cached signature.
 pub fn (mut c SigCache) clear() {
+	c.mutex.lock()
+	defer {
+		c.mutex.unlock()
+	}
 	c.entries.clear()
 }
 
 // len returns the number of cached signatures.
-pub fn (c &SigCache) len() int {
+pub fn (mut c SigCache) len() int {
+	c.mutex.lock()
+	defer {
+		c.mutex.unlock()
+	}
 	return c.entries.len
 }
 
-// CachedProvider memoises signatures of a base provider. The cache is a
-// pointer field, so `sig` stays a non-mut interface method while still
-// populating the cache; the compiler is the only writer.
+@[heap]
+struct CachedState {
+mut:
+	last_revision int
+	mutex         sync.Mutex
+}
+
+fn (mut s CachedState) refresh(base_revision int, cache &SigCache) {
+	if base_revision != s.last_revision {
+		cache.clear()
+		s.last_revision = base_revision
+	}
+}
+
+fn (mut s CachedState) set_revision(revision int) {
+	s.last_revision = revision
+}
+
+// CachedProvider memoises signatures of a base provider. Mutable state lives
+// behind pointers, so the SourceProvider interface can keep non-mut methods
+// while the cache remains safe for concurrent readers.
 pub struct CachedProvider {
 pub:
 	base  SourceProvider
 	cache &SigCache
+mut:
+	state &CachedState
 }
 
 // new_cached_provider wraps base with an explicit signature cache.
@@ -216,6 +273,9 @@ pub fn new_cached_provider(base SourceProvider, cache &SigCache) &CachedProvider
 	return &CachedProvider{
 		base:  base
 		cache: cache
+		state: &CachedState{
+			last_revision: base.revision()
+		}
 	}
 }
 
@@ -224,8 +284,19 @@ pub fn cached_provider(base SourceProvider) &CachedProvider {
 	return new_cached_provider(base, new_sig_cache())
 }
 
+// refresh_locked clears the cache when the base provider's revision changed.
+// The caller must hold p.state.mutex.
+fn (p &CachedProvider) refresh_locked() {
+	p.state.refresh(p.base.revision(), p.cache)
+}
+
 // load reads through the base provider and refreshes the cached signature.
 pub fn (p &CachedProvider) load(path string) ?Source {
+	p.state.mutex.lock()
+	defer {
+		p.state.mutex.unlock()
+	}
+	p.refresh_locked()
 	key := os.norm_path(path)
 	src := p.base.load(key) or { return none }
 	p.cache.put(key, src.sig)
@@ -234,6 +305,11 @@ pub fn (p &CachedProvider) load(path string) ?Source {
 
 // sig returns the memoised signature or hashes the base provider on a miss.
 pub fn (p &CachedProvider) sig(path string) SourceSig {
+	p.state.mutex.lock()
+	defer {
+		p.state.mutex.unlock()
+	}
+	p.refresh_locked()
 	key := os.norm_path(path)
 	if sig := p.cache.get(key) {
 		return sig
@@ -250,15 +326,25 @@ pub fn (p &CachedProvider) size(path string) ?i64 {
 
 // clear drops every memoised signature and clears the base provider.
 pub fn (p &CachedProvider) clear() {
+	p.state.mutex.lock()
+	defer {
+		p.state.mutex.unlock()
+	}
 	p.cache.clear()
 	p.base.clear()
+	p.state.set_revision(p.base.revision())
 }
 
 // invalidate drops the cached signature and forwards to the base provider.
 pub fn (p &CachedProvider) invalidate(path string) {
+	p.state.mutex.lock()
+	defer {
+		p.state.mutex.unlock()
+	}
 	key := os.norm_path(path)
 	p.cache.invalidate(key)
 	p.base.invalidate(key)
+	p.state.set_revision(p.base.revision())
 }
 
 // is_virtual delegates to the base provider.
@@ -266,20 +352,81 @@ pub fn (p &CachedProvider) is_virtual() bool {
 	return p.base.is_virtual()
 }
 
+// revision delegates to the base provider.
+pub fn (p &CachedProvider) revision() int {
+	return p.base.revision()
+}
+
+@[heap]
+struct OverlayState {
+mut:
+	files    map[string]Source
+	mutex    sync.Mutex
+	revision int
+}
+
+fn (mut s OverlayState) get(key string) ?Source {
+	s.mutex.lock()
+	defer {
+		s.mutex.unlock()
+	}
+	if src := s.files[key] {
+		return src
+	}
+	return none
+}
+
+fn (mut s OverlayState) put(key string, src Source) {
+	s.mutex.lock()
+	defer {
+		s.mutex.unlock()
+	}
+	s.files[key] = src
+	s.revision++
+}
+
+fn (mut s OverlayState) remove(key string) {
+	s.mutex.lock()
+	defer {
+		s.mutex.unlock()
+	}
+	s.files.delete(key)
+	s.revision++
+}
+
+fn (mut s OverlayState) clear_all() {
+	s.mutex.lock()
+	defer {
+		s.mutex.unlock()
+	}
+	s.files.clear()
+	s.revision++
+}
+
+fn (mut s OverlayState) current_revision() int {
+	s.mutex.lock()
+	defer {
+		s.mutex.unlock()
+	}
+	return s.revision
+}
+
 // Overlay serves unsaved editor buffers first and falls back to a base
 // provider. The compiler always sees the same text for a path, whether it is
 // opened, changed, or loaded through @use.
 pub struct Overlay {
-pub mut:
+pub:
 	base  SourceProvider
-	files map[string]Source
+	state &OverlayState
 }
 
 // new_overlay wraps a provider with unsaved editor buffers.
 pub fn new_overlay(base SourceProvider) &Overlay {
 	return &Overlay{
 		base:  base
-		files: map[string]Source{}
+		state: &OverlayState{
+			files: map[string]Source{}
+		}
 	}
 }
 
@@ -290,10 +437,15 @@ fn (o &Overlay) key(path string) string {
 	return canonical_path(path, o.base.is_virtual())
 }
 
+// file_by_key returns an overlay buffer by its already canonical key.
+fn (o &Overlay) file_by_key(key string) ?Source {
+	return o.state.get(key)
+}
+
 // set stores an unsaved buffer for path.
 pub fn (mut o Overlay) set(path string, text string) {
 	key := o.key(path)
-	o.files[key] = Source{
+	o.state.put(key, Source{
 		path: key
 		text: text
 		sig:  SourceSig{
@@ -301,20 +453,20 @@ pub fn (mut o Overlay) set(path string, text string) {
 			hash:   text.hash().str()
 			size:   text.len
 		}
-	}
+	})
 }
 
 // remove drops an unsaved buffer and invalidates the base provider.
 pub fn (mut o Overlay) remove(path string) {
 	key := o.key(path)
-	o.files.delete(key)
+	o.state.remove(key)
 	o.base.invalidate(key)
 }
 
 // load serves the overlay first, then the base provider.
 pub fn (o &Overlay) load(path string) ?Source {
 	key := o.key(path)
-	if src := o.files[key] {
+	if src := o.file_by_key(key) {
 		return src
 	}
 	return o.base.load(key)
@@ -323,7 +475,7 @@ pub fn (o &Overlay) load(path string) ?Source {
 // sig returns the overlay signature or the base signature.
 pub fn (o &Overlay) sig(path string) SourceSig {
 	key := o.key(path)
-	if src := o.files[key] {
+	if src := o.file_by_key(key) {
 		return src.sig
 	}
 	return o.base.sig(key)
@@ -332,7 +484,7 @@ pub fn (o &Overlay) sig(path string) SourceSig {
 // size returns the overlay buffer length or the base provider size.
 pub fn (o &Overlay) size(path string) ?i64 {
 	key := o.key(path)
-	if src := o.files[key] {
+	if src := o.file_by_key(key) {
 		return src.text.len
 	}
 	return o.base.size(key)
@@ -340,14 +492,14 @@ pub fn (o &Overlay) size(path string) ?i64 {
 
 // invalidate drops the overlay entry and forwards to the base provider.
 pub fn (o &Overlay) invalidate(path string) {
-	key := os.norm_path(path)
-	o.files.delete(key)
+	key := o.key(path)
+	o.state.remove(key)
 	o.base.invalidate(key)
 }
 
 // clear drops every unsaved buffer and clears the base provider.
 pub fn (o &Overlay) clear() {
-	o.files.clear()
+	o.state.clear_all()
 	o.base.clear()
 }
 
@@ -356,9 +508,14 @@ pub fn (o &Overlay) is_virtual() bool {
 	return o.base.is_virtual()
 }
 
+// revision changes whenever an overlay buffer is added, removed or cleared.
+pub fn (o &Overlay) revision() int {
+	return o.state.current_revision()
+}
+
 fn provider_or_disk(fs ?SourceProvider) SourceProvider {
 	if provider := fs {
-		return provider
+		return cached_provider(provider)
 	}
 	// One-shot compiles still read many dependency signatures (module cache
 	// revalidation). Memoise them for the duration of the compile; the cache is

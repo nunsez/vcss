@@ -45,6 +45,12 @@ fn test_cli() {
 	r3 := sh('cat "${inp}" | "${bin}" -')
 	assert r3.exit_code == 0
 	assert r3.output.contains('color: #06c;')
+	r3_limit := sh('head -c 16777217 /dev/zero | "${bin}" -')
+	assert r3_limit.exit_code == 1
+	assert r3_limit.output.contains('input is too large')
+	r3_fmt_limit := sh('head -c 16777217 /dev/zero | "${bin}" fmt -')
+	assert r3_fmt_limit.exit_code == 1
+	assert r3_fmt_limit.output.contains('input is too large')
 
 	// -o creates parent dirs
 	out := os.join_path(dir, 'sub', 'a.css')

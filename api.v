@@ -156,11 +156,7 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 	mut source_map := ''
 	if resolved.source_map {
 		source_map = build_source_map(emitter.entries, emitter.pos.line + 1, resolved.source_map_file,
-			resolved.source_map_base, filename, parsed.lines.join('\n'), fs)
-		if source_map.len > max_output_bytes {
-			return compile_error(filename, .limit,
-				'source map is too large (max ${max_output_bytes} bytes)')
-		}
+			resolved.source_map_base, filename, parsed.lines.join('\n'), fs) or { return err }
 	}
 	warnings := ctx.all_warnings(parsed.warnings)
 	return CompileResult{

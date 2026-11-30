@@ -198,6 +198,7 @@ negative cases by error category, loader tests, and CLI tests.
 - `@mixin` / `@include` with positional arguments and default values.
 - List slices and negative indexes: `$list[2..4]`, `$list[-1]`.
 - `vcss fmt` — idempotent formatting; `-w` writes in place, `--verify` for CI.
+  It checks syntax/formatting only; use `--check` or a compile for semantics.
 - `--deps`, `--deps=json`, `--debug`, `--watch`, `--check`.
 - `--max-warnings=N`, `--warnings-as-errors`, `--diagnostics=json` for CI.
 - `--source-map` (sidecar `<out>.map`).

@@ -56,36 +56,38 @@ mut compiler := vcss.new_compiler(vcss.CompileOptions{ root: 'styles', fs: vcss.
 result := compiler.compile_file('styles/app.vcss')!
 ```
 
-Wrap the provider in `cached_provider` when a `ModuleCache` is reused across
-compiles: the cache validates every dependency signature on a hit, and without a
-`SigCache` that means re-hashing every dependency file on every compile.
+`new_compiler` always wraps the selected provider in `CachedProvider`. A reused
+`ModuleCache` validates dependency signatures on every hit, so the signature
+cache turns that into cheap map lookups instead of repeated file hashing.
 
-For an editor, wrap the disk provider in an overlay of unsaved buffers. Put the
-signature cache on the disk side, below the overlay:
+For an editor, wrap the disk provider in an overlay of unsaved buffers:
 
 ```v
-mut overlay := vcss.new_overlay(vcss.cached_provider(vcss.new_disk_provider()))
+mut overlay := vcss.new_overlay(vcss.new_disk_provider())
 overlay.set('/abs/tokens.vcss', '$brand: blue;\n')
 mut compiler := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(overlay) })
 ```
 
-The ordering matters. `cached_provider` memoises signatures, so it must wrap the
-layer that performs I/O; an overlay placed above it always wins, and unsaved
-buffers are never frozen by a stale cache entry. `new_compiler` takes the same
-`CompileOptions` as the one-shot API. When `fs` is omitted it uses a disk
-provider with a per-session signature cache; an explicit provider is used as-is.
-`Overlay` canonicalizes keys the same way the compiler does (real path for
-disk-backed providers, normalised path for virtual providers), so an unsaved
-buffer opened through a symlink still wins.
+`new_compiler` takes the same `CompileOptions` as the one-shot API. When `fs` is
+omitted it uses a disk provider; an explicit provider is wrapped in a fresh
+signature cache. `Overlay` canonicalizes keys the same way the compiler does
+(real path for disk-backed providers, normalised path for virtual providers),
+so an unsaved buffer opened through a symlink still wins.
 
 `SourceProvider` has non-mut methods: `load(path) ?Source`, `sig(path) SourceSig`,
-`size(path) ?i64`, `invalidate(path)`, `clear()` and `is_virtual() bool`.
-`size` lets the compiler enforce the 16 MiB input limit before reading a file.
-The compiler reads `@use`/`@forward` modules, source-map `sourcesContent` and
-dependency scans through it, so an overlay is visible to diagnostics, hover,
-definition and completion. `CachedProvider` and `Overlay` mutate internal maps
-despite immutable receivers, so a provider is not thread-safe; share only a
-genuinely immutable provider, or one provider per compiler.
+`size(path) ?i64`, `invalidate(path)`, `clear()`, `is_virtual() bool` and
+`revision() int`. `size` lets the compiler enforce the 16 MiB input limit before
+reading a file. The compiler reads `@use`/`@forward` modules, source-map
+`sourcesContent` and dependency scans through it, so an overlay is visible to
+diagnostics, hover, definition and completion.
+
+`CachedProvider` and `Overlay` keep mutable state behind pointers and synchronize
+it with a mutex; they are safe to share between readers. `Overlay` increments
+`revision()` on every buffer change, and `CachedProvider` drops its signature
+cache when the underlying revision changes. This is what makes a cache above an
+overlay safe. `Compiler` itself is still single-writer: use one compiler per
+worker. After an external disk change, call `compiler.invalidate(path)` or
+`compiler.reset()`; the disk provider cannot detect a file edit by itself.
 
 ## Signatures and virtual trees
 
@@ -162,8 +164,10 @@ instead.
 Source maps cover the starts of parsed rules, declarations and at-rules, include
 `sourcesContent`, and use UTF-16 columns as required by the source-map spec.
 The in-memory document is included even when it is not on disk; raw CSS modules
-are intentionally unmapped. When `source_map_base` is set,
-`sources` are relative to that directory; otherwise they are left as given.
+are intentionally unmapped. Generation enforces the 64 MiB source-map limit
+while building the JSON, so an oversized map fails before a large allocation.
+When `source_map_base` is set, `sources` are relative to that directory;
+otherwise they are left as given.
 `CompileWarning.msg()` renders `path:line:col: warning: message` followed by
 any `included from` frames; the CLI prints every warning to stderr.
 `CompileWarning.error_msg()` renders the same location with `error:` severity
@@ -232,7 +236,7 @@ used by `@use` and `@forward`. It does not check existence or `--root`. Pass
 ## Long-lived sessions
 
 ```v
-mut overlay := vcss.new_overlay(vcss.cached_provider(vcss.new_disk_provider()))
+mut overlay := vcss.new_overlay(vcss.new_disk_provider())
 mut compiler := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(overlay) })
 overlay.set('tokens.vcss', '$brand: blue;\n')
 first := compiler.compile_file('app.vcss')!

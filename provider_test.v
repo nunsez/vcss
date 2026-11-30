@@ -45,6 +45,10 @@ fn (p &MapProvider) is_virtual() bool {
 	return true
 }
 
+fn (p &MapProvider) revision() int {
+	return 0
+}
+
 fn prov_temp_dir(name string) string {
 	dir := os.join_path(os.temp_dir(), 'vcss-provider-${os.getpid()}-${name}')
 	os.rmdir_all(dir) or {}
@@ -280,4 +284,18 @@ fn test_overlay_canonicalizes_symlink_paths() {
 	mut comp := new_compiler(CompileOptions{ fs: SourceProvider(overlay) })
 	out := comp.compile_file(app) or { panic(err.msg()) }
 	assert out.css.contains('color: #c00;')
+}
+
+fn test_cached_provider_invalidates_on_overlay_revision() {
+	mut base := &MapProvider{
+		files: {
+			'/virtual/app.vcss': '$x: 1;\n'
+		}
+	}
+	mut overlay := new_overlay(base)
+	mut cached := cached_provider(overlay)
+	first := cached.sig('/virtual/app.vcss')
+	overlay.set('/virtual/app.vcss', '$x: 2;\n')
+	second := cached.sig('/virtual/app.vcss')
+	assert first.hash != second.hash
 }

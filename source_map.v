@@ -1,6 +1,5 @@
 module vcss
 
-import json2
 import os
 import strings
 
@@ -84,12 +83,81 @@ fn map_source(source string, base_dir string) string {
 	return os.path_rel(os.abs_path(base_dir), os.abs_path(source)) or { source }
 }
 
+const json_hex = '0123456789abcdef'
+
+fn source_map_limit_error(source string, limit int) IError {
+	return compile_error(source, .limit, 'source map is too large (max ${limit} bytes)')
+}
+
+fn append_limited(mut b strings.Builder, text string, limit int, source string) ! {
+	if b.len + text.len > limit {
+		return source_map_limit_error(source, limit)
+	}
+	b.write_string(text)
+}
+
+fn append_byte_limited(mut b strings.Builder, c u8, limit int, source string) ! {
+	if b.len + 1 > limit {
+		return source_map_limit_error(source, limit)
+	}
+	b.write_u8(c)
+}
+
+// append_json_string_limited writes a JSON string without building an
+// intermediate escaped copy. UTF-8 bytes are valid JSON and are copied as-is;
+// only quotes, backslashes and control bytes need escaping.
+fn append_json_string_limited(mut b strings.Builder, s string, limit int, source string) ! {
+	append_limited(mut b, '"', limit, source)!
+	mut start := 0
+	for i, c in s {
+		if c != `"` && c != `\\` && c >= 0x20 {
+			continue
+		}
+		append_limited(mut b, s[start..i], limit, source)!
+		match c {
+			`"` {
+				append_limited(mut b, '\\"', limit, source)!
+			}
+			`\\` {
+				append_limited(mut b, '\\\\', limit, source)!
+			}
+			`\n` {
+				append_limited(mut b, '\\n', limit, source)!
+			}
+			`\r` {
+				append_limited(mut b, '\\r', limit, source)!
+			}
+			`\t` {
+				append_limited(mut b, '\\t', limit, source)!
+			}
+			else {
+				append_limited(mut b, '\\u00', limit, source)!
+				append_byte_limited(mut b, json_hex[int(c >> 4)], limit, source)!
+				append_byte_limited(mut b, json_hex[int(c & 0x0f)], limit, source)!
+			}
+		}
+		start = i + 1
+	}
+	append_limited(mut b, s[start..], limit, source)!
+	append_limited(mut b, '"', limit, source)!
+}
+
 // build_source_map creates a minimal standard source map for rule and
 // declaration starts. Raw CSS modules are intentionally unmapped.
 // `base_dir` relativizes source paths (usually the output directory).
 // `root_source` and `root_text` supply the in-memory document, so its
 // `sourcesContent` entry is exact even when the file is not on disk.
-fn build_source_map(entries []SourceMapEntry, line_count int, file string, base_dir string, root_source string, root_text string, fs SourceProvider) string {
+fn build_source_map(entries []SourceMapEntry, line_count int, file string, base_dir string, root_source string, root_text string, fs SourceProvider) !string {
+	return build_source_map_with_limit(entries, line_count, file, base_dir, root_source,
+		root_text, fs, max_output_bytes)
+}
+
+fn build_source_map_with_limit(entries []SourceMapEntry, line_count int, file string,
+	base_dir string, root_source string, root_text string, fs SourceProvider, limit int) !string {
+	error_source := if root_source != '' { root_source } else { file }
+	if line_count > limit {
+		return source_map_limit_error(error_source, limit)
+	}
 	mut sources := []string{}
 	mut originals := map[string]string{}
 	mut source_positions := map[string]int{}
@@ -114,7 +182,15 @@ fn build_source_map(entries []SourceMapEntry, line_count int, file string, base_
 		if orig == '<unknown>' || orig == '<stdin>' {
 			continue
 		}
+		if size := fs.size(orig) {
+			if size > limit {
+				return source_map_limit_error(error_source, limit)
+			}
+		}
 		text := fs.load(orig) or { Source{} }.text
+		if text.len > limit {
+			return source_map_limit_error(error_source, limit)
+		}
 		contents[i] = text
 		source_lines[src] = text.split_into_lines()
 	}
@@ -145,16 +221,35 @@ fn build_source_map(entries []SourceMapEntry, line_count int, file string, base_
 		prev_ocol = scol
 		out_lines[current_line] << seg
 	}
-	mut mapping_lines := []string{len: line_count}
-	for i in 0 .. line_count {
-		mapping_lines[i] = out_lines[i].join(',')
+	mut b := strings.Builder{}
+	append_limited(mut b, '{"version":3,"file":', limit, error_source)!
+	append_json_string_limited(mut b, file, limit, error_source)!
+	append_limited(mut b, ',"sources":[', limit, error_source)!
+	for i, src in sources {
+		if i > 0 {
+			append_limited(mut b, ',', limit, error_source)!
+		}
+		append_json_string_limited(mut b, src, limit, error_source)!
 	}
-	return json2.encode(SourceMapJson{
-		version:         3
-		file:            file
-		sources:         sources
-		sources_content: contents
-		names:           []
-		mappings:        mapping_lines.join(';')
-	})
+	append_limited(mut b, '],"sourcesContent":[', limit, error_source)!
+	for i, content in contents {
+		if i > 0 {
+			append_limited(mut b, ',', limit, error_source)!
+		}
+		append_json_string_limited(mut b, content, limit, error_source)!
+	}
+	append_limited(mut b, '],"names":[],"mappings":"', limit, error_source)!
+	for i in 0 .. line_count {
+		if i > 0 {
+			append_limited(mut b, ';', limit, error_source)!
+		}
+		for j, seg in out_lines[i] {
+			if j > 0 {
+				append_limited(mut b, ',', limit, error_source)!
+			}
+			append_limited(mut b, seg, limit, error_source)!
+		}
+	}
+	append_limited(mut b, '"}', limit, error_source)!
+	return b.str()
 }
