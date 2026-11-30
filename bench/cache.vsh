@@ -26,7 +26,7 @@ fn main() {
 
 	mut cold := []f64{cap: rounds}
 	for _ in 0 .. rounds {
-		comp := vcss.new_compiler(vcss.Config{}, vcss.cached_provider(vcss.new_disk_provider()))
+		comp := vcss.new_compiler(vcss.CompileOptions{}, vcss.cached_provider(vcss.new_disk_provider()))
 		start := time.ticks()
 		comp.compile_file(os.join_path(work, 'app.vcss')) or {
 			eprintln(err.msg())
@@ -35,7 +35,7 @@ fn main() {
 		cold << f64(time.ticks() - start)
 	}
 
-	comp := vcss.new_compiler(vcss.Config{}, vcss.cached_provider(vcss.new_disk_provider()))
+	comp := vcss.new_compiler(vcss.CompileOptions{}, vcss.cached_provider(vcss.new_disk_provider()))
 	// Warm up: the first compile populates the module cache.
 	comp.compile_file(os.join_path(work, 'app.vcss')) or {
 		eprintln(err.msg())

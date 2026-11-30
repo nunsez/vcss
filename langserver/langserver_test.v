@@ -832,3 +832,26 @@ fn test_lsp_empty_overlay_replaces_previous_buffer() {
 	payload := diagnostics_payload(doc_for(main_text, main_uri), main_uri, 1, mut comp)
 	assert payload.contains('not exported') || payload.contains('brand'), payload
 }
+
+fn test_lsp_module_parse_error_points_at_later_include_site() {
+	dir := temp_test_dir('module-parse-error')
+	defer { remove_test_dir(dir) }
+	bad := os.join_path(dir, 'bad.vcss')
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(bad, '.x { color: ; }\n') or { panic(err.msg()) }
+	text := '/* header */\n\n@use "bad.vcss";\n'
+	os.write_file(main, text) or { panic(err.msg()) }
+	uri := path_to_uri(main)
+	mut comp := vcss.new_compiler(vcss.CompileOptions{}, vcss.new_disk_provider())
+	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp)
+	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
+	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
+	assert diags is []json2.Any
+	if diags is []json2.Any {
+		assert diags.len == 1, payload
+		item := any_map(diags[0])
+		range := any_map(any_mget(item, 'range'))
+		start := any_map(any_mget(range, 'start'))
+		assert any_int(any_mget(start, 'line')) == 2, payload
+	}
+}

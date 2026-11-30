@@ -49,6 +49,16 @@ counters. A hit returns the cached module by reference, so the warm column
 should stay far below the cold one; if it tracked the cold column, hits would be
 copying modules.
 
+## Map literal scaling
+
+```sh
+v run bench/maps.vsh
+```
+
+It builds map literals with 2k/4k/8k/16k entries and prints the median of five
+runs. Canonical map keys keep duplicate detection O(1), so doubling the entries
+should roughly double the time; a quadratic regression shows up as a ~4x jump.
+
 ## GC interval
 
 `gc_collect_every` controls how often the compiler runs a full collection while
