@@ -30,6 +30,11 @@ pub fn (mut c SourceCache) load(path string) ?SourceIndex {
 
 // load_with returns the cached index for path through a source provider.
 pub fn (mut c SourceCache) load_with(path string, fs SourceProvider) ?SourceIndex {
+	if size := fs.size(path) {
+		if size > max_source_bytes {
+			return none
+		}
+	}
 	key := os.norm_path(path)
 	signature := fs.sig(path)
 	if signature.is_missing() {

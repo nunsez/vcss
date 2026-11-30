@@ -357,7 +357,13 @@ pub fn (o &Overlay) is_virtual() bool {
 }
 
 fn provider_or_disk(fs ?SourceProvider) SourceProvider {
-	return fs or { new_disk_provider() }
+	if provider := fs {
+		return provider
+	}
+	// One-shot compiles still read many dependency signatures (module cache
+	// revalidation). Memoise them for the duration of the compile; the cache is
+	// per call and is never shared between compilations.
+	return cached_provider(new_disk_provider())
 }
 
 // options_virtual reports whether opts selects a provider that serves no
