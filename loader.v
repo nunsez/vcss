@@ -107,12 +107,12 @@ pub fn collect_dependencies(src string, filename string, opts CompileOptions) []
 		if text == '' {
 			continue
 		}
-		parsed := parse_source(text, current)
+		directives := source_directives(text, current)
 		mut refs := []string{}
-		for u in parsed.index.uses {
+		for u in directives.uses {
 			refs << u.path
 		}
-		for f in parsed.index.forwards {
+		for f in directives.forwards {
 			refs << f.path
 		}
 		for ref in refs {

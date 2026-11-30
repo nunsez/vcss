@@ -187,6 +187,61 @@ pub fn source_declarations(src string, filename string) []SourceDeclaration {
 	return source_index(src, filename).declarations
 }
 
+fn make_source_use(node UseDir) SourceUse {
+	return SourceUse{
+		path:      node.path
+		namespace: use_namespace(node.path, node.namespace)
+		path_span: node.path_span
+	}
+}
+
+fn make_source_forward(node ForwardDir) SourceForward {
+	mut show := []SourceForwardName{}
+	mut hide := []SourceForwardName{}
+	for name in node.show {
+		show << SourceForwardName{
+			name:   name.name
+			is_var: name.is_var
+		}
+	}
+	for name in node.hide {
+		hide << SourceForwardName{
+			name:   name.name
+			is_var: name.is_var
+		}
+	}
+	return SourceForward{
+		path:   node.path
+		prefix: node.prefix
+		show:   show
+		hide:   hide
+	}
+}
+
+struct SourceDirectives {
+mut:
+	uses     []SourceUse
+	forwards []SourceForward
+}
+
+// source_directives parses a file only far enough to collect its top-level
+// @use/@forward edges. Dependency discovery does not need declarations, scopes
+// or doc comments, so it must not pay for the full tooling index.
+fn source_directives(src string, filename string) SourceDirectives {
+	doc := parse_document(src, filename, .root)
+	mut out := SourceDirectives{}
+	for items in doc.chunks {
+		for node in items {
+			match node {
+				UseDir { out.uses << make_source_use(node) }
+				ForwardDir { out.forwards << make_source_forward(node) }
+				else {}
+			}
+		}
+	}
+	return out
+}
+
 fn collect_source_index(nodes []Node, scope SourceScope, lines []string, offsets []int, mut out SourceIndex) {
 	mut pending := []CommentNode{}
 	for node in nodes {
@@ -290,34 +345,11 @@ fn collect_source_index(nodes []Node, scope SourceScope, lines []string, offsets
 			}
 			UseDir {
 				pending.clear()
-				out.uses << SourceUse{
-					path:      node.path
-					namespace: use_namespace(node.path, node.namespace)
-					path_span: node.path_span
-				}
+				out.uses << make_source_use(node)
 			}
 			ForwardDir {
 				pending.clear()
-				mut show := []SourceForwardName{}
-				mut hide := []SourceForwardName{}
-				for name in node.show {
-					show << SourceForwardName{
-						name:   name.name
-						is_var: name.is_var
-					}
-				}
-				for name in node.hide {
-					hide << SourceForwardName{
-						name:   name.name
-						is_var: name.is_var
-					}
-				}
-				out.forwards << SourceForward{
-					path:   node.path
-					prefix: node.prefix
-					show:   show
-					hide:   hide
-				}
+				out.forwards << make_source_forward(node)
 			}
 			else {
 				pending.clear()

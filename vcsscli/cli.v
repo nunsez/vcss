@@ -757,14 +757,30 @@ fn run_once(opts Options) ! {
 	emit_result(opts, result)!
 }
 
+fn source_metadata_changed(path string, sig vcss.SourceSig) bool {
+	st := os.stat(path) or { return !sig.is_missing() }
+	if sig.is_missing() {
+		return true
+	}
+	return st.mtime != sig.mtime || st.size != sig.size
+}
+
 fn wait_for_change(paths []string, last map[string]vcss.SourceSig) {
 	mut interval_ms := 50
 	mut idle_ms := 0
+	mut polls := 0
 	for {
 		time.sleep(interval_ms * time.millisecond)
+		polls++
 		for path in paths {
-			if vcss.file_signature(path) != last[path] {
-				return
+			previous := last[path] or { vcss.missing_sig }
+			// Stat is cheap; only re-hash when metadata changed. A periodic
+			// full hash catches same-size/same-mtime edits on coarse
+			// filesystems without hashing every file on every poll.
+			if source_metadata_changed(path, previous) || polls % 20 == 0 {
+				if vcss.file_signature(path) != previous {
+					return
+				}
 			}
 		}
 		idle_ms += interval_ms

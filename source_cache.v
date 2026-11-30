@@ -45,7 +45,7 @@ pub fn (mut c SourceCache) load_with(path string, fs SourceProvider) ?SourceInde
 	source := fs.load(path) or { return none }
 	index := source_index(source.text, path)
 	c.entries[key] = SourceCacheEntry{
-		signature: signature
+		signature: source.sig
 		index:     index
 	}
 	return index

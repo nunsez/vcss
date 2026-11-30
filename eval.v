@@ -814,12 +814,6 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 				if ks != '' && ks in index {
 					return ctx.err(expr_span(ent.key), .name, 'duplicate map key')
 				}
-				for ex in entries {
-					eq := values_equal(k, ex.key) or { false }
-					if eq {
-						return ctx.err(expr_span(ent.key), .name, 'duplicate map key')
-					}
-				}
 				v := ctx.eval_expr(ent.value)!
 				if ks != '' {
 					index[ks] = entries.len
@@ -1036,24 +1030,26 @@ fn (mut ctx EvalCtx) eval_range_bound(b RangeBound) !VNumber {
 
 fn map_key(v Value) string {
 	match v {
-		VNumber { return 'n:' + v.text }
+		VNumber {
+			// Map keys compare by numeric value, not by source spelling. Zero
+			// is unit-compatible with every unit in values_equal, so it gets a
+			// unit-less canonical key; other numbers keep their unit.
+			if v.value == 0 {
+				return 'n:0'
+			}
+			return 'n:' + v.value.str() + ':' + v.unit
+		}
 		VText { return 't:' + v.text }
 		else { return '' }
 	}
 }
 
-// map_entry_index finds an entry by value semantics, not only by the textual
-// fast-path key. This keeps `map.get`, `map.set` and `$map[$key]` consistent
-// for equivalent keys such as `1` and `1.0`.
+// map_entry_index finds an entry by value semantics. The index is canonical,
+// so equivalent spellings (`1`, `1.0`) share one slot and lookup stays O(1).
 fn map_entry_index(m VMap, key Value) ?int {
 	k := map_key(key)
 	if k != '' && k in m.index {
 		return m.index[k]
-	}
-	for i, ent in m.entries {
-		if values_equal(key, ent.key) or { false } {
-			return i
-		}
 	}
 	return none
 }

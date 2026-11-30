@@ -392,24 +392,32 @@ fn (mut ctx EvalCtx) call_map(name string, args []Value, span Span) !Value {
 		}
 		'merge' {
 			ctx.check_arity('map.merge', args, 2, span)!
-			base := match args[0] {
-				VMap { args[0] as VMap }
-				else {
-					return ctx.err(span, .type_, 'map.merge expects maps')
-				}
+			mut base := VMap{}
+			match args[0] {
+				VMap { base = args[0] }
+				else { return ctx.err(span, .type_, 'map.merge expects maps') }
 			}
-			overrides := match args[1] {
-				VMap { args[1] as VMap }
-				else {
-					return ctx.err(span, .type_, 'map.merge expects maps')
-				}
+			mut overrides := VMap{}
+			match args[1] {
+				VMap { overrides = args[1] }
+				else { return ctx.err(span, .type_, 'map.merge expects maps') }
 			}
-			mut out := base
+			mut entries := base.entries.clone()
+			mut index := base.index.clone()
 			for ent in overrides.entries {
-				out = map_with_value(out, ent.key, ent.value)
-				ctx.check_collection_size(out.entries.len, span, 'map.merge result')!
+				k := map_key(ent.key)
+				if k != '' && k in index {
+					entries[index[k]] = ent
+				} else {
+					ctx.check_collection_size(entries.len + 1, span, 'map.merge result')!
+					index[k] = entries.len
+					entries << ent
+				}
 			}
-			return Value(out)
+			return Value(VMap{
+				entries: entries
+				index:   index
+			})
 		}
 		'keys' {
 			ctx.check_arity('map.keys', args, 1, span)!
