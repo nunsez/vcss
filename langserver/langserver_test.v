@@ -669,7 +669,7 @@ fn test_lsp_diagnostic_related_information() {
 	uri := 'file:///tmp/vcss-lsp-related.vcss'
 	doc := doc_for('$x: ;\n', uri)
 	item := diagnostic_item(doc, vcss.Span{ line: 1, col: 1 }, 1, .parse, 'bad declaration',
-		[vcss.IncludeFrame{ path: '/tmp/base.vcss', line: 2, col: 3 }])
+		[vcss.IncludeFrame{ path: '/tmp/base.vcss', line: 2, col: 3 }], none)
 	m := any_map(item)
 	related := any_mget(m, 'relatedInformation')
 	assert related is []json2.Any

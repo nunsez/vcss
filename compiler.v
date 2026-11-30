@@ -113,6 +113,7 @@ pub fn (mut c Compiler) invalidate(path string) {
 pub fn (mut c Compiler) reset() {
 	c.cache.clear()
 	c.sources.clear()
+	c.fs.clear()
 }
 
 // cache_hits returns the number of module-cache hits.

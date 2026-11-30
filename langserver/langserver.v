@@ -239,10 +239,20 @@ fn diagnostic_range(runes [][]rune, span vcss.Span) map[string]json2.Any {
 	return lsp_range_width(line, start, end - start)
 }
 
+fn lsp_source_text(path string, fs ?vcss.SourceProvider) string {
+	if provider := fs {
+		if src := provider.load(path) {
+			return src.text
+		}
+		return ''
+	}
+	return os.read_file(path) or { '' }
+}
+
 // lsp_range_for_source converts a rune-based source position to an LSP range.
-fn lsp_range_for_source(path string, line int, col int, width int) map[string]json2.Any {
+fn lsp_range_for_source(path string, line int, col int, width int, fs ?vcss.SourceProvider) map[string]json2.Any {
 	line_idx := line - 1
-	lines := os.read_file(path) or { '' }.split_into_lines()
+	lines := lsp_source_text(path, fs).split_into_lines()
 	if line_idx < 0 || line_idx >= lines.len {
 		return lsp_range_width(if line_idx < 0 { 0 } else { line_idx }, if col > 0 {
 			col - 1
@@ -340,7 +350,7 @@ fn diagnostics_json(uri string, version int, diagnostics []json2.Any) string {
 	return json2.encode(params)
 }
 
-fn diagnostic_item(doc Document, span vcss.Span, severity int, category vcss.ErrCategory, message string, includes []vcss.IncludeFrame) json2.Any {
+fn diagnostic_item(doc Document, span vcss.Span, severity int, category vcss.ErrCategory, message string, includes []vcss.IncludeFrame, fs ?vcss.SourceProvider) json2.Any {
 	mut item := map[string]json2.Any{
 		'range':    diagnostic_range(doc.runes, span)
 		'severity': severity
@@ -354,7 +364,7 @@ fn diagnostic_item(doc Document, span vcss.Span, severity int, category vcss.Err
 			related << json2.Any(map[string]json2.Any{
 				'location': map[string]json2.Any{
 					'uri':   path_to_uri(inc.path)
-					'range': lsp_range_for_source(inc.path, inc.line, inc.col, 1)
+					'range': lsp_range_for_source(inc.path, inc.line, inc.col, 1, fs)
 				}
 				'message':  'included from'
 			})
@@ -370,7 +380,7 @@ fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Comp
 	doc_path := doc.parsed.filename
 	for e in check.errors {
 		if e.path == doc_path || e.path == '' {
-			out << diagnostic_item(doc, e.span, 1, e.category, e.message, e.includes)
+			out << diagnostic_item(doc, e.span, 1, e.category, e.message, e.includes, comp.fs)
 			continue
 		}
 		// Errors from imported modules have a span in that module. Point at the
@@ -389,11 +399,11 @@ fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Comp
 				break
 			}
 		}
-		out << diagnostic_item(doc, span, 1, e.category, '${e.path}: ${e.message}', e.includes)
+		out << diagnostic_item(doc, span, 1, e.category, '${e.path}: ${e.message}', e.includes, comp.fs)
 	}
 	for w in check.warnings {
 		if w.path == doc_path || w.path == '' {
-			out << diagnostic_item(doc, w.span, 2, w.category, w.message, w.includes)
+			out << diagnostic_item(doc, w.span, 2, w.category, w.message, w.includes, comp.fs)
 		} else {
 			mut span := vcss.Span{
 				line: 1
@@ -408,7 +418,7 @@ fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Comp
 					break
 				}
 			}
-			out << diagnostic_item(doc, span, 2, w.category, '${w.path}: ${w.message}', w.includes)
+			out << diagnostic_item(doc, span, 2, w.category, '${w.path}: ${w.message}', w.includes, comp.fs)
 		}
 	}
 	return diagnostics_json(uri, version, out)
@@ -538,9 +548,10 @@ fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, 
 		}
 		return
 	}
-	if task.text != '' {
-		overlay.set(uri_path(task.uri), task.text)
-	}
+	// Every non-closed task carries the current document text, including an
+	// intentionally empty buffer. Always refresh the overlay: an empty module
+	// must not leave stale unsaved content visible to other documents.
+	overlay.set(uri_path(task.uri), task.text)
 	match task.kind {
 		.diagnostics {
 			payload := diagnostics_payload(task.doc, task.uri, task.version, mut comp)
@@ -770,6 +781,9 @@ fn cached_exports(path string, mut cache map[string]LspExportEntry, mut comp vcs
 		cache.delete(path)
 	}
 	exports := comp.inspect_module(path) or { return none }
+	if cache.len >= 1024 {
+		cache.clear()
+	}
 	cache[path] = LspExportEntry{
 		sig:     lsp_sig(exports.deps, mut comp)
 		exports: exports

@@ -39,6 +39,8 @@ fn (p &MapProvider) invalidate(path string) {
 	_ = path
 }
 
+fn (p &MapProvider) clear() {}
+
 fn (p &MapProvider) is_virtual() bool {
 	return true
 }

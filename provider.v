@@ -82,6 +82,7 @@ pub interface SourceProvider {
 	// before allocating a potentially huge file.
 	size(path string) ?i64
 	invalidate(path string)
+	clear()
 	is_virtual() bool
 }
 
@@ -119,6 +120,9 @@ pub fn (p &DiskProvider) sig(path string) SourceSig {
 // invalidate is a no-op: DiskProvider keeps no cached state.
 pub fn (p &DiskProvider) invalidate(path string) {}
 
+// clear is a no-op: DiskProvider keeps no cached state.
+pub fn (p &DiskProvider) clear() {}
+
 // is_virtual is false: content comes from the local filesystem.
 pub fn (p &DiskProvider) is_virtual() bool {
 	return false
@@ -145,6 +149,9 @@ pub fn (p &EmptyProvider) size(path string) ?i64 {
 
 // invalidate is a no-op for an empty provider.
 pub fn (p &EmptyProvider) invalidate(path string) {}
+
+// clear is a no-op for an empty provider.
+pub fn (p &EmptyProvider) clear() {}
 
 // is_virtual is true: an empty provider serves no filesystem content.
 pub fn (p &EmptyProvider) is_virtual() bool {
@@ -241,6 +248,12 @@ pub fn (p &CachedProvider) size(path string) ?i64 {
 	return p.base.size(os.norm_path(path))
 }
 
+// clear drops every memoised signature and clears the base provider.
+pub fn (p &CachedProvider) clear() {
+	p.cache.clear()
+	p.base.clear()
+}
+
 // invalidate drops the cached signature and forwards to the base provider.
 pub fn (p &CachedProvider) invalidate(path string) {
 	key := os.norm_path(path)
@@ -270,9 +283,16 @@ pub fn new_overlay(base SourceProvider) &Overlay {
 	}
 }
 
+fn (o &Overlay) key(path string) string {
+	// Match the compiler's path canonicalisation. A disk-backed overlay must
+	// key symlinked editor buffers by real path; a virtual tree keeps plain
+	// normalised strings.
+	return canonical_path(path, o.base.is_virtual())
+}
+
 // set stores an unsaved buffer for path.
 pub fn (mut o Overlay) set(path string, text string) {
-	key := os.norm_path(path)
+	key := o.key(path)
 	o.files[key] = Source{
 		path: key
 		text: text
@@ -286,14 +306,14 @@ pub fn (mut o Overlay) set(path string, text string) {
 
 // remove drops an unsaved buffer and invalidates the base provider.
 pub fn (mut o Overlay) remove(path string) {
-	key := os.norm_path(path)
+	key := o.key(path)
 	o.files.delete(key)
 	o.base.invalidate(key)
 }
 
 // load serves the overlay first, then the base provider.
 pub fn (o &Overlay) load(path string) ?Source {
-	key := os.norm_path(path)
+	key := o.key(path)
 	if src := o.files[key] {
 		return src
 	}
@@ -302,7 +322,7 @@ pub fn (o &Overlay) load(path string) ?Source {
 
 // sig returns the overlay signature or the base signature.
 pub fn (o &Overlay) sig(path string) SourceSig {
-	key := os.norm_path(path)
+	key := o.key(path)
 	if src := o.files[key] {
 		return src.sig
 	}
@@ -311,7 +331,7 @@ pub fn (o &Overlay) sig(path string) SourceSig {
 
 // size returns the overlay buffer length or the base provider size.
 pub fn (o &Overlay) size(path string) ?i64 {
-	key := os.norm_path(path)
+	key := o.key(path)
 	if src := o.files[key] {
 		return src.text.len
 	}
@@ -323,6 +343,12 @@ pub fn (o &Overlay) invalidate(path string) {
 	key := os.norm_path(path)
 	o.files.delete(key)
 	o.base.invalidate(key)
+}
+
+// clear drops every unsaved buffer and clears the base provider.
+pub fn (o &Overlay) clear() {
+	o.files.clear()
+	o.base.clear()
 }
 
 // is_virtual delegates to the base provider.
