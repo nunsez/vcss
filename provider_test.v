@@ -29,6 +29,12 @@ fn (p &MapProvider) sig(path string) SourceSig {
 	}
 }
 
+fn (p &MapProvider) size(path string) ?i64 {
+	key := os.norm_path(path)
+	text := p.files[key] or { return none }
+	return text.len
+}
+
 fn (p &MapProvider) invalidate(path string) {
 	_ = path
 }

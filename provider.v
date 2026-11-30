@@ -77,6 +77,10 @@ pub:
 pub interface SourceProvider {
 	load(path string) ?Source
 	sig(path string) SourceSig
+	// size returns the byte length without reading the content when the
+	// provider can determine it. Callers use it to enforce max_source_bytes
+	// before allocating a potentially huge file.
+	size(path string) ?i64
 	invalidate(path string)
 	is_virtual() bool
 }
@@ -99,6 +103,12 @@ pub fn (p &DiskProvider) load(path string) ?Source {
 		text: text
 		sig:  disk_sig(st, text)
 	}
+}
+
+// size returns the on-disk size without reading the file.
+pub fn (p &DiskProvider) size(path string) ?i64 {
+	st := os.stat(path) or { return none }
+	return st.size
 }
 
 // sig hashes the file on every call. Use CachedProvider to avoid re-hashing.
@@ -126,6 +136,11 @@ pub fn (p &EmptyProvider) load(path string) ?Source {
 // sig always reports a missing file.
 pub fn (p &EmptyProvider) sig(path string) SourceSig {
 	return missing_sig
+}
+
+// size never provides a file.
+pub fn (p &EmptyProvider) size(path string) ?i64 {
+	return none
 }
 
 // invalidate is a no-op for an empty provider.
@@ -221,6 +236,11 @@ pub fn (p &CachedProvider) sig(path string) SourceSig {
 	return sig
 }
 
+// size delegates to the base provider.
+pub fn (p &CachedProvider) size(path string) ?i64 {
+	return p.base.size(os.norm_path(path))
+}
+
 // invalidate drops the cached signature and forwards to the base provider.
 pub fn (p &CachedProvider) invalidate(path string) {
 	key := os.norm_path(path)
@@ -287,6 +307,15 @@ pub fn (o &Overlay) sig(path string) SourceSig {
 		return src.sig
 	}
 	return o.base.sig(key)
+}
+
+// size returns the overlay buffer length or the base provider size.
+pub fn (o &Overlay) size(path string) ?i64 {
+	key := os.norm_path(path)
+	if src := o.files[key] {
+		return src.text.len
+	}
+	return o.base.size(key)
 }
 
 // invalidate drops the overlay entry and forwards to the base provider.

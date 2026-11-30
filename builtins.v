@@ -175,6 +175,18 @@ fn (ctx &EvalCtx) check_arity(name string, args []Value, want int, span Span) ! 
 	}
 }
 
+fn (ctx &EvalCtx) check_collection_size(n int, span Span, what string) ! {
+	if n > max_collection_items {
+		return ctx.err(span, .limit, '${what} has too many items (max ${max_collection_items})')
+	}
+}
+
+fn (ctx &EvalCtx) check_text_size(n int, span Span, what string) ! {
+	if n > max_output_bytes {
+		return ctx.err(span, .limit, '${what} is too large (max ${max_output_bytes} bytes)')
+	}
+}
+
 fn (mut ctx EvalCtx) call_builtin(ns string, name string, args []Value, span Span) !Value {
 	key := ctx.uses[ns] or {
 		return ctx.err(span, .name, 'unknown module namespace "${ns}"')
@@ -269,7 +281,8 @@ fn (mut ctx EvalCtx) call_list(name string, args []Value, span Span) !Value {
 					return ctx.err(span, .type_, 'list.join expects lists')
 				}
 			}
-			mut items := []Value{}
+			ctx.check_collection_size(a.items.len + b.items.len, span, 'list.join result')!
+			mut items := []Value{cap: a.items.len + b.items.len}
 			items << a.items
 			items << b.items
 			return Value(VList{
@@ -290,7 +303,8 @@ fn (mut ctx EvalCtx) call_list(name string, args []Value, span Span) !Value {
 					return ctx.err(span, .type_, 'list.append value must be a scalar')
 				}
 			}
-			mut items := []Value{}
+			ctx.check_collection_size(list.items.len + 1, span, 'list.append result')!
+			mut items := []Value{cap: list.items.len + 1}
 			items << list.items
 			items << args[1]
 			return Value(VList{
@@ -314,10 +328,17 @@ fn (mut ctx EvalCtx) call_list(name string, args []Value, span Span) !Value {
 			if list.items.len == 0 {
 				return ctx.err(span, .type_, 'list.to-text cannot serialize an empty list')
 			}
-			mut parts := []string{}
+			mut parts := []string{cap: list.items.len}
+			mut total := 0
 			for item in list.items {
-				parts << ctx.value_to_text(item, span)!
+				part := ctx.value_to_text(item, span)!
+				parts << part
+				total += part.len
 			}
+			if parts.len > 1 {
+				total += sep.len * (parts.len - 1)
+			}
+			ctx.check_text_size(total, span, 'list.to-text result')!
 			return Value(VText{
 				text: parts.join(sep)
 			})
@@ -363,6 +384,10 @@ fn (mut ctx EvalCtx) call_map(name string, args []Value, span Span) !Value {
 					return ctx.err(span, .type_, 'map.set key must be a number or text')
 				}
 			}
+			if _ := map_entry_index(m, args[1]) {
+				return Value(map_with_value(m, args[1], args[2]))
+			}
+			ctx.check_collection_size(m.entries.len + 1, span, 'map.set result')!
 			return Value(map_with_value(m, args[1], args[2]))
 		}
 		'merge' {
@@ -382,6 +407,7 @@ fn (mut ctx EvalCtx) call_map(name string, args []Value, span Span) !Value {
 			mut out := base
 			for ent in overrides.entries {
 				out = map_with_value(out, ent.key, ent.value)
+				ctx.check_collection_size(out.entries.len, span, 'map.merge result')!
 			}
 			return Value(out)
 		}
@@ -393,6 +419,7 @@ fn (mut ctx EvalCtx) call_map(name string, args []Value, span Span) !Value {
 					return ctx.err(span, .type_, 'map.keys expects a map')
 				}
 			}
+			ctx.check_collection_size(m.entries.len, span, 'map.keys result')!
 			mut items := []Value{cap: m.entries.len}
 			for ent in m.entries {
 				items << ent.key
@@ -409,6 +436,7 @@ fn (mut ctx EvalCtx) call_map(name string, args []Value, span Span) !Value {
 					return ctx.err(span, .type_, 'map.values expects a map')
 				}
 			}
+			ctx.check_collection_size(m.entries.len, span, 'map.values result')!
 			mut items := []Value{cap: m.entries.len}
 			for ent in m.entries {
 				items << ent.value
@@ -474,6 +502,13 @@ fn (mut ctx EvalCtx) call_string(name string, args []Value, span Span) !Value {
 			if from == '' {
 				return ctx.err(span, .type_, 'string.replace pattern must not be empty')
 			}
+			count := text.count(from)
+			total := if to.len >= from.len {
+				text.len + count * (to.len - from.len)
+			} else {
+				text.len - count * (from.len - to.len)
+			}
+			ctx.check_text_size(total, span, 'string.replace result')!
 			return Value(VText{
 				text: text.replace(from, to)
 			})
@@ -516,6 +551,7 @@ fn (mut ctx EvalCtx) call_string(name string, args []Value, span Span) !Value {
 		'encode-url' {
 			ctx.check_arity('string.encode-url', args, 1, span)!
 			text := ctx.expect_text_arg('string.encode-url', args[0], span)!
+			ctx.check_text_size(text.len * 3, span, 'string.encode-url result')!
 			return Value(VText{
 				text: encode_url(text)
 			})

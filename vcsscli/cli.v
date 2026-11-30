@@ -369,10 +369,10 @@ fn run_fmt(args []string) !int {
 	src := if input == '-' {
 		read_stdin()
 	} else {
-		os.read_file(input) or {
+		read_source_file(input) or {
 			return report_error(CliError{
 				code:    1
-				message: 'cannot read "${input}": ${err.msg()}'
+				message: err.msg()
 			})
 		}
 	}
@@ -570,12 +570,20 @@ fn run_inner(args []string) !int {
 	return 0
 }
 
+fn read_source_file(path string) !string {
+	st := os.stat(path) or { return error('cannot read "${path}": ${err.msg()}') }
+	if st.size > vcss.max_source_bytes {
+		return error('input is too large (max ${vcss.max_source_bytes} bytes): ${path}')
+	}
+	return os.read_file(path) or { return error('cannot read "${path}": ${err.msg()}') }
+}
+
 fn input_source(opts Options) !(string, string) {
 	source := if opts.input == '-' {
 		read_stdin()
 	} else {
-		os.read_file(opts.input) or {
-			return error('cannot read "${opts.input}": ${err.msg()}')
+		read_source_file(opts.input) or {
+			return error(err.msg())
 		}
 	}
 	filename := if opts.input == '-' && opts.filename != '' {
@@ -605,7 +613,8 @@ fn compile_input(opts Options) !vcss.CompileResult {
 }
 
 fn dep_escape(path string) string {
-	mut out := path.replace('$', '$$')
+	mut out := path.replace('\\', '\\\\')
+	out = out.replace('$', '$$')
 	out = out.replace('#', '\\#')
 	out = out.replace(' ', '\\ ')
 	return out
@@ -766,7 +775,7 @@ fn wait_for_change(paths []string, last map[string]vcss.SourceSig) {
 }
 
 fn collect_watch_paths(opts Options) []string {
-	src := os.read_file(opts.input) or { return [opts.input] }
+	src := read_source_file(opts.input) or { return [opts.input] }
 	paths := vcss.collect_dependencies(src, opts.input, root: opts.root)
 	if paths.len == 0 {
 		return [opts.input]

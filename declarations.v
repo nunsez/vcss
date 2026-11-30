@@ -50,6 +50,78 @@ pub mut:
 	uses         []SourceUse
 }
 
+enum ParseMode {
+	root
+	module
+	raw
+}
+
+struct ParsedDocument {
+	norm     string
+	lines    []string
+	pragma   Pragma
+	warnings []CompileWarning
+	chunks   [][]Node
+	errors   []CompileError
+}
+
+// parse_document is the single parsing pipeline for entry files, modules and
+// raw CSS. It applies the source-size and UTF-8 limits before any other work,
+// parses header directives once, and returns every syntax error instead of
+// stopping at the first chunk. Callers decide how to consume chunks or items.
+fn parse_document(src string, filename string, mode ParseMode) ParsedDocument {
+	if src.len > max_source_bytes {
+		return ParsedDocument{
+			errors: [CompileError{
+				path:     filename
+				span:     Span{ line: 1, col: 1 }
+				category: .limit
+				message:  'input is too large (max ${max_source_bytes} bytes)'
+			}]
+		}
+	}
+	norm := normalize_source(src)
+	if !utf8.validate_str(norm) {
+		return ParsedDocument{
+			errors: [CompileError{
+				path:     filename
+				span:     Span{ line: 1, col: 1 }
+				category: .lexical
+				message:  'input is not valid UTF-8'
+			}]
+		}
+	}
+	lines := norm.split_into_lines()
+	if mode == .raw {
+		return ParsedDocument{
+			norm:  norm
+			lines: lines
+		}
+	}
+	pragma, warnings := parse_pragma(norm, filename)
+	mut chunks := [][]Node{}
+	mut errors := []CompileError{}
+	for chunk in split_top_level_chunks(norm) {
+		if chunk.text.trim_space() == '' {
+			continue
+		}
+		items, mut errs := parse_chunk(chunk, filename, lines)
+		errors << errs
+		chunks << items
+	}
+	if errors.len > 0 {
+		sort_errors(mut errors)
+	}
+	return ParsedDocument{
+		norm:     norm
+		lines:    lines
+		pragma:   pragma
+		warnings: warnings
+		chunks:   chunks
+		errors:   errors
+	}
+}
+
 // parse_source parses src once and builds the tooling index. Syntax errors are
 // collected across all top-level chunks; valid chunks remain available for
 // compile_parsed_result/check_parsed.
@@ -63,45 +135,21 @@ fn parse_source_compile(src string, filename string) ParsedSource {
 }
 
 fn parse_source_impl(src string, filename string, build_index bool) ParsedSource {
-	if src.len > max_source_bytes {
-		return ParsedSource{
-			filename: filename
-			errors:   [CompileError{
-				path:     filename
-				span:     Span{ line: 1, col: 1 }
-				category: .limit
-				message:  'input is too large (max ${max_source_bytes} bytes)'
-			}]
-		}
-	}
-	norm := normalize_source(src)
-	if !utf8.validate_str(norm) {
-		return ParsedSource{
-			filename: filename
-			errors:   [CompileError{
-				path:     filename
-				span:     Span{ line: 1, col: 1 }
-				category: .lexical
-				message:  'input is not valid UTF-8'
-			}]
-		}
-	}
-	lines := norm.split_into_lines()
-	pragma, pragma_warnings := parse_pragma(norm, filename)
+	doc := parse_document(src, filename, .root)
 	mut out := SourceIndex{}
 	mut offsets := []int{}
 	mut root := SourceScope{}
 	if build_index {
-		offsets = []int{len: lines.len}
+		offsets = []int{len: doc.lines.len}
 		mut off := 0
-		for i, line in lines {
+		for i, line in doc.lines {
 			offsets[i] = off
 			off += line.len + 1
 		}
 		root_end := Span{
-			offset: norm.len
-			line:   if lines.len > 0 { lines.len } else { 1 }
-			col:    if lines.len > 0 { lines[lines.len - 1].runes().len + 1 } else { 1 }
+			offset: doc.norm.len
+			line:   if doc.lines.len > 0 { doc.lines.len } else { 1 }
+			col:    if doc.lines.len > 0 { doc.lines[doc.lines.len - 1].runes().len + 1 } else { 1 }
 		}
 		root = SourceScope{
 			start: Span{
@@ -112,31 +160,18 @@ fn parse_source_impl(src string, filename string, build_index bool) ParsedSource
 			end:   root_end
 			depth: 0
 		}
-	}
-	mut errors := []CompileError{}
-	mut chunks := [][]Node{}
-	for chunk in split_top_level_chunks(norm) {
-		if chunk.text.trim_space() == '' {
-			continue
+		for items in doc.chunks {
+			collect_source_index(items, root, doc.lines, offsets, mut out)
 		}
-		items, mut errs := parse_chunk(chunk, filename, lines)
-		errors << errs
-		chunks << items
-		if build_index {
-			collect_source_index(items, root, lines, offsets, mut out)
-		}
-	}
-	if errors.len > 0 {
-		sort_errors(mut errors)
 	}
 	return ParsedSource{
 		filename: filename
 		index:    out
-		errors:   errors
-		warnings: pragma_warnings
-		pragma:   pragma
-		lines:    lines
-		chunks:   chunks
+		errors:   doc.errors
+		warnings: doc.warnings
+		pragma:   doc.pragma
+		lines:    doc.lines
+		chunks:   doc.chunks
 	}
 }
 

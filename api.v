@@ -99,7 +99,8 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 	fs := provider_or_disk(opts.fs)
 	if parsed.errors.len > 0 {
 		return IError(CompileErrors{
-			errors: parsed.errors
+			errors:   parsed.errors
+			warnings: parsed.warnings
 		})
 	}
 	resolved := parsed.pragma.apply(opts)
@@ -156,6 +157,10 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 	if resolved.source_map {
 		source_map = build_source_map(emitter.entries, emitter.pos.line + 1, resolved.source_map_file,
 			resolved.source_map_base, filename, parsed.lines.join('\n'), fs)
+		if source_map.len > max_output_bytes {
+			return compile_error(filename, .limit,
+				'source map is too large (max ${max_output_bytes} bytes)')
+		}
 	}
 	warnings := ctx.all_warnings(parsed.warnings)
 	return CompileResult{
@@ -217,6 +222,11 @@ pub fn compile_file(path string, opts CompileOptions) !string {
 // compile_file_result reads and compiles a .vcss file and returns its deps.
 pub fn compile_file_result(path string, opts CompileOptions) !CompileResult {
 	fs := provider_or_disk(opts.fs)
+	if size := fs.size(path) {
+		if size > max_source_bytes {
+			return compile_error(path, .limit, 'input is too large (max ${max_source_bytes} bytes)')
+		}
+	}
 	source := fs.load(path) or {
 		return IError(CompileErrors{
 			errors: [CompileError{

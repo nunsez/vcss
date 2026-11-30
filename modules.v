@@ -1,6 +1,5 @@
 module vcss
 
-import encoding.utf8
 import os
 import strings
 
@@ -396,28 +395,47 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		ctx.register_cached(cached)!
 		return cached
 	}
+	if size := ctx.fs.size(resolved) {
+		if size > max_source_bytes {
+			return ctx.err(span, .limit,
+				'file "${resolved}" is too large (max ${max_source_bytes} bytes)')
+		}
+	}
 	source := ctx.fs.load(resolved) or {
 		return ctx.err(span, .io, 'cannot read file "${resolved}" for ${what}')
 	}
 	src := source.text
-	norm := normalize_source(src)
-	if !utf8.validate_str(norm) {
-		return ctx.err(span, .io, 'file "${resolved}" is not valid UTF-8')
-	}
 	ext := os.file_ext(resolved).to_lower()
+	if ctx.registry.loaded_bytes + src.len > max_loaded_bytes {
+		return ctx.err(span, .limit, 'total module size exceeds ${max_loaded_bytes} bytes')
+	}
+	doc := parse_document(src, resolved, if ext == '.vcss' { .module } else { .raw })
+	if doc.errors.len > 0 {
+		frame := IncludeFrame{
+			path: ctx.filename
+			line: span.line
+			col:  span.col
+		}
+		warnings := if span.line > 0 {
+			add_warning_includes(doc.warnings, 0, frame)
+		} else {
+			doc.warnings
+		}
+		return add_include(IError(CompileErrors{
+			errors:   doc.errors
+			warnings: warnings
+		}), frame)
+	}
+	norm := doc.norm
 	mut effective_flatten := ctx.flatten
 	mut flatten_pinned := false
-	mut pragma := Pragma{}
-	mut pragma_warnings := []CompileWarning{}
+	pragma := doc.pragma
+	pragma_warnings := doc.warnings
 	if ext == '.vcss' {
-		pragma, pragma_warnings = parse_pragma(norm, resolved)
 		effective_flatten = pragma.flatten or { ctx.flatten }
 		flatten_pinned = pragma.flatten != none
 	}
 	cache_key := module_cache_key(ctx, key, config_sig, effective_flatten)
-	if ctx.registry.loaded_bytes + src.len > max_loaded_bytes {
-		return ctx.err(span, .limit, 'total module size exceeds ${max_loaded_bytes} bytes')
-	}
 	ctx.registry.loaded_bytes += src.len
 	ctx.add_dep(resolved)
 	if ext != '.vcss' {
@@ -457,20 +475,10 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		}
 		return mod
 	}
-	lines := norm.split_into_lines()
+	lines := doc.lines
 	mut items := []Node{}
-	for chunk in split_top_level_chunks(norm) {
-		if chunk.text.trim_space() == '' {
-			continue
-		}
-		parsed, mut errs := parse_chunk(chunk, resolved, lines)
-		if errs.len > 0 {
-			sort_errors(mut errs)
-			return IError(CompileErrors{
-				errors: errs
-			})
-		}
-		items << parsed
+	for chunk_items in doc.chunks {
+		items << chunk_items
 	}
 	mut cacheable := !nodes_have_global(items)
 	mut defaults := map[string]bool{}
@@ -534,18 +542,19 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		return ctx.err(span, .limit, 'module nesting exceeds ${max_module_depth}')
 	}
 	ctx.registry.loading << key
+	include_frame := IncludeFrame{
+		path: ctx.filename
+		line: span.line
+		col:  span.col
+	}
 	emitter.emit_items(mut child, items, EvalOpts{
 		container: .root
 	}, '') or {
 		ctx.registry.loading.pop()
 		if span.line > 0 && child.warning_items.len > 0 {
-			child.warning_items = add_warning_includes(child.warning_items, 0, IncludeFrame{
-				path: ctx.filename
-				line: span.line
-				col:  span.col
-			})
+			child.warning_items = add_warning_includes(child.warning_items, 0, include_frame)
 		}
-		return attach_warnings(err, child.warning_items)
+		return add_include(attach_warnings(err, child.warning_items), include_frame)
 	}
 	for dep in child.deps {
 		ctx.add_dep(dep)
@@ -622,11 +631,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 	}
 	if child.warning_items.len > 0 {
 		if span.line > 0 {
-			child.warning_items = add_warning_includes(child.warning_items, 0, IncludeFrame{
-				path: ctx.filename
-				line: span.line
-				col:  span.col
-			})
+			child.warning_items = add_warning_includes(child.warning_items, 0, include_frame)
 		}
 		// Warnings carry an include site. Caching them would replay the first
 		// site for later includers, so modules with warnings stay uncached.

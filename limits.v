@@ -5,7 +5,7 @@ const max_block_depth = 32
 const max_module_depth = 128
 const max_expr_depth = 32
 const max_cond_depth = 32
-const max_source_bytes = 16 * 1024 * 1024
+pub const max_source_bytes = 16 * 1024 * 1024
 // gc_collect_every is a chunk-count interval, not a byte count. Benchmarks on
 // a 60k-rule file showed 384 causes frequent full collections; 2048 cuts the
 // runtime by ~44% for ~9% more peak RSS.

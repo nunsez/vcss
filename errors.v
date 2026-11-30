@@ -125,12 +125,20 @@ fn add_warning_includes(warnings []CompileWarning, start int, frame IncludeFrame
 	return out
 }
 
+fn is_unsafe_format_rune(r rune) bool {
+	c := int(r)
+	return c == 0x061c || c == 0xfeff || (c >= 0x200b && c <= 0x200f)
+		|| (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x206f)
+}
+
 // sanitize_snippet makes control characters visible so source text cannot
-// inject ANSI escapes into terminal/CI logs.
+// inject ANSI escapes or Unicode bidi/format controls into terminal/CI logs.
 fn sanitize_snippet(s string) string {
 	mut out := []rune{}
 	for r in s.runes() {
-		if r == `\t` || r >= ` ` {
+		c := int(r)
+		if r == `\t` || (r >= ` ` && c != 0x7f && !(c >= 0x80 && c <= 0x9f)
+			&& !is_unsafe_format_rune(r)) {
 			out << r
 		} else {
 			out << `?`
