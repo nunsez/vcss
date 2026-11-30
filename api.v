@@ -56,14 +56,17 @@ pub fn compile(src string, filename string, opts CompileOptions) !string {
 }
 
 fn resolve_compile_root(filename string, opts CompileOptions) !string {
-	mut root := opts.root
-	if root != '' {
-		if !os.is_dir(root) {
-			return compile_error(filename, .io, '--root is not a directory: ${root}')
-		}
-		root = os.real_path(root)
+	root := opts.root
+	if root == '' {
+		return ''
 	}
-	return root
+	virtual := options_virtual(opts)
+	// A virtual provider has no filesystem to validate against: the root is a
+	// string prefix, checked when a module path is resolved.
+	if !virtual && !os.is_dir(root) {
+		return compile_error(filename, .io, '--root is not a directory: ${root}')
+	}
+	return canonical_path(root, virtual)
 }
 
 // compile_result compiles and returns CSS plus the dependency graph.
@@ -93,7 +96,7 @@ fn (p Pragma) apply(opts CompileOptions) CompileOptions {
 
 fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root string) !CompileResult {
 	filename := parsed.filename
-	mut fs := provider_or_disk(opts.fs)
+	fs := provider_or_disk(opts.fs)
 	if parsed.errors.len > 0 {
 		return IError(CompileErrors{
 			errors: parsed.errors
@@ -112,7 +115,7 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 		expr_cache:        map[string]CachedExpr{}
 		deps_seen:         map[string]bool{}
 		registry:          &ModuleRegistry{
-			modules: map[string]Module{}
+			modules: map[string]&Module{}
 			emitted: map[string]bool{}
 		}
 		uses:              map[string]string{}
@@ -124,6 +127,7 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 		track_source_map:  resolved.source_map
 		cache:             resolved.cache
 		fs:                fs
+		virtual:           fs.is_virtual()
 	}
 	ctx.add_dep(filename)
 	indent_unit := '  '
@@ -151,7 +155,7 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 	mut source_map := ''
 	if resolved.source_map {
 		source_map = build_source_map(emitter.entries, emitter.pos.line + 1, resolved.source_map_file,
-			resolved.source_map_base, filename, parsed.lines.join('\n'), mut fs)
+			resolved.source_map_base, filename, parsed.lines.join('\n'), fs)
 	}
 	warnings := ctx.all_warnings(parsed.warnings)
 	return CompileResult{
@@ -212,7 +216,7 @@ pub fn compile_file(path string, opts CompileOptions) !string {
 
 // compile_file_result reads and compiles a .vcss file and returns its deps.
 pub fn compile_file_result(path string, opts CompileOptions) !CompileResult {
-	mut fs := provider_or_disk(opts.fs)
+	fs := provider_or_disk(opts.fs)
 	source := fs.load(path) or {
 		return IError(CompileErrors{
 			errors: [CompileError{

@@ -51,24 +51,75 @@ css := vcss.compile(src, 'app.vcss', opts)!
 `Compiler` owns a `SourceProvider` plus the module and source-index caches:
 
 ```v
-mut provider := vcss.new_disk_provider()
+provider := vcss.new_disk_provider()
 mut compiler := vcss.new_compiler(vcss.Config{ root: 'styles' }, provider)
 result := compiler.compile_file('styles/app.vcss')!
 ```
 
-For an editor, wrap the disk provider in an overlay of unsaved buffers:
+Wrap the provider in `cached_provider` when a `ModuleCache` is reused across
+compiles: the cache validates every dependency signature on a hit, and without a
+`SigCache` that means re-hashing every dependency file on every compile.
+
+For an editor, wrap the disk provider in an overlay of unsaved buffers. Put the
+signature cache on the disk side, below the overlay:
 
 ```v
-mut base := vcss.new_disk_provider()
-mut overlay := vcss.new_overlay(base)
+mut overlay := vcss.new_overlay(vcss.cached_provider(vcss.new_disk_provider()))
 overlay.set('/abs/tokens.vcss', '$brand: blue;\n')
 mut compiler := vcss.new_compiler(vcss.Config{}, overlay)
 ```
 
-`SourceProvider` has `load(path) ?Source`, `sig(path) string` and
-`invalidate(path)`. The compiler reads `@use`/`@forward` modules, source-map
-`sourcesContent` and dependency scans through it, so an overlay is visible to
-diagnostics, hover, definition and completion.
+The ordering matters. `cached_provider` memoises signatures, so it must wrap the
+layer that performs I/O; an overlay placed above it always wins, and unsaved
+buffers are never frozen by a stale cache entry. `new_compiler` deliberately
+does not add a cache layer of its own.
+
+`SourceProvider` has non-mut methods: `load(path) ?Source`, `sig(path) SourceSig`,
+`invalidate(path)` and `is_virtual() bool`. The compiler reads `@use`/`@forward`
+modules, source-map `sourcesContent` and dependency scans through it, so an
+overlay is visible to diagnostics, hover, definition and completion. Because the
+methods take an immutable receiver, one provider can be shared by several
+compilers; keep the mutable `SigCache` per compiler or guard it yourself.
+
+## Signatures and virtual trees
+
+`SourceSig` is the change detector compared by the module cache, `SourceCache`
+and tooling. `hash` is the only field used for change detection; `mtime` and
+`size` are carried for tools that want cheap metadata:
+
+```v
+pub struct SourceSig {
+pub:
+	origin SigOrigin // .missing, .disk, .overlay or .virtual
+	hash   string
+	mtime  i64
+	size   i64
+}
+```
+
+`SourceSig.same_content(other)` compares `hash` only and ignores `origin`,
+`mtime` and `size`. Caches reuse entries when it is true, so a `touch` or a
+checkout that rewrites the same bytes does not force re-evaluation; `mtime` is
+carried for tools, not for change detection.
+
+`SourceSig.str()` is a stable public format — `missing`, `disk:<hash>:<mtime>:<size>`,
+`overlay:<hash>` or `virtual:<hash>` — usable as a cache key or for cross-process
+comparison. `origin` lets watch and CI tell an unsaved buffer from a file on disk.
+`file_signature(path)` returns a `.disk` signature; `missing_sig` is the signature
+of a path a provider does not serve.
+
+A provider whose `is_virtual()` returns true makes the compiler filesystem-free:
+
+```v
+css := vcss.compile(src, '/virtual/app.vcss', fs: my_provider, root: '/virtual')!
+```
+
+In that mode `root` is validated as a string prefix instead of `os.is_dir`, paths
+are normalised without `realpath`/`stat`, and a relative `@use` from stdin is not
+anchored to the process working directory. A root that does not exist on disk is
+accepted; a module path outside the prefix is still rejected. `EmptyProvider` is
+virtual; `DiskProvider`, `CachedProvider` and `Overlay` report the virtualness of
+the layer they serve.
 
 ## Header directives
 
@@ -169,13 +220,13 @@ result is deduplicated and starts with `filename` unless it is stdin. It never
 evaluates the document, so it is cheap and safe to call on every change.
 
 `resolve_module_path(base_file, path)` exposes the same relative-path resolution
-used by `@use` and `@forward`. It does not check existence or `--root`.
+used by `@use` and `@forward`. It does not check existence or `--root`. Pass
+`virtual: true` to skip the process working directory when `base_file` is stdin.
 
 ## Long-lived sessions
 
 ```v
-mut base := vcss.new_disk_provider()
-mut overlay := vcss.new_overlay(base)
+mut overlay := vcss.new_overlay(vcss.cached_provider(vcss.new_disk_provider()))
 mut compiler := vcss.new_compiler(vcss.Config{}, overlay)
 overlay.set('tokens.vcss', '$brand: blue;\n')
 first := compiler.compile_file('app.vcss')!
@@ -220,8 +271,8 @@ cache.clear()
 ```
 
 `ModuleCache` reuses evaluated modules across compilations. Entries are
-invalidated by `file_signature` (mtime, size, inode and a short-lived content
-hash) of the module and all of its dependencies, by configuration (`with`), and
+invalidated by the `SourceSig` of the module and all of its dependencies, by
+configuration (`with`), and
 by emitter options (`flatten`, `source_map`, `root`). The flatten
 part of the key is the module's effective mode after its header directive, so
 a module with `/* @vcss: flatten */` is reused from nested and flat callers.
@@ -232,8 +283,11 @@ entries and resets the counters; `invalidate(path)` drops every entry for one
 file, including inspect-only variants. A cache hit also validates the
 transitive dependency closure: if a dependency was cached with a different
 `with (...)` configuration, or was invalidated, the dependent module is
-reloaded instead of being mixed with the current registry. Cache entries are returned as deep clones, so callers cannot
-mutate cached state; this costs one clone per hit/put but keeps the cache safe.
+reloaded instead of being mixed with the current registry. A hit returns the
+cached `Module` by reference: there is no copy and no clone. `Module` is
+immutable after it is cached, so the compiler enforces the invariant that a
+caller cannot mutate cached state. `bench/cache.vsh` measures the difference
+between a cold and a warm compile.
 
 ## Source cache
 
@@ -252,11 +306,12 @@ read-only. Mutating them would corrupt the cache for later callers.
 ## File signatures
 
 `vcss.file_signature(path)` returns the change detector used by the module
-cache, `--watch` and the LSP. It combines `mtime`, size and inode from
-`os.stat` with a content hash. Hashing every file keeps same-size edits
-predictable even on filesystems with coarse timestamps; callers that only need
-existence should use `os.stat` directly. The implementation is portable across
-platforms and architectures (including ARM Linux and musl).
+cache, `--watch` and the LSP. It returns a `SourceSig` with `origin == .disk`,
+a content hash, and `mtime`/`size` from `os.stat`. The hash is authoritative and
+keeps same-size edits predictable even on filesystems with coarse timestamps;
+callers that only need existence should use `os.stat` directly. The
+implementation is portable across platforms and architectures (including ARM
+Linux and musl).
 
 ## Module exports (tooling)
 

@@ -1,0 +1,239 @@
+module vcss
+
+import os
+import time
+
+// MapProvider serves a fixed in-memory tree. It exists to prove that a provider
+// with is_virtual() == true never needs the filesystem.
+struct MapProvider {
+	files map[string]string
+}
+
+fn (p &MapProvider) load(path string) ?Source {
+	key := os.norm_path(path)
+	text := p.files[key] or { return none }
+	return Source{
+		path: key
+		text: text
+		sig:  p.sig(key)
+	}
+}
+
+fn (p &MapProvider) sig(path string) SourceSig {
+	key := os.norm_path(path)
+	text := p.files[key] or { return missing_sig }
+	return SourceSig{
+		origin: .virtual
+		hash:   text.hash().str()
+		size:   text.len
+	}
+}
+
+fn (p &MapProvider) invalidate(path string) {
+	_ = path
+}
+
+fn (p &MapProvider) is_virtual() bool {
+	return true
+}
+
+fn prov_temp_dir(name string) string {
+	dir := os.join_path(os.temp_dir(), 'vcss-provider-${os.getpid()}-${name}')
+	os.rmdir_all(dir) or {}
+	os.mkdir_all(dir, os.MkdirParams{}) or { panic(err.msg()) }
+	return dir
+}
+
+fn prov_write(path string, content string) {
+	os.write_file(path, content) or { panic(err.msg()) }
+}
+
+fn test_sig_str_contract() {
+	assert missing_sig.str() == 'missing'
+	assert missing_sig.is_missing()
+	assert SourceSig{
+		origin: .disk
+		hash:   'abc'
+		mtime:  7
+		size:   9
+	}.str() == 'disk:abc:7:9'
+	assert SourceSig{
+		origin: .overlay
+		hash:   'abc'
+	}.str() == 'overlay:abc'
+	assert SourceSig{
+		origin: .virtual
+		hash:   'abc'
+	}.str() == 'virtual:abc'
+	assert !SourceSig{
+		origin: .overlay
+		hash:   'abc'
+	}.is_missing()
+}
+
+fn test_same_content_ignores_metadata() {
+	a := SourceSig{
+		origin: .disk
+		hash:   'abc'
+		mtime:  1
+		size:   2
+	}
+	b := SourceSig{
+		origin: .disk
+		hash:   'abc'
+		mtime:  99
+		size:   2
+	}
+	assert a.same_content(b), 'a touch must not invalidate a cache entry'
+	assert !a.same_content(SourceSig{
+		origin: .disk
+		hash:   'abd'
+		mtime:  1
+		size:   2
+	})
+	assert !a.same_content(missing_sig)
+	assert !missing_sig.same_content(missing_sig)
+}
+
+fn test_provider_virtualness() {
+	assert !new_disk_provider().is_virtual()
+	assert EmptyProvider{}.is_virtual()
+	base := new_disk_provider()
+	assert new_overlay(base).is_virtual() == base.is_virtual()
+	assert new_overlay(EmptyProvider{}).is_virtual()
+	assert cached_provider(new_disk_provider()).is_virtual() == false
+	assert cached_provider(EmptyProvider{}).is_virtual()
+}
+
+fn test_disk_provider_is_stateless_and_cached_provider_memoises() {
+	dir := prov_temp_dir('sig-cache')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	path := os.join_path(dir, 'a.vcss')
+	prov_write(path, '.a { x: 1; }\n')
+
+	disk := new_disk_provider()
+	first := disk.sig(path)
+	prov_write(path, '.a { x: 2; }\n')
+	second := disk.sig(path)
+	assert first != second, 'a stateless provider must observe the edit'
+	assert first.origin == .disk
+
+	cached := cached_provider(new_disk_provider())
+	cached_first := cached.sig(path)
+	prov_write(path, '.a { x: 3; }\n')
+	assert cached.sig(path) == cached_first, 'a cached provider must serve the memoised signature'
+	cached.invalidate(path)
+	assert cached.sig(path) != cached_first, 'invalidate must drop the memoised signature'
+}
+
+fn test_overlay_sig_origin_distinguishes_buffers_from_disk() {
+	dir := prov_temp_dir('sig-origin')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	path := os.join_path(dir, 'a.vcss')
+	prov_write(path, '.a { x: 1; }\n')
+	mut overlay := new_overlay(new_disk_provider())
+	assert overlay.sig(path).origin == .disk
+	overlay.set(path, '.a { x: 2; }\n')
+	sig := overlay.sig(path)
+	assert sig.origin == .overlay
+	assert sig.hash != new_disk_provider().sig(path).hash
+	overlay.remove(path)
+	assert overlay.sig(path).origin == .disk
+}
+
+fn test_resolve_module_path_virtual_does_not_use_cwd() {
+	assert resolve_module_path('<stdin>', 'x.vcss', virtual: true) == 'x.vcss'
+	assert resolve_module_path('', 'parts/x.vcss', virtual: true) == 'parts/x.vcss'
+}
+
+fn test_virtual_root_does_not_touch_filesystem() {
+	// The root does not exist on disk: with a virtual provider it must still be
+	// accepted and enforced as a string prefix.
+	prov := &MapProvider{
+		files: {
+			'/virtual/app.vcss':          "@use 'parts/tokens.vcss';\n.a { color: #{tokens.$brand}; }\n"
+			'/virtual/parts/tokens.vcss': '$brand: #06c;\n'
+		}
+	}
+	css := compile(prov.files['/virtual/app.vcss'], '/virtual/app.vcss', fs: prov, root: '/virtual') or {
+		panic(err.msg())
+	}
+	assert css.contains('color: #06c;')
+}
+
+fn test_virtual_root_rejects_paths_outside_prefix() {
+	prov := &MapProvider{
+		files: {
+			'/virtual/app.vcss': "@use '../outside.vcss';\n.a { x: y; }\n"
+			'/outside.vcss':     '.o { x: y; }\n'
+		}
+	}
+	if _ := compile(prov.files['/virtual/app.vcss'], '/virtual/app.vcss',
+		fs:   prov
+		root: '/virtual'
+	) {
+		assert false, 'expected an error'
+	} else {
+		assert err.msg().contains('outside --root')
+	}
+}
+
+fn test_overlay_above_signature_cache_sees_unsaved_module() {
+	dir := prov_temp_dir('overlay-cache')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	tokens := os.join_path(dir, 'tokens.vcss')
+	app := os.join_path(dir, 'app.vcss')
+	prov_write(tokens, '$brand: #06c;\n')
+	prov_write(app, "@use 'tokens.vcss';\n.a { color: #{tokens.$brand}; }\n")
+	// The signature cache wraps the disk, never the overlay: memoising an
+	// unsaved buffer would freeze it until the next save.
+	mut overlay := new_overlay(cached_provider(new_disk_provider()))
+	mut comp := new_compiler(Config{}, overlay)
+	first := comp.compile_file(app) or { panic(err.msg()) }
+	assert first.css.contains('color: #06c;')
+	overlay.set(tokens, '$brand: #c00;\n')
+	second := comp.compile_file(app) or { panic(err.msg()) }
+	assert second.css.contains('color: #c00;')
+}
+
+fn test_metadata_only_change_keeps_module_cache_entry() {
+	dir := prov_temp_dir('touch')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	dep := os.join_path(dir, 'dep.vcss')
+	app := os.join_path(dir, 'app.vcss')
+	prov_write(dep, '.dep { x: 1; }\n')
+	prov_write(app, "@use 'dep.vcss';\n.app { y: 2; }\n")
+	cache := new_module_cache()
+	compile_file_result(app, cache: cache) or { panic(err.msg()) }
+	misses := cache.misses()
+	// Touch the dependency without changing its bytes: the content hash is
+	// unchanged, so the cached module must stay valid.
+	later := time.now().unix() + 5
+	os.utime(dep, later, later) or { panic(err.msg()) }
+	compile_file_result(app, cache: cache) or { panic(err.msg()) }
+	assert cache.misses() == misses, 'a metadata-only change must not reload the module'
+	assert cache.hits() > 0
+}
+
+fn test_module_cache_hit_returns_the_same_module() {
+	mut cache := new_module_cache()
+	prov := EmptyProvider{}
+	mod := &Module{
+		key:  'k'
+		path: 'k'
+	}
+	cache.put('ck', mod)
+	first := cache.get('ck', prov) or { panic('expected a hit') }
+	second := cache.get('ck', prov) or { panic('expected a hit') }
+	assert uint(first) == uint(second), 'a cache hit must not copy the module'
+	assert cache.hits() == 2
+	assert cache.misses() == 0
+}

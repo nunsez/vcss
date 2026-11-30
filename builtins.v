@@ -149,7 +149,7 @@ pub fn builtin_signature(path string, name string) string {
 	return ''
 }
 
-fn builtin_module(path string) ?Module {
+fn builtin_module(path string) ?&Module {
 	def := builtin_def(path) or { return none }
 	mut exports := map[string]ModuleExport{}
 	for f in def.functions {
@@ -159,7 +159,7 @@ fn builtin_module(path string) ?Module {
 			builtin_name: f.name
 		})
 	}
-	return Module{
+	return &Module{
 		key:     path
 		path:    path
 		root:    map[string]Value{}
@@ -179,7 +179,9 @@ fn (mut ctx EvalCtx) call_builtin(ns string, name string, args []Value, span Spa
 	key := ctx.uses[ns] or {
 		return ctx.err(span, .name, 'unknown module namespace "${ns}"')
 	}
-	mod := ctx.registry.modules[key]
+	mod := ctx.registry.modules[key] or {
+		return ctx.err(span, .name, 'unknown module namespace "${ns}"')
+	}
 	exp := mod.exports[name] or {
 		return ctx.err(span, .name, 'unknown function "${ns}.${name}"')
 	}

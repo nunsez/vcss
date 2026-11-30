@@ -748,7 +748,7 @@ fn run_once(opts Options) ! {
 	emit_result(opts, result)!
 }
 
-fn wait_for_change(paths []string, last map[string]string) {
+fn wait_for_change(paths []string, last map[string]vcss.SourceSig) {
 	mut interval_ms := 50
 	mut idle_ms := 0
 	for {
@@ -782,7 +782,7 @@ fn run_watch(opts Options) {
 			if opts.input != '-' {
 				paths = collect_watch_paths(opts)
 			}
-			mut last := map[string]string{}
+			mut last := map[string]vcss.SourceSig{}
 			for path in paths {
 				last[path] = vcss.file_signature(path)
 			}
@@ -794,7 +794,7 @@ fn run_watch(opts Options) {
 		if paths.len == 0 {
 			paths = [opts.input]
 		}
-		mut last := map[string]string{}
+		mut last := map[string]vcss.SourceSig{}
 		for path in paths {
 			last[path] = vcss.file_signature(path)
 		}

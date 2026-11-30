@@ -3,15 +3,14 @@ module vcss
 import os
 
 // SourceCache caches parsed source indexes for module files. Entries are
-// invalidated by file signature (mtime, size, inode and a short-lived content
-// hash). It is not thread-safe.
+// invalidated by the provider's SourceSig. It is not thread-safe.
 pub struct SourceCache {
 mut:
 	entries map[string]SourceCacheEntry
 }
 
 struct SourceCacheEntry {
-	signature string
+	signature SourceSig
 	index     SourceIndex
 }
 
@@ -25,20 +24,20 @@ pub fn new_source_cache() SourceCache {
 // load returns the cached index for path, parsing it on a miss. It reads from
 // disk; long-lived sessions should use load_with and pass their provider.
 pub fn (mut c SourceCache) load(path string) ?SourceIndex {
-	mut fs := new_disk_provider()
-	return c.load_with(path, mut fs)
+	fs := new_disk_provider()
+	return c.load_with(path, fs)
 }
 
 // load_with returns the cached index for path through a source provider.
-pub fn (mut c SourceCache) load_with(path string, mut fs SourceProvider) ?SourceIndex {
+pub fn (mut c SourceCache) load_with(path string, fs SourceProvider) ?SourceIndex {
 	key := os.norm_path(path)
 	signature := fs.sig(path)
-	if signature == 'missing' {
+	if signature.is_missing() {
 		c.entries.delete(key)
 		return none
 	}
 	if entry := c.entries[key] {
-		if entry.signature == signature {
+		if entry.signature.same_content(signature) {
 			return entry.index
 		}
 		c.entries.delete(key)

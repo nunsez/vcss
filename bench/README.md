@@ -35,6 +35,20 @@ v run bench/modules.vsh
 On macOS it uses `/usr/bin/time -l`, on Linux `/usr/bin/time -v`. Example
 result on an M1 Pro (`-prod`): **~100 ms**, **~22 MB max RSS** for 120 modules.
 
+## Module cache reuse
+
+Measure a cold compile against a warm one that reuses the `ModuleCache`:
+
+```sh
+v run bench/cache.vsh
+```
+
+It builds a 60-module chain, then reports the median of seven cold compiles
+(new cache each round) and seven warm compiles (cache hits), plus the hit/miss
+counters. A hit returns the cached module by reference, so the warm column
+should stay far below the cold one; if it tracked the cold column, hits would be
+copying modules.
+
 ## GC interval
 
 `gc_collect_every` controls how often the compiler runs a full collection while

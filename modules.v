@@ -96,14 +96,18 @@ fn (ctx &EvalCtx) lookup_module_var(ns string, name string, span Span) !Value {
 	key := ctx.uses[ns] or {
 		return ctx.err(span, .name, 'unknown module namespace "${ns}"')
 	}
-	mod := ctx.registry.modules[key]
+	mod := ctx.registry.modules[key] or {
+		return ctx.err(span, .name, 'unknown module namespace "${ns}"')
+	}
 	exp := mod.exports[name] or {
 		return ctx.err(span, .name, 'variable $${ns}.$${name} is not exported')
 	}
 	match exp {
 		ExportVar {
 			if exp.module_key != '' {
-				src := ctx.registry.modules[exp.module_key]
+				src := ctx.registry.modules[exp.module_key] or {
+					return ctx.err(span, .name, 'unknown module "${exp.module_key}"')
+				}
 				return src.root[exp.source_name] or {
 					return ctx.err(span, .name, 'variable $${ns}.$${name} is not exported')
 				}
@@ -123,7 +127,9 @@ fn (ctx &EvalCtx) module_export_mixin(ns string, name string, span Span) !MixinD
 	key := ctx.uses[ns] or {
 		return ctx.err(span, .name, 'unknown module namespace "${ns}"')
 	}
-	mod := ctx.registry.modules[key]
+	mod := ctx.registry.modules[key] or {
+		return ctx.err(span, .name, 'unknown module namespace "${ns}"')
+	}
 	exp := mod.exports[name] or {
 		return ctx.err(span, .name, 'mixin "${ns}.${name}" is not exported')
 	}
@@ -147,8 +153,8 @@ fn module_cache_key(ctx &EvalCtx, key string, config_sig string, flatten bool) s
 	return out.str()
 }
 
-fn (mut ctx EvalCtx) module_dep_sigs(paths []string) map[string]string {
-	mut out := map[string]string{}
+fn (mut ctx EvalCtx) module_dep_sigs(paths []string) map[string]SourceSig {
+	mut out := map[string]SourceSig{}
 	for path in paths {
 		out[path] = ctx.fs.sig(path)
 	}
@@ -177,10 +183,10 @@ fn clone_mixin(d MixinDir) MixinDir {
 	}
 }
 
-fn (mut c ModuleCache) peek(key string, mut fs SourceProvider) ?Module {
+fn (mut c ModuleCache) peek(key string, fs SourceProvider) ?&Module {
 	entry := c.entries[key] or { return none }
 	for path, sig in entry.mod.dep_sigs {
-		if fs.sig(path) != sig {
+		if !fs.sig(path).same_content(sig) {
 			c.remove_key(key)
 			return none
 		}
@@ -188,8 +194,8 @@ fn (mut c ModuleCache) peek(key string, mut fs SourceProvider) ?Module {
 	return entry.mod
 }
 
-fn (mut c ModuleCache) get(key string, mut fs SourceProvider) ?Module {
-	mod := c.peek(key, mut fs) or {
+fn (mut c ModuleCache) get(key string, fs SourceProvider) ?&Module {
+	mod := c.peek(key, fs) or {
 		c.misses++
 		return none
 	}
@@ -201,14 +207,14 @@ fn (mut c ModuleCache) get(key string, mut fs SourceProvider) ?Module {
 // dependencies can be reused in the current evaluation. A module cached with a
 // dependency loaded under a different `with (...)` configuration must be
 // reloaded: reusing it would silently mix configurations.
-fn (mut ctx EvalCtx) cached_closure_compatible(mod Module, mut seen map[string]bool) bool {
+fn (mut ctx EvalCtx) cached_closure_compatible(mod &Module, mut seen map[string]bool) bool {
 	for dep_key, dep_cache_key in mod.dep_cache_keys {
 		if dep_key.starts_with('vcss:') {
 			// Builtins are stateless and have no cache entry of their own.
 			continue
 		}
-		if dep_key in ctx.registry.modules {
-			if ctx.registry.modules[dep_key].cache_key != dep_cache_key {
+		if dep_mod := ctx.registry.modules[dep_key] {
+			if dep_mod.cache_key != dep_cache_key {
 				return false
 			}
 			continue
@@ -218,7 +224,7 @@ fn (mut ctx EvalCtx) cached_closure_compatible(mod Module, mut seen map[string]b
 		}
 		seen[dep_cache_key] = true
 		mut cache := ctx.cache or { return false }
-		dep_mod := cache.peek(dep_cache_key, mut ctx.fs) or { return false }
+		dep_mod := cache.peek(dep_cache_key, ctx.fs) or { return false }
 		if !ctx.cached_closure_compatible(dep_mod, mut seen) {
 			return false
 		}
@@ -226,7 +232,7 @@ fn (mut ctx EvalCtx) cached_closure_compatible(mod Module, mut seen map[string]b
 	return true
 }
 
-fn (mut ctx EvalCtx) register_cached(mod Module) ! {
+fn (mut ctx EvalCtx) register_cached(mod &Module) ! {
 	if mod.key in ctx.registry.modules {
 		return
 	}
@@ -245,7 +251,7 @@ fn (mut ctx EvalCtx) register_cached(mod Module) ! {
 		}
 		cache_key := mod.dep_cache_keys[dep_key] or { continue }
 		if cache := ctx.cache {
-			if dep_mod := cache.get(cache_key, mut ctx.fs) {
+			if dep_mod := cache.get(cache_key, ctx.fs) {
 				ctx.register_cached(dep_mod)!
 			}
 		}
@@ -254,7 +260,7 @@ fn (mut ctx EvalCtx) register_cached(mod Module) ! {
 	ctx.registry.order << mod.key
 }
 
-fn (mut c ModuleCache) put(key string, mod Module) {
+fn (mut c ModuleCache) put(key string, mod &Module) {
 	c.remove_key(key)
 	c.entries[key] = ModuleCacheEntry{
 		mod: mod
@@ -320,7 +326,7 @@ fn export_module_key(exp ModuleExport) string {
 	}
 }
 
-fn (mut ctx EvalCtx) lookup_cached_module(key string, config_sig string) ?Module {
+fn (mut ctx EvalCtx) lookup_cached_module(key string, config_sig string) ?&Module {
 	mut cache := ctx.cache or { return none }
 	mut tried := map[string]bool{}
 	for flatten in [ctx.flatten, !ctx.flatten] {
@@ -329,7 +335,7 @@ fn (mut ctx EvalCtx) lookup_cached_module(key string, config_sig string) ?Module
 			continue
 		}
 		tried[cache_key] = true
-		cached := cache.peek(cache_key, mut ctx.fs) or { continue }
+		cached := cache.peek(cache_key, ctx.fs) or { continue }
 		if cached.flatten != flatten {
 			continue
 		}
@@ -353,14 +359,14 @@ fn (mut ctx EvalCtx) lookup_cached_module(key string, config_sig string) ?Module
 	return none
 }
 
-fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value, what string) !Module {
+fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value, what string) !&Module {
 	if path.starts_with('vcss:') {
 		if config.len > 0 {
 			return ctx.err(span, .structure, 'builtin module "${path}" cannot be configured')
 		}
 		key := path
-		if key in ctx.registry.modules {
-			return ctx.registry.modules[key]
+		if cached := ctx.registry.modules[key] {
+			return cached
 		}
 		mod := builtin_module(path) or {
 			supported := builtin_modules().join(', ')
@@ -374,15 +380,14 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 	if !ctx.path_within_root(resolved) {
 		return ctx.err(span, .io, 'path "${resolved}" is outside --root')
 	}
-	key := if os.exists(resolved) { os.real_path(resolved) } else { resolved }
+	key := canonical_path(resolved, ctx.virtual)
 	config_sig := config_signature(config)
-	if key in ctx.registry.modules {
-		mod := ctx.registry.modules[key]
-		if mod.config_sig != config_sig {
+	if cached := ctx.registry.modules[key] {
+		if cached.config_sig != config_sig {
 			return ctx.err(span, .structure,
 				'module "${resolved}" was already loaded with a different configuration')
 		}
-		return mod
+		return cached
 	}
 	if key in ctx.registry.loading {
 		return ctx.err(span, .io, 'module cycle detected: "${resolved}"')
@@ -427,7 +432,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 					'raw CSS module "${resolved}" contains a placement-sensitive at-rule; the CSS prelude belongs to the entry file')
 			}
 		}
-		mod := Module{
+		mod := &Module{
 			key:            key
 			path:           resolved
 			root:           map[string]Value{}
@@ -516,6 +521,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		track_source_map:  ctx.track_source_map
 		cache:             ctx.cache
 		deps_seen:         map[string]bool{}
+		virtual:           ctx.virtual
 		warning_items:     pragma_warnings
 	}
 	mut emitter := Emitter{
@@ -626,7 +632,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		// site for later includers, so modules with warnings stay uncached.
 		cacheable = false
 	}
-	mod := Module{
+	mod := &Module{
 		key:            key
 		path:           resolved
 		root:           child.scopes[0]
@@ -840,19 +846,19 @@ pub:
 // inspect_module loads a module and returns its public exports. It is intended
 // for tooling (LSP); builtin `vcss:*` modules are supported.
 pub fn inspect_module(path string) !ModuleExports {
-	mut fs := new_disk_provider()
-	return inspect_module_with_provider(path, new_module_cache(), mut fs)
+	fs := new_disk_provider()
+	return inspect_module_with_provider(path, new_module_cache(), fs)
 }
 
 // inspect_module_cached is inspect_module with a shared ModuleCache.
 pub fn inspect_module_cached(path string, cache &ModuleCache) !ModuleExports {
-	mut fs := new_disk_provider()
-	return inspect_module_with_provider(path, cache, mut fs)
+	fs := new_disk_provider()
+	return inspect_module_with_provider(path, cache, fs)
 }
 
 // inspect_module_with_provider is inspect_module with a shared cache and source provider.
-pub fn inspect_module_with_provider(path string, cache &ModuleCache, mut fs SourceProvider) !ModuleExports {
-	resolved := resolve_module_path('', path)
+pub fn inspect_module_with_provider(path string, cache &ModuleCache, fs SourceProvider) !ModuleExports {
+	resolved := resolve_module_path('', path, virtual: fs.is_virtual())
 	mut ctx := EvalCtx{
 		filename:          resolved
 		indent_unit:       '  '
@@ -862,7 +868,7 @@ pub fn inspect_module_with_provider(path string, cache &ModuleCache, mut fs Sour
 		segment_cache:     map[string]CachedSegments{}
 		expr_cache:        map[string]CachedExpr{}
 		registry:          &ModuleRegistry{
-			modules: map[string]Module{}
+			modules: map[string]&Module{}
 			emitted: map[string]bool{}
 		}
 		uses:              map[string]string{}
@@ -873,6 +879,7 @@ pub fn inspect_module_with_provider(path string, cache &ModuleCache, mut fs Sour
 		deps_seen:         map[string]bool{}
 		cache:             cache
 		fs:                fs
+		virtual:           fs.is_virtual()
 		inspect_only:      true
 	}
 	mod := ctx.load_module(Span{}, resolved, map[string]Value{}, 'module')!

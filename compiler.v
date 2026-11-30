@@ -13,6 +13,10 @@ pub mut:
 
 // Compiler owns a source provider and the caches for one session. It is not
 // thread-safe: use one compiler per goroutine/worker.
+//
+// Signature memoisation is not added here: caching must wrap the layer that
+// actually performs I/O, and an Overlay must stay above it. Compose explicitly,
+// e.g. `new_compiler(config, new_overlay(cached_provider(new_disk_provider())))`.
 pub struct Compiler {
 pub mut:
 	config  Config
@@ -21,7 +25,7 @@ pub mut:
 	sources SourceCache
 }
 
-// new_compiler creates a compiler with fresh caches.
+// new_compiler creates a compiler with fresh module and source caches.
 pub fn new_compiler(config Config, fs SourceProvider) &Compiler {
 	return &Compiler{
 		config:  config
@@ -90,17 +94,17 @@ pub fn (c &Compiler) compile_file(path string) !CompileResult {
 
 // inspect_module returns public exports of a module.
 pub fn (c &Compiler) inspect_module(path string) !ModuleExports {
-	return inspect_module_with_provider(path, c.cache, mut c.fs)
+	return inspect_module_with_provider(path, c.cache, c.fs)
 }
 
 // source_index_file returns the cached tooling index for a module file.
 pub fn (mut c Compiler) source_index_file(path string) !SourceIndex {
-	return c.sources.load_with(path, mut c.fs) or { return error('cannot index ${path}') }
+	return c.sources.load_with(path, c.fs) or { return error('cannot index ${path}') }
 }
 
 // invalidate drops cached state for one file.
 pub fn (mut c Compiler) invalidate(path string) {
-	c.cache.invalidate(path)
+	c.cache.invalidate(path, virtual: c.fs.is_virtual())
 	c.sources.remove(path)
 	c.fs.invalidate(path)
 }

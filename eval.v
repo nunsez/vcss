@@ -1,7 +1,6 @@
 module vcss
 
 import math
-import os
 import strings
 
 // Value is a runtime value (§5). There are no booleans: comparisons only live
@@ -118,8 +117,9 @@ pub:
 	builtin_name string
 }
 
+@[heap]
 struct Module {
-pub mut:
+pub:
 	key            string
 	path           string
 	root           map[string]Value
@@ -135,7 +135,7 @@ pub mut:
 	dep_cache_keys map[string]string
 	map_entries    []SourceMapEntry
 	warning_items  []CompileWarning
-	dep_sigs       map[string]string
+	dep_sigs       map[string]SourceSig
 	dep_order      []string
 	cacheable      bool
 }
@@ -190,12 +190,8 @@ fn (mut c ModuleCache) remove_key(key string) {
 // invalidate drops cached entries that were loaded from path. Dependents are
 // not deleted; the next cache hit revalidates the dependency closure and
 // reloads a dependent module when this entry is missing.
-pub fn (mut c ModuleCache) invalidate(path string) {
-	resolved := if os.exists(path) {
-		os.real_path(path)
-	} else {
-		os.norm_path(os.abs_path(path))
-	}
+pub fn (mut c ModuleCache) invalidate(path string, opts PathOptions) {
+	resolved := canonical_path(path, opts.virtual)
 	keys := c.by_path[resolved] or { []string{} }
 	for key in keys {
 		c.remove_key(key)
@@ -204,7 +200,7 @@ pub fn (mut c ModuleCache) invalidate(path string) {
 }
 
 struct ModuleCacheEntry {
-	mod Module
+	mod &Module
 }
 
 // new_module_cache creates an in-memory module cache for watch/tooling.
@@ -217,7 +213,7 @@ pub fn new_module_cache() &ModuleCache {
 
 struct ModuleRegistry {
 mut:
-	modules      map[string]Module
+	modules      map[string]&Module
 	order        []string
 	loading      []string
 	emitted      map[string]bool
@@ -265,6 +261,7 @@ mut:
 	consumed_config   map[string]bool
 	emit_module_css   bool
 	inspect_only      bool
+	virtual           bool
 	uses_closed       bool
 	deps              []string
 	deps_seen         map[string]bool
@@ -275,7 +272,7 @@ fn (mut ctx EvalCtx) add_dep(path string) {
 	if path == '' || path == '<stdin>' {
 		return
 	}
-	resolved := if os.exists(path) { os.real_path(path) } else { os.norm_path(os.abs_path(path)) }
+	resolved := canonical_path(path, ctx.virtual)
 	if resolved in ctx.deps_seen {
 		return
 	}

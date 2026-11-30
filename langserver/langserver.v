@@ -596,8 +596,9 @@ fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, 
 }
 
 fn lsp_worker(tasks chan LspTask, results chan LspResult) {
-	mut base := vcss.new_disk_provider()
-	mut overlay := vcss.new_overlay(base)
+	// The signature cache wraps the disk, so it sits below the overlay:
+	// unsaved buffers must never be memoised as if they were disk content.
+	mut overlay := vcss.new_overlay(vcss.cached_provider(vcss.new_disk_provider()))
 	mut comp := vcss.new_compiler(vcss.Config{}, overlay)
 	mut export_cache := map[string]LspExportEntry{}
 	for {
@@ -743,7 +744,7 @@ struct LspExportEntry {
 fn lsp_sig(paths []string, mut comp vcss.Compiler) string {
 	mut out := ''
 	for path in paths {
-		sig := comp.fs.sig(path)
+		sig := comp.fs.sig(path).str()
 		out += '${path.len}:${path}${sig.len}:${sig}'
 	}
 	return out
