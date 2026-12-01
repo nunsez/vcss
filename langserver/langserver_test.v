@@ -940,3 +940,23 @@ fn test_lsp_rename_namespaced_variable() {
 	}
 	assert total == 2
 }
+
+fn test_lsp_prepare_rename_on_namespaced_reference() {
+	dir := temp_test_dir('prepare-ns')
+	defer {
+		remove_test_dir(dir)
+	}
+	tokens := os.join_path(dir, 'tokens.vcss')
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(tokens, '$brand: red;\n') or { panic(err.msg()) }
+	src := '@use "tokens.vcss" as t;\n.a { color: t.$brand; }\n'
+	os.write_file(main, src) or { panic(err.msg()) }
+	res := lsp_prepare_rename(main, src, 1, 15, [dir], map[string]string{}) or {
+		panic('expected a rename target')
+	}
+	assert any_str(any_mget(res, 'placeholder')) == 'brand'
+	range_ := any_map(any_mget(res, 'range'))
+	start := any_map(any_mget(range_, 'start'))
+	assert any_int(any_mget(start, 'line')) == 1
+	assert any_int(any_mget(start, 'character')) == 15
+}

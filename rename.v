@@ -13,10 +13,11 @@ pub enum RenameTargetKind {
 // RenameTarget is the symbol found at the cursor.
 pub struct RenameTarget {
 pub:
-	kind  RenameTargetKind
-	decl  ResolvedDeclaration
-	alias SourceUse
-	path  string
+	kind       RenameTargetKind
+	decl       ResolvedDeclaration
+	alias      SourceUse
+	path       string
+	occurrence Span
 }
 
 // RenameEdit is one text replacement. `span` covers the identifier only, so
@@ -221,12 +222,13 @@ fn symbol_at(path string, line int, col int, mut w Workspace) ?RenameTarget {
 	for d in index.declarations {
 		if span_hit(d.name_span, line, col, d.name.runes().len) {
 			return RenameTarget{
-				kind: .declaration
-				decl: ResolvedDeclaration{
+				kind:       .declaration
+				decl:       ResolvedDeclaration{
 					path: os.norm_path(os.abs_path(path))
 					decl: d
 				}
-				path: os.norm_path(os.abs_path(path))
+				path:       os.norm_path(os.abs_path(path))
+				occurrence: d.name_span
 			}
 		}
 	}
@@ -236,9 +238,10 @@ fn symbol_at(path string, line int, col int, mut w Workspace) ?RenameTarget {
 				mut w.comp)
 			{
 				return RenameTarget{
-					kind: .declaration
-					decl: res
-					path: res.path
+					kind:       .declaration
+					decl:       res
+					path:       res.path
+					occurrence: r.name_span
 				}
 			}
 		}
@@ -247,9 +250,10 @@ fn symbol_at(path string, line int, col int, mut w Workspace) ?RenameTarget {
 			for use in index.uses {
 				if use.namespace == r.namespace && use.namespace_span.line > 0 {
 					return RenameTarget{
-						kind:  .namespace
-						alias: use
-						path:  os.norm_path(os.abs_path(path))
+						kind:       .namespace
+						alias:      use
+						path:       os.norm_path(os.abs_path(path))
+						occurrence: r.namespace_span
 					}
 				}
 			}
@@ -258,9 +262,10 @@ fn symbol_at(path string, line int, col int, mut w Workspace) ?RenameTarget {
 	for use in index.uses {
 		if use.namespace_span.line > 0 && span_hit(use.namespace_span, line, col, use.namespace.runes().len) {
 			return RenameTarget{
-				kind:  .namespace
-				alias: use
-				path:  os.norm_path(os.abs_path(path))
+				kind:       .namespace
+				alias:      use
+				path:       os.norm_path(os.abs_path(path))
+				occurrence: use.namespace_span
 			}
 		}
 	}
@@ -418,11 +423,7 @@ fn target_name(target RenameTarget) string {
 }
 
 fn target_span(target RenameTarget) Span {
-	return if target.kind == .namespace {
-		target.alias.namespace_span
-	} else {
-		target.decl.decl.name_span
-	}
+	return target.occurrence
 }
 
 // prepare_rename returns the symbol at the cursor without changing anything.

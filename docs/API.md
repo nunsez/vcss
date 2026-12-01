@@ -425,7 +425,10 @@ for edit in res.edits {
 ```
 
 `prepare_rename` returns only `placeholder` and `span` (or `none` when the
-cursor is not on a symbol). `rename_symbol` returns every edit needed to keep
+cursor is not on a symbol). `span` is the identifier occurrence under the
+cursor in the requested file, which is what an LSP `prepareRename` range must
+cover; `placeholder` is the resolved symbol name, so a namespaced `t.$brand`
+returns `brand`. `rename_symbol` returns every edit needed to keep
 the program meaning the same: the declaration, local references, namespaced
 references, config keys, `show`/`hide` members and namespace aliases. It
 rejects invalid identifiers, collisions in overlapping scopes and workspaces
