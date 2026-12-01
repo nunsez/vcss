@@ -28,7 +28,8 @@ VCSS=./vcss SASS=/tmp/dart-sass/sass v run bench/compare_sass.vsh
 
 The script generates equivalent 2k and 10k workloads for five shapes: literal
 flat rules, nested BEM rules (vcss runs with `--flatten`), mixin includes,
-`@each`/`@for` loops, and declaration-heavy rules. It warms both binaries with
+`@each`/`@for` loops, and declaration-heavy rules. Recent old/new/Sass numbers
+are recorded in [RESULTS.md](RESULTS.md). It warms both binaries with
 two runs and reports the median of five measured runs. It compares end-to-end
 process time, including startup and CSS generation.
 
