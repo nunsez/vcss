@@ -387,6 +387,52 @@ export := vcss.find_export_declaration(decls, .variable, 'brand') or {
 `find_variable_at` expects 1-based line and column and returns the innermost
 declaration visible at that point, honoring shadowing.
 
+## Symbol references and rename (tooling)
+
+The index also records every reference with its exact identifier span and
+lexical scope:
+
+```v
+for r in index.references {
+	println('${r.kind} ${r.namespace}.${r.name} at ${r.name_span.line}')
+}
+```
+
+`ReferenceKind` is `variable`, `mixin`, `config_key` or `forward_member`.
+Variable and mixin references carry an optional namespace and the namespace
+token span. Config keys (`@use`/`@forward ... with`) and `show`/`hide` members
+carry the directive's module path, so they resolve through `@forward` chains.
+
+```v
+res := vcss.resolve_module_member('lib.vcss', 'p-brand', .variable, mut comp) or {
+	panic(err.msg())
+}
+println('${res.path}: ${res.decl.name}')
+```
+
+`resolve_module_member` strips `@forward ... as p-*` prefixes and honors
+`show`/`hide`, returning the original declaration.
+
+Rename is a pure workspace operation:
+
+```v
+res := vcss.rename_symbol('src/app.vcss', src, line, col, 'primary',
+	roots: ['src'],
+	overlay: {'src/app.vcss': src})!
+for edit in res.edits {
+	println('${edit.path}:${edit.span.line}:${edit.span.col} -> ${edit.text}')
+}
+```
+
+`prepare_rename` returns only `placeholder` and `span` (or `none` when the
+cursor is not on a symbol). `rename_symbol` returns every edit needed to keep
+the program meaning the same: the declaration, local references, namespaced
+references, config keys, `show`/`hide` members and namespace aliases. It
+rejects invalid identifiers, collisions in overlapping scopes and workspaces
+larger than `max_files` (default 20000) instead of returning a partial result.
+All spans are 1-based rune positions; the LSP converts UTF-16 positions at the
+boundary.
+
 ## Formatting
 
 ```v

@@ -49,11 +49,12 @@ pub:
 
 struct Workspace {
 mut:
-	comp    &Compiler
-	overlay &Overlay
-	paths   []string
-	texts   map[string]string
-	indexes map[string]SourceIndex
+	comp      &Compiler
+	overlay   &Overlay
+	paths     []string
+	texts     map[string]string
+	indexes   map[string]SourceIndex
+	truncated bool
 }
 
 fn new_workspace(opts RenameOptions) &Workspace {
@@ -64,17 +65,18 @@ fn new_workspace(opts RenameOptions) &Workspace {
 	comp := new_compiler(CompileOptions{
 		fs: SourceProvider(overlay)
 	})
-	mut paths := collect_workspace_files(opts.roots, opts.overlay, opts.max_files)
+	paths, truncated := collect_workspace_files(opts.roots, opts.overlay, opts.max_files)
 	return &Workspace{
-		comp:    comp
-		overlay: overlay
-		paths:   paths
-		texts:   map[string]string{}
-		indexes: map[string]SourceIndex{}
+		comp:      comp
+		overlay:   overlay
+		paths:     paths
+		texts:     map[string]string{}
+		indexes:   map[string]SourceIndex{}
+		truncated: truncated
 	}
 }
 
-fn collect_workspace_files(roots []string, overlay map[string]string, max_files int) []string {
+fn collect_workspace_files(roots []string, overlay map[string]string, max_files int) ([]string, bool) {
 	mut out := []string{}
 	mut seen := map[string]bool{}
 	mut seen_dirs := map[string]bool{}
@@ -86,12 +88,21 @@ fn collect_workspace_files(roots []string, overlay map[string]string, max_files 
 			out << key
 		}
 	}
-	for queue.len > 0 && out.len < max_files {
+	mut truncated := false
+	for queue.len > 0 {
+		if out.len >= max_files {
+			truncated = true
+			break
+		}
 		dir := os.norm_path(os.abs_path(queue.pop()))
-		if dir in seen_dirs || !os.is_dir(dir) {
+		if !os.is_dir(dir) {
 			continue
 		}
-		seen_dirs[dir] = true
+		real := os.real_path(dir)
+		if real in seen_dirs {
+			continue
+		}
+		seen_dirs[real] = true
 		for name in os.ls(dir) or { continue } {
 			full := os.join_path(dir, name)
 			if os.is_dir(full) {
@@ -112,7 +123,7 @@ fn collect_workspace_files(roots []string, overlay map[string]string, max_files 
 		}
 	}
 	out.sort()
-	return out
+	return out, truncated
 }
 
 fn (mut w Workspace) set_current(path string, src string) {
@@ -430,6 +441,9 @@ pub fn rename_symbol(path string, src string, line int, col int, new_name string
 		return error('invalid identifier "${new_name}"')
 	}
 	mut w := new_workspace(opts)
+	if w.truncated {
+		return error('workspace has more than ${opts.max_files} files; raise max_files to rename safely')
+	}
 	w.set_current(path, src)
 	target := symbol_at(path, line, col, mut w) or { return error('no symbol at the cursor') }
 	old_name := target_name(target)
