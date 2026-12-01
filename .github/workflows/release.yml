@@ -9,17 +9,21 @@ permissions:
   contents: write
 
 env:
-  V_VERSION: f8d1a90af9e56cb7b3bac851071e6b8845ef38ed
+  V_VERSION: 951e94037d43e542dceacd81c915e51c9a70d8c9
 
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      # clean: false avoids the setup-v race that deletes
+      # .github/problem-matchers before the runner reads the ::add-matcher::
+      # command printed by V's own build (vlang/setup-v#118).
       - uses: vlang/setup-v@v1.7
         with:
           version: ${{ env.V_VERSION }}
           cache: true
+          clean: false
       - name: Fast check
         run: v ci.vsh ci
 
@@ -46,10 +50,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
+      # clean: false avoids the setup-v race that deletes
+      # .github/problem-matchers before the runner reads the ::add-matcher::
+      # command printed by V's own build (vlang/setup-v#118).
       - uses: vlang/setup-v@v1.7
         with:
           version: ${{ env.V_VERSION }}
           cache: true
+          clean: false
       - run: v -d langserver build -prod -o vcss${{ matrix.ext }} ./cmd/cli
       - run: v -prod -o vcss-lsp${{ matrix.ext }} ./cmd/lsp
       - name: Stage artifacts

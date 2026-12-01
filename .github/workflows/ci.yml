@@ -6,14 +6,18 @@ on:
       - main
     paths-ignore:
       - "**.md"
+      # Generated zed tree-sitter output.
+      - "editors/zed/grammar/src/**"
   pull_request:
     branches:
       - main
     paths-ignore:
       - "**.md"
+      # Generated zed tree-sitter output.
+      - "editors/zed/grammar/src/**"
 
 env:
-  V_VERSION: f8d1a90af9e56cb7b3bac851071e6b8845ef38ed
+  V_VERSION: 951e94037d43e542dceacd81c915e51c9a70d8c9
 
 jobs:
   check:
@@ -26,10 +30,15 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
+      # clean: false keeps <installDir>/.github/problem-matchers alive. V prints
+      # `::add-matcher::...v.json` during its own build, and setup-v deletes
+      # .github right after dumping the build log, so the runner can lose the
+      # race and fail the step (vlang/setup-v#118).
       - uses: vlang/setup-v@v1.7
         with:
           version: ${{ env.V_VERSION }}
           cache: true
+          clean: false
       - name: Full check
         env:
           # POSIX-only CLI/LSP integration tests are skipped on Windows.
