@@ -28,7 +28,7 @@ because they exercise private helpers and invariants.
 
 | layer | files | responsibility |
 |---|---|---|
-| syntax | `lexer.v`, `scan.v`, `chunks.v`, `parser.v`, `ast.v`, `source.v`, `pragma.v` | source normalization, tokens, chunks, language AST, header directives |
+| syntax | `lexer.v`, `scan.v`, `chunks.v`, `parser.v`, `ast.v`, `source.v`, `pragma.v` | source normalization, tokens, hybrid parse/chunks, language AST, header directives |
 | diagnostics | `errors.v`, `limits.v` | error categories, snippets, include frames, hard limits |
 | CSS component values | `css_ast.v`, `css_parse.v`, `css_serialize.v`, `css_fragment.v`, `selector_scan.v` | syntax-preserving CSS tree, fragments, selector scanning |
 | evaluation | `eval.v`, `evaluator.v`, `context.v`, `atrules.v`, `mixins.v`, `builtins.v` | scopes, expressions, control flow, modules, builtins |
@@ -38,6 +38,9 @@ because they exercise private helpers and invariants.
 | entry points | `cmd/cli`, `cmd/lsp`, `vcsscli/`, `langserver/` | CLI, LSP transport and protocol adapters |
 | tests | `*_test.v`, `tests/*.v`, `tests/golden/` | unit invariants, public-API integration, golden output |
 | support | `bench/`, `scripts/`, `editors/`, `docs/` | benchmarks, version checks, editor grammars, documentation |
+
+Parsing is hybrid: files up to 8 MiB are parsed once and their AST is grouped
+for emission/GC; larger files use batched chunk parsing. See ADR-008.
 
 ## Dependency direction
 

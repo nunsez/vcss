@@ -540,12 +540,16 @@ The compiler is a pipeline of small modules with one job each:
 
 1. **Source normalization** strips the BOM, normalizes line endings and
    validates UTF-8.
-2. **Chunking** splits the file into top-level statements, so the parser,
-   evaluator and emitter work one statement at a time. Tokens are per-chunk
-   and are dropped after parsing; the parsed AST is retained per chunk in
-   `ParsedSource` so a parsed document can be checked or compiled without
-   reparsing.
-3. **Lexing and parsing** turn a chunk into tokens and an AST. The tooling
+2. **Hybrid parsing** keeps ordinary files fast and large files bounded. Files
+   up to 8 MiB are lexed and parsed once; the resulting top-level AST nodes are
+   grouped into 64-node chunks for evaluation, emission and GC. Files above
+   that threshold are split into top-level statements and parsed in batches of
+   64 statements with one lexer/parser per batch. In both paths tokens are
+   dropped after parsing; the AST is retained in `ParsedSource` groups so a
+   parsed document can be checked or compiled without reparsing. Doc-comment
+   indexing walks the whole top-level node stream, so a comment and its
+   declaration may cross a group boundary.
+3. **Lexing and parsing** turn source into tokens and an AST. The tooling
    parser also builds a source index (declarations, scopes, `@use`/`@forward`)
    in the same pass.
 4. **Evaluation** owns scopes, expressions, values and the module registry.
@@ -566,12 +570,15 @@ The compiler is a pipeline of small modules with one job each:
    namespaced `ns.$var`, a `with` config key and a `show`/`hide` list all move
    together.
 
-Memory: chunked lexing/parsing and a streaming emitter. Tokens are not
-retained; the parsed chunk ASTs are retained for the document. Modules are
-cached in `ModuleCache` and emitted once. Recursive module loading is limited to
-depth 128. `Compiler` reuses `ModuleCache` across compilations in the LSP and
-watch. `ModuleCache` reuses modules across compilations (`--watch`, API),
-invalidating by source signature, configuration, and emitter options.
+Memory: hybrid parsing (single pass for ordinary files, batched chunking above
+8 MiB) and a streaming emitter. Tokens are not retained; the AST is retained in
+64-node groups for the document. For single-pass files the whole token stream is
+live during parse, so peak memory is higher than the old per-chunk token
+lifetime; the chunked fallback bounds it for larger files. Modules are cached in
+`ModuleCache` and emitted once. Recursive module loading is limited to depth
+128. `Compiler` reuses `ModuleCache` across compilations in the LSP and watch.
+`ModuleCache` reuses modules across compilations (`--watch`, API), invalidating
+by source signature, configuration, and emitter options.
 
 All source scanning goes through one set of primitives (`scan.v`): strings,
 raw literals, comments, escapes and `#{...}` interpolation. The lexer, chunker,
