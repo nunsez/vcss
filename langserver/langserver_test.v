@@ -609,6 +609,26 @@ fn test_lsp_diagnostics_publish_warnings() {
 	}
 }
 
+fn test_lsp_publishes_lint_warnings() {
+	text := '.a { color: red !important; }\n'
+	uri := 'file:///tmp/vcss-lsp-lint.vcss'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{
+		fs:   vcss.SourceProvider(prov)
+		lint: true
+	})
+	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp)
+	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
+	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
+	assert diags is []json2.Any
+	if diags is []json2.Any {
+		assert diags.len == 1
+		d := any_map(diags[0])
+		assert any_int(any_mget(d, 'severity')) == 2
+		assert any_str(any_mget(d, 'code')) == 'lint'
+	}
+}
+
 fn test_lsp_module_warning_points_at_include_site() {
 	dir := temp_test_dir('module-warning')
 	part := os.join_path(dir, 'part.vcss')
