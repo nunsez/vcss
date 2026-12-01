@@ -330,6 +330,14 @@ fn test_invalid_utf8() {
 	expect_err('.a { content: "\xFF"; }\n', 'not valid UTF-8')
 }
 
+fn test_lexer_columns_count_code_points() {
+	res := check_source('.a😀 { content: "unterminated; }\n', '<stdin>', CompileOptions{})
+	assert res.errors.len > 0
+	assert res.errors[0].category == .lexical
+	assert res.errors[0].span.line == 1
+	assert res.errors[0].span.col == 32
+}
+
 fn test_deep_condition_limit() {
 	src := '@if ' + '('.repeat(100) + '1 == 1' + ')'.repeat(100) + ' { .a { x: y; } }\n'
 	expect_err(src, 'condition nesting is too deep')
