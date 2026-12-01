@@ -1107,8 +1107,55 @@ fn test_lsp_completion_use_paths() {
 		panic(err.msg())
 	}
 	items := completion_use_paths(path_to_uri(main))
+	assert items == ['tokens.vcss']
+}
+
+fn test_lsp_completion_use_path_edits_the_quoted_path() {
+	dir := temp_test_dir('completion-path-edit')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or {
+		panic(err.msg())
+	}
+	text := '@use "to\n'
+	uri := path_to_uri(main)
+	doc := doc_for(text, uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 0, 8, mut comp, mut exports)
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	assert items.len == 1
-	assert any_str(any_mget(any_map(items[0]), 'label')) == 'tokens.vcss'
+	item := any_map(items[0])
+	assert any_str(any_mget(item, 'label')) == 'tokens.vcss'
+	edit := any_map(any_mget(item, 'textEdit'))
+	assert any_str(any_mget(edit, 'newText')) == '"tokens.vcss"'
+	range_ := any_map(any_mget(edit, 'range'))
+	start := any_map(any_mget(range_, 'start'))
+	assert any_int(any_mget(start, 'character')) == 5
+}
+
+fn test_lsp_completion_use_path_without_quote_inserts_quoted_path() {
+	dir := temp_test_dir('completion-path-insert')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or {
+		panic(err.msg())
+	}
+	uri := path_to_uri(main)
+	doc := doc_for('@use ', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 0, 5, mut comp, mut exports)
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	assert items.len == 1
+	item := any_map(items[0])
+	assert any_str(any_mget(item, 'insertText')) == '"tokens.vcss"'
 }
 
 fn test_lsp_code_action_enable_flatten() {

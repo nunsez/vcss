@@ -22,6 +22,34 @@ fn utf16_width(r rune) int {
 	return if r > 0xFFFF { 2 } else { 1 }
 }
 
+fn rune_utf8_len(r rune) int {
+	c := int(r)
+	if c < 0x80 {
+		return 1
+	}
+	if c < 0x800 {
+		return 2
+	}
+	if c < 0x10000 {
+		return 3
+	}
+	return 4
+}
+
+// rune_col_for_byte_index converts a byte offset inside a line to a rune index.
+fn rune_col_for_byte_index(line string, byte int) int {
+	mut n := 0
+	mut b := 0
+	for r in line.runes() {
+		if b >= byte {
+			break
+		}
+		b += rune_utf8_len(r)
+		n++
+	}
+	return n
+}
+
 // utf16_to_rune_col converts an LSP UTF-16 column to a rune index.
 fn utf16_to_rune_col(line []rune, utf16_col int) int {
 	if utf16_col <= 0 {

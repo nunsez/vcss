@@ -22,6 +22,12 @@ fn span_in_scope(span vcss.Span, scope vcss.SourceScope) bool {
 }
 
 fn completion_payload(doc Document, uri string, line int, character int, mut comp vcss.Compiler, mut export_cache map[string]LspExportEntry) string {
+	line_text := if line >= 0 && line < doc.lines.len { doc.lines[line] } else { '' }
+	prefix := line_text[..byte_index_for_rune_col(line_text, character)]
+	use_path := use_path_context(prefix)
+	if use_path.found {
+		return json2.encode(completion_use_path_items(doc, uri, line, character, use_path))
+	}
 	if !position_is_code(doc.text, line, character) {
 		return '[]'
 	}
@@ -113,28 +119,55 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 			'detail': 'vcss directive'
 		})
 	}
-	line_text := if line >= 0 && line < doc.lines.len { doc.lines[line] } else { '' }
-	prefix := line_text[..byte_index_for_rune_col(line_text, character)]
-	if in_use_path(prefix) {
-		items << completion_use_paths(uri)
-	}
 	if in_use_with(prefix) {
 		items << completion_config_keys(doc, uri, at, mut comp, mut export_cache)
 	}
 	return json2.encode(items)
 }
 
-fn in_use_path(prefix string) bool {
+struct UsePathContext {
+	found      bool
+	quote_byte int
+	quote      u8
+}
+
+// use_path_context recognises a cursor inside an `@use`/`@forward` path. It
+// returns the byte offset of the opening quote (or -1 when the quote is not
+// typed yet) so the caller can replace the whole partial path.
+fn use_path_context(prefix string) UsePathContext {
+	mut best := -1
+	mut quote_pos := -1
+	mut quote := u8(0)
 	for kw in ['@use "', "@use '", '@forward "', "@forward '"] {
 		if idx := prefix.last_index(kw) {
 			rest := prefix[idx + kw.len..]
-			if !rest.contains('"') && !rest.contains("'") {
-				return true
+			if !rest.contains('"') && !rest.contains("'") && idx > best {
+				best = idx
+				quote_pos = idx + kw.len - 1
+				quote = kw[kw.len - 1]
 			}
 		}
 	}
+	if best >= 0 {
+		return UsePathContext{
+			found:      true
+			quote_byte: quote_pos
+			quote:      quote
+		}
+	}
 	trimmed := prefix.trim_right(' ')
-	return trimmed.ends_with('@use') || trimmed.ends_with('@forward')
+	if trimmed.ends_with('@use') || trimmed.ends_with('@forward') {
+		return UsePathContext{
+			found:      true
+			quote_byte: -1
+			quote:      `"`
+		}
+	}
+	return UsePathContext{}
+}
+
+fn in_use_path(prefix string) bool {
+	return use_path_context(prefix).found
 }
 
 fn in_use_with(prefix string) bool {
@@ -154,9 +187,9 @@ fn in_use_with(prefix string) bool {
 	return !rest.contains(')')
 }
 
-fn completion_use_paths(uri string) []json2.Any {
+fn completion_use_paths(uri string) []string {
 	dir := os.dir(uri_path(uri))
-	mut out := []json2.Any{}
+	mut out := []string{}
 	for name in os.ls(dir) or { []string{} } {
 		if !name.ends_with('.vcss') {
 			continue
@@ -164,14 +197,36 @@ fn completion_use_paths(uri string) []json2.Any {
 		if os.join_path(dir, name) == uri_path(uri) {
 			continue
 		}
-		out << json2.Any(map[string]json2.Any{
-			'label':      name
-			'kind':       9
-			'detail':     'vcss module'
-			'insertText': name
-		})
+		out << name
 	}
+	out.sort()
 	return out
+}
+
+fn completion_use_path_items(doc Document, uri string, line int, character int, ctx UsePathContext) []json2.Any {
+	line_text := if line >= 0 && line < doc.lines.len { doc.lines[line] } else { '' }
+	mut items := []json2.Any{}
+	for name in completion_use_paths(uri) {
+		q := ctx.quote.ascii_str()
+		quoted := '${q}${name}${q}'
+		mut item := map[string]json2.Any{
+			'label':  name
+			'kind':   9
+			'detail': 'vcss module'
+		}
+		if ctx.quote_byte >= 0 {
+			start_rune := rune_col_for_byte_index(line_text, ctx.quote_byte)
+			start := rune_to_utf16_col(line_text.runes(), start_rune)
+			item['textEdit'] = map[string]json2.Any{
+				'range':   lsp_range_map(line, start, line, character)
+				'newText': quoted
+			}
+		} else {
+			item['insertText'] = quoted
+		}
+		items << json2.Any(item)
+	}
+	return items
 }
 
 fn completion_config_keys(doc Document, uri string, at vcss.Span, mut comp vcss.Compiler, mut export_cache map[string]LspExportEntry) []json2.Any {
