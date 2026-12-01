@@ -201,6 +201,11 @@ negative cases by error category, loader tests, and CLI tests.
   It checks syntax/formatting only; use `--check` or a compile for semantics.
 - `--deps`, `--deps=json`, `--debug`, `--watch`, `--check`.
 - `--max-warnings=N`, `--warnings-as-errors`, `--diagnostics=json` for CI.
+  Diagnostics JSON carries `layer` (`core`/`lint`) and the lint `pass` name.
+- `--lint` with a strict `vcss.config` (`[lint] passes/disable`): `important`,
+  `naming` and `unused` warnings. Lint never blocks emit or changes CSS.
+- `vcss tokens` — deterministic JSON of resolved design tokens (module values
+  and `@use ... with` overrides included) for JS/TS and design tooling.
 - `--source-map` (sidecar `<out>.map`).
 - `--root` for safe compilation; `SourceProvider`/`Overlay` for editor buffers.
 - `vcss lsp` / `vcss-lsp` — diagnostics (all syntax errors, `@warn` as
@@ -215,6 +220,8 @@ vcss --flatten app.vcss -o app.css
 vcss --no-flatten app.vcss -o app.css
 vcss --deps=json app.vcss
 vcss --check app.vcss
+vcss --lint app.vcss
+vcss tokens app.vcss > tokens.json
 vcss fmt --verify app.vcss
 ```
 

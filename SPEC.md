@@ -18,6 +18,11 @@ a plan.
 5. **Compactness.** One binary, instant startup.
 
 Non-goals: minifier, autoprefixer, CSS validator, full Sass replacement.
+The compiler validates its own language and CSS **structure** — balanced
+blocks, safe interpolation, selector shape. It never validates CSS property
+grammar or browser support: unknown properties, vendor prefixes and future
+syntax pass through untouched. That boundary is deliberate and is recorded in
+`docs/ADR.md`.
 
 ---
 
@@ -430,8 +435,14 @@ CLI to stderr. `@error` stops compilation with a source position.
 ```
 vcss [options] <input>
 vcss fmt [--verify | -w] <path>
+vcss tokens [--format=json] [-o <path>] <input>
 vcss lsp          # only when built with -d langserver
 ```
+
+`tokens` resolves top-level variables (including `@use ... with` overrides and
+`@use`d modules) and prints a deterministic JSON report for design-tool
+consumption. It is structural: a text value is `text`, never guessed to be a
+color or a keyword.
 
 `fmt` uses LF, strips a UTF-8 BOM, guarantees a final newline and leaves an
 empty file empty. `fmt --verify` exits 1 when those rules would change the file.
@@ -446,6 +457,9 @@ empty file empty. `fmt --verify` exits 1 when those rules would change the file.
 | `--max-warnings <n>` | fail after more than `<n>` warnings |
 | `--warnings-as-errors` | treat warnings as errors |
 | `--diagnostics=json` | errors and warnings as JSON; check-only |
+| `--lint` | opt-in lint warnings; never blocks emit or changes CSS |
+| `--config <path>` | read lint config from `<path>` instead of discovery |
+| `--no-config` | disable `vcss.config` discovery |
 | `--deps`, `--deps=json` | dependency graph; works on broken sources |
 | `--debug` | dependency paths to stderr |
 | `--watch` | rebuild when a dependency changes (stat fast path + content hash) |
@@ -468,8 +482,22 @@ CSS. `--max-warnings=N` and `--warnings-as-errors` gate the exit code.
 
 An error contains a path, line, column, category, and snippet. Categories:
 `lexical`, `parse`, `structure`, `name`, `type_`, `io`, `limit`, `user`,
-`unsupported`. Tooling uses `ErrCategory.diagnostic_code()`, which spells
-`type_` as `type`; the LSP `code` field carries this value.
+`unsupported`, `lint`. Tooling uses `ErrCategory.diagnostic_code()`, which
+spells `type_` as `type`; the LSP `code` field carries this value.
+
+Diagnostics have a **layer** and, for lint, a **pass**:
+
+| layer | source | effect |
+|---|---|---|
+| `core` | language, modules, evaluation, `@warn`, pragmas | always on; errors block emit |
+| `lint` | opt-in passes (`important`, `naming`, `unused`) | warnings only; never block emit, never change CSS |
+
+`--lint` is off by default. `vcss.config` selects passes; discovery walks
+upward from the input file to `--root` (or the filesystem root). The schema is
+strict: unknown sections, keys, duplicate keys and pass names are errors.
+Lint facts are collected during evaluation, so warnings point at authored
+source (including mixin and module definitions). The module cache is bypassed
+when lint is on, because a cache hit would skip fact collection.
 
 | limit | value |
 |---|---|
@@ -541,3 +569,17 @@ selector scanner, pragma parser and structure checker use those primitives, so
 quote/escape/interpolation rules cannot drift between passes. Entry files and
 modules share `parse_document`; a module parse error carries the same
 `included from` frames as an evaluation error.
+
+The CSS layer (`css_ast.v`, `css_parse.v`, `css_serialize.v`) is a
+syntax-preserving component-value tree built on the same lexical rules. It is
+the single structural validator: substituted values and selectors are parsed
+into the tree and rejected if they could break out of their context (a
+top-level `;`, an unmatched closing delimiter, a brace block, an unclosed
+comment, or an odd trailing backslash). The tree never interprets property
+grammar, and it is built on demand rather than stored in the language AST, so
+the language and CSS layers stay separate.
+
+Lint facts (`lint.v`) and design tokens (`tokens.v`) are side collectors owned
+by the evaluation context and shared with module contexts. They observe the
+same resolved values the emitter writes, so tooling never re-parses CSS to
+recover information the compiler already had.
