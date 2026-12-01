@@ -5,14 +5,13 @@ import os
 // RenameTargetKind distinguishes a member rename from a namespace-alias
 // rename. An alias is local to one file; a member may be used anywhere in the
 // workspace.
-pub enum RenameTargetKind {
+enum RenameTargetKind {
 	declaration
 	namespace
 }
 
 // RenameTarget is the symbol found at the cursor.
-pub struct RenameTarget {
-pub:
+struct RenameTarget {
 	kind       RenameTargetKind
 	decl       ResolvedDeclaration
 	alias      SourceUse
@@ -58,7 +57,7 @@ mut:
 	truncated bool
 }
 
-fn new_workspace(opts RenameOptions, current_path string) &Workspace {
+fn new_workspace(opts RenameOptions, current_path string, scan bool) &Workspace {
 	mut overlay := new_overlay(new_disk_provider())
 	for path, text in opts.overlay {
 		overlay.set(os.norm_path(os.abs_path(path)), text)
@@ -66,11 +65,15 @@ fn new_workspace(opts RenameOptions, current_path string) &Workspace {
 	comp := new_compiler(CompileOptions{
 		fs: SourceProvider(overlay)
 	})
-	mut roots := opts.roots.clone()
-	if roots.len == 0 && current_path != '' {
-		roots << os.dir(current_path)
+	mut paths := []string{}
+	mut truncated := false
+	if scan {
+		mut roots := opts.roots.clone()
+		if roots.len == 0 && current_path != '' {
+			roots << os.dir(current_path)
+		}
+		paths, truncated = collect_workspace_files(roots, opts.overlay, opts.max_files)
 	}
-	paths, truncated := collect_workspace_files(roots, opts.overlay, opts.max_files)
 	return &Workspace{
 		comp:      comp
 		overlay:   overlay
@@ -467,7 +470,7 @@ fn target_span(target RenameTarget) Span {
 
 // prepare_rename returns the symbol at the cursor without changing anything.
 pub fn prepare_rename(path string, src string, line int, col int, opts RenameOptions) ?RenameResult {
-	mut w := new_workspace(opts, path)
+	mut w := new_workspace(opts, path, false)
 	w.set_current(path, src)
 	target := symbol_at(path, line, col, mut w) or { return none }
 	return RenameResult{
@@ -483,7 +486,7 @@ pub fn rename_symbol(path string, src string, line int, col int, new_name string
 	if !is_valid_ident(new_name) {
 		return error('invalid identifier "${new_name}"')
 	}
-	mut w := new_workspace(opts, path)
+	mut w := new_workspace(opts, path, true)
 	if w.truncated {
 		return error('workspace has more than ${opts.max_files} files; raise max_files to rename safely')
 	}
