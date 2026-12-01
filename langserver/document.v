@@ -6,13 +6,14 @@ import vcss
 // parsed representation shared by diagnostics, hover, definition and
 // completion.
 struct Document {
-	uri     string
-	version int
-	hash    int
-	text    string
-	lines   []string
-	runes   [][]rune
-	parsed  vcss.ParsedSource
+	uri       string
+	version   int
+	hash      int
+	text      string
+	lines     []string
+	runes     [][]rune
+	parsed    vcss.ParsedSource
+	code_mask []bool
 }
 
 struct DocumentCache {
@@ -33,14 +34,16 @@ fn new_document(uri string, text string, version int, hash int) Document {
 	for line in lines {
 		runes << line.runes()
 	}
+	mask_src := if parsed.norm.len > 0 { parsed.norm } else { text }
 	return Document{
-		uri:     uri
-		version: version
-		hash:    hash
-		text:    text
-		lines:   lines
-		runes:   runes
-		parsed:  parsed
+		uri:       uri
+		version:   version
+		hash:      hash
+		text:      text
+		lines:     lines
+		runes:     runes
+		parsed:    parsed
+		code_mask: vcss.build_code_mask(mask_src)
 	}
 }
 

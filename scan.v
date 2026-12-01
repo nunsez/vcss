@@ -260,6 +260,73 @@ fn is_code_comment_boundary(b u8) bool {
 		|| b == `}` || b == `)` || b == `,`
 }
 
+// build_code_mask marks every byte that is code. Tooling builds it once per
+// document so a hover or completion does not rescan the file from the start.
+// Comments, quoted literals and raw literals are not code; interpolation
+// inside a literal is.
+pub fn build_code_mask(src string) []bool {
+	mut mask := []bool{len: src.len, init: true}
+	mut i := 0
+	for i < src.len {
+		c := src[i]
+		if c == `/` && i + 1 < src.len && src[i + 1] == `*` {
+			end := scan_comment(src, i)
+			mark_range(mut mask, i, end, false)
+			i = end
+			continue
+		}
+		if c == `/` && i + 1 < src.len && src[i + 1] == `/`
+			&& (i == 0 || is_code_comment_boundary(src[i - 1])) {
+			end := scan_line_comment(src, i)
+			mark_range(mut mask, i, end, false)
+			i = end
+			continue
+		}
+		if c == `"` || c == `'` {
+			end := scan_quoted(src, i + 1, c, false).end
+			mark_range(mut mask, i, end, false)
+			mark_literal_interpolations(src, i, end, mut mask)
+			i = end
+			continue
+		}
+		if c == rune(96) {
+			end := scan_raw(src, i + 1).end
+			mark_range(mut mask, i, end, false)
+			mark_literal_interpolations(src, i, end, mut mask)
+			i = end
+			continue
+		}
+		i++
+	}
+	return mask
+}
+
+fn mark_range(mut mask []bool, start int, end int, value bool) {
+	mut i := if start < 0 { 0 } else { start }
+	for i < end && i < mask.len {
+		mask[i] = value
+		i++
+	}
+}
+
+fn mark_literal_interpolations(src string, start int, end int, mut mask []bool) {
+	mut i := start + 1
+	for i < end && i < src.len {
+		c := src[i]
+		if c == `\\` {
+			i = scan_escape(src, i)
+			continue
+		}
+		if c == `#` && i + 1 < src.len && src[i + 1] == `{` {
+			r := scan_interpolation(src, i + 2)
+			mark_range(mut mask, i + 1, r.end, true)
+			i = r.end
+			continue
+		}
+		i++
+	}
+}
+
 // is_code_offset reports whether a byte offset is in code rather than inside a
 // comment, quoted literal or raw literal. Interpolation inside a literal counts
 // as code.

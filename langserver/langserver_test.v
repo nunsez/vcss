@@ -239,7 +239,7 @@ fn test_lsp_background_diagnostics_and_completion() {
 				'uri': uri
 			}
 			'position':     map[string]json2.Any{
-				'line':      0
+				'line':      2
 				'character': 0
 			}
 		}
@@ -754,7 +754,7 @@ fn test_lsp_completion_uses_parsed_declarations() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 0, mut comp, mut exports)
+	payload := completion_payload(doc, uri, 2, 0, mut comp, mut exports)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	mut labels := []string{}
 	for item in items {
@@ -1277,4 +1277,13 @@ fn test_watched_file_invalidation_refreshes_module_cache() {
 	assert !second.contains('error'), second
 	compiled := comp.compile_file(app) or { panic(err.msg()) }
 	assert compiled.css.contains('blue')
+}
+
+fn test_lsp_position_is_code_uses_mask() {
+	doc := doc_for('.a { color: red; // note\n}\n', 'file:///x.vcss')
+	assert position_is_code(doc, 0, 0)
+	assert !position_is_code(doc, 0, 20)
+	doc2 := doc_for('.a { content: "x"; }\n', 'file:///x.vcss')
+	assert !position_is_code(doc2, 0, 15)
+	assert position_is_code(doc2, 0, 4)
 }

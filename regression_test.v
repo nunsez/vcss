@@ -145,3 +145,20 @@ fn test_fmt_strips_trailing_space_outside_raw_literal() {
 	out := format_source('.a {   \n\tx: y;\n}\n', '<stdin>', '\t')!
 	assert out == '.a {\n\tx: y;\n}\n'
 }
+
+fn test_build_code_mask_marks_comments_and_literals() {
+	src := '.a { x: "a#{$v}b"; /* c */ y: `r//s`; }\n'
+	mask := build_code_mask(src)
+	interp := src.index('$v') or { -1 }
+	assert interp > 0
+	assert mask[interp]
+	literal := src.index('a#') or { -1 }
+	assert literal > 0
+	assert !mask[literal]
+	block := src.index(' c ') or { -1 }
+	assert block > 0
+	assert !mask[block]
+	raw := src.index('r//s') or { -1 }
+	assert raw > 0
+	assert !mask[raw]
+}

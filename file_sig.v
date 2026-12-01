@@ -8,6 +8,9 @@ import os
 // Callers that only need a cheap existence check should use os.stat directly.
 pub fn file_signature(path string) SourceSig {
 	st := os.stat(path) or { return missing_sig }
+	if st.size > max_source_bytes {
+		return missing_sig
+	}
 	content := os.read_file(path) or { return missing_sig }
 	return disk_sig(st, content)
 }

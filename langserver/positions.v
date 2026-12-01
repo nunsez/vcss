@@ -186,17 +186,19 @@ enum LspTaskKind {
 // position_is_code reports whether the cursor is in code rather than in a
 // comment, quoted string, raw literal or url literal. Interpolation inside a
 // quoted string (`#{...}`) is code and remains enabled.
-fn position_is_code(text string, line int, character int) bool {
-	lines := text.split_into_lines()
-	if line < 0 || line >= lines.len {
+fn position_is_code(doc Document, line int, character int) bool {
+	if line < 0 || line >= doc.lines.len {
 		return false
 	}
 	mut offset := 0
 	for i in 0 .. line {
-		offset += lines[i].len + 1
+		offset += doc.lines[i].len + 1
 	}
-	offset += byte_index_for_rune_col(lines[line], character)
-	return vcss.is_code_offset(text, offset)
+	offset += byte_index_for_rune_col(doc.lines[line], character)
+	if offset < 0 || offset >= doc.code_mask.len {
+		return true
+	}
+	return doc.code_mask[offset]
 }
 
 fn source_lines(text string) [][]rune {

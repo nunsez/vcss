@@ -28,7 +28,7 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 	if use_path.found {
 		return json2.encode(completion_use_path_items(doc, uri, line, character, use_path))
 	}
-	if !position_is_code(doc.text, line, character) {
+	if !position_is_code(doc, line, character) {
 		return '[]'
 	}
 	at := vcss.Span{

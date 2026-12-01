@@ -813,6 +813,11 @@ fn source_metadata_changed(path string, sig vcss.SourceSig) bool {
 	return st.mtime != sig.mtime || st.size != sig.size
 }
 
+// watch_full_hash_polls is how often --watch re-hashes every dependency when
+// stat metadata looks unchanged. It is a fallback for coarse filesystems, not
+// the primary change detector.
+const watch_full_hash_polls = 50
+
 fn wait_for_change(paths []string, last map[string]vcss.SourceSig) {
 	mut interval_ms := 50
 	mut idle_ms := 0
@@ -825,7 +830,7 @@ fn wait_for_change(paths []string, last map[string]vcss.SourceSig) {
 			// Stat is cheap; only re-hash when metadata changed. A periodic
 			// full hash catches same-size/same-mtime edits on coarse
 			// filesystems without hashing every file on every poll.
-			if source_metadata_changed(path, previous) || polls % 20 == 0 {
+			if source_metadata_changed(path, previous) || polls % watch_full_hash_polls == 0 {
 				if vcss.file_signature(path) != previous {
 					return
 				}
