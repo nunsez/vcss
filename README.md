@@ -207,16 +207,23 @@ negative cases by error category, loader tests, and CLI tests.
 - `--max-warnings=N`, `--warnings-as-errors`, `--diagnostics=json` for CI.
   Diagnostics JSON carries `layer` (`core`/`lint`) and the lint `pass` name.
 - `--lint` with a strict `vcss.config` (`[lint] passes/disable`): `important`,
-  `naming` and `unused` warnings. Lint never blocks emit or changes CSS.
+  `naming` and `unused` warnings, plus an opt-in `tokens` pass that flags a
+  literal which already has a design token. Lint never blocks emit or changes
+  CSS.
 - `vcss tokens` — deterministic JSON of resolved design tokens (module values
-  and `@use ... with` overrides included) for JS/TS and design tooling.
-- `--source-map` (sidecar `<out>.map`).
+  and `@use ... with` overrides included) for JS/TS and design tooling. The
+  wire format is documented in [docs/JSON.md](docs/JSON.md).
+- `--source-map` (sidecar `<out>.map`) with token-level mappings for selectors,
+  at-rule preludes, declaration properties and values, including interpolated
+  values.
 - `--root` for safe compilation; `SourceProvider`/`Overlay` for editor buffers.
 - `vcss lsp` / `vcss-lsp` — diagnostics (all syntax errors, `@warn` as
   warnings, category codes, opt-in lint), doc-comment hover, go-to-definition
   (including mixin parameters, `@each` variables, `@include using` content
-  parameters and `@forward` chains), completion, formatting, document symbols
-  and workspace-wide rename. Rename follows the compiler's own scope and module
+  parameters and `@forward` chains), completion, formatting, document symbols,
+  semantic tokens (variables, mixins, parameters, namespaces), code actions
+  (add an explicit namespace, extract a value, use a design token, remove an
+  unused private variable) and workspace-wide rename. Rename follows the compiler's own scope and module
   rules: namespaced variables (`ns.$var`), `@use`/`@forward` config keys,
   `show`/`hide` lists, `as p-*` prefixes and namespace aliases are all updated.
   Use `vcss lsp` when `vcss` is built with `-d langserver`, or the standalone

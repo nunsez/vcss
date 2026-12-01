@@ -9,6 +9,7 @@ The formatter (`vcss fmt`, LSP) uses tabs.
 - [Language guide](LANGUAGE.md)
 - [API reference](API.md)
 - [CLI reference](CLI.md)
+- [Machine-readable JSON](JSON.md)
 - [Examples](../examples)
 
 Build:

@@ -107,3 +107,54 @@ validation finishes. Accessors are `@[direct_array_access; inline]`.
   backs on-demand parsing.
 - `serialize()` walks the arena and reproduces the source exactly, including
   broken input, which is what makes the round-trip safety net possible.
+
+## ADR-004 — tooling reads the same source index as the compiler
+
+**Status:** accepted.
+
+**Context.** Hover, definition, rename, semantic tokens and code actions all
+need the same facts: declarations, exact identifier spans, lexical scopes,
+references, `@use`/`@forward` edges and the directive spans. Re-parsing or
+re-resolving names in the LSP would drift from the compiler, and a second
+resolver would eventually disagree about shadowing or `@forward` chains.
+
+**Decision.** The language server is a thin protocol adapter over
+`SourceIndex` and the public `vcss` API. `SourceIndex` records CSS declaration
+facts (`css_decls`) and literal tokens in the same parse as the language
+declarations. Code actions that need evaluated tokens call `compile_result`
+with an `Overlay`; they never invent a value or a namespace. The LSP only
+converts UTF-16 positions at the boundary.
+
+**Consequences.**
+
+- Semantic tokens and code actions cannot resolve a name differently from a
+  build.
+- Code actions are conservative: add an explicit namespace, extract a value
+  into a fresh name, use an already-visible token, or delete a proven-unused
+  single-line variable. They do not rewrite CSS semantics.
+- The index is larger, but it is built once per document change and shared by
+  every feature.
+
+## ADR-005 — source maps are token-level, not declaration-level
+
+**Status:** accepted.
+
+**Context.** A declaration-level map can jump to a property but not to the
+value that a debugger or coverage tool is actually inspecting. Interpolated
+values are the important case: the generated text comes from `#{$x}`, and a map
+that points at the declaration start is misleading.
+
+**Decision.** The emitter records a mapping before every token that carries an
+authored source span. Resolved substitutions keep the source of the token that
+produced them (`$x` or `#{...}`), so the generated value maps back to the
+interpolation. Flat entries and rendered at-rules carry their nested entries and
+are rebased by the existing flat-emitter logic. Tokens without a source span
+are skipped; raw CSS modules stay intentionally unmapped.
+
+**Consequences.**
+
+- Debuggers and coverage tools get a precise property/value mapping.
+- The map is larger, but the existing size limit still fails before a large
+  allocation.
+- Output bytes are unchanged: mappings are metadata only, and the golden corpus
+  stays byte-identical.

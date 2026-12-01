@@ -46,7 +46,7 @@ css := vcss.compile(src, 'app.vcss', opts)!
 | `cache` | optional `ModuleCache` for incremental module reuse |
 | `fs` | optional `SourceProvider`; defaults to a disk provider |
 | `lint` | enable opt-in lint warnings (never changes CSS) |
-| `lint_passes` | selected lint passes; empty means `important` + `unused` |
+| `lint_passes` | selected lint passes (`important`, `naming`, `unused`, `tokens`); empty means `important` + `unused` |
 | `tokens` | collect resolved top-level variables in `CompileResult.tokens` |
 
 ## Long-lived compiler and source providers
@@ -164,8 +164,11 @@ for w in res.warnings { eprintln(w.msg()) }
 module read through `@use`/`@forward`. Paths are normalized to absolute real
 paths; `collect_dependencies` and the CLI `--deps` preserve the input path form
 instead.
-Source maps cover the starts of parsed rules, declarations and at-rules, include
-`sourcesContent`, and use UTF-16 columns as required by the source-map spec.
+Source maps cover rule starts and every selector, at-rule prelude, declaration
+property and value token that has an authored span. Interpolated values point
+at the `#{...}` span, and mixin/module output points at the definition. Maps
+include `sourcesContent` and use UTF-16 columns as required by the source-map
+spec.
 The in-memory document is included even when it is not on disk; raw CSS modules
 are intentionally unmapped. Generation enforces the 64 MiB source-map limit
 while building the JSON, so an oversized map fails before a large allocation.
@@ -439,6 +442,26 @@ referenced does not block a safe rename.
 
 All spans are 1-based rune positions; the LSP converts UTF-16 positions at the
 boundary.
+
+## CSS declaration facts (tooling)
+
+The same index also records every CSS declaration with its value span, value
+text, indentation, scope and literal tokens:
+
+```v
+for d in index.css_decls {
+	println('${d.path}:${d.span.line} ${d.value_text}')
+	for lit in d.literals {
+		println('  ${lit.type_}: ${lit.text} at ${lit.span.col}')
+	}
+}
+```
+
+`SourceCssDeclaration` is used by LSP code actions: extract a value into a
+variable, or replace a literal with a design token. `SourceLiteral.type_` is
+structural (`number`, `dimension`, `percentage`, `text`); it is never a guess
+about CSS semantics. `SourceUse` carries the `@use` directive span in addition
+to the path and namespace spans, so a tool can add an explicit `as <ns>`.
 
 ## Formatting
 

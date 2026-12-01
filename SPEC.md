@@ -490,7 +490,7 @@ Diagnostics have a **layer** and, for lint, a **pass**:
 | layer | source | effect |
 |---|---|---|
 | `core` | language, modules, evaluation, `@warn`, pragmas | always on; errors block emit |
-| `lint` | opt-in passes (`important`, `naming`, `unused`) | warnings only; never block emit, never change CSS |
+| `lint` | opt-in passes (`important`, `naming`, `unused`, `tokens`) | warnings only; never block emit, never change CSS |
 
 `--lint` is off by default. `vcss.config` selects passes; discovery walks
 upward from the input file to `--root` (or the filesystem root). The schema is
@@ -551,12 +551,16 @@ The compiler is a pipeline of small modules with one job each:
 4. **Evaluation** owns scopes, expressions, values and the module registry.
    `@use`/`@forward` load modules, apply configuration and cache results.
 5. **Emission** streams CSS through one emitter that handles indentation,
-   nesting, `--flatten`, `@content` and source-map positions.
+   nesting, `--flatten`, `@content` and source-map positions. Source-map
+   entries are recorded per token, so a property or value points at its own
+   authored span (interpolations point at the `#{...}` span), not only at the
+   declaration start.
 6. **Tooling** layers build on the same core: the public API, the long-lived
    `Compiler` (shared module and index caches), the CLI and the LSP. The core
    never depends on the CLI or the LSP. The source index records declarations
    and references with exact name spans and lexical scopes; the LSP uses it for
-   hover, definition, document symbols and workspace-wide rename. Rename
+   hover, definition, document symbols, semantic tokens, code actions and
+   workspace-wide rename. Rename
    resolves names with the same scope and `@forward` rules as evaluation, so a
    namespaced `ns.$var`, a `with` config key and a `show`/`hide` list all move
    together.
