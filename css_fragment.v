@@ -120,6 +120,28 @@ fn (mut b FragmentBuilder) qualified_namespace(ids []i32, t Token) ?QualifiedNs 
 	}
 }
 
+// preserved_cv_node builds the tree node for a token that is emitted verbatim.
+// It is shared by the general builder and the single-token fast path so both
+// produce identical nodes.
+fn preserved_cv_node(t Token) CvNode {
+	return CvNode{
+		kind:       .preserved_token
+		token_kind: token_css_kind(t)
+		text:       t.text
+		pre_ws:     t.pre_ws
+		pos:        CssPos{
+			start: t.span.offset
+			end:   t.span.offset + t.text.len
+		}
+		span:       t.span
+		source:     t.source
+		lang_kind:  t.kind
+		inner:      t.inner
+		inner_span: t.inner_span
+		cache_key:  t.cache_key
+	}
+}
+
 fn (mut b FragmentBuilder) build_until(tokens []Token, close string) (i32, i32, bool, string) {
 	mut ids := []i32{}
 	mut closed := close == ''
@@ -230,22 +252,7 @@ fn (mut b FragmentBuilder) build_until(tokens []Token, close string) (i32, i32, 
 			b.i += 2
 			continue
 		}
-		id := b.add_node(CvNode{
-			kind:       .preserved_token
-			token_kind: token_css_kind(t)
-			text:       t.text
-			pre_ws:     t.pre_ws
-			pos:        CssPos{
-				start: t.span.offset
-				end:   t.span.offset + t.text.len
-			}
-			span:       t.span
-			source:     t.source
-			lang_kind:  t.kind
-			inner:      t.inner
-			inner_span: t.inner_span
-			cache_key:  t.cache_key
-		})
+		id := b.add_node(preserved_cv_node(t))
 		ids << id
 		b.i++
 	}
@@ -253,9 +260,34 @@ fn (mut b FragmentBuilder) build_until(tokens []Token, close string) (i32, i32, 
 	return start, i32(ids.len), closed, close_pre_ws
 }
 
+// single_token_fragment returns a one-node tree for tokens that need no
+// recursion or language bridge. Most declaration values (`red`, `4px`, `auto`)
+// take this path and avoid allocating a child-id slice and a growing arena.
+fn single_token_fragment(t Token) ?CssFragment {
+	if t.kind == .interp {
+		return none
+	}
+	if t.kind == .punct && (t.text == '(' || t.text == '[' || t.text == '{') {
+		return none
+	}
+	return CssFragment{
+		tree: CssTree{
+			nodes:      [preserved_cv_node(t)]
+			children:   [i32(0)]
+			root_start: 0
+			root_count: 1
+		}
+	}
+}
+
 // fragment_from_tokens converts a language token slice into a component-value
 // tree. Whitespace stays in `pre_ws`, so serialization is byte-exact.
 fn fragment_from_tokens(tokens []Token) CssFragment {
+	if tokens.len == 1 {
+		if f := single_token_fragment(tokens[0]) {
+			return f
+		}
+	}
 	// Most fragments are short declaration values. Reserving the token count
 	// avoids repeated growth of the arena arrays without retaining extra
 	// capacity beyond one node/child per token.
