@@ -37,20 +37,21 @@ above 1 means vcss is faster):
 
 | workload | vcss ms | sass ms | sass/vcss |
 |---|---:|---:|---:|
-| flat 2000 | 25.2 | 74.8 | 2.97 |
-| flat 10000 | 77.1 | 168.4 | 2.19 |
-| nested 2000 | 51.5 | 121.5 | 2.36 |
-| nested 10000 | 277.2 | 357.5 | 1.29 |
-| mixins 2000 | 17.3 | 58.2 | 3.35 |
-| mixins 10000 | 61.7 | 125.8 | 2.04 |
-| loops 2000 | 48.3 | 162.7 | 3.37 |
-| loops 10000 | 188.1 | 475.6 | 2.53 |
-| decls 2000 | 64.2 | 131.5 | 2.05 |
-| decls 10000 | 517.6 | 401.7 | 0.78 |
+| flat 2000 | 23.8 | 82.4 | 3.45 |
+| flat 10000 | 75.4 | 179.4 | 2.38 |
+| nested 2000 | 54.5 | 123.1 | 2.26 |
+| nested 10000 | 273.3 | 346.8 | 1.27 |
+| mixins 2000 | 16.3 | 57.2 | 3.50 |
+| mixins 10000 | 63.9 | 132.4 | 2.07 |
+| loops 2000 | 48.7 | 155.3 | 3.19 |
+| loops 10000 | 184.3 | 528.8 | 2.87 |
+| decls 2000 | 64.9 | 135.3 | 2.08 |
+| decls 10000 | 469.1 | 401.4 | 0.86 |
 
 vcss wins on flat, nested and evaluation-heavy workloads. Declaration-heavy
 files still pay for one property fragment plus one value fragment per
-declaration; that is the remaining profile target.
+declaration; the flat-fragment fast path and colon indexing closed most of that
+gap, and the remaining profile target is a more specialised declaration parse.
 
 ## Module workload
 

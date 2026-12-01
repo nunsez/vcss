@@ -236,6 +236,9 @@ before building it.
   reconstructs a `Token` at the few boundaries that still need one. This keeps
   the arena compact without a side table.
 - Selector scanning runs on the same fragment tree (`scan_selector_fragment`).
+- `fragment_from_tokens` has a flat fast path for token sequences without
+  nesting or language bridges. The recursive builder remains the fallback, so
+  the resulting tree shape, whitespace and bytes are unchanged.
 - The formatter remains line-based; moving it to the tree is a separate change
   because it intentionally preserves line contents and already shares the
   lexer.
