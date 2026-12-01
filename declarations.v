@@ -37,15 +37,40 @@ pub:
 // SourceUse is a parsed @use directive as seen by tooling.
 pub struct SourceUse {
 pub:
-	path      string
-	namespace string
-	path_span Span
+	path           string
+	namespace      string
+	path_span      Span
+	namespace_span Span
+}
+
+// ReferenceKind identifies a renamable reference in vcss source.
+pub enum ReferenceKind {
+	variable
+	mixin
+	config_key
+	forward_member
+}
+
+// SourceReference is one occurrence of a symbol name, together with the
+// lexical scope in which it appears. `name_span` is the identifier itself, so
+// a rename replaces the name without touching `$`, `@include` or `ns.`.
+pub struct SourceReference {
+pub:
+	kind           ReferenceKind
+	name           string
+	namespace      string
+	name_span      Span
+	namespace_span Span
+	scope          SourceScope
+	module_path    string
+	is_var         bool
 }
 
 // SourceIndex is the tooling index of one source file.
 pub struct SourceIndex {
 pub mut:
 	declarations []SourceDeclaration
+	references   []SourceReference
 	forwards     []SourceForward
 	uses         []SourceUse
 }
@@ -171,7 +196,7 @@ fn parse_source_impl(src string, filename string, build_index bool) ParsedSource
 			depth: 0
 		}
 		for items in doc.chunks {
-			collect_source_index(items, root, doc.lines, offsets, mut out)
+			collect_source_index(items, root, filename, doc.lines, offsets, mut out)
 		}
 	}
 	return ParsedSource{
@@ -199,9 +224,10 @@ pub fn source_declarations(src string, filename string) []SourceDeclaration {
 
 fn make_source_use(node UseDir) SourceUse {
 	return SourceUse{
-		path:      node.path
-		namespace: use_namespace(node.path, node.namespace)
-		path_span: node.path_span
+		path:           node.path
+		namespace:      use_namespace(node.path, node.namespace)
+		path_span:      node.path_span
+		namespace_span: node.namespace_span
 	}
 }
 
@@ -252,7 +278,7 @@ fn source_directives(src string, filename string) SourceDirectives {
 	return out
 }
 
-fn collect_source_index(nodes []Node, scope SourceScope, lines []string, offsets []int, mut out SourceIndex) {
+fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines []string, offsets []int, mut out SourceIndex) {
 	mut pending := []CommentNode{}
 	for node in nodes {
 		match node {
@@ -268,14 +294,15 @@ fn collect_source_index(nodes []Node, scope SourceScope, lines []string, offsets
 			}
 			VarDecl {
 				doc := doc_comment(pending, node.span.line)
-				out.declarations << make_source_declaration(.variable, node.name, node.span, doc,
-					lines, offsets, scope)
+				out.declarations << make_source_declaration(.variable, node.name, node.span,
+					node.name_span, doc, lines, scope)
 				pending.clear()
+				collect_expr_refs(node.expr, scope, mut out)
 			}
 			MixinDir {
 				doc := doc_comment(pending, node.span.line)
-				out.declarations << make_source_declaration(.mixin, node.name, node.span, doc, lines,
-					offsets, scope)
+				out.declarations << make_source_declaration(.mixin, node.name, node.span,
+					node.name_span, doc, lines, scope)
 				pending.clear()
 				mixin_scope := SourceScope{
 					start: node.span
@@ -284,39 +311,53 @@ fn collect_source_index(nodes []Node, scope SourceScope, lines []string, offsets
 				}
 				for param in node.params {
 					out.declarations << make_parameter_declaration(param, mixin_scope, lines)
+					if param.has_default {
+						collect_expr_refs(param.default, mixin_scope, mut out)
+					}
 				}
-				collect_source_index(node.body, mixin_scope, lines, offsets, mut out)
+				collect_source_index(node.body, mixin_scope, filename, lines, offsets, mut out)
 			}
 			Rule {
 				pending.clear()
+				collect_token_refs(node.prelude, scope, filename, lines, mut out)
 				if node.body_start.line > 0 {
 					body_scope := SourceScope{
 						start: node.body_start
 						end:   scope_end(node.end_span, scope)
 						depth: scope.depth + 1
 					}
-					collect_source_index(node.body, body_scope, lines, offsets, mut out)
+					collect_source_index(node.body, body_scope, filename, lines, offsets, mut out)
 				}
 			}
 			AtRule {
 				pending.clear()
+				collect_token_refs(node.prelude, scope, filename, lines, mut out)
 				if node.has_body && node.body_start.line > 0 {
 					body_scope := SourceScope{
 						start: node.body_start
 						end:   scope_end(node.end_span, scope)
 						depth: scope.depth + 1
 					}
-					collect_source_index(node.body, body_scope, lines, offsets, mut out)
+					collect_source_index(node.body, body_scope, filename, lines, offsets, mut out)
 				}
+			}
+			Declaration {
+				pending.clear()
+				collect_token_refs(node.prelude, scope, filename, lines, mut out)
+				collect_token_refs(node.value, scope, filename, lines, mut out)
 			}
 			IfDir {
 				pending.clear()
 				for branch in node.branches {
-					collect_source_index(branch.body, scope, lines, offsets, mut out)
+					if cond := branch.cond {
+						collect_condition_refs(cond, scope, mut out)
+					}
+					collect_source_index(branch.body, scope, filename, lines, offsets, mut out)
 				}
 			}
 			EachDir {
 				pending.clear()
+				collect_expr_refs(node.source, scope, mut out)
 				if node.body_start.line > 0 {
 					each_scope := SourceScope{
 						start: node.body_start
@@ -329,13 +370,18 @@ fn collect_source_index(nodes []Node, scope SourceScope, lines []string, offsets
 								node.name_spans[i], each_scope)
 						}
 					}
-					collect_source_index(node.body, each_scope, lines, offsets, mut out)
+					collect_source_index(node.body, each_scope, filename, lines, offsets, mut out)
 				} else {
-					collect_source_index(node.body, scope, lines, offsets, mut out)
+					collect_source_index(node.body, scope, filename, lines, offsets, mut out)
 				}
 			}
 			IncludeDir {
 				pending.clear()
+				add_reference(mut out, .mixin, node.name, node.name_span, node.namespace,
+					node.namespace_span, scope)
+				for arg in node.args {
+					collect_expr_refs(arg, scope, mut out)
+				}
 				if node.has_content && node.content_start.line > 0 {
 					content_scope := SourceScope{
 						start: node.content_start
@@ -348,21 +394,46 @@ fn collect_source_index(nodes []Node, scope SourceScope, lines []string, offsets
 								node.using_spans[i], content_scope)
 						}
 					}
-					collect_source_index(node.content, content_scope, lines, offsets, mut out)
+					collect_source_index(node.content, content_scope, filename, lines, offsets, mut out)
 				} else {
-					collect_source_index(node.content, scope, lines, offsets, mut out)
+					collect_source_index(node.content, scope, filename, lines, offsets, mut out)
 				}
+			}
+			ContentDir {
+				pending.clear()
+				for arg in node.args {
+					collect_expr_refs(arg, scope, mut out)
+				}
+			}
+			WarnDir {
+				pending.clear()
+				collect_seg_refs(node.segments, scope, mut out)
+			}
+			ErrorDir {
+				pending.clear()
+				collect_seg_refs(node.segments, scope, mut out)
 			}
 			UseDir {
 				pending.clear()
 				out.uses << make_source_use(node)
+				for entry in node.config {
+					collect_expr_refs(entry.value, scope, mut out)
+					add_config_key(mut out, entry, node.path, scope)
+				}
 			}
 			ForwardDir {
 				pending.clear()
 				out.forwards << make_source_forward(node)
-			}
-			else {
-				pending.clear()
+				for name in node.show {
+					add_forward_member(mut out, name, node.path, scope)
+				}
+				for name in node.hide {
+					add_forward_member(mut out, name, node.path, scope)
+				}
+				for entry in node.config {
+					collect_expr_refs(entry.value, scope, mut out)
+					add_config_key(mut out, entry, node.path, scope)
+				}
 			}
 		}
 	}
@@ -428,12 +499,12 @@ fn clean_doc_comment(text string) string {
 	return lines[start..end].join('\n')
 }
 
-fn make_source_declaration(kind DeclarationKind, name string, span Span, doc string, lines []string, offsets []int, scope SourceScope) SourceDeclaration {
+fn make_source_declaration(kind DeclarationKind, name string, span Span, name_span Span, doc string, lines []string, scope SourceScope) SourceDeclaration {
 	return SourceDeclaration{
 		kind:      kind
 		name:      name
 		span:      span
-		name_span: source_name_span(kind, name, span, lines, offsets)
+		name_span: name_span
 		doc:       doc
 		signature: source_signature(kind, span.line, lines)
 		scope:     scope
@@ -470,6 +541,183 @@ fn make_content_parameter(name string, dollar_span Span, name_span Span, scope S
 		name_span: name_span
 		signature: '$' + name
 		scope:     scope
+	}
+}
+
+fn add_reference(mut out SourceIndex, kind ReferenceKind, name string, name_span Span, namespace string, namespace_span Span, scope SourceScope) {
+	if name == '' || name_span.line == 0 {
+		return
+	}
+	out.references << SourceReference{
+		kind:           kind
+		name:           name
+		namespace:      namespace
+		name_span:      name_span
+		namespace_span: namespace_span
+		scope:          scope
+	}
+}
+
+fn add_config_key(mut out SourceIndex, entry ConfigEntry, module_path string, scope SourceScope) {
+	if entry.name == '' || entry.name_span.line == 0 {
+		return
+	}
+	out.references << SourceReference{
+		kind:        .config_key
+		name:        entry.name
+		name_span:   entry.name_span
+		scope:       scope
+		module_path: module_path
+		is_var:      true
+	}
+}
+
+fn add_forward_member(mut out SourceIndex, name ForwardName, module_path string, scope SourceScope) {
+	if name.name == '' || name.name_span.line == 0 {
+		return
+	}
+	out.references << SourceReference{
+		kind:        .forward_member
+		name:        name.name
+		name_span:   name.name_span
+		scope:       scope
+		module_path: module_path
+		is_var:      name.is_var
+	}
+}
+
+fn collect_seg_refs(segs []StringSeg, scope SourceScope, mut out SourceIndex) {
+	for seg in segs {
+		match seg {
+			StrExpr { collect_expr_refs(seg.expr, scope, mut out) }
+			StrText {}
+		}
+	}
+}
+
+fn collect_condition_refs(c Condition, scope SourceScope, mut out SourceIndex) {
+	match c {
+		CmpCond {
+			collect_expr_refs(c.left, scope, mut out)
+			collect_expr_refs(c.right, scope, mut out)
+		}
+		AndCond {
+			for item in c.items {
+				collect_condition_refs(item, scope, mut out)
+			}
+		}
+		OrCond {
+			for item in c.items {
+				collect_condition_refs(item, scope, mut out)
+			}
+		}
+		NotCond {
+			for item in c.inner {
+				collect_condition_refs(item, scope, mut out)
+			}
+		}
+		InvalidCond {}
+	}
+}
+
+fn collect_expr_refs(e Expr, scope SourceScope, mut out SourceIndex) {
+	match e {
+		RefExpr {
+			add_reference(mut out, .variable, e.name, e.name_span, e.namespace, e.namespace_span,
+				scope)
+			for item in e.index {
+				collect_expr_refs(item, scope, mut out)
+			}
+			for item in e.slice {
+				collect_expr_refs(item, scope, mut out)
+			}
+		}
+		StringLit {
+			collect_seg_refs(e.segments, scope, mut out)
+		}
+		RawLit {
+			collect_seg_refs(e.segments, scope, mut out)
+		}
+		ListVal {
+			for item in e.items {
+				collect_expr_refs(item, scope, mut out)
+			}
+		}
+		MapVal {
+			for entry in e.entries {
+				collect_expr_refs(entry.key, scope, mut out)
+				collect_expr_refs(entry.value, scope, mut out)
+			}
+		}
+		CallExpr {
+			for arg in e.args {
+				collect_expr_refs(arg, scope, mut out)
+			}
+		}
+		RangeVal {
+			match e.start {
+				RefExpr {
+					collect_expr_refs(Expr(e.start), scope, mut out)
+				}
+				else {}
+			}
+			match e.end {
+				RefExpr {
+					collect_expr_refs(Expr(e.end), scope, mut out)
+				}
+				else {}
+			}
+		}
+		ArithExpr {
+			for term in e.terms {
+				collect_expr_refs(term, scope, mut out)
+			}
+		}
+		CssTextVal {
+			for seg in e.segs {
+				match seg {
+					CssRef {
+						add_reference(mut out, .variable, seg.name, seg.name_span, seg.namespace,
+							seg.namespace_span, scope)
+					}
+					CssInterp {
+						collect_expr_refs(seg.expr, scope, mut out)
+					}
+					CssTokens {}
+				}
+			}
+		}
+		else {}
+	}
+}
+
+fn collect_token_refs(tokens []Token, scope SourceScope, filename string, lines []string, mut out SourceIndex) {
+	mut i := 0
+	for i < tokens.len {
+		t := tokens[i]
+		if t.kind == .punct && t.text == '$' && i + 1 < tokens.len && tokens[i + 1].kind == .ident
+			&& tokens[i + 1].pre_ws == '' {
+			name_tok := tokens[i + 1]
+			qualified := i >= 2 && t.pre_ws == '' && tokens[i - 1].kind == .punct
+				&& tokens[i - 1].text == '.' && tokens[i - 1].pre_ws == ''
+				&& tokens[i - 2].kind == .ident
+			ns := if qualified { tokens[i - 2].text } else { '' }
+			ns_span := if qualified { tokens[i - 2].span } else { Span{} }
+			add_reference(mut out, .variable, name_tok.text, name_tok.span, ns, ns_span, scope)
+			i += 2
+			continue
+		}
+		if t.kind == .interp {
+			e, _ := parse_expr_source(t.inner, t.inner_span, filename, lines)
+			collect_expr_refs(e, scope, mut out)
+		}
+		if t.kind == .str_lit || t.kind == .raw_lit {
+			if has_unescaped_interp(t.inner) {
+				segs, _ := split_segments_source(t.inner, t.inner_span, filename, lines)
+				collect_seg_refs(segs, scope, mut out)
+			}
+		}
+		i++
 	}
 }
 
@@ -576,41 +824,6 @@ pub fn find_variable_at(decls []SourceDeclaration, name string, at Span) ?Source
 		return best
 	}
 	return none
-}
-
-fn source_name_span(kind DeclarationKind, name string, span Span, lines []string, offsets []int) Span {
-	if span.line < 1 || span.line > lines.len {
-		return span
-	}
-	line := lines[span.line - 1]
-	line_start := offsets[span.line - 1]
-	mut from := span.offset - line_start
-	mut needle := name
-	if kind == .variable {
-		needle = '$' + name
-	} else {
-		from += 6
-	}
-	if idx := line.index_after(needle, from) {
-		mut start := idx
-		if kind == .variable {
-			start++
-		}
-		col := line[..start].runes().len + 1
-		return Span{
-			offset: line_start + start
-			line:   span.line
-			col:    col
-		}
-	}
-	if kind == .variable {
-		return Span{
-			offset: span.offset + 1
-			line:   span.line
-			col:    span.col + 1
-		}
-	}
-	return span
 }
 
 fn source_signature(kind DeclarationKind, start_line int, lines []string) string {

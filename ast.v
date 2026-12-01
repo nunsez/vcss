@@ -112,10 +112,12 @@ pub:
 
 struct CssRef {
 pub:
-	namespace string
-	name      string
-	pre_ws    string
-	span      Span
+	namespace      string
+	name           string
+	pre_ws         string
+	span           Span
+	name_span      Span
+	namespace_span Span
 }
 
 struct CssInterp {
@@ -153,20 +155,24 @@ pub:
 
 struct RefExpr {
 pub:
-	namespace string
-	name      string
-	index     []Expr
-	slice     []Expr
-	is_slice  bool
-	span      Span
+	namespace      string
+	name           string
+	index          []Expr
+	slice          []Expr
+	is_slice       bool
+	span           Span
+	name_span      Span
+	namespace_span Span
 }
 
 struct CallExpr {
 pub:
-	namespace string
-	name      string
-	args      []Expr
-	span      Span
+	namespace      string
+	name           string
+	args           []Expr
+	span           Span
+	name_span      Span
+	namespace_span Span
 }
 
 // Range bounds are numbers or variable references (§6).
@@ -275,6 +281,7 @@ struct VarDecl {
 pub:
 	span       Span
 	name       string
+	name_span  Span
 	expr       Expr
 	is_default bool
 	is_global  bool
@@ -300,26 +307,29 @@ pub:
 
 struct ConfigEntry {
 pub:
-	name    string
-	value   Expr
-	default bool
-	span    Span
+	name      string
+	name_span Span
+	value     Expr
+	default   bool
+	span      Span
 }
 
 struct ForwardName {
 pub:
-	name   string
-	is_var bool
-	span   Span
+	name      string
+	name_span Span
+	is_var    bool
+	span      Span
 }
 
 struct UseDir {
 pub:
-	span      Span
-	path      string
-	path_span Span
-	namespace string
-	config    []ConfigEntry
+	span           Span
+	path           string
+	path_span      Span
+	namespace      string
+	namespace_span Span
+	config         []ConfigEntry
 }
 
 struct ForwardDir {
@@ -389,6 +399,7 @@ pub mut:
 	source     string
 	lines      []string
 	name       string
+	name_span  Span
 	params     []MixinParam
 	body       []Node
 	module_key string
@@ -402,7 +413,9 @@ pub:
 	content_start      Span
 	content_end        Span
 	namespace          string
+	namespace_span     Span
 	name               string
+	name_span          Span
 	args               []Expr
 	content            []Node
 	has_content        bool

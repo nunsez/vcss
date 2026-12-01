@@ -443,6 +443,7 @@ fn (mut p Parser) parse_block() ParsedBlock {
 fn (mut p Parser) parse_var_decl() Node {
 	dollar := p.advance() // '$'
 	p.skip_comments()
+	name_tok := p.peek()
 	name := p.expect_ident()
 	p.skip_comments()
 	p.expect_punct(':')
@@ -488,6 +489,7 @@ fn (mut p Parser) parse_var_decl() Node {
 	return VarDecl{
 		span:       dollar.span
 		name:       name
+		name_span:  name_tok.span
 		expr:       expr
 		is_default: is_default
 		is_global:  is_global
@@ -592,6 +594,7 @@ fn (mut p Parser) parse_use(at Token) Node {
 		p.error(t.span, '@use path must be a whole string without interpolation')
 	}
 	mut namespace := ''
+	mut namespace_span := Span{}
 	mut config := []ConfigEntry{}
 	mut seen_as := false
 	mut seen_with := false
@@ -616,6 +619,7 @@ fn (mut p Parser) parse_use(at Token) Node {
 				break
 			}
 			namespace = p.advance().text
+			namespace_span = ns.span
 			continue
 		}
 		if nt.kind == .ident && nt.text == 'with' {
@@ -632,11 +636,12 @@ fn (mut p Parser) parse_use(at Token) Node {
 	}
 	p.consume_semicolon()
 	return UseDir{
-		span:      at.span
-		path:      t.inner
-		path_span: t.span
-		namespace: namespace
-		config:    config
+		span:           at.span
+		path:           t.inner
+		path_span:      t.span
+		namespace:      namespace
+		namespace_span: namespace_span
+		config:         config
 	}
 }
 
@@ -752,22 +757,28 @@ fn (mut p Parser) parse_forward_names() []ForwardName {
 			break
 		}
 		mut name := ''
+		mut name_span := t.span
 		mut is_var := false
 		if t.kind == .punct && t.text == '$' {
 			p.advance()
 			p.skip_comments()
+			name_tok := p.peek()
 			name = p.expect_ident()
+			name_span = name_tok.span
 			is_var = true
 		} else if t.kind == .ident {
-			name = p.advance().text
+			name_tok := p.advance()
+			name = name_tok.text
+			name_span = name_tok.span
 		} else {
 			p.error(t.span, 'expected member name in @forward show/hide')
 			break
 		}
 		out << ForwardName{
-			name:   name
-			is_var: is_var
-			span:   t.span
+			name:      name
+			name_span: name_span
+			is_var:    is_var
+			span:      t.span
 		}
 		p.skip_comments()
 		if p.peek().kind == .punct && p.peek().text == ',' {
@@ -790,6 +801,7 @@ fn (mut p Parser) parse_config_entries() []ConfigEntry {
 			break
 		}
 		p.expect_punct('$')
+		name_tok := p.peek()
 		name := p.expect_ident()
 		p.skip_comments()
 		p.expect_punct(':')
@@ -822,10 +834,11 @@ fn (mut p Parser) parse_config_entries() []ConfigEntry {
 			p.skip_comments()
 		}
 		out << ConfigEntry{
-			name:    name
-			value:   value
-			default: is_default
-			span:    t.span
+			name:      name
+			name_span: name_tok.span
+			value:     value
+			default:   is_default
+			span:      t.span
 		}
 		p.skip_comments()
 		if p.peek().kind == .punct && p.peek().text == ',' {
@@ -1015,6 +1028,7 @@ fn (mut p Parser) parse_each(at Token) Node {
 
 fn (mut p Parser) parse_mixin(at Token) Node {
 	p.skip_comments()
+	name_tok := p.peek()
 	name := p.expect_ident()
 	mut params := []MixinParam{}
 	mut seen := map[string]bool{}
@@ -1078,6 +1092,7 @@ fn (mut p Parser) parse_mixin(at Token) Node {
 		source:     p.filename
 		lines:      p.lines
 		name:       name
+		name_span:  name_tok.span
 		params:     params
 		body:       block.body
 	}
@@ -1085,14 +1100,20 @@ fn (mut p Parser) parse_mixin(at Token) Node {
 
 fn (mut p Parser) parse_include(at Token) Node {
 	p.skip_comments()
+	name_tok := p.peek()
 	mut name := p.expect_ident()
 	mut namespace := ''
+	mut namespace_span := Span{}
+	mut name_span := name_tok.span
 	p.skip_comments()
 	if p.peek().kind == .punct && p.peek().text == '.' {
 		p.advance()
 		p.skip_comments()
 		namespace = name
+		namespace_span = name_tok.span
+		name_tok2 := p.peek()
 		name = p.expect_ident()
+		name_span = name_tok2.span
 		p.skip_comments()
 	}
 	args := p.parse_call_args('@include arguments', true)
@@ -1130,7 +1151,9 @@ fn (mut p Parser) parse_include(at Token) Node {
 		content_start:      content_start
 		content_end:        content_end
 		namespace:          namespace
+		namespace_span:     namespace_span
 		name:               name
+		name_span:          name_span
 		args:               args
 		content:            content
 		has_content:        has_content
@@ -1629,17 +1652,19 @@ fn (mut p Parser) parse_css_value(delims []string, comma_is_delim bool) Expr {
 			&& p.tokens[i + 2].text == '$' {
 			flush_css_tokens(mut segs, mut lit)
 			p.i = i
-			ns := p.advance().text
+			ns_tok := p.advance()
 			p.advance() // '.'
-			ref := p.parse_ref_ns(ns, false)
+			ref := p.parse_ref_ns(ns_tok.text, ns_tok.span, false)
 			match ref {
 				RefExpr {
-					p.check_css_ref_index(ns, ref.name)
+					p.check_css_ref_index(ns_tok.text, ref.name)
 					segs << CssRef{
-						namespace: ns
-						name:      ref.name
-						pre_ws:    t.pre_ws
-						span:      t.span
+						namespace:      ns_tok.text
+						name:           ref.name
+						pre_ws:         t.pre_ws
+						span:           t.span
+						name_span:      ref.name_span
+						namespace_span: ref.namespace_span
 					}
 				}
 				else {}
@@ -1652,14 +1677,15 @@ fn (mut p Parser) parse_css_value(delims []string, comma_is_delim bool) Expr {
 		if t.kind == .punct && t.text == '$' && i + 1 < end && p.tokens[i + 1].kind == .ident {
 			flush_css_tokens(mut segs, mut lit)
 			p.i = i
-			ref := p.parse_ref_ns('', false)
+			ref := p.parse_ref_ns('', Span{}, false)
 			match ref {
 				RefExpr {
 					p.check_css_ref_index('', ref.name)
 					segs << CssRef{
-						name:   ref.name
-						pre_ws: t.pre_ws
-						span:   t.span
+						name:      ref.name
+						pre_ws:    t.pre_ws
+						span:      t.span
+						name_span: ref.name_span
 					}
 				}
 				else {}
@@ -1902,23 +1928,28 @@ fn (mut p Parser) parse_primary() Expr {
 		.ident {
 			if p.peek_ahead(1).kind == .punct && p.peek_ahead(1).text == '.'
 				&& p.peek_ahead(2).kind == .punct && p.peek_ahead(2).text == '$' {
+				ns_tok := p.peek()
 				ns := p.advance().text
 				p.advance() // '.'
-				return p.parse_ref_ns(ns, true)
+				return p.parse_ref_ns(ns, ns_tok.span, true)
 			}
 			if p.peek_ahead(1).kind == .punct && p.peek_ahead(1).text == '.'
 				&& p.peek_ahead(2).kind == .ident && p.peek_ahead(3).kind == .punct
 				&& p.peek_ahead(3).text == '(' {
+				ns_tok := p.peek()
 				ns := p.advance().text
 				p.advance() // '.'
+				name_tok := p.peek()
 				name := p.advance().text
 				p.skip_comments()
 				args := p.parse_call_args('function arguments', false)
 				return CallExpr{
-					namespace: ns
-					name:      name
-					args:      args
-					span:      t.span
+					namespace:      ns
+					name:           name
+					args:           args
+					span:           t.span
+					name_span:      name_tok.span
+					namespace_span: ns_tok.span
 				}
 			}
 			p.advance()
@@ -1988,7 +2019,7 @@ fn (mut p Parser) parse_primary() Expr {
 }
 
 fn (mut p Parser) parse_ref() Expr {
-	return p.parse_ref_ns('', true)
+	return p.parse_ref_ns('', Span{}, true)
 }
 
 // css_index_hint builds the suggested interpolation for an indexed reference.
@@ -2010,7 +2041,7 @@ fn (mut p Parser) check_css_ref_index(ns string, name string) {
 	p.error(p.peek().span, 'indexing in CSS text requires #{}; write ${p.css_index_hint(ns, name)}')
 }
 
-fn (mut p Parser) parse_ref_ns(ns string, allow_index bool) Expr {
+fn (mut p Parser) parse_ref_ns(ns string, ns_span Span, allow_index bool) Expr {
 	dollar := p.advance() // '$'
 	p.skip_comments()
 	nt := p.peek()
@@ -2060,12 +2091,14 @@ fn (mut p Parser) parse_ref_ns(ns string, allow_index bool) Expr {
 		}
 	}
 	return RefExpr{
-		namespace: ns
-		name:      name
-		index:     index
-		slice:     slice
-		is_slice:  is_slice
-		span:      dollar.span
+		namespace:      ns
+		name:           name
+		index:          index
+		slice:          slice
+		is_slice:       is_slice
+		span:           dollar.span
+		name_span:      nt.span
+		namespace_span: ns_span
 	}
 }
 
@@ -2249,23 +2282,28 @@ fn (mut p Parser) parse_map_key() Expr {
 		.ident {
 			if p.peek_ahead(1).kind == .punct && p.peek_ahead(1).text == '.'
 				&& p.peek_ahead(2).kind == .punct && p.peek_ahead(2).text == '$' {
+				ns_tok := p.peek()
 				ns := p.advance().text
 				p.advance() // '.'
-				return p.parse_ref_ns(ns, true)
+				return p.parse_ref_ns(ns, ns_tok.span, true)
 			}
 			if p.peek_ahead(1).kind == .punct && p.peek_ahead(1).text == '.'
 				&& p.peek_ahead(2).kind == .ident && p.peek_ahead(3).kind == .punct
 				&& p.peek_ahead(3).text == '(' {
+				ns_tok := p.peek()
 				ns := p.advance().text
 				p.advance() // '.'
+				name_tok := p.peek()
 				name := p.advance().text
 				p.skip_comments()
 				args := p.parse_call_args('function arguments', false)
 				return CallExpr{
-					namespace: ns
-					name:      name
-					args:      args
-					span:      t.span
+					namespace:      ns
+					name:           name
+					args:           args
+					span:           t.span
+					name_span:      name_tok.span
+					namespace_span: ns_tok.span
 				}
 			}
 			p.advance()

@@ -213,3 +213,66 @@ fn test_use_namespace_matches_compiler() {
 	assert use_namespace('.hidden', '') == '.hidden'
 	assert use_namespace('tokens.vcss', 'custom') == 'custom'
 }
+
+fn reference_names(src string) []string {
+	index := source_index(src, 'test.vcss')
+	mut names := []string{}
+	for r in index.references {
+		names << r.name
+	}
+	return names
+}
+
+fn test_source_references_variables_and_scopes() {
+	index := source_index('$a: 1;\n.a { $b: 2; color: $b; margin: $a; }\n', 'test.vcss')
+	assert index.references.len == 2
+	assert index.references[0].name == 'b'
+	assert index.references[0].scope.depth == 1
+	assert index.references[1].name == 'a'
+	assert index.references[1].scope.depth == 1
+}
+
+fn test_source_references_namespaced() {
+	index := source_index('@use "x" as x;\n.a { color: x.$brand; }\n', 'test.vcss')
+	assert index.references.len == 1
+	r := index.references[0]
+	assert r.kind == .variable
+	assert r.name == 'brand'
+	assert r.namespace == 'x'
+	assert r.namespace_span.line == 2
+	assert r.name_span.line == 2
+	assert r.name_span.col > r.namespace_span.col
+}
+
+fn test_source_references_interpolation() {
+	names := reference_names('$a: 1;\n.a { width: #{$a + 1}px; content: "#{$a}"; }\n')
+	assert 'a' in names
+	assert names.len >= 2
+}
+
+fn test_source_references_mixins_and_directives() {
+	index := source_index('@use "x" as x with ($brand: red);\n@forward "y" show $gap, button;\n@include x.button($brand);\n',
+		'test.vcss')
+	mut kinds := []ReferenceKind{}
+	for r in index.references {
+		kinds << r.kind
+	}
+	assert ReferenceKind.config_key in kinds
+	assert ReferenceKind.forward_member in kinds
+	assert ReferenceKind.mixin in kinds
+}
+
+fn test_source_references_parameter_defaults() {
+	names := reference_names('$base: 1;\n@mixin m($x: $base) { color: $x; }\n')
+	assert names == ['base', 'x']
+}
+
+fn test_source_references_loop_vars() {
+	names := reference_names('$items: [1];\n@each $i in $items { .a { width: $i; } }\n')
+	assert names == ['items', 'i']
+}
+
+fn test_source_references_content_parameters() {
+	names := reference_names('@mixin m { @content; }\n@include m using ($x) { width: $x; }\n')
+	assert names == ['m', 'x']
+}
