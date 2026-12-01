@@ -1,6 +1,7 @@
-module vcss
+module tests
 
 import os
+import vcss
 
 fn rename_temp_dir(name string) string {
 	dir := os.join_path(os.temp_dir(), 'vcss-rename-${os.getpid()}-${name}')
@@ -24,9 +25,9 @@ fn col_of(src string, line int, needle string) int {
 	return l[..idx].runes().len + 1
 }
 
-fn rename_edits(dir string, file string, src string, line int, col int, new_name string) ![]RenameEdit {
+fn rename_edits(dir string, file string, src string, line int, col int, new_name string) ![]vcss.RenameEdit {
 	path := os.join_path(dir, file)
-	res := rename_symbol(path, src, line, col, new_name, roots: [dir])!
+	res := vcss.rename_symbol(path, src, line, col, new_name, roots: [dir])!
 	return res.edits
 }
 
@@ -226,7 +227,7 @@ fn test_rename_rejects_collision() {
 	}
 	src := '$a: 1;\n$b: 2;\n'
 	path := os.join_path(dir, 'main.vcss')
-	rename_symbol(path, src, 1, col_of(src, 1, 'a'), 'b', roots: [dir]) or {
+	vcss.rename_symbol(path, src, 1, col_of(src, 1, 'a'), 'b', roots: [dir]) or {
 		assert err.msg().contains('already defined')
 		return
 	}
@@ -240,7 +241,7 @@ fn test_rename_rejects_invalid_identifier() {
 	}
 	src := '$a: 1;\n'
 	path := os.join_path(dir, 'main.vcss')
-	rename_symbol(path, src, 1, col_of(src, 1, 'a'), '1bad', roots: [dir]) or {
+	vcss.rename_symbol(path, src, 1, col_of(src, 1, 'a'), '1bad', roots: [dir]) or {
 		assert err.msg().contains('invalid identifier')
 		return
 	}
@@ -253,7 +254,7 @@ fn test_prepare_rename_returns_none_off_symbol() {
 		os.rmdir_all(dir) or {}
 	}
 	path := os.join_path(dir, 'main.vcss')
-	if _ := prepare_rename(path, '  \n', 1, 1, roots: [dir]) {
+	if _ := vcss.prepare_rename(path, '  \n', 1, 1, roots: [dir]) {
 		assert false, 'expected no symbol'
 	}
 }
@@ -265,7 +266,7 @@ fn test_prepare_rename_placeholder() {
 	}
 	src := '$brand: red;\n'
 	path := os.join_path(dir, 'main.vcss')
-	res := prepare_rename(path, src, 1, col_of(src, 1, 'brand'), roots: [dir]) or {
+	res := vcss.prepare_rename(path, src, 1, col_of(src, 1, 'brand'), roots: [dir]) or {
 		panic('no symbol')
 	}
 	assert res.placeholder == 'brand'
@@ -393,7 +394,7 @@ fn test_rename_without_roots_uses_current_directory() {
 	})
 	main := os.join_path(dir, 'main.vcss')
 	src := os.read_file(main) or { panic(err.msg()) }
-	res := rename_symbol(main, src, 2, col_of(src, 2, 'brand'), 'primary')!
+	res := vcss.rename_symbol(main, src, 2, col_of(src, 2, 'brand'), 'primary')!
 	assert res.edits.len == 2
 }
 
@@ -414,7 +415,7 @@ fn test_rename_rejects_loop_capture() {
 	}
 	src := '$a: 1;\n@each $b in [1] { .x { color: $a; } }\n'
 	path := os.join_path(dir, 'main.vcss')
-	rename_symbol(path, src, 1, col_of(src, 1, 'a'), 'b', roots: [dir]) or {
+	vcss.rename_symbol(path, src, 1, col_of(src, 1, 'a'), 'b', roots: [dir]) or {
 		assert err.msg().contains('change the meaning')
 		return
 	}
@@ -428,7 +429,7 @@ fn test_rename_rejects_outer_capture() {
 	}
 	src := '$b: 0;\n.a { $a: 1; color: $b; }\n'
 	path := os.join_path(dir, 'main.vcss')
-	rename_symbol(path, src, 2, col_of(src, 2, 'a:'), 'b', roots: [dir]) or {
+	vcss.rename_symbol(path, src, 2, col_of(src, 2, 'a:'), 'b', roots: [dir]) or {
 		assert err.msg().contains('change the meaning')
 		return
 	}
@@ -452,7 +453,7 @@ fn test_rename_rejects_parameter_capture() {
 	}
 	src := '$a: 1;\n@mixin m($b) { color: $a; }\n'
 	path := os.join_path(dir, 'main.vcss')
-	rename_symbol(path, src, 1, col_of(src, 1, 'a'), 'b', roots: [dir]) or {
+	vcss.rename_symbol(path, src, 1, col_of(src, 1, 'a'), 'b', roots: [dir]) or {
 		assert err.msg().contains('change the meaning')
 		return
 	}
@@ -524,7 +525,7 @@ fn test_find_references_across_modules() {
 	})
 	tokens_src := '$brand: red;\n'
 	tokens_path := os.join_path(dir, 'tokens.vcss')
-	refs := find_references(tokens_path, tokens_src, 1, col_of(tokens_src, 1, 'brand'),
+	refs := vcss.find_references(tokens_path, tokens_src, 1, col_of(tokens_src, 1, 'brand'),
 		roots: [dir]
 	)!
 	assert refs.len == 2
@@ -534,7 +535,7 @@ fn test_find_references_across_modules() {
 	}
 	assert 'tokens.vcss' in paths
 	assert 'main.vcss' in paths
-	without_decl := find_references(tokens_path, tokens_src, 1, col_of(tokens_src, 1,
+	without_decl := vcss.find_references(tokens_path, tokens_src, 1, col_of(tokens_src, 1,
 		'brand'),
 		roots:               [dir]
 		include_declaration: false
@@ -549,7 +550,7 @@ fn test_document_highlights_local() {
 	}
 	src := '$x: 1;\n.a { color: $x; }\n'
 	path := os.join_path(dir, 'main.vcss')
-	spans := document_highlights(path, src, 2, col_of(src, 2, 'x'))!
+	spans := vcss.document_highlights(path, src, 2, col_of(src, 2, 'x'))!
 	assert spans.len == 2
 	assert spans[0].line == 1
 	assert spans[1].line == 2
@@ -564,7 +565,7 @@ fn test_workspace_symbols_query() {
 		'tokens.vcss': '$brand: red;\n$space: 4px;\n'
 		'main.vcss':   '@use "tokens.vcss" as t;\n.a { color: t.$brand; }\n'
 	})
-	symbols := workspace_symbols('brand', roots: [dir])!
+	symbols := vcss.workspace_symbols('brand', roots: [dir])!
 	assert symbols.len == 1
 	assert symbols[0].name == 'brand'
 	assert os.file_name(symbols[0].path) == 'tokens.vcss'
@@ -578,15 +579,15 @@ fn test_workspace_cache_invalidates_changed_file() {
 	write_rename_files(dir, {
 		'tokens.vcss': '$brand: red;\n'
 	})
-	mut cache := new_workspace_cache()
-	first := workspace_symbols('brand', roots: [dir], cache: cache)!
+	mut cache := vcss.new_workspace_cache()
+	first := vcss.workspace_symbols('brand', roots: [dir], cache: cache)!
 	assert first.len == 1
 	os.write_file(os.join_path(dir, 'tokens.vcss'), '$other: blue;\n') or {
 		panic(err.msg())
 	}
-	second := workspace_symbols('other', roots: [dir], cache: cache)!
+	second := vcss.workspace_symbols('other', roots: [dir], cache: cache)!
 	assert second.len == 1
 	assert second[0].name == 'other'
-	old := workspace_symbols('brand', roots: [dir], cache: cache)!
+	old := vcss.workspace_symbols('brand', roots: [dir], cache: cache)!
 	assert old.len == 0
 }

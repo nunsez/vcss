@@ -1,11 +1,13 @@
-module vcss
+module tests
+
+import vcss
 
 fn c2(src string) string {
-	return compile(src, '<stdin>') or { panic(err.msg()) }
+	return vcss.compile(src, '<stdin>') or { panic(err.msg()) }
 }
 
 fn flat2(src string) string {
-	return compile(src, '<stdin>', flatten: true) or { panic(err.msg()) }
+	return vcss.compile(src, '<stdin>', flatten: true) or { panic(err.msg()) }
 }
 
 fn test_each_map_keys() {
@@ -168,7 +170,7 @@ fn test_default_not_evaluated_when_defined() {
 }
 
 fn test_error_message_interpolation() {
-	if _ := compile('$x: 42;\n@error "bad #{$x}";\n', '<stdin>') {
+	if _ := vcss.compile('$x: 42;\n@error "bad #{$x}";\n', '<stdin>') {
 		assert false, 'expected an error'
 	} else {
 		assert err.msg().contains('bad 42')
@@ -395,33 +397,33 @@ fn test_global_does_not_leak_from_content_scope() {
 }
 
 fn test_warn_collects_without_css() {
-	res := compile_result('$x: 1;\n@warn "deprecated #{$x}";\n.a { x: y; }\n', '<stdin>')!
+	res := vcss.compile_result('$x: 1;\n@warn "deprecated #{$x}";\n.a { x: y; }\n', '<stdin>')!
 	assert res.warnings.len == 1
 	assert res.warnings[0].message.contains('deprecated 1')
 	assert !res.css.contains('@warn')
 }
 
 fn test_warn_in_unexecuted_branch_is_silent() {
-	res := compile_result('@if 1 == 2 { @warn "no"; }\n.a { x: y; }\n', '<stdin>')!
+	res := vcss.compile_result('@if 1 == 2 { @warn "no"; }\n.a { x: y; }\n', '<stdin>')!
 	assert res.warnings.len == 0
 }
 
 fn test_content_forwarding_through_nested_include() {
 	src := '@mixin inner { .i { x: y; } @content; }\n@mixin outer { @include inner { @content; } }\n.a { @include outer { .c { z: w; } } }\n'
-	out := compile(src, '<stdin>') or { panic(err.msg()) }
+	out := vcss.compile(src, '<stdin>') or { panic(err.msg()) }
 	assert out.contains('.i { x: y; }')
 	assert out.contains('.c { z: w; }')
 }
 
 fn test_content_forwarding_with_using() {
 	src := '@mixin inner { @content(1); }\n@mixin outer { @include inner using ($v) { @content($v); } }\n.a { @include outer using ($w) { .c { z: $w; } } }\n'
-	out := compile(src, '<stdin>') or { panic(err.msg()) }
+	out := vcss.compile(src, '<stdin>') or { panic(err.msg()) }
 	assert out.contains('.c { z: 1; }')
 }
 
 fn test_content_forwarding_without_content_is_noop() {
 	src := '@mixin inner { @content; }\n@mixin outer { @include inner { @content; } }\n.a { @include outer; }\n'
-	out := compile(src, '<stdin>') or { panic(err.msg()) }
+	out := vcss.compile(src, '<stdin>') or { panic(err.msg()) }
 	assert out == '.a {\n}\n'
 }
 
@@ -446,7 +448,7 @@ fn test_map_keys_are_canonical_numbers() {
 
 fn test_collection_builtins_enforce_item_limit() {
 	src := '@use "vcss:list";\n$l: [1, 2];\n@each $i in [1..17] { $l: #{list.join($l, $l)} !global; }\n'
-	if _ := compile(src, '<stdin>') {
+	if _ := vcss.compile(src, '<stdin>') {
 		assert false, 'expected list.join limit error'
 	} else {
 		assert err.msg().contains('too many items')

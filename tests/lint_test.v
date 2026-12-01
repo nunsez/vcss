@@ -1,9 +1,10 @@
-module vcss
+module tests
 
 import os
+import vcss
 
-fn lint_warnings(src string, passes []string) []CompileWarning {
-	res := compile_result(src, '<stdin>', lint: true, lint_passes: passes) or {
+fn lint_warnings(src string, passes []string) []vcss.CompileWarning {
+	res := vcss.compile_result(src, '<stdin>', lint: true, lint_passes: passes) or {
 		panic(err.msg())
 	}
 	return res.warnings
@@ -73,19 +74,19 @@ fn test_lint_default_passes() {
 }
 
 fn test_lint_is_off_by_default() {
-	res := compile_result('$dead: 1;\n.a { color: red !important; }\n', '<stdin>')!
+	res := vcss.compile_result('$dead: 1;\n.a { color: red !important; }\n', '<stdin>')!
 	assert res.warnings.len == 0
 }
 
 fn test_lint_never_changes_css() {
 	src := '$dead: 1;\n.a { color: red !important; }\n'
-	plain := compile(src, '<stdin>')!
-	linted := compile(src, '<stdin>', lint: true)!
+	plain := vcss.compile(src, '<stdin>')!
+	linted := vcss.compile(src, '<stdin>', lint: true)!
 	assert plain == linted
 }
 
 fn test_unknown_lint_pass_is_an_error() {
-	_ := compile_result('.a { color: red; }\n', '<stdin>',
+	_ := vcss.compile_result('.a { color: red; }\n', '<stdin>',
 		lint:        true
 		lint_passes: [
 			'nope',
@@ -108,9 +109,9 @@ fn test_lint_survives_module_cache() {
 	entry := os.join_path(dir, 'main.vcss')
 	os.write_file(mod, '$_dead: 1;\n') or { panic(err.msg()) }
 	os.write_file(entry, '@use "m.vcss";\n.a { color: red; }\n') or { panic(err.msg()) }
-	mut cache := new_module_cache()
-	first := compile_file_result(entry, cache: cache, lint: true) or { panic(err.msg()) }
-	second := compile_file_result(entry, cache: cache, lint: true) or { panic(err.msg()) }
+	mut cache := vcss.new_module_cache()
+	first := vcss.compile_file_result(entry, cache: cache, lint: true) or { panic(err.msg()) }
+	second := vcss.compile_file_result(entry, cache: cache, lint: true) or { panic(err.msg()) }
 	for res in [first, second] {
 		mut found := false
 		for w in res.warnings {
@@ -145,7 +146,7 @@ fn test_lint_tokens_imported_namespace() {
 	main_path := os.join_path(dir, 'main.vcss')
 	os.write_file(tokens_path, '$brand: red;\n') or { panic(err.msg()) }
 	src := '@use "tokens.vcss" as t;\n.a { color: red; }\n'
-	res := compile_result(src, main_path, lint: true, lint_passes: ['tokens']) or {
+	res := vcss.compile_result(src, main_path, lint: true, lint_passes: ['tokens']) or {
 		panic(err.msg())
 	}
 	assert res.warnings.len == 1

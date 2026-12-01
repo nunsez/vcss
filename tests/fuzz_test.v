@@ -1,6 +1,7 @@
-module vcss
+module tests
 
 import os
+import vcss
 
 const fuzz_chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789$@#{}[]();:,."\'\\/ \t\n-_%+*'
 
@@ -31,7 +32,7 @@ fn test_fuzz_short_inputs_do_not_panic() {
 			idx := int(state.next() % u64(fuzz_chars.len))
 			src += fuzz_chars[idx..idx + 1]
 		}
-		_ := compile(src, '<fuzz>') or { continue }
+		_ := vcss.compile(src, '<fuzz>') or { continue }
 	}
 }
 
@@ -85,6 +86,6 @@ fn test_fuzz_module_directives_do_not_panic() {
 			state.next()
 			src += seeds[int(state.next() % u64(seeds.len))]
 		}
-		_ := compile_result(src, main) or { continue }
+		_ := vcss.compile_result(src, main) or { continue }
 	}
 }

@@ -1,6 +1,7 @@
-module vcss
+module tests
 
 import os
+import vcss
 
 fn config_temp_dir(name string) string {
 	dir := os.join_path(os.temp_dir(), 'vcss-config-${name}-${os.getpid()}')
@@ -18,18 +19,18 @@ fn test_load_config_parses_lint_section() {
 	os.write_file(path, '# project\n[lint]\npasses = important, naming\ndisable = naming\n') or {
 		panic(err.msg())
 	}
-	cfg := load_config(path) or { panic(err.msg()) }
+	cfg := vcss.load_config(path) or { panic(err.msg()) }
 	assert cfg.lint.passes == ['important', 'naming']
 	assert cfg.lint.disable == ['naming']
-	assert cfg.lint.resolve(default_lint_pass_names()) == ['important']
+	assert cfg.lint.resolve(vcss.default_lint_pass_names()) == ['important']
 }
 
 fn test_config_resolve_uses_defaults_without_passes() {
-	cfg := LintConfig{
+	cfg := vcss.LintConfig{
 		passes:  []
 		disable: ['unused']
 	}
-	assert cfg.resolve(default_lint_pass_names()) == ['important']
+	assert cfg.resolve(vcss.default_lint_pass_names()) == ['important']
 }
 
 fn test_load_config_rejects_unknown_section() {
@@ -39,7 +40,7 @@ fn test_load_config_rejects_unknown_section() {
 	}
 	path := os.join_path(dir, 'vcss.config')
 	os.write_file(path, '[nope]\npasses = important\n') or { panic(err.msg()) }
-	load_config(path) or {
+	vcss.load_config(path) or {
 		assert err.msg().contains('unknown section')
 		return
 	}
@@ -53,7 +54,7 @@ fn test_load_config_rejects_unknown_key() {
 	}
 	path := os.join_path(dir, 'vcss.config')
 	os.write_file(path, '[lint]\nnope = 1\n') or { panic(err.msg()) }
-	load_config(path) or {
+	vcss.load_config(path) or {
 		assert err.msg().contains('unknown key')
 		return
 	}
@@ -67,7 +68,7 @@ fn test_load_config_rejects_unknown_pass() {
 	}
 	path := os.join_path(dir, 'vcss.config')
 	os.write_file(path, '[lint]\npasses = nope\n') or { panic(err.msg()) }
-	load_config(path) or {
+	vcss.load_config(path) or {
 		assert err.msg().contains('unknown lint pass')
 		return
 	}
@@ -83,11 +84,11 @@ fn test_find_config_walks_up_to_root() {
 	os.mkdir_all(sub, os.MkdirParams{}) or { panic(err.msg()) }
 	path := os.join_path(dir, 'vcss.config')
 	os.write_file(path, '[lint]\npasses = important\n') or { panic(err.msg()) }
-	found := find_config(sub, dir) or { panic('config not found') }
+	found := vcss.find_config(sub, dir) or { panic('config not found') }
 	assert found == path
 	// A config outside the root boundary is not discovered.
 	other := os.join_path(dir, 'a')
-	if _ := find_config(sub, other) {
+	if _ := vcss.find_config(sub, other) {
 		assert false, 'config outside root should not be found'
 	}
 }
@@ -98,6 +99,6 @@ fn test_config_accepts_tokens_lint_pass() {
 		os.rm(path) or {}
 	}
 	os.write_file(path, '[lint]\npasses = tokens\n') or { panic(err.msg()) }
-	cfg := load_config(path) or { panic(err.msg()) }
+	cfg := vcss.load_config(path) or { panic(err.msg()) }
 	assert cfg.lint.passes == ['tokens']
 }

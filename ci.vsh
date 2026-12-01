@@ -27,12 +27,12 @@ fn main() {
 	ctx.add_flow(
 		id:   'vet'
 		help: 'vet the whole module, warnings are errors'
-		flow: cmd('v', 'vet', '-W', '.')
+		flow: cmd('v', 'vet', '-W', '.', './tests')
 	)
 	ctx.add_flow(
 		id:   'test'
 		help: 'run the tests'
-		flow: cmd('v', 'test', '.')
+		flow: cmd('v', 'test', '.', './tests')
 	)
 	ctx.add_flow(
 		id:   'build-cli'

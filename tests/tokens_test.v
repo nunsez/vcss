@@ -1,9 +1,10 @@
-module vcss
+module tests
 
 import os
+import vcss
 
-fn token_report(src string) []DesignToken {
-	res := compile_result(src, '<stdin>', tokens: true) or { panic(err.msg()) }
+fn token_report(src string) []vcss.DesignToken {
+	res := vcss.compile_result(src, '<stdin>', tokens: true) or { panic(err.msg()) }
 	return res.tokens
 }
 
@@ -42,7 +43,7 @@ fn test_tokens_last_assignment_wins() {
 }
 
 fn test_tokens_off_by_default() {
-	res := compile_result('$x: 1;\n', '<stdin>')!
+	res := vcss.compile_result('$x: 1;\n', '<stdin>')!
 	assert res.tokens.len == 0
 }
 
@@ -71,7 +72,7 @@ fn test_tokens_from_modules_and_config_override() {
 	os.write_file(entry, '@use "tokens.vcss" with ($brand: red);\n.a { color: tokens.$brand; }\n') or {
 		panic(err.msg())
 	}
-	res := compile_file_result(entry, tokens: true) or { panic(err.msg()) }
+	res := vcss.compile_file_result(entry, tokens: true) or { panic(err.msg()) }
 	assert res.tokens.len == 2
 	assert res.tokens[0].name == 'brand'
 	assert res.tokens[0].value == 'red'
