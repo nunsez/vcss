@@ -13,5 +13,5 @@
 (arguments
   ((_) @parameter.inside . ","? @parameter.around) @parameter.around)
 
-(comment) @comment.inside
-(comment)+ @comment.around
+[(comment) (js_comment)] @comment.inside
+[(comment) (js_comment)]+ @comment.around

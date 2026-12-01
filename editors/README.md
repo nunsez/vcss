@@ -20,10 +20,11 @@ publish it as a normal Zed extension. The extension downloads the grammar from
 the `vcss` repository at the revision pinned in `extension.toml`, so after
 changing `editors/zed/grammar/` update both `rev` and `path` if needed.
 
-The grammar is **vcss-specific**, not the SCSS grammar. vcss deliberately does
-not support SCSS `//` comments, `@function`, `@while`, `@for`, `@extend`,
-`@at-root` or `@debug`; those directives are parsed but should be treated as
-unsupported by tooling.
+The grammar is **vcss-specific**, not the SCSS grammar. vcss supports `//`
+line comments (parsed as `js_comment`) and `/* ... */` block comments. It
+deliberately does not support `@function`, `@while`, `@for`, `@extend`,
+`@at-root` or `@debug`; those directives are parsed so editors can highlight
+them, but the compiler rejects them.
 
 The extension starts `vcss-lsp` from `PATH`. Build it with:
 

@@ -23,6 +23,7 @@ name = "vcss"
 scope = "source.vcss"
 injection-regex = "vcss"
 file-types = ["vcss"]
+comment-token = "//"
 block-comment-tokens = { start = "/*", end = "*/" }
 language-servers = ["vcss-lsp"]
 indent = { tab-width = 2, unit = "\t" }

@@ -1,5 +1,5 @@
 ; Comments
-(comment) @comment @spell
+[(comment) (js_comment)] @comment @spell
 
 ; Strings and interpolation
 (string_value) @string

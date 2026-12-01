@@ -8,6 +8,8 @@ This grammar is derived from
 - vcss maps use `{...}`;
 - backtick raw literals are one `raw_string` token, so their braces and
   newlines never look like structure;
+- `//` line comments reuse the inherited `js_comment` node, so editors can
+  highlight them without a custom rule;
 - `@use ... as` / `with`, `@forward`, `@include ns.mixin`,
   `@content(...)` and `@include ... using (...)` are supported;
 - unsupported SCSS directives are still parsed so editors can highlight them.
