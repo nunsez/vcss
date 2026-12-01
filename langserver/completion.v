@@ -421,11 +421,3 @@ fn cached_exports(path string, mut cache map[string]LspExportEntry, mut comp vcs
 fn builtin_functions(ns string) []string {
 	return vcss.builtin_functions('vcss:${ns}')
 }
-
-fn utf16_len(runes []rune) int {
-	mut n := 0
-	for r in runes {
-		n += utf16_width(r)
-	}
-	return n
-}

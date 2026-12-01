@@ -1,7 +1,5 @@
 module vcss
 
-import strings
-
 // CvBridgeKind classifies a language bridge inside a component-value tree.
 pub enum CvBridgeKind as u8 {
 	variable
@@ -344,48 +342,6 @@ fn fragment_empty(f CssFragment) bool {
 	return f.tree.root_count <= 0
 }
 
-fn write_fragment_text(mut b strings.Builder, tree &CssTree, id i32) {
-	n := tree.node(id)
-	b.write_string(n.pre_ws)
-	match n.kind {
-		.preserved_token, .lang_ref, .lang_interp {
-			b.write_string(n.text)
-		}
-		.function, .simple_block {
-			b.write_string(n.text)
-			if n.children_count > 0 && n.children_start >= 0 {
-				start := int(n.children_start)
-				end := start + int(n.children_count)
-				for i in start .. end {
-					if i >= tree.children.len {
-						break
-					}
-					write_fragment_text(mut b, tree, tree.children[i])
-				}
-			}
-			if !n.is_unclosed() {
-				b.write_string(n.close_pre_ws)
-				b.write_string(if n.kind == .function { ')' } else { css_open_close(n.text) })
-			}
-		}
-	}
-}
-
-fn fragment_text(f CssFragment) string {
-	mut b := strings.Builder{}
-	if f.tree.root_count > 0 && f.tree.root_start >= 0 {
-		start := int(f.tree.root_start)
-		end := start + int(f.tree.root_count)
-		for i in start .. end {
-			if i >= f.tree.children.len {
-				break
-			}
-			write_fragment_text(mut b, &f.tree, f.tree.children[i])
-		}
-	}
-	return b.str()
-}
-
 fn fragment_text_strip_first(f CssFragment) string {
 	// Declaration property names are overwhelmingly one preserved token. Their
 	// leading whitespace lives in `pre_ws`, so avoid building the whole fragment
@@ -399,7 +355,7 @@ fn fragment_text_strip_first(f CssFragment) string {
 			}
 		}
 	}
-	text := fragment_text(f)
+	text := f.tree.serialize()
 	mut i := 0
 	for i < text.len {
 		c := text[i]
@@ -499,32 +455,4 @@ fn fragment_last_end_offset(f CssFragment) int {
 		}
 	}
 	return best
-}
-
-fn collect_fragment_tokens(tree &CssTree, id i32, mut out []Token) {
-	n := tree.node(id)
-	if n.kind == .preserved_token {
-		out << n.as_token(tree)
-		return
-	}
-	if n.kind == .function || n.kind == .simple_block {
-		for child in tree.children_of(n) {
-			collect_fragment_tokens(tree, child, mut out)
-		}
-	}
-}
-
-fn fragment_tokens(f CssFragment) []Token {
-	mut out := []Token{}
-	if f.tree.root_count > 0 && f.tree.root_start >= 0 {
-		start := int(f.tree.root_start)
-		end := start + int(f.tree.root_count)
-		for i in start .. end {
-			if i >= f.tree.children.len {
-				break
-			}
-			collect_fragment_tokens(&f.tree, f.tree.children[i], mut out)
-		}
-	}
-	return out
 }

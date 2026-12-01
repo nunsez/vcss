@@ -515,7 +515,7 @@ use tabs.
 ## Version
 
 ```v
-println(vcss.version()) // from v.mod
+println(vcss.version()) // kept in sync with v.mod
 ```
 
 ## Built-in module metadata

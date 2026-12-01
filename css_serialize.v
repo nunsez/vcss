@@ -6,17 +6,6 @@ import strings
 // tokenizer keeps every byte, serialization is exact: a parsed tree always
 // reproduces its source.
 
-fn css_close_delim(open string) u8 {
-	if open == '' {
-		return 0
-	}
-	return match open[0] {
-		`{` { `}` }
-		`[` { `]` }
-		else { `)` }
-	}
-}
-
 // serialize returns the exact CSS text the tree was parsed from.
 pub fn (t &CssTree) serialize() string {
 	mut b := strings.Builder{}
@@ -56,7 +45,7 @@ fn (t &CssTree) write_node(mut b strings.Builder, id i32) {
 			t.write_nodes(mut b, n.children_start, n.children_count)
 			if !n.is_unclosed() {
 				b.write_string(n.close_pre_ws)
-				b.write_u8(`)`)
+				b.write_string(')')
 			}
 		}
 		.simple_block {
@@ -64,7 +53,7 @@ fn (t &CssTree) write_node(mut b strings.Builder, id i32) {
 			t.write_nodes(mut b, n.children_start, n.children_count)
 			if !n.is_unclosed() {
 				b.write_string(n.close_pre_ws)
-				b.write_u8(css_close_delim(n.text))
+				b.write_string(css_open_close(n.text))
 			}
 		}
 	}

@@ -19,7 +19,7 @@ fn test_fragment_roundtrips_exact_text() {
 	for src in ['color: red', '--x: { color: red }', 'calc(100% - 8px)', '&:hover,\n&:focus',
 		'"a#{$x}b"'] {
 		f := fragment_of(src)
-		assert fragment_text(f) == src
+		assert f.tree.serialize() == src
 	}
 }
 
@@ -29,8 +29,7 @@ fn test_fragment_bridge_namespace_and_interpolation() {
 	assert f.tree.bridges.len == 1
 	assert f.tree.bridges[0].namespace == 'ns'
 	assert f.tree.bridges[0].name == 'brand'
-	assert fragment_tokens(f).len == 0
-	assert fragment_text(f) == 'ns.$brand'
+	assert f.tree.serialize() == 'ns.$brand'
 
 	interp := fragment_of('"a#{$x}b"')
 	assert fragment_has_substitution(interp)
@@ -40,7 +39,7 @@ fn test_fragment_bridge_namespace_and_interpolation() {
 
 fn test_fragment_block_close_whitespace() {
 	f := fragment_of('{ color: red }')
-	assert fragment_text(f) == '{ color: red }'
+	assert f.tree.serialize() == '{ color: red }'
 	block := f.tree.node(f.tree.children[int(f.tree.root_start)])
 	assert block.close_pre_ws == ' '
 	assert !block.is_unclosed()
@@ -49,7 +48,7 @@ fn test_fragment_block_close_whitespace() {
 fn test_fragment_empty() {
 	f := fragment_from_tokens([]Token{}, '<stdin>')
 	assert fragment_empty(f)
-	assert fragment_text(f) == ''
+	assert f.tree.serialize() == ''
 	assert fragment_text_strip_first(f) == ''
 }
 
@@ -148,7 +147,7 @@ fn test_fragment_fuzz_roundtrip() {
 		f := fragment_from_tokens(body, '<stdin>')
 		errs := fragment_invariants(&f)
 		assert errs.len == 0, '${src}: ${errs}'
-		assert fragment_text(f) == fragment_source_text(body), 'round-trip mismatch: ${src}'
+		assert f.tree.serialize() == fragment_source_text(body), 'round-trip mismatch: ${src}'
 	}
 }
 

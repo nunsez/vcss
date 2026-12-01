@@ -249,6 +249,29 @@ fn (mut e Emitter) mark(span Span, source string) {
 	}
 }
 
+// append_rebased_entries copies source-map entries collected in a temporary
+// emitter onto the final output position. `col_shift` adjusts first-line
+// columns when leading whitespace was trimmed.
+fn (mut e Emitter) append_rebased_entries(entries []SourceMapEntry, base_line int, base_col int, col_shift int) {
+	for ent in entries {
+		mut gen_col := ent.gen_col
+		if ent.gen_line == 0 {
+			gen_col += col_shift
+			if gen_col < 0 {
+				gen_col = 0
+			}
+			gen_col += base_col
+		}
+		e.entries << SourceMapEntry{
+			gen_line: base_line + ent.gen_line
+			gen_col:  gen_col
+			source:   ent.source
+			src_line: ent.src_line
+			src_col:  ent.src_col
+		}
+	}
+}
+
 // write_flat_entry writes a buffered flat entry and rebases any source-map
 // entries collected while rendering it onto the final output position.
 fn (mut e Emitter) write_flat_entry(entry FlatEntry) {
@@ -262,15 +285,7 @@ fn (mut e Emitter) write_flat_entry(entry FlatEntry) {
 	base_col := e.pos.col
 	e.write(entry.text)
 	if e.track_map {
-		for ent in entry.entries {
-			e.entries << SourceMapEntry{
-				gen_line: base_line + ent.gen_line
-				gen_col:  if ent.gen_line == 0 { base_col + ent.gen_col } else { ent.gen_col }
-				source:   ent.source
-				src_line: ent.src_line
-				src_col:  ent.src_col
-			}
-		}
+		e.append_rebased_entries(entry.entries, base_line, base_col, 0)
 	}
 }
 
@@ -287,23 +302,7 @@ fn (mut e Emitter) write_flat_entry_inline(entry FlatEntry) {
 	base_col := e.pos.col
 	e.write(text)
 	if e.track_map {
-		for ent in entry.entries {
-			mut gen_col := ent.gen_col
-			if ent.gen_line == 0 {
-				gen_col = ent.gen_col - lead
-				if gen_col < 0 {
-					gen_col = 0
-				}
-				gen_col += base_col
-			}
-			e.entries << SourceMapEntry{
-				gen_line: base_line + ent.gen_line
-				gen_col:  gen_col
-				source:   ent.source
-				src_line: ent.src_line
-				src_col:  ent.src_col
-			}
-		}
+		e.append_rebased_entries(entry.entries, base_line, base_col, -lead)
 	}
 }
 
@@ -342,15 +341,7 @@ fn (mut e Emitter) write_entries(entries []SourceMapEntry) {
 	}
 	base_line := e.pos.line
 	base_col := e.pos.col
-	for ent in entries {
-		e.entries << SourceMapEntry{
-			gen_line: base_line + ent.gen_line
-			gen_col:  if ent.gen_line == 0 { base_col + ent.gen_col } else { ent.gen_col }
-			source:   ent.source
-			src_line: ent.src_line
-			src_col:  ent.src_col
-		}
-	}
+	e.append_rebased_entries(entries, base_line, base_col, 0)
 }
 
 // write_flat_selectors writes the selector text and, for a root rule, the

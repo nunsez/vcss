@@ -748,7 +748,7 @@ fn test_lsp_diagnostic_related_information() {
 }
 
 fn test_lsp_completion_uses_parsed_declarations() {
-	text := '// $fake: red;\n$real: 1;\n@mixin m() {}\n'
+	text := '// $fake: red;\n/* $block: 1; */\n$real: 1;\n@mixin m() {}\n'
 	uri := 'file:///tmp/vcss-lsp-completion.vcss'
 	doc := doc_for(text, uri)
 	mut prov := vcss.new_disk_provider()
@@ -762,6 +762,7 @@ fn test_lsp_completion_uses_parsed_declarations() {
 	}
 	assert '$real' in labels
 	assert '$fake' !in labels
+	assert '$block' !in labels
 	assert '@include m' in labels
 }
 

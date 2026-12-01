@@ -682,15 +682,7 @@ fn (mut e Emitter) emit_module_css(mut ctx EvalCtx, key string) ! {
 		e.ensure_block()
 		base_line := e.pos.line
 		base_col := e.pos.col
-		for ent in mod.map_entries {
-			e.entries << SourceMapEntry{
-				gen_line: base_line + ent.gen_line
-				gen_col:  if ent.gen_line == 0 { base_col + ent.gen_col } else { ent.gen_col }
-				source:   ent.source
-				src_line: ent.src_line
-				src_col:  ent.src_col
-			}
-		}
+		e.append_rebased_entries(mod.map_entries, base_line, base_col, 0)
 		e.write(mod.own_css)
 	}
 }

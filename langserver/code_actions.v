@@ -46,20 +46,6 @@ fn lsp_rune_range(range_ json2.Any, lines [][]rune) RuneRange {
 	}
 }
 
-fn range_for_span_text(span vcss.Span, text string, lines [][]rune) RuneRange {
-	line := span.line - 1
-	if line < 0 || line >= lines.len {
-		return RuneRange{}
-	}
-	col := rune_to_utf16_col(lines[line], span.col - 1)
-	return RuneRange{
-		start_line: line
-		start_col:  col
-		end_line:   line
-		end_col:    col + utf16_len(text.runes())
-	}
-}
-
 fn lsp_range_map(sl int, sc int, el int, ec int) map[string]json2.Any {
 	return {
 		'start': map[string]json2.Any{
@@ -245,25 +231,6 @@ fn workspace_symbol_kind(kind vcss.DeclarationKind) int {
 	}
 }
 
-fn sanitize_ident(raw string) string {
-	mut out := strings.Builder{}
-	for i, r in raw.runes() {
-		if i == 0 {
-			out.write_rune(if vcss.is_css_ident_start(r) { r } else { `_` })
-		} else {
-			out.write_rune(if vcss.is_css_ident_char(r) { r } else { `-` })
-		}
-	}
-	mut text := out.str()
-	if text.starts_with('--') {
-		text = 'token' + text
-	}
-	if text == '' || text == '-' {
-		return 'token'
-	}
-	return text
-}
-
 fn directive_insert_line(index vcss.SourceIndex, text string) int {
 	mut line := 0
 	for use in index.uses {
@@ -307,17 +274,6 @@ fn directive_insert_line(index vcss.SourceIndex, text string) int {
 		break
 	}
 	return i
-}
-
-fn code_edit_for_range(path string, range RuneRange, text string) CodeEdit {
-	return CodeEdit{
-		path:       path
-		start_line: range.start_line
-		start_col:  range.start_col
-		end_line:   range.end_line
-		end_col:    range.end_col
-		text:       text
-	}
 }
 
 fn strip_important(text string) string {
