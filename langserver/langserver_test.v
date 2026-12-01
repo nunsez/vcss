@@ -1339,3 +1339,61 @@ fn test_lsp_diagnostics_report_config_errors() {
 	payload := diagnostics_payload(doc, uri, 1, mut comp, mut cache, [dir])
 	assert payload.contains('vcss.config:')
 }
+
+fn test_lsp_code_action_enable_flatten() {
+	dir := temp_test_dir('action-flatten')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	src := '.card {\n  &__title { color: red; }\n}\n'
+	index := vcss.source_index(src, main)
+	mut diagnostics := []json2.Any{}
+	diagnostics << json2.Any(map[string]json2.Any{
+		'code':    'unsupported'
+		'message': '`&` concatenation (BEM) requires --flatten or a `/* @vcss: flatten */` header directive'
+		'range':   lsp_range_map(1, 2, 1, 10)
+	})
+	context := json2.Any(map[string]json2.Any{
+		'diagnostics': json2.Any(diagnostics)
+	})
+	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(1, 2, 1, 10)),
+		index, map[string]string{}, context)
+	titles := action_titles(actions)
+	assert titles.any(it.contains('Enable flatten'))
+	mut action_index := -1
+	for i, title in titles {
+		if title.contains('Enable flatten') {
+			action_index = i
+			break
+		}
+	}
+	edits := action_edits(actions, action_index, path_to_uri(main))
+	assert edits.len == 1
+	item := any_map(edits[0])
+	assert any_str(any_mget(item, 'newText')) == '/* @vcss: flatten */\n'
+	start := any_map(any_mget(any_map(any_mget(item, 'range')), 'start'))
+	assert any_int(any_mget(start, 'line')) == 0
+}
+
+fn test_lsp_code_action_enable_flatten_is_idempotent() {
+	dir := temp_test_dir('action-flatten-existing')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	src := '/* @vcss: flatten */\n.card {\n  &__title { color: red; }\n}\n'
+	index := vcss.source_index(src, main)
+	mut diagnostics := []json2.Any{}
+	diagnostics << json2.Any(map[string]json2.Any{
+		'code':    'unsupported'
+		'message': '`&` concatenation (BEM) requires --flatten or a `/* @vcss: flatten */` header directive'
+		'range':   lsp_range_map(2, 2, 2, 10)
+	})
+	context := json2.Any(map[string]json2.Any{
+		'diagnostics': json2.Any(diagnostics)
+	})
+	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(2, 2, 2, 10)),
+		index, map[string]string{}, context)
+	assert !action_titles(actions).any(it.contains('Enable flatten'))
+}

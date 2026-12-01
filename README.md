@@ -225,7 +225,8 @@ negative cases by error category, loader tests, and CLI tests.
   highlights, workspace-wide references, workspace symbols, completion for
   `ns.` members, `@use` paths and `with (...)` keys, code actions (add an
   explicit namespace, extract a value, use or create a design token, remove an
-  unused private variable, remove `!important`) and workspace-wide rename. Rename follows the compiler's own scope and module
+  unused private variable, remove `!important`, enable flatten for the file)
+  and workspace-wide rename. Rename follows the compiler's own scope and module
   rules: namespaced variables (`ns.$var`), `@use`/`@forward` config keys,
   `show`/`hide` lists, `as p-*` prefixes and namespace aliases are all updated.
   Use `vcss lsp` when `vcss` is built with `-d langserver`, or the standalone

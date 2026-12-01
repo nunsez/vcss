@@ -134,7 +134,8 @@ converts UTF-16 positions at the boundary.
   build.
 - Code actions are conservative: add an explicit namespace, extract a value
   into a fresh name, use an already-visible token, or delete a proven-unused
-  single-line variable. They do not rewrite CSS semantics.
+  single-line variable, or add an explicit `@vcss: flatten` header. They do
+  not rewrite CSS semantics.
 - The index is larger, but it is built once per document change and shared by
   every feature.
 

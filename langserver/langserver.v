@@ -1455,6 +1455,14 @@ fn strip_important(text string) string {
 	return text[..start] + text[end..]
 }
 
+fn has_flatten_directive(text string, path string) bool {
+	parsed := vcss.parse_source(text, path)
+	if _ := parsed.pragma.flatten {
+		return true
+	}
+	return false
+}
+
 fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.SourceIndex, docs map[string]string, context json2.Any) []json2.Any {
 	lines := source_lines(text)
 	rr := lsp_rune_range(range_, lines)
@@ -1641,10 +1649,27 @@ fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.S
 	if diagnostics is []json2.Any {
 		for diagnostic in diagnostics {
 			item := any_map(diagnostic)
+			message := any_str(any_mget(item, 'message'))
+			if any_str(any_mget(item, 'code')) == 'unsupported'
+				&& message.contains('`&` concatenation') {
+				if !has_flatten_directive(text, path) {
+					actions << code_action_json('Enable flatten for this file', 'quickfix',
+						true, [
+							CodeEdit{
+								path:       path
+								start_line: 0
+								start_col:  0
+								end_line:   0
+								end_col:    0
+								text:       '/* @vcss: flatten */\n'
+							},
+						])
+				}
+				continue
+			}
 			if any_str(any_mget(item, 'code')) != 'lint' {
 				continue
 			}
-			message := any_str(any_mget(item, 'message'))
 			dr := any_map(any_mget(item, 'range'))
 			start := any_map(any_mget(dr, 'start'))
 			line := any_int(any_mget(start, 'line'))
