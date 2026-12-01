@@ -11,8 +11,13 @@ const max_lsp_message_body = 16 * 1024 * 1024
 
 struct RpcIn {
 	id     ?json2.Any
-	method string
+	method ?string
 	params ?json2.Any
+}
+
+struct ServerState {
+mut:
+	watch_dynamic bool
 }
 
 fn any_map(v json2.Any) map[string]json2.Any {
@@ -339,6 +344,11 @@ fn send_raw_response(id_json string, result_json string) {
 	send_body(body)
 }
 
+fn send_raw_request(id_json string, method string, params_json string) {
+	body := '{"jsonrpc":"2.0","id":${id_json},"method":"${method}","params":${params_json}}'
+	send_body(body)
+}
+
 fn diagnostics_json(uri string, version int, diagnostics []json2.Any) string {
 	mut params := map[string]json2.Any{}
 	params['uri'] = uri
@@ -376,6 +386,9 @@ fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Comp
 	if config.path != '' {
 		comp.options.lint = config.enabled
 		comp.options.lint_passes = config.passes
+	} else {
+		// A removed config must not leave stale pass selection behind.
+		comp.options.lint_passes = []
 	}
 	mut out := []json2.Any{}
 	if config.error_message != '' {
@@ -916,8 +929,8 @@ fn builtin_functions(ns string) []string {
 	return vcss.builtin_functions('vcss:${ns}')
 }
 
-const semantic_token_types = ['variable', 'mixin', 'parameter', 'namespace']
-const semantic_token_modifiers = ['declaration']
+const semantic_token_types = ['variable', 'mixin', 'parameter', 'namespace']!
+const semantic_token_modifiers = ['declaration']!
 
 struct SemToken {
 	line     int
@@ -1866,11 +1879,25 @@ fn whole_document(text string) map[string]json2.Any {
 	}
 }
 
-fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut doc_cache DocumentCache, mut roots []string, mut workspace_cache vcss.WorkspaceCache, tasks chan LspTask, server_version string) bool {
-	match msg.method {
+fn config_changed(changes []json2.Any) bool {
+	for change in changes {
+		path := uri_path(any_str(any_mget(any_map(change), 'uri')))
+		if path != '' && os.base(path) == 'vcss.config' {
+			return true
+		}
+	}
+	return false
+}
+
+fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut doc_cache DocumentCache, mut roots []string, mut workspace_cache vcss.WorkspaceCache, tasks chan LspTask, server_version string, mut state ServerState) bool {
+	match msg.method or { '' } {
 		'initialize' {
 			if id := msg.id {
 				params := msg.params or { json2.Any(json2.Null{}) }
+				caps := any_map(any_get(params, 'capabilities'))
+				workspace_caps := any_map(any_get(caps, 'workspace'))
+				watch_caps := any_map(any_get(workspace_caps, 'didChangeWatchedFiles'))
+				state.watch_dynamic = any_bool(any_mget(watch_caps, 'dynamicRegistration'))
 				root_uri := any_str(any_mget(any_map(params), 'rootUri'))
 				if root_uri != '' {
 					roots << uri_path(root_uri)
@@ -1902,8 +1929,8 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 						}
 						'semanticTokensProvider':     map[string]json2.Any{
 							'legend': map[string]json2.Any{
-								'tokenTypes':     semantic_token_types
-								'tokenModifiers': semantic_token_modifiers
+								'tokenTypes':     semantic_token_types[..]
+								'tokenModifiers': semantic_token_modifiers[..]
 							}
 							'full':   true
 						}
@@ -1918,7 +1945,13 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				})
 			}
 		}
-		'initialized', '$/cancelRequest' {}
+		'initialized' {
+			if state.watch_dynamic {
+				send_raw_request('"vcss-config-watch"', 'client/registerCapability',
+					'{"registrations":[{"id":"vcss-config-watch","method":"workspace/didChangeWatchedFiles","registerOptions":{"watchers":[{"globPattern":"**/vcss.config"}]}}]}')
+			}
+		}
+		'$/cancelRequest' {}
 		'shutdown' {
 			if id := msg.id {
 				send_response(id, json2.Any(json2.Null{}))
@@ -1926,6 +1959,24 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 		}
 		'exit' {
 			return true
+		}
+		'workspace/didChangeWatchedFiles' {
+			params := msg.params or { return false }
+			changes := any_get(params, 'changes')
+			if changes is []json2.Any && config_changed(changes) {
+				for uri, text in docs {
+					version := versions[uri] or { 0 }
+					doc := doc_cache.document(uri, text, version)
+					tasks <- LspTask{
+						kind:    .diagnostics
+						uri:     uri
+						doc:     doc
+						version: version
+						text:    text
+						roots:   roots
+					}
+				}
+			}
 		}
 		'textDocument/didOpen' {
 			params := msg.params or { return false }
@@ -2199,7 +2250,10 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 		}
 		else {
 			if id := msg.id {
-				send_error(id, -32601, 'method not found: ${msg.method}')
+				// A response to a server request has an id but no method.
+				if method := msg.method {
+					send_error(id, -32601, 'method not found: ${method}')
+				}
 			}
 		}
 	}
@@ -2214,6 +2268,7 @@ pub fn run(version string) {
 	mut roots := []string{}
 	mut doc_cache := new_document_cache()
 	mut workspace_cache := vcss.new_workspace_cache()
+	mut state := ServerState{}
 	input := chan string{cap: 64}
 	tasks := chan LspTask{cap: 128}
 	results := chan LspResult{cap: 64}
@@ -2226,7 +2281,8 @@ pub fn run(version string) {
 				if body == '' {
 					running = false
 				} else if msg := json2.decode[RpcIn](body) {
-					if handle_lsp_message(msg, mut docs, mut versions, mut doc_cache, mut roots, mut workspace_cache, tasks, version) {
+					if handle_lsp_message(msg, mut docs, mut versions, mut doc_cache, mut roots, mut workspace_cache, tasks, version,
+						mut state) {
 						running = false
 					}
 				}

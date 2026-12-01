@@ -225,7 +225,8 @@ negative cases by error category, loader tests, and CLI tests.
   parameters and `@forward` chains), completion, formatting, document symbols,
   semantic tokens (variables, mixins, parameters, namespaces), document
   highlights, workspace-wide references, workspace symbols, completion for
-  `ns.` members, `@use` paths and `with (...)` keys, code actions (add an
+  `ns.` members, `@use` paths and `with (...)` keys, live refresh when
+  `vcss.config` changes, code actions (add an
   explicit namespace, extract a value, use or create a design token, remove an
   unused private variable, remove `!important`, enable flatten for the file)
   and workspace-wide rename. Rename follows the compiler's own scope and module

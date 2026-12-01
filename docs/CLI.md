@@ -151,8 +151,10 @@ disable = naming
 ```
 
 The LSP discovers the same file from the open document up to the workspace
-root, so editor diagnostics and `vcss --lint` agree. A malformed config is
-reported as a diagnostic on the open document instead of being ignored.
+root, so editor diagnostics and `vcss --lint` agree. It watches `vcss.config`
+through `workspace/didChangeWatchedFiles` and republishes diagnostics for open
+documents when the file changes. A malformed config is reported as a diagnostic
+on the open document instead of being ignored.
 
 The format is strict: unknown sections, keys, duplicate keys and unknown pass
 names are errors. `naming` checks class selectors for lowercase kebab-case

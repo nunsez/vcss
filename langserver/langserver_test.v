@@ -1397,3 +1397,57 @@ fn test_lsp_code_action_enable_flatten_is_idempotent() {
 		index, map[string]string{}, context)
 	assert !action_titles(actions).any(it.contains('Enable flatten'))
 }
+
+fn test_lsp_config_watch_republishes_open_documents() {
+	dir := temp_test_dir('config-watch')
+	defer { remove_test_dir(dir) }
+	main := os.join_path(dir, 'main.vcss')
+	text := '.a { color: red; }\n'
+	os.write_file(main, text) or { panic(err.msg()) }
+	uri := path_to_uri(main)
+	mut docs := map[string]string{}
+	docs[uri] = text
+	mut versions := map[string]int{}
+	versions[uri] = 3
+	mut doc_cache := new_document_cache()
+	mut roots := [dir]
+	mut workspace_cache := vcss.new_workspace_cache()
+	tasks := chan LspTask{cap: 4}
+	mut state := ServerState{}
+	params := json2.Any(map[string]json2.Any{
+		'changes': json2.Any([
+			json2.Any(map[string]json2.Any{
+				'uri':  path_to_uri(os.join_path(dir, 'vcss.config'))
+				'type': 2
+			}),
+		])
+	})
+	handle_lsp_message(RpcIn{
+		method: 'workspace/didChangeWatchedFiles'
+		params: params
+	}, mut docs, mut versions, mut doc_cache, mut roots, mut workspace_cache, tasks, '0.1.0',
+		mut state)
+	task := <-tasks
+	assert task.kind == .diagnostics
+	assert task.uri == uri
+	assert task.version == 3
+	assert task.text == text
+	assert task.roots == roots
+
+	// A change to an unrelated file must not enqueue diagnostics.
+	other := json2.Any(map[string]json2.Any{
+		'changes': json2.Any([
+			json2.Any(map[string]json2.Any{
+				'uri':  path_to_uri(os.join_path(dir, 'other.vcss'))
+				'type': 2
+			}),
+		])
+	})
+	handle_lsp_message(RpcIn{
+		method: 'workspace/didChangeWatchedFiles'
+		params: other
+	}, mut docs, mut versions, mut doc_cache, mut roots, mut workspace_cache, tasks, '0.1.0',
+		mut state)
+	mut pending := LspTask{}
+	assert tasks.try_pop(mut pending) == .not_ready
+}

@@ -84,7 +84,10 @@ definitions.
   `lint`, distinct from core warnings.
 - The LSP discovers `vcss.config` from the open document to the workspace root
   and uses the same resolved pass set as the CLI; malformed configs are
-  diagnostics, never silent fallbacks.
+  diagnostics, never silent fallbacks. It registers a
+  `workspace/didChangeWatchedFiles` watcher for `**/vcss.config` and republishes
+  diagnostics for open documents when the config changes, so an editor does not
+  need a source edit to pick up the new pass set.
 
 ## ADR-003 — the CSS tree is a flat arena, built per fragment
 
@@ -153,7 +156,10 @@ authored source span. Resolved substitutions keep the source of the token that
 produced them (`$x` or `#{...}`), so the generated value maps back to the
 interpolation. Flat entries and rendered at-rules carry their nested entries and
 are rebased by the existing flat-emitter logic. Tokens without a source span
-are skipped; raw CSS modules stay intentionally unmapped.
+are skipped. Comments are not mapped because they carry no executable position
+and would only add map noise. Raw CSS modules are inserted verbatim and never
+parsed, so mapping them would require a second parser and would claim structure
+vcss does not own; they stay intentionally unmapped.
 
 **Consequences.**
 
