@@ -4,13 +4,15 @@ import os
 import time
 
 // MapProvider serves a fixed in-memory tree. It exists to prove that a provider
-// with is_virtual() == true never needs the filesystem.
+// with is_virtual() == true never needs the filesystem. Keys are normalised the
+// same way the compiler normalises virtual paths, so the tree is
+// platform-independent.
 struct MapProvider {
 	files map[string]string
 }
 
 fn (p &MapProvider) load(path string) ?Source {
-	key := os.norm_path(path)
+	key := norm_virtual_path(path)
 	text := p.files[key] or { return none }
 	return Source{
 		path: key
@@ -20,7 +22,7 @@ fn (p &MapProvider) load(path string) ?Source {
 }
 
 fn (p &MapProvider) sig(path string) SourceSig {
-	key := os.norm_path(path)
+	key := norm_virtual_path(path)
 	text := p.files[key] or { return missing_sig }
 	return SourceSig{
 		origin: .overlay
@@ -30,7 +32,7 @@ fn (p &MapProvider) sig(path string) SourceSig {
 }
 
 fn (p &MapProvider) size(path string) ?i64 {
-	key := os.norm_path(path)
+	key := norm_virtual_path(path)
 	text := p.files[key] or { return none }
 	return text.len
 }

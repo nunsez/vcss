@@ -297,6 +297,16 @@ fn (p &CachedProvider) refresh_locked() {
 	p.state.refresh(p.base.revision(), p.cache)
 }
 
+// key normalises path into the key handed to the base provider and the
+// signature cache. A virtual provider serves logical slash-separated names, so
+// its keys must not pick up the host platform's separator.
+fn (p &CachedProvider) key(path string) string {
+	if p.base.is_virtual() {
+		return norm_virtual_path(path)
+	}
+	return os.norm_path(path)
+}
+
 // load reads through the base provider and refreshes the cached signature.
 pub fn (p &CachedProvider) load(path string) ?Source {
 	p.state.mutex.lock()
@@ -304,7 +314,7 @@ pub fn (p &CachedProvider) load(path string) ?Source {
 		p.state.mutex.unlock()
 	}
 	p.refresh_locked()
-	key := os.norm_path(path)
+	key := p.key(path)
 	src := p.base.load(key) or { return none }
 	p.cache.put(key, src.sig)
 	return src
@@ -317,7 +327,7 @@ pub fn (p &CachedProvider) sig(path string) SourceSig {
 		p.state.mutex.unlock()
 	}
 	p.refresh_locked()
-	key := os.norm_path(path)
+	key := p.key(path)
 	if sig := p.cache.get(key) {
 		return sig
 	}
@@ -328,7 +338,7 @@ pub fn (p &CachedProvider) sig(path string) SourceSig {
 
 // size delegates to the base provider.
 pub fn (p &CachedProvider) size(path string) ?i64 {
-	return p.base.size(os.norm_path(path))
+	return p.base.size(p.key(path))
 }
 
 // clear drops every memoised signature and clears the base provider.
@@ -348,7 +358,7 @@ pub fn (p &CachedProvider) invalidate(path string) {
 	defer {
 		p.state.mutex.unlock()
 	}
-	key := os.norm_path(path)
+	key := p.key(path)
 	p.cache.invalidate(key)
 	p.base.invalidate(key)
 	p.state.set_revision(p.base.revision())

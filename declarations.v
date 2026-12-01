@@ -1,7 +1,6 @@
 module vcss
 
 import encoding.utf8
-import os
 import strings
 
 // DeclarationKind identifies a navigable declaration in vcss source.
@@ -1147,7 +1146,7 @@ fn resolve_module_member_inner(path string, name string, kind DeclarationKind, m
 	if depth > max_source_forward_depth {
 		return none
 	}
-	key := os.norm_path(path)
+	key := normalize_path(path, comp.fs.is_virtual())
 	if key in visited {
 		return none
 	}
@@ -1193,7 +1192,7 @@ fn resolve_module_member_inner(path string, name string, kind DeclarationKind, m
 		if hidden {
 			continue
 		}
-		next := resolve_module_path(path, fwd.path)
+		next := resolve_module_path(path, fwd.path, virtual: comp.fs.is_virtual())
 		if next == '' || next.starts_with('vcss:') {
 			continue
 		}

@@ -71,8 +71,8 @@ mut compiler := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(o
 `new_compiler` takes the same `CompileOptions` as the one-shot API. When `fs` is
 omitted it uses a disk provider; a provider that is not already a
 `CachedProvider` is wrapped in a fresh signature cache. `Overlay` canonicalizes keys the same way the compiler does
-(real path for disk-backed providers, normalised path for virtual providers),
-so an unsaved buffer opened through a symlink still wins.
+(real path for disk-backed providers, a `/`-separated logical path for virtual
+providers), so an unsaved buffer opened through a symlink still wins.
 
 `SourceProvider` has non-mut methods: `load(path) ?Source`, `sig(path) SourceSig`,
 `size(path) ?i64`, `invalidate(path)`, `clear()`, `is_virtual() bool` and
@@ -126,7 +126,10 @@ css := vcss.compile(src, '/virtual/app.vcss', fs: my_provider, root: '/virtual')
 
 In that mode `root` is validated as a string prefix instead of `os.is_dir`, paths
 are normalised without `realpath`/`stat`, and a relative `@use` from stdin is not
-anchored to the process working directory. A root that does not exist on disk is
+anchored to the process working directory. Virtual paths are logical names, not
+OS paths: they are always normalised to `/` as the separator and passed to the
+provider in that form, so one in-memory tree behaves the same on Windows and
+POSIX. A root that does not exist on disk is
 accepted; a module path outside the prefix is still rejected. `EmptyProvider` is
 virtual; `DiskProvider`, `CachedProvider` and `Overlay` report the virtualness of
 the layer they serve.
@@ -236,7 +239,8 @@ evaluates the document, so it is cheap and safe to call on every change.
 
 `resolve_module_path(base_file, path)` exposes the same relative-path resolution
 used by `@use` and `@forward`. It does not check existence or `--root`. Pass
-`virtual: true` to skip the process working directory when `base_file` is stdin.
+`virtual: true` to skip the process working directory when `base_file` is stdin;
+in that mode the result uses `/` as the separator on every platform.
 
 ## Long-lived sessions
 

@@ -14,27 +14,45 @@ pub:
 	virtual bool
 }
 
+// norm_virtual_path normalises a path that belongs to a virtual tree. Such a
+// path is a logical name, not an OS path: the result always uses `/` as the
+// separator, so the same tree resolves identically on Windows and POSIX and
+// provider keys written with `/` keep matching. No filesystem call is made.
+fn norm_virtual_path(path string) string {
+	// os.norm_path resolves `.`, `..` and repeated separators; undo its
+	// platform-specific separator so Windows keys stay in slash form.
+	return os.norm_path(path.replace('\\', '/')).replace('\\', '/')
+}
+
 // canonical_path normalises a path into the key used by the module registry,
 // the module cache and `@use` resolution. Disk mode resolves symlinks so the
-// same file always maps to one key; virtual mode never touches the filesystem.
+// same file always maps to one key; virtual mode never touches the filesystem
+// and keeps a platform-independent slash form.
 fn canonical_path(path string, virtual bool) string {
 	if virtual {
-		return os.norm_path(path)
+		return norm_virtual_path(path)
 	}
 	return if os.exists(path) { os.real_path(path) } else { os.norm_path(os.abs_path(path)) }
+}
+
+// normalize_path normalises a path according to the provider mode it belongs
+// to: the native separator for disk paths, the slash form for virtual ones.
+fn normalize_path(path string, virtual bool) string {
+	return if virtual { norm_virtual_path(path) } else { os.norm_path(path) }
 }
 
 // resolve_module_path resolves a @use/@forward path relative to the file that
 // contains it. `vcss:` paths and absolute paths are returned unchanged. The
 // result is normalized to the native path separator, so the same module always
-// maps to the same key.
+// maps to the same key. In virtual mode the separator is always `/`: virtual
+// paths are logical names and must not depend on the host platform.
 pub fn resolve_module_path(base_file string, path string, opts PathOptions) string {
 	if path.starts_with('vcss:') {
 		return path
 	}
 	slashed := path.replace('\\', '/')
 	if os.is_abs_path(path) || (slashed.len >= 3 && slashed[1] == `:` && slashed[2] == `/`) {
-		return os.norm_path(path)
+		return normalize_path(path, opts.virtual)
 	}
 	base := if base_file == '' || base_file == '<stdin>' {
 		if opts.virtual { '' } else { os.getwd() }
@@ -42,9 +60,9 @@ pub fn resolve_module_path(base_file string, path string, opts PathOptions) stri
 		os.dir(base_file)
 	}
 	if base == '' || base == '.' {
-		return os.norm_path(path)
+		return normalize_path(path, opts.virtual)
 	}
-	return os.norm_path(os.join_path(base, path))
+	return normalize_path(os.join_path(base, path), opts.virtual)
 }
 
 fn (ctx &EvalCtx) resolve_load_path(p string) string {
