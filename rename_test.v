@@ -381,3 +381,18 @@ fn test_rename_inside_url_in_variable_value() {
 	edits := rename_edits(dir, 'main.vcss', src, 1, col_of(src, 1, 'path'), 'file')!
 	assert edits.len == 2
 }
+
+fn test_rename_without_roots_uses_current_directory() {
+	dir := rename_temp_dir('no-roots')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	write_rename_files(dir, {
+		'tokens.vcss': '$brand: red;\n'
+		'main.vcss':   '@use "tokens.vcss" as t;\n.a { color: t.$brand; }\n'
+	})
+	main := os.join_path(dir, 'main.vcss')
+	src := os.read_file(main) or { panic(err.msg()) }
+	res := rename_symbol(main, src, 2, col_of(src, 2, 'brand'), 'primary')!
+	assert res.edits.len == 2
+}
