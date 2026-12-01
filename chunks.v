@@ -54,22 +54,26 @@ fn next_keeps_block(src string, i int) bool {
 	if src[j] == `;` || src[j] == `{` {
 		return true
 	}
-	rest := src[j..]
-	if rest.starts_with('@else') {
-		if rest.len == 5 {
+	// Do not slice src[j..] here: V copies the slice, and this function runs
+	// once per top-level `}`, which would make the chunker quadratic.
+	if j + 5 <= src.len && src[j..j + 5] == '@else' {
+		if j + 5 == src.len {
 			return true
 		}
-		next := rest[5]
+		next := src[j + 5]
 		if next == ` ` || next == `\t` || next == `\n` || next == `\r` || next == `{` {
 			return true
 		}
 		return false
 	}
-	if rest.starts_with('==') || rest.starts_with('!=') || rest.starts_with('<')
-		|| rest.starts_with('>') || rest.starts_with('=') || rest.starts_with('!') {
-		return true
+	if j + 1 < src.len {
+		pair := src[j..j + 2]
+		if pair == '==' || pair == '!=' {
+			return true
+		}
 	}
-	return false
+	c := src[j]
+	return c == `<` || c == `>` || c == `=` || c == `!`
 }
 
 fn split_top_level_chunks(src string) []SourceChunk {
@@ -182,4 +186,19 @@ fn parse_chunk(chunk SourceChunk, filename string, lines []string) ([]Node, []Co
 	items := p.parse_items(false)
 	errs << p.errors
 	return items, errs
+}
+
+// parse_chunk_batch parses several adjacent top-level chunks with one lexer and
+// parser. It keeps the chunker's memory bound while avoiding one parser setup
+// per statement on large files.
+fn parse_chunk_batch(batch []SourceChunk, src string, filename string, lines []string) ([]Node, []CompileError) {
+	first := batch[0]
+	last := batch[batch.len - 1]
+	end := last.offset + last.text.len
+	return parse_chunk(SourceChunk{
+		text:   src[first.offset..end]
+		offset: first.offset
+		line:   first.line
+		col:    first.col
+	}, filename, lines)
 }

@@ -117,6 +117,34 @@ struct ParsedDocument {
 	errors   []CompileError
 }
 
+// single_pass_parse_limit is the hybrid cut-off: ordinary files are lexed and
+// parsed once, while very large files keep the chunked path to bound temporary
+// token/parser memory. The AST is chunked after parsing either way.
+const single_pass_parse_limit = 8 * 1024 * 1024
+
+// parse_chunk_group keeps top-level nodes grouped after a single-pass parse.
+// Chunking exists for emit/GC, not for re-lexing, so a group of statements is
+// enough; one chunk per statement would trigger a full GC too often on large
+// files.
+const parse_chunk_group = 64
+
+// parse_whole_items lexes and parses the normalized source in one pass. The
+// parser already understands top-level statement boundaries, so the chunker
+// does not need to scan the source a second time for ordinary files.
+fn parse_whole_items(norm string, filename string, lines []string) ([]Node, []CompileError) {
+	mut lx := new_lexer(norm, filename, 0, 1, 1, lines)
+	toks := lx.tokenize()
+	mut errors := lx.errors.clone()
+	mut p := Parser{
+		tokens:   toks
+		filename: filename
+		lines:    lines
+	}
+	items := p.parse_items(false)
+	errors << p.errors
+	return items, errors
+}
+
 // parse_document is the single parsing pipeline for entry files, modules and
 // raw CSS. It applies the source-size and UTF-8 limits before any other work,
 // parses header directives once, and returns every syntax error instead of
@@ -153,13 +181,53 @@ fn parse_document(src string, filename string, mode ParseMode) ParsedDocument {
 	pragma, warnings := parse_pragma(norm, filename)
 	mut chunks := [][]Node{}
 	mut errors := []CompileError{}
+	if norm.len <= single_pass_parse_limit {
+		items, mut errs := parse_whole_items(norm, filename, lines)
+		if errs.len > max_errors {
+			errs = errs[..max_errors]
+			errs << CompileError{
+				path:     filename
+				span:     Span{ line: 1, col: 1 }
+				category: .limit
+				message:  'too many syntax errors (max ${max_errors}); parsing stopped'
+			}
+		}
+		mut group := []Node{cap: parse_chunk_group}
+		for item in items {
+			group << item
+			if group.len == parse_chunk_group {
+				chunks << group
+				group = []Node{cap: parse_chunk_group}
+			}
+		}
+		if group.len > 0 {
+			chunks << group
+		}
+		if errs.len > 0 {
+			sort_errors(mut errs)
+		}
+		return ParsedDocument{
+			norm:     norm
+			lines:    lines
+			pragma:   pragma
+			warnings: warnings
+			chunks:   chunks
+			errors:   errs
+		}
+	}
+	mut batch := []SourceChunk{}
 	for chunk in split_top_level_chunks(norm) {
 		if chunk.text.trim_space() == '' {
 			continue
 		}
-		items, mut errs := parse_chunk(chunk, filename, lines)
+		batch << chunk
+		if batch.len < parse_chunk_group {
+			continue
+		}
+		items, mut errs := parse_chunk_batch(batch, norm, filename, lines)
 		errors << errs
 		chunks << items
+		batch.clear()
 		if errors.len >= max_errors {
 			errors = errors[..max_errors]
 			errors << CompileError{
@@ -170,6 +238,11 @@ fn parse_document(src string, filename string, mode ParseMode) ParsedDocument {
 			}
 			break
 		}
+	}
+	if batch.len > 0 && errors.len < max_errors {
+		items, mut errs := parse_chunk_batch(batch, norm, filename, lines)
+		errors << errs
+		chunks << items
 	}
 	if errors.len > 0 {
 		sort_errors(mut errors)
@@ -222,9 +295,14 @@ fn parse_source_impl(src string, filename string, build_index bool) ParsedSource
 			end:   root_end
 			depth: 0
 		}
-		for items in doc.chunks {
-			collect_source_index(items, root, root, filename, doc.lines, offsets, mut out)
+		// Doc comments may sit in a different top-level chunk than the
+		// declaration they document, so index the whole top-level stream at
+		// once instead of resetting pending comments per chunk.
+		mut items := []Node{}
+		for chunk in doc.chunks {
+			items << chunk
 		}
+		collect_source_index(items, root, root, filename, doc.lines, offsets, mut out)
 	}
 	return ParsedSource{
 		filename: filename

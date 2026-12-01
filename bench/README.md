@@ -37,20 +37,20 @@ above 1 means vcss is faster):
 
 | workload | vcss ms | sass ms | sass/vcss |
 |---|---:|---:|---:|
-| flat 2000 | 32.6 | 85.5 | 2.62 |
-| flat 10000 | 233.8 | 174.1 | 0.74 |
-| nested 2000 | 64.2 | 114.4 | 1.78 |
-| nested 10000 | 651.9 | 346.3 | 0.53 |
-| mixins 2000 | 22.0 | 75.2 | 3.41 |
-| mixins 10000 | 64.8 | 134.0 | 2.07 |
-| loops 2000 | 51.0 | 160.6 | 3.15 |
-| loops 10000 | 188.7 | 506.7 | 2.69 |
-| decls 2000 | 97.1 | 134.2 | 1.38 |
-| decls 10000 | 1177.4 | 400.3 | 0.34 |
+| flat 2000 | 25.2 | 74.8 | 2.97 |
+| flat 10000 | 77.1 | 168.4 | 2.19 |
+| nested 2000 | 51.5 | 121.5 | 2.36 |
+| nested 10000 | 277.2 | 357.5 | 1.29 |
+| mixins 2000 | 17.3 | 58.2 | 3.35 |
+| mixins 10000 | 61.7 | 125.8 | 2.04 |
+| loops 2000 | 48.3 | 162.7 | 3.37 |
+| loops 10000 | 188.1 | 475.6 | 2.53 |
+| decls 2000 | 64.2 | 131.5 | 2.05 |
+| decls 10000 | 517.6 | 401.7 | 0.78 |
 
-vcss wins on evaluation-heavy workloads (mixins, loops) and on small inputs.
-Large literal files are dominated by per-declaration fragment allocation and
-GC; that is the next profile target if large plain-CSS inputs become a priority.
+vcss wins on flat, nested and evaluation-heavy workloads. Declaration-heavy
+files still pay for one property fragment plus one value fragment per
+declaration; that is the remaining profile target.
 
 ## Module workload
 

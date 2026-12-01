@@ -239,3 +239,34 @@ before building it.
 - The formatter remains line-based; moving it to the tree is a separate change
   because it intentionally preserves line contents and already shares the
   lexer.
+
+## ADR-008 — hybrid parsing: one pass for ordinary files, chunked fallback
+
+**Status:** accepted.
+
+**Context.** The original pipeline split the source into top-level chunks and
+then created a lexer and parser per chunk. That bounded temporary token memory
+and made error recovery easy, but it scanned the source twice and paid parser
+setup per statement. On large literal files the per-chunk overhead and frequent
+GC dominated runtime.
+
+**Decision.** Files up to `single_pass_parse_limit` (8 MiB) are lexed and parsed
+once. The resulting top-level nodes are grouped into `parse_chunk_group` (64)
+AST chunks for emission and GC; the parser still sees the whole file, so
+statement boundaries, `@else` chains and comments are handled by the normal
+parser. Files above the limit keep the chunked path, but parse adjacent chunks
+in batches with one lexer/parser (`parse_chunk_batch`) and group their AST the
+same way. Doc-comment indexing walks the whole top-level node stream, not each
+chunk independently, because a comment and its declaration may be in different
+chunks.
+
+**Consequences.**
+
+- Ordinary files avoid the second source scan and per-statement parser setup.
+- Chunking remains an emission/GC policy, not a re-lexing policy.
+- The chunked fallback stays bounded and no longer slices the remaining source
+  once per `}` (that made `next_keeps_block` quadratic).
+- Grouping AST nodes reduces full-GC frequency; a file large enough to exceed
+  the single-pass limit still uses batched chunk parsing.
+- The golden corpus remains byte-identical; this changes the parse strategy,
+  not the language or emitted bytes.
