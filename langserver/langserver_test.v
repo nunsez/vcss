@@ -382,8 +382,8 @@ fn test_lsp_forward_show_distinguishes_kind() {
 	os.write_file(index, '@forward "base.vcss" show $brand;\n') or { panic(err.msg()) }
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
-	assert resolve_module_member(index, 'brand', .variable, mut comp) != none
-	assert resolve_module_member(index, 'brand', .mixin, mut comp) == none
+	assert vcss.resolve_module_member(index, 'brand', .variable, mut comp) != none
+	assert vcss.resolve_module_member(index, 'brand', .mixin, mut comp) == none
 }
 
 fn test_lsp_module_mixin_hover_and_definition() {
@@ -417,7 +417,7 @@ fn test_lsp_forward_cycle_returns_none() {
 	os.write_file(b, '@forward "a.vcss";\n') or { panic(err.msg()) }
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
-	assert resolve_module_member(a, 'missing', .variable, mut comp) == none
+	assert vcss.resolve_module_member(a, 'missing', .variable, mut comp) == none
 }
 
 fn test_module_decl_cache_invalidates_by_signature() {

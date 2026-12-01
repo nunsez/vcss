@@ -1,6 +1,7 @@
 module vcss
 
 import encoding.utf8
+import os
 import strings
 
 // DeclarationKind identifies a navigable declaration in vcss source.
@@ -919,4 +920,81 @@ pub:
 // source_forwards returns the `@forward` directives of src.
 pub fn source_forwards(src string, filename string) []SourceForward {
 	return source_index(src, filename).forwards
+}
+
+const max_source_forward_depth = 32
+
+// ResolvedDeclaration is a declaration together with the file that owns it.
+pub struct ResolvedDeclaration {
+pub:
+	path string
+	decl SourceDeclaration
+}
+
+// resolve_module_member finds a public variable or mixin through @forward
+// chains. `name` is the exposed name; prefixes are stripped on the way down.
+pub fn resolve_module_member(path string, name string, kind DeclarationKind, mut comp Compiler) ?ResolvedDeclaration {
+	mut visited := map[string]bool{}
+	return resolve_module_member_inner(path, name, kind, mut comp, mut visited, 0)
+}
+
+fn resolve_module_member_inner(path string, name string, kind DeclarationKind, mut comp Compiler, mut visited map[string]bool, depth int) ?ResolvedDeclaration {
+	if depth > max_source_forward_depth {
+		return none
+	}
+	key := os.norm_path(path)
+	if key in visited {
+		return none
+	}
+	visited[key] = true
+	defer {
+		visited.delete(key)
+	}
+	module := comp.source_index_file(path) or { return none }
+	if d := find_export_declaration(module.declarations, kind, name) {
+		return ResolvedDeclaration{
+			path: path
+			decl: d
+		}
+	}
+	want_var := kind == .variable
+	for fwd in module.forwards {
+		mut member := name
+		if fwd.prefix != '' {
+			if !member.starts_with(fwd.prefix) {
+				continue
+			}
+			member = member[fwd.prefix.len..]
+		}
+		if fwd.show.len > 0 {
+			mut keep := false
+			for item in fwd.show {
+				if item.name == member && item.is_var == want_var {
+					keep = true
+					break
+				}
+			}
+			if !keep {
+				continue
+			}
+		}
+		mut hidden := false
+		for item in fwd.hide {
+			if item.name == member && item.is_var == want_var {
+				hidden = true
+				break
+			}
+		}
+		if hidden {
+			continue
+		}
+		next := resolve_module_path(path, fwd.path)
+		if next == '' || next.starts_with('vcss:') {
+			continue
+		}
+		if res := resolve_module_member_inner(next, member, kind, mut comp, mut visited, depth + 1) {
+			return res
+		}
+	}
+	return none
 }

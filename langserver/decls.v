@@ -5,13 +5,6 @@ import os
 import strings
 import vcss
 
-const max_forward_depth = 32
-
-struct ResolvedDeclaration {
-	path string
-	decl vcss.SourceDeclaration
-}
-
 struct MixinRef {
 	namespace string
 	name      string
@@ -35,72 +28,6 @@ fn resolve_relative_path(base_path string, rel string) string {
 		return ''
 	}
 	return vcss.resolve_module_path(base_path, rel)
-}
-
-fn resolve_module_member(path string, name string, kind vcss.DeclarationKind, mut comp vcss.Compiler) ?ResolvedDeclaration {
-	mut visited := map[string]bool{}
-	return resolve_module_member_inner(path, name, kind, mut comp, mut visited, 0)
-}
-
-fn resolve_module_member_inner(path string, name string, kind vcss.DeclarationKind, mut comp vcss.Compiler, mut visited map[string]bool, depth int) ?ResolvedDeclaration {
-	if depth > max_forward_depth {
-		return none
-	}
-	key := os.norm_path(path)
-	if key in visited {
-		return none
-	}
-	visited[key] = true
-	defer {
-		visited.delete(key)
-	}
-	module := comp.source_index_file(path) or { return none }
-	if d := vcss.find_export_declaration(module.declarations, kind, name) {
-		return ResolvedDeclaration{
-			path: path
-			decl: d
-		}
-	}
-	want_var := kind == .variable
-	for fwd in module.forwards {
-		mut member := name
-		if fwd.prefix != '' {
-			if !member.starts_with(fwd.prefix) {
-				continue
-			}
-			member = member[fwd.prefix.len..]
-		}
-		if fwd.show.len > 0 {
-			mut keep := false
-			for item in fwd.show {
-				if item.name == member && item.is_var == want_var {
-					keep = true
-					break
-				}
-			}
-			if !keep {
-				continue
-			}
-		}
-		mut hidden := false
-		for item in fwd.hide {
-			if item.name == member && item.is_var == want_var {
-				hidden = true
-				break
-			}
-		}
-		if hidden {
-			continue
-		}
-		next := resolve_relative_path(path, fwd.path)
-		if next == '' {
-			continue
-		}
-		if res := resolve_module_member_inner(next, member, kind, mut comp, mut visited, depth + 1) {
-			return res
-		}
-	}
-	return none
 }
 
 struct WordBounds {
@@ -288,7 +215,7 @@ fn qualified_hover(doc Document, uri string, q LspQualified, mut comp vcss.Compi
 	}
 	path := module_path_for_namespace(doc.parsed.index, uri, q.ns) or { return none }
 	kind := if q.is_var { vcss.DeclarationKind.variable } else { vcss.DeclarationKind.mixin }
-	if res := resolve_module_member(path, q.member, kind, mut comp) {
+	if res := vcss.resolve_module_member(path, q.member, kind, mut comp) {
 		return hover_markdown(res.decl, res.path)
 	}
 	return none
@@ -297,7 +224,7 @@ fn qualified_hover(doc Document, uri string, q LspQualified, mut comp vcss.Compi
 fn mixin_hover(doc Document, uri string, r MixinRef, mut comp vcss.Compiler) ?string {
 	if r.namespace != '' {
 		path := module_path_for_namespace(doc.parsed.index, uri, r.namespace) or { return none }
-		if res := resolve_module_member(path, r.name, .mixin, mut comp) {
+		if res := vcss.resolve_module_member(path, r.name, .mixin, mut comp) {
 			return hover_markdown(res.decl, res.path)
 		}
 		return none
@@ -343,7 +270,7 @@ fn definition_result(doc Document, uri string, line int, character int, mut comp
 		}
 		path := module_path_for_namespace(doc.parsed.index, uri, q.ns) or { return none }
 		kind := if q.is_var { vcss.DeclarationKind.variable } else { vcss.DeclarationKind.mixin }
-		if res := resolve_module_member(path, q.member, kind, mut comp) {
+		if res := vcss.resolve_module_member(path, q.member, kind, mut comp) {
 			return declaration_location_file(res.path, res.decl)
 		}
 		return none
@@ -351,7 +278,7 @@ fn definition_result(doc Document, uri string, line int, character int, mut comp
 	if r := mixin_ref_at(doc, line, character) {
 		if r.namespace != '' {
 			path := module_path_for_namespace(doc.parsed.index, uri, r.namespace) or { return none }
-			if res := resolve_module_member(path, r.name, .mixin, mut comp) {
+			if res := vcss.resolve_module_member(path, r.name, .mixin, mut comp) {
 				return declaration_location_file(res.path, res.decl)
 			}
 			return none

@@ -1,0 +1,451 @@
+module vcss
+
+import os
+
+// RenameTargetKind distinguishes a member rename from a namespace-alias
+// rename. An alias is local to one file; a member may be used anywhere in the
+// workspace.
+pub enum RenameTargetKind {
+	declaration
+	namespace
+}
+
+// RenameTarget is the symbol found at the cursor.
+pub struct RenameTarget {
+pub:
+	kind  RenameTargetKind
+	decl  ResolvedDeclaration
+	alias SourceUse
+	path  string
+}
+
+// RenameEdit is one text replacement. `span` covers the identifier only, so
+// `$`, `@include`, `ns.` and `show`/`hide` syntax are left alone.
+pub struct RenameEdit {
+pub:
+	path string
+	span Span
+	text string
+}
+
+// RenameResult is the payload for prepareRename (span + placeholder, no edits)
+// and rename (edits).
+pub struct RenameResult {
+pub:
+	placeholder string
+	span        Span
+	edits       []RenameEdit
+}
+
+// RenameOptions describes the workspace to search. `overlay` maps absolute
+// paths to unsaved buffer text.
+@[params]
+pub struct RenameOptions {
+pub:
+	roots     []string
+	overlay   map[string]string
+	max_files int = 20000
+}
+
+struct Workspace {
+mut:
+	comp    &Compiler
+	overlay &Overlay
+	paths   []string
+	texts   map[string]string
+	indexes map[string]SourceIndex
+}
+
+fn new_workspace(opts RenameOptions) &Workspace {
+	mut overlay := new_overlay(new_disk_provider())
+	for path, text in opts.overlay {
+		overlay.set(os.norm_path(os.abs_path(path)), text)
+	}
+	comp := new_compiler(CompileOptions{
+		fs: SourceProvider(overlay)
+	})
+	mut paths := collect_workspace_files(opts.roots, opts.overlay, opts.max_files)
+	return &Workspace{
+		comp:    comp
+		overlay: overlay
+		paths:   paths
+		texts:   map[string]string{}
+		indexes: map[string]SourceIndex{}
+	}
+}
+
+fn collect_workspace_files(roots []string, overlay map[string]string, max_files int) []string {
+	mut out := []string{}
+	mut seen := map[string]bool{}
+	mut seen_dirs := map[string]bool{}
+	mut queue := roots.clone()
+	for path, _ in overlay {
+		key := os.norm_path(os.abs_path(path))
+		if key !in seen {
+			seen[key] = true
+			out << key
+		}
+	}
+	for queue.len > 0 && out.len < max_files {
+		dir := os.norm_path(os.abs_path(queue.pop()))
+		if dir in seen_dirs || !os.is_dir(dir) {
+			continue
+		}
+		seen_dirs[dir] = true
+		for name in os.ls(dir) or { continue } {
+			full := os.join_path(dir, name)
+			if os.is_dir(full) {
+				if name in ['.git', '.hg', '.svn', 'node_modules'] {
+					continue
+				}
+				queue << full
+				continue
+			}
+			if !name.ends_with('.vcss') {
+				continue
+			}
+			key := os.norm_path(os.abs_path(full))
+			if key !in seen {
+				seen[key] = true
+				out << key
+			}
+		}
+	}
+	out.sort()
+	return out
+}
+
+fn (mut w Workspace) set_current(path string, src string) {
+	key := os.norm_path(os.abs_path(path))
+	w.texts[key] = src
+	w.indexes[key] = source_index(src, key)
+	w.overlay.set(key, src)
+	if key !in w.paths {
+		w.paths << key
+		w.paths.sort()
+	}
+}
+
+fn (mut w Workspace) load(path string) ?SourceIndex {
+	key := os.norm_path(os.abs_path(path))
+	if index := w.indexes[key] {
+		return index
+	}
+	text := w.texts[key] or {
+		src := w.overlay.load(key) or { return none }
+		src.text
+	}
+	index := source_index(text, key)
+	w.indexes[key] = index
+	w.texts[key] = text
+	return index
+}
+
+fn span_hit(span Span, line int, col int, name_len int) bool {
+	return span.line == line && col >= span.col && col < span.col + name_len
+}
+
+fn module_target_path(base_file string, rel string) string {
+	if rel == '' || rel.starts_with('vcss:') {
+		return ''
+	}
+	return resolve_module_path(base_file, rel)
+}
+
+fn resolve_reference(path string, index SourceIndex, r SourceReference, mut comp Compiler) ?ResolvedDeclaration {
+	match r.kind {
+		.variable, .mixin {
+			if r.namespace == '' {
+				if r.kind == .variable {
+					if d := find_variable_at(index.declarations, r.name, r.name_span) {
+						return ResolvedDeclaration{
+							path: path
+							decl: d
+						}
+					}
+				} else {
+					if d := find_export_declaration(index.declarations, .mixin, r.name) {
+						return ResolvedDeclaration{
+							path: path
+							decl: d
+						}
+					}
+				}
+				return none
+			}
+			mut target_path := ''
+			for use in index.uses {
+				if use.namespace == r.namespace {
+					target_path = module_target_path(path, use.path)
+					break
+				}
+			}
+			if target_path == '' {
+				return none
+			}
+			kind := if r.kind == .variable {
+				DeclarationKind.variable
+			} else {
+				DeclarationKind.mixin
+			}
+			return resolve_module_member(target_path, r.name, kind, mut comp)
+		}
+		.config_key, .forward_member {
+			target_path := module_target_path(path, r.module_path)
+			if target_path == '' {
+				return none
+			}
+			kind := if r.kind == .config_key || r.is_var {
+				DeclarationKind.variable
+			} else {
+				DeclarationKind.mixin
+			}
+			return resolve_module_member(target_path, r.name, kind, mut comp)
+		}
+	}
+}
+
+fn symbol_at(path string, line int, col int, mut w Workspace) ?RenameTarget {
+	index := w.load(path) or { return none }
+	for d in index.declarations {
+		if span_hit(d.name_span, line, col, d.name.runes().len) {
+			return RenameTarget{
+				kind: .declaration
+				decl: ResolvedDeclaration{
+					path: os.norm_path(os.abs_path(path))
+					decl: d
+				}
+				path: os.norm_path(os.abs_path(path))
+			}
+		}
+	}
+	for r in index.references {
+		if span_hit(r.name_span, line, col, r.name.runes().len) {
+			if res := resolve_reference(os.norm_path(os.abs_path(path)), index, r,
+				mut w.comp)
+			{
+				return RenameTarget{
+					kind: .declaration
+					decl: res
+					path: res.path
+				}
+			}
+		}
+		if r.namespace != '' && r.namespace_span.line > 0
+			&& span_hit(r.namespace_span, line, col, r.namespace.runes().len) {
+			for use in index.uses {
+				if use.namespace == r.namespace && use.namespace_span.line > 0 {
+					return RenameTarget{
+						kind:  .namespace
+						alias: use
+						path:  os.norm_path(os.abs_path(path))
+					}
+				}
+			}
+		}
+	}
+	for use in index.uses {
+		if use.namespace_span.line > 0 && span_hit(use.namespace_span, line, col, use.namespace.runes().len) {
+			return RenameTarget{
+				kind:  .namespace
+				alias: use
+				path:  os.norm_path(os.abs_path(path))
+			}
+		}
+	}
+	return none
+}
+
+fn same_declaration(a ResolvedDeclaration, b ResolvedDeclaration) bool {
+	if os.norm_path(os.abs_path(a.path)) != os.norm_path(os.abs_path(b.path)) {
+		return false
+	}
+	return a.decl.kind == b.decl.kind && a.decl.name == b.decl.name
+		&& a.decl.span.line == b.decl.span.line && a.decl.span.col == b.decl.span.col
+		&& a.decl.span.offset == b.decl.span.offset
+}
+
+fn renamed_exposed_name(exposed string, old_name string, new_name string) string {
+	if exposed.ends_with(old_name) {
+		return exposed[..exposed.len - old_name.len] + new_name
+	}
+	return new_name
+}
+
+fn scopes_overlap(a SourceScope, b SourceScope) bool {
+	return span_cmp(a.start, b.end) <= 0 && span_cmp(b.start, a.end) <= 0
+}
+
+fn is_variable_kind(kind DeclarationKind) bool {
+	return kind == .variable || kind == .parameter || kind == .loop_variable
+		|| kind == .content_parameter
+}
+
+fn check_collision(mut w Workspace, target RenameTarget, new_name string) ?string {
+	if target.kind == .namespace {
+		index := w.load(target.path) or { return none }
+		for use in index.uses {
+			if use.namespace == new_name && use.namespace != target.alias.namespace {
+				return 'namespace "${new_name}" is already used in this file'
+			}
+		}
+		return none
+	}
+	path := target.decl.path
+	index := w.load(path) or { return none }
+	target_decl := target.decl.decl
+	if target_decl.kind == .mixin {
+		for d in index.declarations {
+			if d.kind == .mixin && d.name == new_name {
+				return 'mixin "${new_name}" is already defined'
+			}
+		}
+		return none
+	}
+	// A variable-like symbol must not collide in an overlapping scope. A
+	// top-level symbol only collides with another top-level symbol; a nested
+	// symbol also collides with anything visible or declared inside its scope.
+	for d in index.declarations {
+		if d.name != new_name || !is_variable_kind(d.kind) {
+			continue
+		}
+		if target_decl.scope.depth == 0 {
+			if d.scope.depth == 0 {
+				return 'variable "${new_name}" is already defined in this module'
+			}
+			continue
+		}
+		if scopes_overlap(d.scope, target_decl.scope) {
+			return 'variable "${new_name}" is already defined in this scope'
+		}
+	}
+	if d := find_variable_at(index.declarations, new_name, target_decl.span) {
+		if !(d.name_span.line == target_decl.name_span.line
+			&& d.name_span.col == target_decl.name_span.col) {
+			return 'variable "${new_name}" is already visible here'
+		}
+	}
+	return none
+}
+
+fn collect_edits(mut w Workspace, target RenameTarget, new_name string) ?[]RenameEdit {
+	mut edits := []RenameEdit{}
+	if target.kind == .namespace {
+		index := w.load(target.path) or { return none }
+		old := target.alias.namespace
+		edits << RenameEdit{
+			path: target.path
+			span: target.alias.namespace_span
+			text: new_name
+		}
+		for r in index.references {
+			if r.namespace == old && r.namespace_span.line > 0 {
+				edits << RenameEdit{
+					path: target.path
+					span: r.namespace_span
+					text: new_name
+				}
+			}
+		}
+		return finalize_edits(edits)
+	}
+	edits << RenameEdit{
+		path: target.decl.path
+		span: target.decl.decl.name_span
+		text: new_name
+	}
+	for path in w.paths {
+		index := w.load(path) or { continue }
+		for r in index.references {
+			res := resolve_reference(path, index, r, mut w.comp) or { continue }
+			if !same_declaration(res, target.decl) {
+				continue
+			}
+			mut text := new_name
+			if r.namespace != '' || r.kind == .config_key || r.kind == .forward_member {
+				text = renamed_exposed_name(r.name, res.decl.name, new_name)
+			}
+			edits << RenameEdit{
+				path: path
+				span: r.name_span
+				text: text
+			}
+		}
+	}
+	return finalize_edits(edits)
+}
+
+fn finalize_edits(edits []RenameEdit) []RenameEdit {
+	mut sorted := edits.clone()
+	sorted.sort_with_compare(fn (a &RenameEdit, b &RenameEdit) int {
+		if a.path != b.path {
+			return if a.path < b.path { -1 } else { 1 }
+		}
+		if a.span.offset != b.span.offset {
+			return a.span.offset - b.span.offset
+		}
+		return 0
+	})
+	mut out := []RenameEdit{cap: sorted.len}
+	for edit in sorted {
+		if out.len > 0 {
+			last := out[out.len - 1]
+			if last.path == edit.path && last.span.offset == edit.span.offset {
+				continue
+			}
+		}
+		out << edit
+	}
+	return out
+}
+
+fn target_name(target RenameTarget) string {
+	return if target.kind == .namespace { target.alias.namespace } else { target.decl.decl.name }
+}
+
+fn target_span(target RenameTarget) Span {
+	return if target.kind == .namespace {
+		target.alias.namespace_span
+	} else {
+		target.decl.decl.name_span
+	}
+}
+
+// prepare_rename returns the symbol at the cursor without changing anything.
+pub fn prepare_rename(path string, src string, line int, col int, opts RenameOptions) ?RenameResult {
+	mut w := new_workspace(opts)
+	w.set_current(path, src)
+	target := symbol_at(path, line, col, mut w) or { return none }
+	return RenameResult{
+		placeholder: target_name(target)
+		span:        target_span(target)
+	}
+}
+
+// rename_symbol renames the symbol at the cursor across the workspace. It
+// returns every edit needed to keep the program meaning the same, or an error
+// when the new name is invalid or would collide.
+pub fn rename_symbol(path string, src string, line int, col int, new_name string, opts RenameOptions) !RenameResult {
+	if !is_valid_ident(new_name) {
+		return error('invalid identifier "${new_name}"')
+	}
+	mut w := new_workspace(opts)
+	w.set_current(path, src)
+	target := symbol_at(path, line, col, mut w) or { return error('no symbol at the cursor') }
+	old_name := target_name(target)
+	if old_name == new_name {
+		return RenameResult{
+			placeholder: old_name
+			span:        target_span(target)
+		}
+	}
+	if message := check_collision(mut w, target, new_name) {
+		return error(message)
+	}
+	edits := collect_edits(mut w, target, new_name) or { return error('no symbol at the cursor') }
+	return RenameResult{
+		placeholder: old_name
+		span:        target_span(target)
+		edits:       edits
+	}
+}
