@@ -82,6 +82,7 @@ pub:
 pub struct SourceCssDeclaration {
 pub:
 	span       Span
+	property   string
 	value_span Span
 	value_end  Span
 	value_text string
@@ -274,6 +275,7 @@ fn make_source_forward(node ForwardDir) SourceForward {
 		}
 	}
 	return SourceForward{
+		span:   node.span
 		path:   node.path
 		prefix: node.prefix
 		show:   show
@@ -448,10 +450,11 @@ fn make_css_declaration(node Declaration, scope SourceScope, filename string, li
 	}
 	if node.value.len == 0 {
 		return SourceCssDeclaration{
-			span:   node.span
-			indent: indent
-			scope:  scope
-			path:   filename
+			span:     node.span
+			property: source_value_text(node.prelude)
+			indent:   indent
+			scope:    scope
+			path:     filename
 		}
 	}
 	first := node.value[0]
@@ -459,6 +462,7 @@ fn make_css_declaration(node Declaration, scope SourceScope, filename string, li
 	end_offset := last.span.offset + last.text.len
 	return SourceCssDeclaration{
 		span:       node.span
+		property:   source_value_text(node.prelude)
 		value_span: first.span
 		value_end:  span_at_offset(offsets, lines, end_offset)
 		value_text: source_value_text(node.value)
@@ -1120,6 +1124,7 @@ pub:
 // SourceForward is a `@forward` directive as seen by tooling.
 pub struct SourceForward {
 pub:
+	span   Span
 	path   string
 	prefix string
 	show   []SourceForwardName

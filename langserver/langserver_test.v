@@ -1131,3 +1131,138 @@ fn test_lsp_code_action_use_token_rejects_later_declaration() {
 	titles := action_titles(actions)
 	assert !titles.any(it.contains('Use token $brand'))
 }
+
+fn test_lsp_code_action_add_use_for_unimported_token() {
+	dir := temp_test_dir('action-add-use')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or {
+		panic(err.msg())
+	}
+	src := '.a { color: red; }\n'
+	index := vcss.source_index(src, main)
+	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 12, 0, 15)),
+		index, map[string]string{}, json2.Any(map[string]json2.Any{}))
+	titles := action_titles(actions)
+	assert titles.any(it.contains('Add @use and use token tokens.$brand'))
+	mut action_index := -1
+	for i, title in titles {
+		if title.contains('Add @use and use token') {
+			action_index = i
+			break
+		}
+	}
+	assert action_index >= 0
+	edits := action_edits(actions, action_index, path_to_uri(main))
+	assert edits.len == 2
+	mut saw_use := false
+	mut saw_ref := false
+	for edit in edits {
+		text := any_str(any_mget(any_map(edit), 'newText'))
+		if text.contains('@use "tokens.vcss" as tokens;') {
+			saw_use = true
+		}
+		if text == 'tokens.$brand' {
+			saw_ref = true
+		}
+	}
+	assert saw_use
+	assert saw_ref
+}
+
+fn test_lsp_code_action_create_token() {
+	dir := temp_test_dir('action-create-token')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	src := '$brand: red;\n.a { color: blue; }\n'
+	index := vcss.source_index(src, main)
+	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(1, 12, 1, 16)),
+		index, map[string]string{}, json2.Any(map[string]json2.Any{}))
+	titles := action_titles(actions)
+	assert titles.any(it.contains('Create token $color-blue'))
+	mut action_index := -1
+	for i, title in titles {
+		if title.contains('Create token') {
+			action_index = i
+			break
+		}
+	}
+	assert action_index >= 0
+	edits := action_edits(actions, action_index, path_to_uri(main))
+	assert edits.len == 2
+	mut saw_decl := false
+	mut saw_ref := false
+	for edit in edits {
+		text := any_str(any_mget(any_map(edit), 'newText'))
+		if text == '$color-blue: blue;\n' {
+			saw_decl = true
+		}
+		if text == '$color-blue' {
+			saw_ref = true
+		}
+	}
+	assert saw_decl
+	assert saw_ref
+}
+
+fn test_lsp_code_action_remove_important() {
+	dir := temp_test_dir('action-important')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	src := '.a { color: red !important; }\n'
+	index := vcss.source_index(src, main)
+	mut diagnostics := []json2.Any{}
+	diagnostics << json2.Any(map[string]json2.Any{
+		'code':    'lint'
+		'message': 'declaration uses !important; prefer a more specific selector'
+		'range':   lsp_range_map(0, 5, 0, 10)
+	})
+	context := json2.Any(map[string]json2.Any{
+		'diagnostics': json2.Any(diagnostics)
+	})
+	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 12, 0, 23)),
+		index, map[string]string{}, context)
+	titles := action_titles(actions)
+	assert titles.any(it.contains('Remove !important'))
+	mut action_index := -1
+	for i, title in titles {
+		if title.contains('Remove !important') {
+			action_index = i
+			break
+		}
+	}
+	assert action_index >= 0
+	edits := action_edits(actions, action_index, path_to_uri(main))
+	assert edits.len == 1
+	assert any_str(any_mget(any_map(edits[0]), 'newText')) == 'red'
+}
+
+fn test_lsp_completion_context_helpers() {
+	assert in_use_path('@use "')
+	assert in_use_path("@forward 'to")
+	assert in_use_path('@use ')
+	assert !in_use_path('@use "tokens"')
+	assert in_use_with('@use "x" with (')
+	assert in_use_with('@use "x" with(')
+	assert !in_use_with('@use "x" with ($brand: red)')
+}
+
+fn test_lsp_completion_use_paths() {
+	dir := temp_test_dir('completion-paths')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or {
+		panic(err.msg())
+	}
+	items := completion_use_paths(path_to_uri(main))
+	assert items.len == 1
+	assert any_str(any_mget(any_map(items[0]), 'label')) == 'tokens.vcss'
+}

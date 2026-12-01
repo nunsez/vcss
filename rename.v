@@ -509,3 +509,240 @@ pub fn rename_symbol(path string, src string, line int, col int, new_name string
 		edits:       edits
 	}
 }
+
+// ReferenceLocation is one occurrence of a symbol in the workspace.
+pub struct ReferenceLocation {
+pub:
+	path string
+	span Span
+}
+
+// ReferenceOptions controls a workspace-wide reference search. Overlay maps
+// absolute paths to unsaved buffer text.
+@[params]
+pub struct ReferenceOptions {
+pub:
+	roots               []string
+	overlay             map[string]string
+	max_files           int  = 20000
+	include_declaration bool = true
+}
+
+// WorkspaceSymbol is one declaration found by a workspace symbol query.
+pub struct WorkspaceSymbol {
+pub:
+	name string
+	kind DeclarationKind
+	path string
+	span Span
+}
+
+// WorkspaceSymbolOptions controls a workspace symbol search.
+@[params]
+pub struct WorkspaceSymbolOptions {
+pub:
+	roots     []string
+	overlay   map[string]string
+	max_files int = 20000
+}
+
+fn finalize_locations(locations []ReferenceLocation) []ReferenceLocation {
+	mut sorted := locations.clone()
+	sorted.sort_with_compare(fn (a &ReferenceLocation, b &ReferenceLocation) int {
+		if a.path != b.path {
+			return if a.path < b.path { -1 } else { 1 }
+		}
+		return a.span.offset - b.span.offset
+	})
+	mut out := []ReferenceLocation{cap: sorted.len}
+	for loc in sorted {
+		if out.len > 0 {
+			last := out[out.len - 1]
+			if last.path == loc.path && last.span.offset == loc.span.offset {
+				continue
+			}
+		}
+		out << loc
+	}
+	return out
+}
+
+fn collect_reference_locations(mut w Workspace, target RenameTarget, include_declaration bool) []ReferenceLocation {
+	mut out := []ReferenceLocation{}
+	if target.kind == .namespace {
+		index := w.load(target.path) or { return out }
+		if include_declaration && target.alias.namespace_span.line > 0 {
+			out << ReferenceLocation{
+				path: target.path
+				span: target.alias.namespace_span
+			}
+		}
+		for r in index.references {
+			if r.namespace == target.alias.namespace && r.namespace_span.line > 0 {
+				out << ReferenceLocation{
+					path: target.path
+					span: r.namespace_span
+				}
+			}
+		}
+		return finalize_locations(out)
+	}
+	if include_declaration {
+		out << ReferenceLocation{
+			path: target.decl.path
+			span: target.decl.decl.name_span
+		}
+	}
+	for path in w.paths {
+		index := w.load(path) or { continue }
+		for r in index.references {
+			res := resolve_reference(path, index, r, mut w.comp) or { continue }
+			if same_declaration(res, target.decl) {
+				out << ReferenceLocation{
+					path: path
+					span: r.name_span
+				}
+			}
+		}
+	}
+	return finalize_locations(out)
+}
+
+// find_references returns every occurrence of the symbol at the cursor. It
+// scans the workspace bounded by `max_files`; a truncated scan is an error,
+// because a partial reference list is worse than no answer.
+pub fn find_references(path string, src string, line int, col int, opts ReferenceOptions) ![]ReferenceLocation {
+	mut w := new_workspace(RenameOptions{
+		roots:     opts.roots
+		overlay:   opts.overlay
+		max_files: opts.max_files
+	}, path, true)
+	if w.truncated {
+		return error('workspace has more than ${opts.max_files} files; raise max_files to find references safely')
+	}
+	w.set_current(path, src)
+	target := symbol_at(path, line, col, mut w) or { return error('no symbol at the cursor') }
+	return collect_reference_locations(mut w, target, opts.include_declaration)
+}
+
+// document_highlights returns the occurrences of the symbol at the cursor in
+// the current file only. It does not scan the workspace.
+pub fn document_highlights(path string, src string, line int, col int) ![]Span {
+	mut w := new_workspace(RenameOptions{}, path, false)
+	w.set_current(path, src)
+	target := symbol_at(path, line, col, mut w) or { return error('no symbol at the cursor') }
+	current := os.norm_path(os.abs_path(path))
+	index := w.load(current) or { return [] }
+	mut spans := []Span{}
+	if target.kind == .namespace {
+		if target.alias.namespace_span.line > 0 {
+			spans << target.alias.namespace_span
+		}
+		for r in index.references {
+			if r.namespace == target.alias.namespace && r.namespace_span.line > 0 {
+				spans << r.namespace_span
+			}
+		}
+	} else {
+		if target.decl.path == current {
+			spans << target.decl.decl.name_span
+		}
+		for r in index.references {
+			res := resolve_reference(current, index, r, mut w.comp) or { continue }
+			if same_declaration(res, target.decl) {
+				spans << r.name_span
+			}
+		}
+	}
+	mut sorted := spans.clone()
+	sorted.sort_with_compare(fn (a &Span, b &Span) int {
+		return a.offset - b.offset
+	})
+	mut out := []Span{cap: sorted.len}
+	for span in sorted {
+		if out.len > 0 && out[out.len - 1].offset == span.offset {
+			continue
+		}
+		out << span
+	}
+	return out
+}
+
+// workspace_symbols returns top-level and local declarations whose name
+// contains `query` (case-insensitive). The result is sorted by name and path.
+pub fn workspace_symbols(query string, opts WorkspaceSymbolOptions) ![]WorkspaceSymbol {
+	mut w := new_workspace(RenameOptions{
+		roots:     opts.roots
+		overlay:   opts.overlay
+		max_files: opts.max_files
+	}, '', true)
+	if w.truncated {
+		return error('workspace has more than ${opts.max_files} files; raise max_files to search symbols safely')
+	}
+	q := query.to_lower()
+	mut out := []WorkspaceSymbol{}
+	for path in w.paths {
+		index := w.load(path) or { continue }
+		for d in index.declarations {
+			if d.scope.depth != 0 {
+				continue
+			}
+			if q != '' && !d.name.to_lower().contains(q) {
+				continue
+			}
+			out << WorkspaceSymbol{
+				name: d.name
+				kind: d.kind
+				path: path
+				span: d.name_span
+			}
+		}
+	}
+	out.sort_with_compare(fn (a &WorkspaceSymbol, b &WorkspaceSymbol) int {
+		if a.name != b.name {
+			return if a.name < b.name { -1 } else { 1 }
+		}
+		if a.path != b.path {
+			return if a.path < b.path { -1 } else { 1 }
+		}
+		return a.span.offset - b.span.offset
+	})
+	return out
+}
+
+// WorkspaceTokenOptions controls a workspace-wide design-token scan.
+@[params]
+pub struct WorkspaceTokenOptions {
+pub:
+	roots     []string
+	overlay   map[string]string
+	max_files int = 20000
+}
+
+// workspace_tokens compiles every .vcss file in the workspace and returns its
+// design tokens. It is a tooling helper for code actions that need to know
+// whether an unimported module already defines a token. A file that does not
+// compile on its own is skipped: its tokens cannot be offered safely.
+pub fn workspace_tokens(opts WorkspaceTokenOptions) ![]DesignToken {
+	mut w := new_workspace(RenameOptions{
+		roots:     opts.roots
+		overlay:   opts.overlay
+		max_files: opts.max_files
+	}, '', true)
+	if w.truncated {
+		return error('workspace has more than ${opts.max_files} files; raise max_files to scan tokens safely')
+	}
+	mut out := []DesignToken{}
+	for path in w.paths {
+		source := w.overlay.load(path) or { continue }
+		res := compile_result(source.text, path, tokens: true, fs: SourceProvider(w.overlay)) or {
+			continue
+		}
+		for token in res.tokens {
+			out << token
+		}
+	}
+	mut deduped := dedupe_design_tokens(out)
+	sort_design_tokens(mut deduped)
+	return deduped
+}

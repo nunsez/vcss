@@ -281,6 +281,7 @@ fn test_source_index_css_declarations() {
 	index := source_index('.a {\n\tcolor: #06c 4px;\n}\n', 'test.vcss')
 	assert index.css_decls.len == 1
 	decl := index.css_decls[0]
+	assert decl.property == 'color'
 	assert decl.value_text == '#06c 4px'
 	assert decl.value_span.line == 2
 	assert decl.value_span.col == 9

@@ -512,3 +512,60 @@ fn test_rename_parameter_default() {
 	param_edits := rename_edits(dir, 'main.vcss', src, 2, col_of(src, 2, 'x:'), 'size')!
 	assert param_edits.len == 2
 }
+
+fn test_find_references_across_modules() {
+	dir := rename_temp_dir('refs-module')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	write_rename_files(dir, {
+		'tokens.vcss': '$brand: red;\n'
+		'main.vcss':   '@use "tokens.vcss" as t;\n.a { color: t.$brand; }\n'
+	})
+	tokens_src := '$brand: red;\n'
+	tokens_path := os.join_path(dir, 'tokens.vcss')
+	refs := find_references(tokens_path, tokens_src, 1, col_of(tokens_src, 1, 'brand'),
+		roots: [dir]
+	)!
+	assert refs.len == 2
+	mut paths := []string{}
+	for r in refs {
+		paths << os.file_name(r.path)
+	}
+	assert 'tokens.vcss' in paths
+	assert 'main.vcss' in paths
+	without_decl := find_references(tokens_path, tokens_src, 1, col_of(tokens_src, 1,
+		'brand'),
+		roots:               [dir]
+		include_declaration: false
+	)!
+	assert without_decl.len == 1
+}
+
+fn test_document_highlights_local() {
+	dir := rename_temp_dir('highlights')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	src := '$x: 1;\n.a { color: $x; }\n'
+	path := os.join_path(dir, 'main.vcss')
+	spans := document_highlights(path, src, 2, col_of(src, 2, 'x'))!
+	assert spans.len == 2
+	assert spans[0].line == 1
+	assert spans[1].line == 2
+}
+
+fn test_workspace_symbols_query() {
+	dir := rename_temp_dir('symbols')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	write_rename_files(dir, {
+		'tokens.vcss': '$brand: red;\n$space: 4px;\n'
+		'main.vcss':   '@use "tokens.vcss" as t;\n.a { color: t.$brand; }\n'
+	})
+	symbols := workspace_symbols('brand', roots: [dir])!
+	assert symbols.len == 1
+	assert symbols[0].name == 'brand'
+	assert os.file_name(symbols[0].path) == 'tokens.vcss'
+}

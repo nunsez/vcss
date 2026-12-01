@@ -38,6 +38,13 @@ fn any_str(v json2.Any) string {
 	return ''
 }
 
+fn any_bool(v json2.Any) bool {
+	if v is bool {
+		return v
+	}
+	return false
+}
+
 fn any_int(v json2.Any) int {
 	if v is int {
 		return v
@@ -523,7 +530,113 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 			'detail': 'vcss directive'
 		})
 	}
+	line_text := if line >= 0 && line < doc.lines.len { doc.lines[line] } else { '' }
+	prefix := line_text[..byte_index_for_rune_col(line_text, character)]
+	if in_use_path(prefix) {
+		items << completion_use_paths(uri)
+	}
+	if in_use_with(prefix) {
+		items << completion_config_keys(doc, uri, at, mut comp, mut export_cache)
+	}
 	return json2.encode(items)
+}
+
+fn in_use_path(prefix string) bool {
+	for kw in ['@use "', "@use '", '@forward "', "@forward '"] {
+		if idx := prefix.last_index(kw) {
+			rest := prefix[idx + kw.len..]
+			if !rest.contains('"') && !rest.contains("'") {
+				return true
+			}
+		}
+	}
+	trimmed := prefix.trim_right(' ')
+	return trimmed.ends_with('@use') || trimmed.ends_with('@forward')
+}
+
+fn in_use_with(prefix string) bool {
+	mut idx := -1
+	for marker in ['with (', 'with('] {
+		if found := prefix.last_index(marker) {
+			if found > idx {
+				idx = found
+			}
+		}
+	}
+	if idx < 0 {
+		return false
+	}
+	marker_len := if prefix[idx..].starts_with('with (') { 'with ('.len } else { 'with('.len }
+	rest := prefix[idx + marker_len..]
+	return !rest.contains(')')
+}
+
+fn completion_use_paths(uri string) []json2.Any {
+	dir := os.dir(uri_path(uri))
+	mut out := []json2.Any{}
+	for name in os.ls(dir) or { []string{} } {
+		if !name.ends_with('.vcss') {
+			continue
+		}
+		if os.join_path(dir, name) == uri_path(uri) {
+			continue
+		}
+		out << json2.Any(map[string]json2.Any{
+			'label':      name
+			'kind':       9
+			'detail':     'vcss module'
+			'insertText': name
+		})
+	}
+	return out
+}
+
+fn completion_config_keys(doc Document, uri string, at vcss.Span, mut comp vcss.Compiler, mut export_cache map[string]LspExportEntry) []json2.Any {
+	mut best_line := 0
+	mut best_col := 0
+	mut best_path := ''
+	for use in doc.parsed.index.uses {
+		if use.span.line > at.line || (use.span.line == at.line && use.span.col > at.col) {
+			continue
+		}
+		if use.span.line > best_line || (use.span.line == best_line && use.span.col > best_col) {
+			best_line = use.span.line
+			best_col = use.span.col
+			best_path = use.path
+		}
+	}
+	for fwd in doc.parsed.index.forwards {
+		if fwd.span.line > at.line || (fwd.span.line == at.line && fwd.span.col > at.col) {
+			continue
+		}
+		if fwd.span.line > best_line || (fwd.span.line == best_line && fwd.span.col > best_col) {
+			best_line = fwd.span.line
+			best_col = fwd.span.col
+			best_path = fwd.path
+		}
+	}
+	if best_path == '' {
+		return []
+	}
+	resolved := if best_path.starts_with('vcss:') {
+		best_path
+	} else {
+		resolve_relative_path(uri_path(uri), best_path)
+	}
+	if resolved == '' {
+		return []
+	}
+	exports := cached_exports(resolved, mut export_cache, mut comp) or { return [] }
+	mut out := []json2.Any{}
+	for name in exports.variables {
+		out << json2.Any(map[string]json2.Any{
+			'label':      '$' + name
+			'kind':       6
+			'detail':     'vcss config key'
+			'insertText': '$' + name + ': '
+		})
+	}
+	return out
 }
 
 fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, mut export_cache map[string]LspExportEntry, results chan LspResult) {
@@ -1144,10 +1257,186 @@ fn collect_design_tokens(path string, text string, docs map[string]string) []vcs
 		overlay.set(uri_path(uri), t)
 	}
 	overlay.set(path, text)
-	res := vcss.compile_result(text, path, tokens: true, fs: vcss.SourceProvider(overlay)) or {
-		return []
+	mut out := []vcss.DesignToken{}
+	if res := vcss.compile_result(text, path, tokens: true, fs: vcss.SourceProvider(overlay)) {
+		for token in res.tokens {
+			out << token
+		}
 	}
-	return res.tokens
+	// A token from a module that is not imported yet is still a useful code
+	// action, so include tokens from the rest of the workspace. The scan is
+	// bounded; if it is too large, current-file tokens remain available.
+	workspace := vcss.workspace_tokens(
+		roots:     [os.dir(os.abs_path(path))]
+		overlay:   overlay_from_docs(docs)
+		max_files: 2000
+	) or { []vcss.DesignToken{} }
+	for token in workspace {
+		out << token
+	}
+	return out
+}
+
+fn source_text_for_path(path string, docs map[string]string) string {
+	if text := docs[path_to_uri(path)] {
+		return text
+	}
+	return os.read_file(path) or { '' }
+}
+
+fn location_json(path string, span vcss.Span, docs map[string]string) json2.Any {
+	lines := source_lines(source_text_for_path(path, docs))
+	return json2.Any(map[string]json2.Any{
+		'uri':   path_to_uri(path)
+		'range': diagnostic_range(lines, span)
+	})
+}
+
+fn workspace_symbol_kind(kind vcss.DeclarationKind) int {
+	return match kind {
+		.mixin { 12 }
+		else { 13 }
+	}
+}
+
+fn sanitize_ident(raw string) string {
+	mut out := strings.Builder{}
+	for i, r in raw.runes() {
+		if i == 0 {
+			out.write_rune(if vcss.is_css_ident_start(r) { r } else { `_` })
+		} else {
+			out.write_rune(if vcss.is_css_ident_char(r) { r } else { `-` })
+		}
+	}
+	mut text := out.str()
+	if text.starts_with('--') {
+		text = 'token' + text
+	}
+	if text == '' || text == '-' {
+		return 'token'
+	}
+	return text
+}
+
+fn relative_module_path(from_file string, target string) string {
+	from_dir := os.norm_path(os.abs_path(os.dir(from_file)))
+	to := os.norm_path(os.abs_path(target))
+	sep := os.path_separator
+	if to == from_dir {
+		return os.file_name(to)
+	}
+	prefix := from_dir + sep
+	if to.starts_with(prefix) {
+		return to[prefix.len..].replace(sep, '/')
+	}
+	from_parts := from_dir.split(sep)
+	to_parts := to.split(sep)
+	mut common := 0
+	for common < from_parts.len && common < to_parts.len
+		&& from_parts[common] == to_parts[common] {
+		common++
+	}
+	mut parts := []string{}
+	for _ in common .. from_parts.len {
+		parts << '..'
+	}
+	for i in common .. to_parts.len {
+		parts << to_parts[i]
+	}
+	return parts.join('/')
+}
+
+fn directive_insert_line(index vcss.SourceIndex, text string) int {
+	mut line := 0
+	for use in index.uses {
+		if use.span.line > line {
+			line = use.span.line
+		}
+	}
+	for fwd in index.forwards {
+		if fwd.span.line > line {
+			line = fwd.span.line
+		}
+	}
+	if line > 0 {
+		return line
+	}
+	lines := text.split_into_lines()
+	mut i := 0
+	for i < lines.len {
+		trimmed := lines[i].trim_space()
+		if trimmed == '' || trimmed.starts_with('//') {
+			i++
+			continue
+		}
+		if trimmed.starts_with('/*') {
+			for i < lines.len {
+				if lines[i].contains('*/') {
+					i++
+					break
+				}
+				i++
+			}
+			continue
+		}
+		break
+	}
+	return i
+}
+
+fn unique_token_name(index vcss.SourceIndex, base string, at vcss.Span) string {
+	mut n := 1
+	for {
+		candidate := if n == 1 { base } else { '${base}-${n}' }
+		mut conflict := false
+		for d in index.declarations {
+			if d.scope.depth == 0 && d.name == candidate {
+				conflict = true
+				break
+			}
+		}
+		if !conflict {
+			if _ := vcss.find_variable_at(index.declarations, candidate, at) {
+				conflict = true
+			}
+		}
+		if !conflict {
+			return candidate
+		}
+		n++
+	}
+	return base
+}
+
+fn code_edit_for_range(path string, range RuneRange, text string) CodeEdit {
+	return CodeEdit{
+		path:       path
+		start_line: range.start_line
+		start_col:  range.start_col
+		end_line:   range.end_line
+		end_col:    range.end_col
+		text:       text
+	}
+}
+
+fn strip_important(text string) string {
+	lower := text.to_lower()
+	imp := lower.last_index('important') or { return text }
+	bang := text.last_index('!') or { return text }
+	if bang > imp {
+		return text
+	}
+	mut start := bang
+	for start > 0 {
+		c := text[start - 1]
+		if c == ` ` || c == `\t` || c == `\n` || c == `\r` {
+			start--
+		} else {
+			break
+		}
+	}
+	end := imp + 'important'.len
+	return text[..start] + text[end..]
 }
 
 fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.SourceIndex, docs map[string]string, context json2.Any) []json2.Any {
@@ -1245,8 +1534,9 @@ fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.S
 			edits)
 	}
 	// Replace a literal with an existing design token. Tokens from the current
-	// file are preferred; a token from an already imported module is offered as
-	// ns.$token. We never add an @use here: that is a separate refactor.
+	// file are preferred; a token from an imported module is offered as
+	// ns.$token. When the module is not imported yet, the action also inserts a
+	// minimal @use. When no token matches, a new token can be created.
 	mut tokens := []vcss.DesignToken{}
 	mut tokens_loaded := false
 	mut seen_refs := map[string]bool{}
@@ -1260,37 +1550,72 @@ fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.S
 				tokens = collect_design_tokens(path, text, docs)
 				tokens_loaded = true
 			}
+			mut matched := false
 			for token in tokens {
 				if token.value != lit.text || token.type_ != lit.type_ {
 					continue
 				}
+				matched = true
 				mut reference := ''
 				mut title := ''
+				mut edits := []CodeEdit{}
 				if os.norm_path(os.abs_path(token.source)) == os.norm_path(os.abs_path(path)) {
 					if !token_visible(index, token.name, lit.span) {
 						continue
 					}
 					reference = '$' + token.name
 					title = 'Use token \$${token.name}'
+					edits << code_edit_for_range(path, lit_range, reference)
 				} else {
-					use := use_for_source(path, index, token.source) or { continue }
-					reference = '${use.namespace}.$' + token.name
-					title = 'Use token ${use.namespace}.\$${token.name}'
+					if use := use_for_source(path, index, token.source) {
+						reference = '${use.namespace}.$' + token.name
+						title = 'Use token ${use.namespace}.\$${token.name}'
+						edits << code_edit_for_range(path, lit_range, reference)
+					} else {
+						if token.source.starts_with('vcss:') {
+							continue
+						}
+						rel := relative_module_path(path, token.source)
+						if rel == '' {
+							continue
+						}
+						ns := suggest_namespace(token.source, index, vcss.SourceUse{})
+						reference = '${ns}.$' + token.name
+						title = 'Add @use and use token ${ns}.\$${token.name}'
+						insert_line := directive_insert_line(index, text)
+						edits << CodeEdit{
+							path:       path
+							start_line: insert_line
+							start_col:  0
+							end_line:   insert_line
+							end_col:    0
+							text:       '@use "${rel}" as ${ns};\n'
+						}
+						edits << code_edit_for_range(path, lit_range, reference)
+					}
 				}
 				if reference in seen_refs {
 					continue
 				}
 				seen_refs[reference] = true
-				actions << code_action_json(title, 'refactor.rewrite', false, [
-					CodeEdit{
-						path:       path
-						start_line: lit_range.start_line
-						start_col:  lit_range.start_col
-						end_line:   lit_range.end_line
-						end_col:    lit_range.end_col
-						text:       reference
-					},
-				])
+				actions << code_action_json(title, 'refactor.rewrite', false, edits)
+			}
+			if !matched && d.property != '' && lit.source_text != '' {
+				base := sanitize_ident('${d.property}-${lit.text}')
+				name := unique_token_name(index, base, lit.span)
+				insert_line := directive_insert_line(index, text)
+				actions << code_action_json('Create token \$${name}', 'refactor.extract',
+					false, [
+						CodeEdit{
+							path:       path
+							start_line: insert_line
+							start_col:  0
+							end_line:   insert_line
+							end_col:    0
+							text:       '\$${name}: ${lit.source_text};\n'
+						},
+						code_edit_for_range(path, lit_range, '$' + name),
+					])
 			}
 		}
 	}
@@ -1304,9 +1629,6 @@ fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.S
 				continue
 			}
 			message := any_str(any_mget(item, 'message'))
-			if !message.starts_with('unused variable "') {
-				continue
-			}
 			dr := any_map(any_mget(item, 'range'))
 			start := any_map(any_mget(dr, 'start'))
 			line := any_int(any_mget(start, 'line'))
@@ -1315,6 +1637,46 @@ fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.S
 				continue
 			}
 			rune_col := utf16_to_rune_col_at(lines, line, character) + 1
+			if message.contains('!important') {
+				mut decl_fact := vcss.SourceCssDeclaration{}
+				mut found_decl := false
+				for d in index.css_decls {
+					if d.span.line == line + 1 && d.span.col == rune_col {
+						decl_fact = d
+						found_decl = true
+						break
+					}
+				}
+				if !found_decl {
+					continue
+				}
+				new_value := strip_important(decl_fact.value_text)
+				if new_value == decl_fact.value_text || new_value.trim_space() == '' {
+					continue
+				}
+				start_line := decl_fact.value_span.line - 1
+				end_line := decl_fact.value_end.line - 1
+				if start_line < 0 || start_line >= lines.len || end_line < 0
+					|| end_line >= lines.len {
+					continue
+				}
+				actions << code_action_json('Remove !important', 'quickfix', true, [
+					CodeEdit{
+						path:       path
+						start_line: start_line
+						start_col:  rune_to_utf16_col(lines[start_line],
+							decl_fact.value_span.col - 1)
+						end_line:   end_line
+						end_col:    rune_to_utf16_col(lines[end_line],
+							decl_fact.value_end.col - 1)
+						text:       new_value
+					},
+				])
+				continue
+			}
+			if !message.starts_with('unused variable "') {
+				continue
+			}
 			mut target := vcss.SourceDeclaration{}
 			mut found := false
 			for decl in index.declarations {
@@ -1491,6 +1853,9 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 						'renameProvider':             map[string]json2.Any{
 							'prepareProvider': true
 						}
+						'referencesProvider':         true
+						'documentHighlightProvider':  true
+						'workspaceSymbolProvider':    true
 						'codeActionProvider':         map[string]json2.Any{
 							'codeActionKinds': ['quickfix', 'refactor.extract', 'refactor.rewrite']
 						}
@@ -1658,6 +2023,76 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				text := docs[uri] or { '' }
 				index := vcss.source_index(text, uri_path(uri))
 				send_response(id, document_symbols_payload(index, text))
+			}
+		}
+		'textDocument/references' {
+			if id := msg.id {
+				params := msg.params or { return false }
+				td := any_map(any_get(params, 'textDocument'))
+				uri := any_str(any_mget(td, 'uri'))
+				text := docs[uri] or { '' }
+				path := uri_path(uri)
+				pos := any_map(any_get(params, 'position'))
+				line := any_int(any_mget(pos, 'line'))
+				character := any_int(any_mget(pos, 'character'))
+				lines := source_lines(text)
+				rune_col := utf16_to_rune_col_at(lines, line, character) + 1
+				context := any_map(any_get(params, 'context'))
+				include := any_bool(any_mget(context, 'includeDeclaration'))
+				refs := vcss.find_references(path, text, line + 1, rune_col,
+					roots:               roots
+					overlay:             overlay_from_docs(docs)
+					include_declaration: include
+				) or { []vcss.ReferenceLocation{} }
+				mut out := []json2.Any{cap: refs.len}
+				for r in refs {
+					out << location_json(r.path, r.span, docs)
+				}
+				send_response(id, json2.Any(out))
+			}
+		}
+		'textDocument/documentHighlight' {
+			if id := msg.id {
+				params := msg.params or { return false }
+				td := any_map(any_get(params, 'textDocument'))
+				uri := any_str(any_mget(td, 'uri'))
+				text := docs[uri] or { '' }
+				path := uri_path(uri)
+				pos := any_map(any_get(params, 'position'))
+				line := any_int(any_mget(pos, 'line'))
+				character := any_int(any_mget(pos, 'character'))
+				lines := source_lines(text)
+				rune_col := utf16_to_rune_col_at(lines, line, character) + 1
+				spans := vcss.document_highlights(path, text, line + 1, rune_col) or {
+					[]vcss.Span{}
+				}
+				mut out := []json2.Any{cap: spans.len}
+				for span in spans {
+					out << json2.Any(map[string]json2.Any{
+						'range': diagnostic_range(lines, span)
+						'kind':  1
+					})
+				}
+				send_response(id, json2.Any(out))
+			}
+		}
+		'workspace/symbol' {
+			if id := msg.id {
+				params := msg.params or { return false }
+				query := any_str(any_mget(any_map(params), 'query'))
+				symbols := vcss.workspace_symbols(query,
+					roots:   roots
+					overlay: overlay_from_docs(docs)
+				) or { []vcss.WorkspaceSymbol{} }
+				mut out := []json2.Any{cap: symbols.len}
+				for symbol in symbols {
+					out << json2.Any(map[string]json2.Any{
+						'name':     symbol.name
+						'kind':     workspace_symbol_kind(symbol.kind)
+						'location': location_json(symbol.path, symbol.span, docs)
+					})
+				}
+				send_response(id, json2.Any(out))
 			}
 		}
 		'textDocument/codeAction' {
