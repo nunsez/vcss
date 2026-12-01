@@ -40,13 +40,24 @@ fn vlq(value int) string {
 }
 
 fn advance_pos(text string, mut pos MapPos) {
-	for c in text.runes() {
-		if c == `\n` {
+	// Count UTF-16 columns directly over UTF-8 bytes. A leading byte starts a
+	// code point; a 4-byte sequence is above U+FFFF and counts as two units.
+	mut i := 0
+	for i < text.len {
+		b := text[i]
+		if b == `\n` {
 			pos.line++
 			pos.col = 0
-		} else {
-			pos.col += if c > 0xFFFF { 2 } else { 1 }
+			i++
+			continue
 		}
+		if b & 0xC0 != 0x80 {
+			pos.col++
+			if b >= 0xF0 {
+				pos.col++
+			}
+		}
+		i++
 	}
 }
 

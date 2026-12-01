@@ -31,7 +31,7 @@ fn combine_selectors(parents []string, prelude CssFragment, span Span, filename 
 	}
 	if parents.len == 0 {
 		for child in children {
-			if has_parent_ref(child) {
+			if scan_selector_list(child).parent_refs.len > 0 {
 				return flatten_error(filename, span, '`&` is not allowed at the root')
 			}
 		}
@@ -42,8 +42,9 @@ fn combine_selectors(parents []string, prelude CssFragment, span Span, filename 
 		left: max_selector_expansions
 	}
 	for child in children {
-		if has_parent_ref(child) {
-			out << expand_parent_refs(child, parents, mut budget, 0, span, filename)!
+		refs := scan_selector_list(child).parent_refs
+		if refs.len > 0 {
+			out << expand_parent_refs(child, refs, parents, 0, '', mut budget, 0, span, filename)!
 		} else {
 			for parent in parents {
 				out << '${parent} ${child}'
@@ -66,15 +67,18 @@ mut:
 	left int
 }
 
-fn expand_parent_refs(s string, parents []string, mut budget ParentRefBudget, depth int, span Span,
-	filename string) ![]string {
-	idx := first_parent_ref_index(s)
-	if idx < 0 {
-		return [s]
+// expand_parent_refs replaces every `&` position from one initial scan. It
+// never re-tokenizes the selector, so a deep BEM expansion stays linear in the
+// number of generated selectors.
+fn expand_parent_refs(s string, refs []int, parents []string, start int, acc string,
+	mut budget ParentRefBudget, depth int, span Span, filename string) ![]string {
+	if depth >= refs.len {
+		return [acc + s[start..]]
 	}
 	if depth >= max_parent_refs {
 		return flatten_limit_error(filename, span, '`&` nesting is too deep (max ${max_parent_refs})')
 	}
+	pos := refs[depth]
 	mut out := []string{}
 	for parent in parents {
 		if budget.left <= 0 {
@@ -82,8 +86,8 @@ fn expand_parent_refs(s string, parents []string, mut budget ParentRefBudget, de
 				'selector expansion is too large (max ${max_selector_expansions} selectors)')
 		}
 		budget.left--
-		next := s[..idx] + parent + s[idx + 1..]
-		out << expand_parent_refs(next, parents, mut budget, depth + 1, span, filename)!
+		out << expand_parent_refs(s, refs, parents, pos + 1, acc + s[start..pos] + parent,
+			mut budget, depth + 1, span, filename)!
 	}
 	return out
 }

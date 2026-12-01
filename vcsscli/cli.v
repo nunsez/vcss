@@ -609,11 +609,9 @@ fn run_inner(args []string) !int {
 		mut check_opts := opts
 		check_opts.deps = false
 		check_opts.deps_json = false
-		run_once(check_opts)!
-		return 0
+		return run_once(check_opts)!
 	}
-	run_once(opts)!
-	return 0
+	return run_once(opts)!
 }
 
 fn read_source_file(path string) !string {
@@ -796,9 +794,44 @@ fn run_diagnostics(opts Options) int {
 	return 0
 }
 
-fn run_once(opts Options) ! {
+fn run_once(opts Options) !int {
+	if opts.check {
+		return run_check(opts)
+	}
 	result := compile_input(opts)!
 	emit_result(opts, result)!
+	return 0
+}
+
+// run_check validates a source without building CSS or a source map. It is the
+// cheap path behind --check and --check --deps.
+fn run_check(opts Options) !int {
+	source, filename := input_source(opts)!
+	tune_gc(source.len)
+	result := vcss.check_source(source, filename,
+		root:    opts.root
+		flatten: opts.flatten or { false }
+	)
+	for e in result.errors {
+		eprintln(e.msg())
+	}
+	for w in result.warnings {
+		eprintln(if opts.warnings_as_errors { w.error_msg() } else { w.msg() })
+	}
+	if result.errors.len > 0 {
+		return 1
+	}
+	if opts.warnings_as_errors && result.warnings.len > 0 {
+		eprintln('vcss: warnings treated as errors (${result.warnings.len})')
+		return 1
+	}
+	if max := opts.max_warnings {
+		if result.warnings.len > max {
+			eprintln('vcss: too many warnings: ${result.warnings.len} (max ${max})')
+			return 1
+		}
+	}
+	return 0
 }
 
 // run_ast parses the emitted CSS into the component-value tree and prints the

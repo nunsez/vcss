@@ -98,6 +98,16 @@ fn (p Pragma) apply(opts CompileOptions) CompileOptions {
 }
 
 fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root string) !CompileResult {
+	return compile_parsed_internal(parsed, opts, root, true)
+}
+
+// compile_parsed_check evaluates a parsed source without building CSS or a
+// source map. Diagnostics and warnings are identical to a full compile.
+fn compile_parsed_check(parsed ParsedSource, opts CompileOptions, root string) !CompileResult {
+	return compile_parsed_internal(parsed, opts, root, false)
+}
+
+fn compile_parsed_internal(parsed ParsedSource, opts CompileOptions, root string, emit_css bool) !CompileResult {
 	filename := parsed.filename
 	fs := provider_or_disk(opts.fs)
 	if parsed.errors.len > 0 {
@@ -128,9 +138,10 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 		incoming_config:   map[string]Value{}
 		consumed_config:   map[string]bool{}
 		emit_module_css:   true
-		track_source_map:  resolved.source_map
+		track_source_map:  resolved.source_map && emit_css
 		collect_tokens:    resolved.tokens
 		tokens:            &TokenCollector{}
+		inspect_only:      !emit_css
 		cache:             resolved.cache
 		fs:                fs
 		virtual:           fs.is_virtual()
@@ -141,7 +152,8 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 	mut emitter := Emitter{
 		indent_unit: indent_unit
 		flatten:     resolved.flatten
-		track_map:   resolved.source_map
+		track_map:   resolved.source_map && emit_css
+		silent:      !emit_css
 	}
 	for idx, items in parsed.chunks {
 		if idx > 0 && idx % gc_collect_every == 0 {
@@ -159,7 +171,7 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 		return compile_error(filename, .limit, 'output is too large (max ${max_output_bytes} bytes)')
 	}
 	mut source_map := ''
-	if resolved.source_map {
+	if resolved.source_map && emit_css {
 		source_map = build_source_map(emitter.entries, emitter.pos.line + 1, resolved.source_map_file,
 			resolved.source_map_base, filename, parsed.norm, fs) or { return err }
 	}
@@ -193,7 +205,17 @@ pub fn check_parsed(parsed ParsedSource, opts CompileOptions) CheckResult {
 			warnings: parsed.warnings
 		}
 	}
-	result := compile_parsed_result(parsed, opts) or {
+	root := resolve_compile_root(parsed.filename, opts) or {
+		return CheckResult{
+			errors: [CompileError{
+				path:     parsed.filename
+				span:     Span{ line: 1, col: 1 }
+				category: .io
+				message:  err.msg()
+			}]
+		}
+	}
+	result := compile_parsed_check(parsed, opts, root) or {
 		if err is CompileErrors {
 			return CheckResult{
 				errors:   err.errors

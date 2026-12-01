@@ -457,7 +457,11 @@ fn (mut p Parser) parse_block() ParsedBlock {
 	}
 	open := p.tokens[p.i - 1].span
 	body := p.parse_block_items()
-	close := p.tokens[p.i - 1].span
+	close := if p.i > 0 && p.tokens[p.i - 1].kind == .punct && p.tokens[p.i - 1].text == '}' {
+		p.tokens[p.i - 1].span
+	} else {
+		p.peek().span
+	}
 	mut out := pending
 	out << body
 	return ParsedBlock{

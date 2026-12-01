@@ -167,18 +167,75 @@ fn send_error(id json2.Any, code int, message string) {
 	})
 }
 
-fn read_message() ?string {
-	mut header := ''
-	for {
-		ch := read_stdin_exact(1) or { return none }
-		header += ch
-		if header.ends_with('\r\n\r\n') {
-			break
+struct LspInput {
+mut:
+	buf   []u8
+	start int
+}
+
+fn (mut r LspInput) available() int {
+	return r.buf.len - r.start
+}
+
+fn (mut r LspInput) compact() {
+	if r.start == 0 {
+		return
+	}
+	if r.start == r.buf.len {
+		r.buf.clear()
+		r.start = 0
+	} else if r.start > 65536 {
+		r.buf = r.buf[r.start..].clone()
+		r.start = 0
+	}
+}
+
+fn (mut r LspInput) fill() ! {
+	chunk := read_stdin_some(8192)!
+	if chunk.len == 0 {
+		return error('eof')
+	}
+	r.buf << chunk.bytes()
+}
+
+fn (mut r LspInput) read_exact(n int) !string {
+	for r.available() < n {
+		r.fill()!
+	}
+	out := r.buf[r.start..r.start + n].bytestr()
+	r.start += n
+	r.compact()
+	return out
+}
+
+fn find_header_end(buf []u8, start int) ?int {
+	mut i := start
+	for i + 3 < buf.len {
+		if buf[i] == `\r` && buf[i + 1] == `\n` && buf[i + 2] == `\r` && buf[i + 3] == `\n` {
+			return i
 		}
-		if header.len > 8192 {
+		i++
+	}
+	return none
+}
+
+fn (mut r LspInput) read_header() ?string {
+	for {
+		if idx := find_header_end(r.buf, r.start) {
+			header := r.buf[r.start..idx + 4].bytestr()
+			r.start = idx + 4
+			r.compact()
+			return header
+		}
+		if r.available() > 8192 {
 			return none
 		}
+		r.fill() or { return none }
 	}
+}
+
+fn read_message(mut input LspInput) ?string {
+	header := input.read_header() or { return none }
 	mut length := -1
 	for line in header.split_into_lines() {
 		if line.to_lower().starts_with('content-length:') {
@@ -188,7 +245,7 @@ fn read_message() ?string {
 	if length < 0 || length > max_lsp_message_body {
 		return none
 	}
-	return read_stdin_exact(length) or { none }
+	return input.read_exact(length) or { none }
 }
 
 // lsp_range_width builds a range from UTF-16 columns.
@@ -892,8 +949,9 @@ fn lsp_worker(tasks chan LspTask, results chan LspResult) {
 }
 
 fn lsp_reader(input chan string) {
+	mut reader := LspInput{}
 	for {
-		body := read_message() or {
+		body := read_message(mut reader) or {
 			input <- ''
 			return
 		}
@@ -1503,15 +1561,12 @@ fn strip_important(text string) string {
 }
 
 fn has_flatten_directive(text string, path string) bool {
-	parsed := vcss.parse_source(text, path)
-	if value := parsed.pragma.flatten {
-		return value
-	}
-	return false
+	return vcss.file_pragma(text, path).flatten or { false }
 }
 
 fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.SourceIndex, docs map[string]string, context json2.Any, roots []string) []json2.Any {
 	lines := source_lines(text)
+	text_lines := text.split_into_lines()
 	rr := lsp_rune_range(range_, lines)
 	mut actions := []json2.Any{}
 	// Add an explicit `as <ns>` to a bare @use. This also makes the namespace
@@ -1520,7 +1575,7 @@ fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.S
 		if use.namespace_span.line > 0 || use.span.line <= 0 || use.path_span.line <= 0 {
 			continue
 		}
-		path_line_text := text.split_into_lines()[use.path_span.line - 1]
+		path_line_text := text_lines[use.path_span.line - 1]
 		path_end_col := quoted_token_end_col(path_line_text, use.path_span.col)
 		directive := RuneRange{
 			start_line: use.span.line - 1
@@ -1567,7 +1622,7 @@ fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.S
 			continue
 		}
 		name := unique_extract_name(index, d)
-		decl_line := text.split_into_lines()[d.span.line - 1]
+		decl_line := text_lines[d.span.line - 1]
 		prefix := decl_line[..byte_index_for_rune_col(decl_line, d.span.col - 1)]
 		mut edits := []CodeEdit{}
 		edits << CodeEdit{
@@ -1766,75 +1821,7 @@ fn position_is_code(text string, line int, character int) bool {
 		offset += lines[i].len + 1
 	}
 	offset += byte_index_for_rune_col(lines[line], character)
-	if offset > text.len {
-		offset = text.len
-	}
-	mut i := 0
-	mut quote := u8(0)
-	mut raw := false
-	mut comment := false
-	mut interp := 0
-	for i < offset {
-		c := text[i]
-		if comment {
-			if c == `*` && i + 1 < offset && text[i + 1] == `/` {
-				comment = false
-				i += 2
-			} else {
-				i++
-			}
-			continue
-		}
-		if interp > 0 {
-			if c == `{` {
-				interp++
-			} else if c == `}` {
-				interp--
-			}
-			i++
-			continue
-		}
-		if quote != 0 {
-			if c == `\\` && i + 1 < offset {
-				i += 2
-				continue
-			}
-			if c == `#` && i + 1 < offset && text[i + 1] == `{` {
-				interp = 1
-				i += 2
-				continue
-			}
-			if c == quote {
-				quote = 0
-			}
-			i++
-			continue
-		}
-		if raw {
-			if c == rune(96) {
-				raw = false
-			}
-			i++
-			continue
-		}
-		if c == `/` && i + 1 < offset && text[i + 1] == `*` {
-			comment = true
-			i += 2
-			continue
-		}
-		if c == `"` || c == `'` {
-			quote = c
-			i++
-			continue
-		}
-		if c == rune(96) {
-			raw = true
-			i++
-			continue
-		}
-		i++
-	}
-	return !comment && quote == 0 && !raw
+	return vcss.is_code_offset(text, offset)
 }
 
 fn source_lines(text string) [][]rune {

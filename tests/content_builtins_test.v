@@ -11,10 +11,19 @@ fn flat2(src string) string {
 }
 
 fn test_each_map_keys() {
-	src := '$colors: { primary: #06c, danger: #c00 };\n@each $k in $colors { .t-#{$k} { x: y; } }\n'
+	src := '$colors: { primary: #06c, danger: #c00 };\n@each $k, $v in $colors { .t-#{$k} { x: $v; } }\n'
 	out := c2(src)
 	assert out.contains('.t-primary {')
 	assert out.contains('.t-danger {')
+}
+
+fn test_each_map_requires_two_variables() {
+	src := '$colors: { primary: #06c };\n@each $k in $colors { .t-#{$k} { x: y; } }\n'
+	vcss.compile(src, '<stdin>') or {
+		assert err.msg().contains('two variables')
+		return
+	}
+	assert false, 'expected an error'
 }
 
 fn test_range_var_splice() {
@@ -147,7 +156,7 @@ fn test_map_hash_and_number_keys() {
 }
 
 fn test_empty_collections() {
-	src := '@each $x in [] { .a { x: y; } }\n@each $x in {} { .b { x: y; } }\n.c { x: y; }\n'
+	src := '@each $x in [] { .a { x: y; } }\n@each $k, $v in {} { .b { x: y; } }\n.c { x: y; }\n'
 	out := c2(src)
 	assert !out.contains('.a {')
 	assert !out.contains('.b {')

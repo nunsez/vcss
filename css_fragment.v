@@ -435,15 +435,13 @@ fn fragment_has_substitution(f CssFragment) bool {
 		if n.kind == .preserved_token {
 			t := n.as_token()
 			if t.kind == .raw_lit || t.kind == .interp {
+				// Raw literals always lose their backticks during resolution.
 				return true
 			}
 			if (t.kind == .str_lit || t.kind == .url) && has_unescaped_interp(t.inner) {
 				return true
 			}
 			if t.kind == .url && find_bare_url_var(t.inner) != none {
-				return true
-			}
-			if t.kind == .punct && t.text == '$' {
 				return true
 			}
 		}

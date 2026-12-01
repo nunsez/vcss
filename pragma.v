@@ -267,3 +267,10 @@ fn pragma_span(src string, offset int) Span {
 		col:    col
 	}
 }
+
+// file_pragma exposes the parsed header directives without warnings. Tooling
+// uses it when it only needs a directive value and has no diagnostic sink.
+pub fn file_pragma(src string, filename string) Pragma {
+	p, _ := parse_pragma(src, filename)
+	return p
+}

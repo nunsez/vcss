@@ -152,16 +152,6 @@ fn (mut e Emitter) write(text string) {
 	}
 }
 
-// render_fragment serializes a component-value fragment with emitter-controlled
-// continuation indentation.
-fn render_fragment(f CssFragment, strip_first bool, base_pad string, indent_unit string, value_mode bool) string {
-	mut temp := Emitter{
-		indent_unit: indent_unit
-	}
-	temp.write_fragment_mapped(f, strip_first, base_pad, value_mode)
-	return temp.b.str()
-}
-
 struct FragmentWriterState {
 mut:
 	depth int
@@ -284,6 +274,39 @@ fn (mut e Emitter) write_flat_entry(entry FlatEntry) {
 	}
 }
 
+// write_flat_entry_inline writes a buffered entry on a single line. Leading
+// indentation and the trailing newline are trimmed, so token-level source map
+// entries are shifted left by the removed whitespace.
+fn (mut e Emitter) write_flat_entry_inline(entry FlatEntry) {
+	text := entry.text.trim_space()
+	lead := entry.text.len - entry.text.trim_left(' \t\n\r').len
+	if entry.mark {
+		e.mark(entry.span, entry.source)
+	}
+	base_line := e.pos.line
+	base_col := e.pos.col
+	e.write(text)
+	if e.track_map {
+		for ent in entry.entries {
+			mut gen_col := ent.gen_col
+			if ent.gen_line == 0 {
+				gen_col = ent.gen_col - lead
+				if gen_col < 0 {
+					gen_col = 0
+				}
+				gen_col += base_col
+			}
+			e.entries << SourceMapEntry{
+				gen_line: base_line + ent.gen_line
+				gen_col:  gen_col
+				source:   ent.source
+				src_line: ent.src_line
+				src_col:  ent.src_col
+			}
+		}
+	}
+}
+
 fn (mut e Emitter) add_flat_entry(entry FlatEntry) {
 	if e.silent || e.frames.len == 0 {
 		return
@@ -372,7 +395,7 @@ fn (mut e Emitter) flush_current() {
 			if i > 0 {
 				e.write(' ')
 			}
-			e.write(entry.text.trim_space())
+			e.write_flat_entry_inline(entry)
 		}
 		e.write(' }\n')
 	} else {

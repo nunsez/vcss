@@ -110,18 +110,6 @@ fn scan_selector_list(s string) SelectorScan {
 	}
 }
 
-fn first_parent_ref_index(s string) int {
-	refs := scan_selector_list(s).parent_refs
-	if refs.len == 0 {
-		return -1
-	}
-	return refs[0]
-}
-
-fn has_parent_ref(s string) bool {
-	return first_parent_ref_index(s) >= 0
-}
-
 struct SelectorFragmentState {
 mut:
 	text        strings.Builder

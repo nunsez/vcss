@@ -45,7 +45,6 @@ fn (mut ctx EvalCtx) resolve_declaration(n Declaration, opts EvalOpts) !Declarat
 
 fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string) ! {
 	prelude := ctx.resolve_fragment(n.prelude, false)!
-	rendered_selector := render_fragment(prelude, true, pad, e.indent_unit, false)
 	scan := scan_selector_fragment(prelude)
 	ctx.check_selector_scan(scan, n.span)!
 	if opts.rule_depth == 0 && scan.parent_refs.len > 0 {
@@ -65,6 +64,7 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 		}
 		old_selectors := e.selectors
 		rule_pad := if e.frames.len > 0 { e.frames[e.frames.len - 1].pad } else { pad }
+		mut display := ''
 		mut display_entries := []SourceMapEntry{}
 		if root {
 			mut temp := Emitter{
@@ -73,6 +73,7 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 				silent:      e.silent
 			}
 			temp.write_fragment_mapped(prelude, true, pad, false)
+			display = temp.b.str()
 			display_entries = temp.entries
 		}
 		e.selectors = selectors
@@ -80,7 +81,7 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 		e.flush_current()
 		e.frames << FlatFrame{
 			selectors:       selectors
-			display:         if root { rendered_selector } else { '' }
+			display:         display
 			display_entries: display_entries
 			multiline:       fragment_has_newline(prelude)
 			inline:          n.layout.mode == .inline && body_is_declarations(n.body)
@@ -532,6 +533,10 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 						}
 					}
 					VMap {
+						if n.names.len < 2 {
+							return ctx.err(n.span, .type_,
+								'@each over a map needs two variables: $key, $value')
+						}
 						for ent in src.entries {
 							ctx.push_scope()
 							ctx.each_bind(n.names, ent.key, ent.value)

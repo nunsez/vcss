@@ -179,3 +179,103 @@ fn scan_advance_pos(src string, start int, end int, line int, col int) (int, int
 	}
 	return l, c
 }
+
+// quoted_code_at reports whether offset is inside an interpolation expression
+// of a quoted literal. Everything else inside the literal is not code.
+fn quoted_code_at(src string, start int, quote u8, offset int) bool {
+	mut i := start + 1
+	for i < src.len {
+		c := src[i]
+		if c == `\\` {
+			i = scan_escape(src, i)
+			continue
+		}
+		if c == `#` && i + 1 < src.len && src[i + 1] == `{` {
+			r := scan_interpolation(src, i + 2)
+			if offset >= i + 1 && offset <= r.end {
+				return true
+			}
+			i = r.end
+			continue
+		}
+		if c == quote {
+			return false
+		}
+		if i >= offset {
+			return false
+		}
+		i++
+	}
+	return false
+}
+
+// raw_code_at is quoted_code_at for backtick literals.
+fn raw_code_at(src string, start int, offset int) bool {
+	mut i := start + 1
+	for i < src.len {
+		c := src[i]
+		if c == `\\` {
+			i = scan_escape(src, i)
+			continue
+		}
+		if c == `#` && i + 1 < src.len && src[i + 1] == `{` {
+			r := scan_interpolation(src, i + 2)
+			if offset >= i + 1 && offset <= r.end {
+				return true
+			}
+			i = r.end
+			continue
+		}
+		if c == rune(96) {
+			return false
+		}
+		if i >= offset {
+			return false
+		}
+		i++
+	}
+	return false
+}
+
+// is_code_offset reports whether a byte offset is in code rather than inside a
+// comment, quoted literal or raw literal. Interpolation inside a literal counts
+// as code.
+pub fn is_code_offset(src string, offset int) bool {
+	mut end := offset
+	if end < 0 {
+		return true
+	}
+	if end > src.len {
+		end = src.len
+	}
+	mut i := 0
+	for i < end {
+		c := src[i]
+		if c == `/` && i + 1 < src.len && src[i + 1] == `*` {
+			next := scan_comment(src, i)
+			if end <= next {
+				return false
+			}
+			i = next
+			continue
+		}
+		if c == `"` || c == `'` {
+			q := scan_quoted(src, i + 1, c, false)
+			if end <= q.end {
+				return quoted_code_at(src, i, c, end)
+			}
+			i = q.end
+			continue
+		}
+		if c == rune(96) {
+			r := scan_raw(src, i + 1)
+			if end <= r.end {
+				return raw_code_at(src, i, end)
+			}
+			i = r.end
+			continue
+		}
+		i++
+	}
+	return true
+}
