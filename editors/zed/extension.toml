@@ -3,7 +3,7 @@ name = "vcss"
 version = "0.1.0"
 schema_version = 1
 description = "vcss language support"
-repository = "https://github.com/vcss-lang/vcss"
+repository = "https://github.com/nunsez/vcss"
 authors = ["vcss contributors"]
 languages = ["languages/vcss"]
 capabilities = []
@@ -16,6 +16,6 @@ version = "0.1.0"
 languages = ["vcss"]
 
 [grammars.vcss]
-repository = "https://github.com/vcss-lang/vcss"
-rev = "e6e0cfaea1a2ea22794b6886bcbd3feecdcbdb48"
+repository = "https://github.com/nunsez/vcss"
+rev = "62a4849a4d098d94a8e3814e3d78a9aca2d4e4e9"
 path = "editors/zed/grammar"

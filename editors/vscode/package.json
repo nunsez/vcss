@@ -2,8 +2,8 @@
   "name": "vcss",
   "displayName": "vcss",
   "description": "vcss language support",
-  "repository": "https://github.com/vcss-lang/vcss",
-  "homepage": "https://github.com/vcss-lang/vcss",
+  "repository": "https://github.com/nunsez/vcss",
+  "homepage": "https://github.com/nunsez/vcss",
   "keywords": [
     "vcss",
     "scss",

@@ -13,12 +13,12 @@ Language specification: [SPEC.md](SPEC.md). Architecture decisions:
 ## Install
 
 Prebuilt binaries for macOS, Linux and Windows are published in
-[Releases](https://github.com/vcss-lang/vcss/releases).
+[Releases](https://github.com/nunsez/vcss/releases).
 
 From source:
 
 ```sh
-git clone https://github.com/vcss-lang/vcss
+git clone https://github.com/nunsez/vcss
 cd vcss
 v build -prod -o vcss ./cmd/cli
 ```
