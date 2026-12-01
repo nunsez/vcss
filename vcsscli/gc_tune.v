@@ -6,7 +6,15 @@ __global gc_tuned = false
 // GC_expand_hp grows the Boehm heap before the compiler allocates its token and
 // AST arrays. Parsing a large stylesheet otherwise triggers repeated full
 // collections while those arrays are still growing.
+//
+// `@[c_extern]` marks both symbols as coming from the linked collector rather
+// than from a header, so V always emits their prototypes. Without it a
+// module-cache build can drop the declaration while keeping the call, and GCC
+// rejects the implicit declaration on Windows.
+@[c_extern]
 fn C.GC_expand_hp(bytes uint) int
+
+@[c_extern]
 fn C.GC_enable_incremental()
 
 // tune_gc gives the collector a larger initial heap for large one-shot CLI
