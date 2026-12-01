@@ -57,6 +57,28 @@ fn test_uri_path_handles_localhost_and_unc() {
 	assert path_to_uri('rel/a.vcss') == path_to_uri(os.abs_path('rel/a.vcss'))
 }
 
+fn test_lsp_cancel_request_records_id() {
+	assert request_key(json2.Any(7)) == '7'
+	assert request_key(json2.Any('abc')) == '"abc"'
+	mut docs := map[string]string{}
+	mut versions := map[string]int{}
+	mut doc_cache := new_document_cache()
+	mut roots := []string{}
+	mut cancelled := map[string]bool{}
+	tasks := chan LspTask{cap: 1}
+	heavy := chan HeavyTask{cap: 1}
+	msg := RpcIn{
+		id:     json2.Any(7)
+		method: '$/cancelRequest'
+		params: json2.Any(map[string]json2.Any{
+			'id': 7
+		})
+	}
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut doc_cache, mut roots, mut cancelled,
+		tasks, heavy, 'test')
+	assert cancelled['7']
+}
+
 fn test_lsp_module_completions() {
 	index := vcss.source_index('@use "tokens.vcss";\n@use "vcss:list" as l;\n@forward "theme.vcss";\n', 'test.vcss')
 	mut names := []string{}

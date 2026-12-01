@@ -566,7 +566,10 @@ lifetime; the chunked fallback bounds it for larger files. Modules are cached in
 `ModuleCache` and emitted once. Recursive module loading is limited to depth
 128. `Compiler` reuses `ModuleCache` across compilations in the LSP and watch.
 `ModuleCache` reuses modules across compilations (`--watch`, API), invalidating
-by source signature, configuration, and emitter options.
+by source signature, configuration, and emitter options. The CLI pre-sizes the
+Boehm heap for inputs above 128 KiB (`vcsscli/gc_tune.v`); without it, growing
+token and AST arrays trigger repeated full collections. The LSP keeps the
+default policy because it is long-lived.
 
 All source scanning goes through one set of primitives (`scan.v`): strings,
 raw literals, comments, escapes and `#{...}` interpolation. The lexer, chunker,

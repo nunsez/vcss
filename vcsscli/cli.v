@@ -396,6 +396,7 @@ fn run_fmt(args []string) !int {
 	} else {
 		'<stdin>'
 	}
+	tune_gc(src.len)
 	formatted := vcss.format_source(src, source_name, '\t') or {
 		eprintln(err.msg())
 		return 1
@@ -654,6 +655,7 @@ fn input_source(opts Options) !(string, string) {
 
 fn compile_input(opts Options) !vcss.CompileResult {
 	source, filename := input_source(opts)!
+	tune_gc(source.len)
 	return vcss.compile_result(source, filename,
 		root:            opts.root
 		flatten:         opts.flatten or { false }
@@ -690,6 +692,7 @@ fn run_deps(opts Options) ! {
 		return error('--root is not a directory: ${opts.root}')
 	}
 	source, filename := input_source(opts)!
+	tune_gc(source.len)
 	deps := vcss.collect_dependencies(source, filename, root: opts.root)
 	if opts.debug {
 		for dep in deps {
@@ -788,6 +791,7 @@ fn run_diagnostics(opts Options) int {
 		println(json2.encode(report, escape_unicode: true, time_as_unix: true))
 		return 1
 	}
+	tune_gc(source.len)
 	result := vcss.check_source(source, filename,
 		root:    opts.root
 		flatten: opts.flatten or { false }
@@ -932,6 +936,7 @@ fn run_tokens(args []string) !int {
 	opts.input = input
 	opts.filename = filename
 	source, name := input_source(opts)!
+	tune_gc(source.len)
 	result := vcss.compile_result(source, name, root: root, tokens: true)!
 	for warning in result.warnings {
 		eprintln(warning.msg())

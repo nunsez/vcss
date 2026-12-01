@@ -374,6 +374,15 @@ fn send_raw_error(id_json string, code int, message string) {
 	send_body(body)
 }
 
+fn send_raw_cancelled(id_json string) {
+	body := '{"jsonrpc":"2.0","id":${id_json},"error":{"code":-32800,"message":"Request cancelled"}}'
+	send_body(body)
+}
+
+fn request_key(id json2.Any) string {
+	return json2.encode(id)
+}
+
 fn send_raw_request(id_json string, method string, params_json string) {
 	body := '{"jsonrpc":"2.0","id":${id_json},"method":"${method}","params":${params_json}}'
 	send_body(body)
@@ -1718,7 +1727,7 @@ fn whole_document(text string) map[string]json2.Any {
 	}
 }
 
-fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut doc_cache DocumentCache, mut roots []string, tasks chan LspTask, heavy chan HeavyTask, server_version string) bool {
+fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut doc_cache DocumentCache, mut roots []string, mut cancelled map[string]bool, tasks chan LspTask, heavy chan HeavyTask, server_version string) bool {
 	match msg.method or { '' } {
 		'initialize' {
 			if id := msg.id {
@@ -1763,7 +1772,16 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				})
 			}
 		}
-		'$/cancelRequest' {}
+		'$/cancelRequest' {
+			params := msg.params or { return false }
+			key := request_key(any_get(params, 'id'))
+			if key != 'null' {
+				if cancelled.len >= 512 {
+					cancelled.clear()
+				}
+				cancelled[key] = true
+			}
+		}
 		'shutdown' {
 			if id := msg.id {
 				send_response(id, json2.Any(json2.Null{}))
@@ -2179,6 +2197,7 @@ pub fn run(version string) {
 	mut docs := map[string]string{}
 	mut versions := map[string]int{}
 	mut roots := []string{}
+	mut cancelled := map[string]bool{}
 	mut doc_cache := new_document_cache()
 	input := chan string{cap: 64}
 	tasks := chan LspTask{cap: 128}
@@ -2195,7 +2214,7 @@ pub fn run(version string) {
 				if body == '' {
 					running = false
 				} else if msg := json2.decode[RpcIn](body) {
-					if handle_lsp_message(msg, mut docs, mut versions, mut doc_cache, mut roots, tasks, heavy, version) {
+					if handle_lsp_message(msg, mut docs, mut versions, mut doc_cache, mut roots, mut cancelled, tasks, heavy, version) {
 						running = false
 					}
 				}
@@ -2208,12 +2227,20 @@ pub fn run(version string) {
 						}
 					}
 					.completion, .hover, .definition {
-						send_raw_response(res.id_json, res.payload)
+						if cancelled[res.id_json] {
+							cancelled.delete(res.id_json)
+							send_raw_cancelled(res.id_json)
+						} else {
+							send_raw_response(res.id_json, res.payload)
+						}
 					}
 				}
 			}
 			heavy_res := <-heavy_results {
-				if heavy_res.error_message != '' {
+				if cancelled[heavy_res.id_json] {
+					cancelled.delete(heavy_res.id_json)
+					send_raw_cancelled(heavy_res.id_json)
+				} else if heavy_res.error_message != '' {
 					send_raw_error(heavy_res.id_json, -32603, heavy_res.error_message)
 				} else {
 					send_raw_response(heavy_res.id_json, heavy_res.payload)

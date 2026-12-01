@@ -37,21 +37,22 @@ Reference run on Apple Silicon macOS, V 0.5.2, Dart Sass 1.108.2, `-prod`
 
 | workload | vcss ms | sass ms | sass/vcss |
 |---|---:|---:|---:|
-| flat 2000 | 21.1 | 81.0 | 3.84 |
-| flat 10000 | 66.7 | 179.6 | 2.69 |
-| nested 2000 | 49.5 | 125.9 | 2.54 |
-| nested 10000 | 245.2 | 347.0 | 1.42 |
-| mixins 2000 | 20.0 | 77.3 | 3.86 |
-| mixins 10000 | 60.3 | 135.2 | 2.24 |
-| loops 2000 | 40.4 | 151.6 | 3.75 |
-| loops 10000 | 175.2 | 490.2 | 2.80 |
-| decls 2000 | 59.8 | 140.0 | 2.34 |
-| decls 10000 | 427.8 | 397.3 | 0.93 |
+| flat 2000 | 24.0 | 80.4 | 3.35 |
+| flat 10000 | 55.3 | 168.1 | 3.04 |
+| nested 2000 | 40.7 | 122.1 | 3.00 |
+| nested 10000 | 138.5 | 345.3 | 2.49 |
+| mixins 2000 | 20.8 | 73.2 | 3.51 |
+| mixins 10000 | 58.4 | 138.7 | 2.38 |
+| loops 2000 | 55.0 | 151.7 | 2.76 |
+| loops 10000 | 167.1 | 489.2 | 2.93 |
+| decls 2000 | 49.4 | 133.2 | 2.69 |
+| decls 10000 | 207.1 | 398.8 | 1.93 |
 
-vcss wins on flat, nested and evaluation-heavy workloads. Declaration-heavy
-files still pay for one property fragment plus one value fragment per
-declaration; the flat-fragment fast path and colon indexing closed most of that
-gap, and the remaining profile target is a more specialised declaration parse.
+vcss is faster in every measured shape. The largest gain came from pre-sizing
+the Boehm heap for large CLI inputs: parsing declaration-heavy files was
+dominated by repeated full collections while token and AST arrays grew. A fast
+path for extracting simple property names removed another allocation-heavy
+step. See `vcsscli/gc_tune.v` and `fragment_text_strip_first`.
 
 ## Module workload
 

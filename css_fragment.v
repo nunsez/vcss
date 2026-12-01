@@ -370,6 +370,18 @@ fn fragment_text(f CssFragment) string {
 }
 
 fn fragment_text_strip_first(f CssFragment) string {
+	// Declaration property names are overwhelmingly one preserved token. Their
+	// leading whitespace lives in `pre_ws`, so avoid building the whole fragment
+	// text just to strip it again.
+	if f.tree.root_count == 1 && f.tree.root_start >= 0 {
+		start := int(f.tree.root_start)
+		if start < f.tree.children.len {
+			n := f.tree.node(f.tree.children[start])
+			if n.kind == .preserved_token || n.kind == .lang_ref || n.kind == .lang_interp {
+				return n.text
+			}
+		}
+	}
 	text := fragment_text(f)
 	mut i := 0
 	for i < text.len {
