@@ -197,7 +197,7 @@ fn parse_source_impl(src string, filename string, build_index bool) ParsedSource
 			depth: 0
 		}
 		for items in doc.chunks {
-			collect_source_index(items, root, filename, doc.lines, offsets, mut out)
+			collect_source_index(items, root, root, filename, doc.lines, offsets, mut out)
 		}
 	}
 	return ParsedSource{
@@ -279,7 +279,7 @@ fn source_directives(src string, filename string) SourceDirectives {
 	return out
 }
 
-fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines []string, offsets []int, mut out SourceIndex) {
+fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope, filename string, lines []string, offsets []int, mut out SourceIndex) {
 	mut pending := []CommentNode{}
 	for node in nodes {
 		match node {
@@ -295,8 +295,9 @@ fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines 
 			}
 			VarDecl {
 				doc := doc_comment(pending, node.span.line)
+				decl_scope := if node.is_global { root_scope } else { scope }
 				out.declarations << make_source_declaration(.variable, node.name, node.span,
-					node.name_span, doc, lines, scope)
+					node.name_span, doc, lines, decl_scope)
 				pending.clear()
 				collect_expr_refs(node.expr, scope, mut out)
 			}
@@ -316,7 +317,7 @@ fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines 
 						collect_expr_refs(param.default, mixin_scope, mut out)
 					}
 				}
-				collect_source_index(node.body, mixin_scope, filename, lines, offsets, mut out)
+				collect_source_index(node.body, mixin_scope, root_scope, filename, lines, offsets, mut out)
 			}
 			Rule {
 				pending.clear()
@@ -327,7 +328,7 @@ fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines 
 						end:   scope_end(node.end_span, scope)
 						depth: scope.depth + 1
 					}
-					collect_source_index(node.body, body_scope, filename, lines, offsets, mut out)
+					collect_source_index(node.body, body_scope, root_scope, filename, lines, offsets, mut out)
 				}
 			}
 			AtRule {
@@ -339,7 +340,7 @@ fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines 
 						end:   scope_end(node.end_span, scope)
 						depth: scope.depth + 1
 					}
-					collect_source_index(node.body, body_scope, filename, lines, offsets, mut out)
+					collect_source_index(node.body, body_scope, root_scope, filename, lines, offsets, mut out)
 				}
 			}
 			Declaration {
@@ -353,7 +354,7 @@ fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines 
 					if cond := branch.cond {
 						collect_condition_refs(cond, scope, mut out)
 					}
-					collect_source_index(branch.body, scope, filename, lines, offsets, mut out)
+					collect_source_index(branch.body, scope, root_scope, filename, lines, offsets, mut out)
 				}
 			}
 			EachDir {
@@ -371,9 +372,9 @@ fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines 
 								node.name_spans[i], each_scope)
 						}
 					}
-					collect_source_index(node.body, each_scope, filename, lines, offsets, mut out)
+					collect_source_index(node.body, each_scope, root_scope, filename, lines, offsets, mut out)
 				} else {
-					collect_source_index(node.body, scope, filename, lines, offsets, mut out)
+					collect_source_index(node.body, scope, root_scope, filename, lines, offsets, mut out)
 				}
 			}
 			IncludeDir {
@@ -395,9 +396,9 @@ fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines 
 								node.using_spans[i], content_scope)
 						}
 					}
-					collect_source_index(node.content, content_scope, filename, lines, offsets, mut out)
+					collect_source_index(node.content, content_scope, root_scope, filename, lines, offsets, mut out)
 				} else {
-					collect_source_index(node.content, scope, filename, lines, offsets, mut out)
+					collect_source_index(node.content, scope, root_scope, filename, lines, offsets, mut out)
 				}
 			}
 			ContentDir {
@@ -684,11 +685,28 @@ fn collect_expr_refs(e Expr, scope SourceScope, mut out SourceIndex) {
 					CssInterp {
 						collect_expr_refs(seg.expr, scope, mut out)
 					}
-					CssTokens {}
+					CssTokens {
+						collect_css_token_refs(seg.tokens, scope, mut out)
+					}
 				}
 			}
 		}
 		else {}
+	}
+}
+
+fn collect_css_token_refs(tokens []Token, scope SourceScope, mut out SourceIndex) {
+	for t in tokens {
+		if t.kind == .interp {
+			e, _ := parse_expr_source(t.inner, t.inner_span, '', []string{})
+			collect_expr_refs(e, scope, mut out)
+		}
+		if t.kind == .url || t.kind == .str_lit || t.kind == .raw_lit {
+			if has_unescaped_interp(t.inner) {
+				segs, _ := split_segments_source(t.inner, t.inner_span, '', []string{})
+				collect_seg_refs(segs, scope, mut out)
+			}
+		}
 	}
 }
 
@@ -712,7 +730,7 @@ fn collect_token_refs(tokens []Token, scope SourceScope, filename string, lines 
 			e, _ := parse_expr_source(t.inner, t.inner_span, filename, lines)
 			collect_expr_refs(e, scope, mut out)
 		}
-		if t.kind == .str_lit || t.kind == .raw_lit {
+		if t.kind == .url || t.kind == .str_lit || t.kind == .raw_lit {
 			if has_unescaped_interp(t.inner) {
 				segs, _ := split_segments_source(t.inner, t.inner_span, filename, lines)
 				collect_seg_refs(segs, scope, mut out)
