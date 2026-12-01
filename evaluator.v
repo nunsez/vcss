@@ -371,7 +371,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				if n.is_default && ctx.lookup(n.name) != none {
 					continue
 				}
-				v := ctx.eval_expr(n.expr)!
+				v := ctx.eval_expr(*n.expr)!
 				if n.is_global {
 					ctx.scopes[0][n.name] = v
 				} else {
@@ -502,7 +502,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				}
 			}
 			EachDir {
-				src := ctx.eval_expr(n.source)!
+				src := ctx.eval_expr(*n.source)!
 				match src {
 					VList {
 						for i, item in src.items {

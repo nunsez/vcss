@@ -253,7 +253,7 @@ fn (p &Parser) important_suggestion(start_idx int, end_idx int) string {
 		t := p.tokens[start_idx]
 		if t.kind == .str_lit && t.text.len >= 2 {
 			quote := t.text[0..1]
-			return quote + t.inner + ' !important' + quote
+			return quote + t.inner() + ' !important' + quote
 		}
 	}
 	return p.expr_source_text(start_idx, end_idx) + ' !important'
@@ -521,7 +521,7 @@ fn (mut p Parser) parse_var_decl() Node {
 		span:       dollar.span
 		name:       name
 		name_span:  name_tok.span
-		expr:       expr
+		expr:       &expr
 		is_default: is_default
 		is_global:  is_global
 	}
@@ -621,7 +621,7 @@ fn (mut p Parser) parse_use(at Token) Node {
 		}
 	}
 	p.advance()
-	if has_unescaped_interp(t.inner) {
+	if has_unescaped_interp(t.inner()) {
 		p.error(t.span, '@use path must be a whole string without interpolation')
 	}
 	mut namespace := ''
@@ -670,7 +670,7 @@ fn (mut p Parser) parse_use(at Token) Node {
 	return UseDir{
 		span:           at.span
 		end_span:       end_span
-		path:           t.inner
+		path:           t.inner()
 		path_span:      t.span
 		namespace:      namespace
 		namespace_span: namespace_span
@@ -690,7 +690,7 @@ fn (mut p Parser) parse_forward(at Token) Node {
 		}
 	}
 	p.advance()
-	if has_unescaped_interp(t.inner) {
+	if has_unescaped_interp(t.inner()) {
 		p.error(t.span, '@forward path must be a whole string without interpolation')
 	}
 	mut show := []ForwardName{}
@@ -771,7 +771,7 @@ fn (mut p Parser) parse_forward(at Token) Node {
 	return ForwardDir{
 		span:      at.span
 		end_span:  end_span
-		path:      t.inner
+		path:      t.inner()
 		path_span: t.span
 		show:      show
 		hide:      hide
@@ -903,7 +903,7 @@ fn (mut p Parser) parse_error_dir(at Token) Node {
 		}
 	}
 	p.advance()
-	segs, errs := split_segments_source(t.inner, t.inner_span, p.filename, p.lines)
+	segs, errs := split_segments_source(t.inner(), t.inner_span(), p.filename, p.lines)
 	p.errors << errs
 	p.consume_semicolon()
 	quote := if t.text.len > 0 { t.text[0..1] } else { '"' }
@@ -927,7 +927,7 @@ fn (mut p Parser) parse_warn_dir(at Token) Node {
 		}
 	}
 	p.advance()
-	segs, errs := split_segments_source(t.inner, t.inner_span, p.filename, p.lines)
+	segs, errs := split_segments_source(t.inner(), t.inner_span(), p.filename, p.lines)
 	p.errors << errs
 	p.consume_semicolon()
 	quote := if t.text.len > 0 { t.text[0..1] } else { '"' }
@@ -1056,7 +1056,7 @@ fn (mut p Parser) parse_each(at Token) Node {
 		names:        names
 		name_spans:   name_spans
 		dollar_spans: dollar_spans
-		source:       source
+		source:       &source
 		body:         block.body
 	}
 }
@@ -1403,7 +1403,7 @@ fn (mut p Parser) parse_generic_at(at Token, name string) Node {
 	// p.tokens is immutable while parsing and fragment_from_tokens copies the
 	// text it needs, so the slice does not need an implicit defensive clone.
 	prelude_tokens := unsafe { p.tokens[start_idx..scan.end_idx] }
-	prelude := fragment_from_tokens(prelude_tokens)
+	prelude := fragment_from_tokens(prelude_tokens, p.filename)
 	if scan.ended == 'block' {
 		body_start := p.tokens[p.i - 1].span
 		body := p.parse_block_items()
@@ -1432,7 +1432,7 @@ fn (mut p Parser) parse_prelude_item() Node {
 	scan := p.scan_prelude(true, '')
 	prelude_tokens := unsafe { p.tokens[start_idx..scan.end_idx] }
 	if scan.ended == 'block' {
-		prelude := fragment_from_tokens(prelude_tokens)
+		prelude := fragment_from_tokens(prelude_tokens, p.filename)
 		if prelude_tokens.len == 0 {
 			p.error(first.span, 'expected selector before "{"')
 		}
@@ -1455,7 +1455,7 @@ fn (mut p Parser) parse_prelude_item() Node {
 		p.error(first.span, 'rule without body')
 		return Rule{
 			span:    first.span
-			prelude: fragment_from_tokens(prelude_tokens)
+			prelude: fragment_from_tokens(prelude_tokens, p.filename)
 			body:    []Node{}
 		}
 	}
@@ -1464,14 +1464,14 @@ fn (mut p Parser) parse_prelude_item() Node {
 		p.error(first.span, 'expected ":" in declaration')
 		return Declaration{
 			span:    first.span
-			prelude: fragment_from_tokens(prelude_tokens)
-			value:   fragment_from_tokens([]Token{})
+			prelude: fragment_from_tokens(prelude_tokens, p.filename)
+			value:   fragment_from_tokens([]Token{}, p.filename)
 		}
 	}
 	return Declaration{
 		span:    first.span
-		prelude: fragment_from_tokens(prelude_tokens[..colon_idx])
-		value:   fragment_from_tokens(prelude_tokens[colon_idx + 1..])
+		prelude: fragment_from_tokens(prelude_tokens[..colon_idx], p.filename)
+		value:   fragment_from_tokens(prelude_tokens[colon_idx + 1..], p.filename)
 	}
 }
 
@@ -1665,7 +1665,7 @@ fn (mut p Parser) parse_css_value(delims []string, comma_is_delim bool) Expr {
 			continue
 		}
 		if t.kind == .interp {
-			_, errs := parse_expr_source(t.inner, t.inner_span, p.filename, p.lines)
+			_, errs := parse_expr_source(t.inner(), t.inner_span(), p.filename, p.lines)
 			p.errors << errs
 		}
 		i++
@@ -1680,7 +1680,7 @@ fn (mut p Parser) parse_css_value(delims []string, comma_is_delim bool) Expr {
 	}
 	first_span := p.tokens[start].span
 	return CssTextVal{
-		fragment: fragment_from_tokens(unsafe { p.tokens[start..end] })
+		fragment: fragment_from_tokens(unsafe { p.tokens[start..end] }, p.filename)
 		span:     first_span
 	}
 }
@@ -1870,7 +1870,7 @@ fn (mut p Parser) parse_primary() Expr {
 		}
 		.interp {
 			p.advance()
-			expr, errs := parse_expr_source(t.inner, t.inner_span, p.filename, p.lines)
+			expr, errs := parse_expr_source(t.inner(), t.inner_span(), p.filename, p.lines)
 			p.errors << errs
 			return expr
 		}
@@ -2224,7 +2224,7 @@ fn (mut p Parser) parse_map_key() Expr {
 	match t.kind {
 		.interp {
 			p.advance()
-			e, errs := parse_expr_source(t.inner, t.inner_span, p.filename, p.lines)
+			e, errs := parse_expr_source(t.inner(), t.inner_span(), p.filename, p.lines)
 			p.errors << errs
 			return e
 		}
@@ -2507,7 +2507,7 @@ fn expr_span(e Expr) Span {
 // parse_string_lit builds a text literal from one string token. Adjacent
 // literals are never concatenated; use a single raw literal for multi-line CSS.
 fn (mut p Parser) parse_string_lit(t Token) StringLit {
-	segs, errs := split_segments_source(t.inner, t.inner_span, p.filename, p.lines)
+	segs, errs := split_segments_source(t.inner(), t.inner_span(), p.filename, p.lines)
 	p.errors << errs
 	quote := if t.text.len > 0 { t.text[0..1] } else { '"' }
 	return StringLit{
@@ -2518,7 +2518,7 @@ fn (mut p Parser) parse_string_lit(t Token) StringLit {
 }
 
 fn (mut p Parser) parse_raw_lit(t Token) RawLit {
-	segs, errs := split_segments_source(t.inner, t.inner_span, p.filename, p.lines)
+	segs, errs := split_segments_source(t.inner(), t.inner_span(), p.filename, p.lines)
 	p.errors << errs
 	return RawLit{
 		segments: segs

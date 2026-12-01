@@ -740,13 +740,13 @@ fn (mut ctx EvalCtx) eval_condition(c Condition) !bool {
 }
 
 fn (mut ctx EvalCtx) eval_interp_token(t Token) !Value {
-	name := simple_ref_name(t.inner)
+	name := simple_ref_name(t.inner())
 	if name != '' {
 		if v := ctx.lookup(name) {
 			return v
 		}
 	}
-	key := token_cache_key(t)
+	key := token_cache_key(t, ctx.filename)
 	mut e := Expr(InvalidExpr{})
 	mut errs := []CompileError{}
 	if key in ctx.expr_cache {
@@ -754,7 +754,7 @@ fn (mut ctx EvalCtx) eval_interp_token(t Token) !Value {
 		e = cached.expr
 		errs = cached.errs
 	} else {
-		e, errs = parse_expr_source(t.inner, t.inner_span, t.source, ctx.lines)
+		e, errs = parse_expr_source(t.inner(), t.inner_span(), ctx.filename, ctx.lines)
 		ctx.expr_cache[key] = CachedExpr{
 			expr: e
 			errs: errs
@@ -818,11 +818,11 @@ fn (ctx &EvalCtx) check_url_unquoted_insert(text string, span Span) ! {
 }
 
 fn (mut ctx EvalCtx) cached_segments(t Token) CachedSegments {
-	key := token_cache_key(t)
+	key := token_cache_key(t, ctx.filename)
 	if key in ctx.segment_cache {
 		return ctx.segment_cache[key]
 	}
-	segs, errs := split_segments_source(t.inner, t.inner_span, t.source, ctx.lines)
+	segs, errs := split_segments_source(t.inner(), t.inner_span(), ctx.filename, ctx.lines)
 	cached := CachedSegments{
 		segs: segs
 		errs: errs
@@ -1021,6 +1021,18 @@ fn (ctx &EvalCtx) substitution_text(v Value, span Span, check_value bool) !strin
 	return text
 }
 
+fn copy_cv_payload(src &CssTree, n &CvNode, mut out CssTree) i32 {
+	if src.payloads == unsafe { nil } || n.payload < 0
+		|| int(n.payload) >= src.payloads.items.len {
+		return -1
+	}
+	if out.payloads == unsafe { nil } {
+		out.payloads = &TokenPayloadArena{}
+	}
+	out.payloads.items << src.payloads.items[int(n.payload)]
+	return i32(out.payloads.items.len - 1)
+}
+
 fn copy_substituted_node(src &CssTree, id i32, span Span, source string, first bool, pre_ws string, mut out CssTree) i32 {
 	n := src.node(id)
 	mut nn := *n
@@ -1029,6 +1041,7 @@ fn copy_substituted_node(src &CssTree, id i32, span Span, source string, first b
 	}
 	nn.source = source
 	nn.span = span
+	nn.payload = copy_cv_payload(src, n, mut out)
 	nn.pos = CssPos{
 		start: span.offset
 		end:   span.offset + n.text.len
@@ -1122,15 +1135,15 @@ fn (mut ctx EvalCtx) resolve_fragment_node(src &CssTree, id i32, next_id i32, ch
 		}
 		.preserved_token {
 			mut nn := *n
-			t := n.as_token()
-			if t.kind == .str_lit && has_unescaped_interp(t.inner) {
+			t := n.as_token(src)
+			if t.kind == .str_lit && has_unescaped_interp(t.inner()) {
 				text := ctx.resolve_string_token(t)!
 				nn.text = text
 			} else if t.kind == .raw_lit {
 				text := ctx.resolve_raw_token(t)!
 				nn.text = text
 			} else if t.kind == .url
-				&& (has_unescaped_interp(t.inner) || find_bare_url_var(t.inner) != none) {
+				&& (has_unescaped_interp(t.inner()) || find_bare_url_var(t.inner()) != none) {
 				text := ctx.resolve_url_token(t)!
 				nn.text = text
 			}
@@ -1139,6 +1152,7 @@ fn (mut ctx EvalCtx) resolve_fragment_node(src &CssTree, id i32, next_id i32, ch
 					return ctx.append_substituted(nn.text, n.pre_ws, n.span, n.source, mut out)!
 				}
 			}
+			nn.payload = copy_cv_payload(src, n, mut out)
 			out.nodes << nn
 			return [i32(out.nodes.len - 1)]
 		}

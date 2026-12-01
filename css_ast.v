@@ -63,6 +63,13 @@ pub:
 	end   int
 }
 
+// TokenPayloadArena is heap-allocated and referenced by pointer so adding the
+// payload table does not grow CssTree (and therefore every Declaration).
+pub struct TokenPayloadArena {
+mut:
+	items []TokenPayload
+}
+
 // CvNode is one component value. A preserved token carries its own text; a
 // function carries its `name(` text and children up to the closing `)`; a
 // simple block carries its opening delimiter in `text` and children up to the
@@ -81,26 +88,29 @@ pub mut:
 	span           Span
 	source         string
 	lang_kind      TokenKind
-	inner          string
-	inner_span     Span
-	cache_key      string
+	payload        i32 = -1
 	bridge         i32 = -1
 }
 
 // as_token reconstructs the language token payload of a preserved node.
 // Pure CSS nodes have no language payload, so their fields are zero.
 @[inline]
-fn (n &CvNode) as_token() Token {
+fn (n &CvNode) as_token(tree &CssTree) Token {
 	return Token{
-		kind:       n.lang_kind
-		text:       n.text
-		pre_ws:     n.pre_ws
-		source:     n.source
-		span:       n.span
-		inner:      n.inner
-		inner_span: n.inner_span
-		cache_key:  n.cache_key
+		kind:    n.lang_kind
+		text:    n.text
+		pre_ws:  n.pre_ws
+		span:    n.span
+		payload: tree.payload_of(n)
 	}
+}
+
+@[inline]
+fn (t &CssTree) payload_of(n &CvNode) &TokenPayload {
+	if t.payloads == unsafe { nil } || n.payload < 0 || int(n.payload) >= t.payloads.items.len {
+		return &empty_token_payload
+	}
+	return &t.payloads.items[int(n.payload)]
 }
 
 // is_unclosed reports whether a block or function has no closing delimiter.
@@ -117,6 +127,7 @@ pub mut:
 	nodes      []CvNode
 	children   []i32
 	bridges    []CvBridge
+	payloads   &TokenPayloadArena = unsafe { nil }
 	root_start i32
 	root_count i32
 }

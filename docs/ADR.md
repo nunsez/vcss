@@ -78,12 +78,14 @@ and selector. It is short-lived and often small. A pointer
 graph would allocate one object per node and make traversal cache-hostile; a
 process-wide arena would leak across compilations and complicate the API.
 
-**Decision.** One `CssTree` owns two flat arrays: `nodes []CvNode` and
-`children []i32`. `NodeId` is an `i32`, `-1` is the empty id, and a node stores
-its first child plus a child count into the shared child array. Positions are
-byte offsets (`CssPos{start, end}`); line and column are computed only when a
-diagnostic needs them. Parsing a fragment allocates one tree and drops it when
-validation finishes. Accessors are `@[direct_array_access; inline]`.
+**Decision.** One `CssTree` owns flat arrays `nodes []CvNode`,
+`children []i32` and `bridges []CvBridge`, plus a pointer to a
+`CvPayloadArena` for literal-only token data. `NodeId` is an `i32`, `-1` is the
+empty id, and a node stores its first child plus a child count into the shared
+child array. Positions are byte offsets (`CssPos{start, end}`); line and column
+are computed only when a diagnostic needs them. Parsing a fragment allocates
+one tree and drops it when validation finishes. Accessors are
+`@[direct_array_access; inline]`.
 
 **Consequences.**
 
@@ -202,10 +204,12 @@ before building it.
   identity is preserved.
 - Pure CSS trees stay payload-free: `bridges` is empty and the language-token
   fields are zero for nodes created by `parse_css`.
-- `CvNode` stores only the token payload it needs (`lang_kind`, `inner`,
-  `inner_span`, `cache_key`) instead of an embedded `Token`; `as_token()`
-  reconstructs a `Token` at the few boundaries that still need one. This keeps
-  the arena compact without a side table.
+- `CvNode` stores only `lang_kind` and a `payload` index; `Token` stores a
+  `payload` pointer. Both point at a `TokenPayload` (`inner`, `inner_span`,
+  `cache_key`). `CssTree` owns a heap `TokenPayloadArena` referenced by
+  pointer, so `CssTree` stays small and pure CSS nodes carry no payload.
+  Tokens allocate a payload only for literals. `as_token(tree)` reconstructs
+  a `Token` at the few boundaries that still need one.
 - Selector scanning runs on the same fragment tree (`scan_selector_fragment`).
 - `fragment_from_tokens` has a flat fast path for token sequences without
   nesting or language bridges. The recursive builder remains the fallback, so

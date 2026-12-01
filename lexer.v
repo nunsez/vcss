@@ -198,7 +198,6 @@ fn (mut l Lexer) tokenize() []Token {
 			l.tokens << Token{
 				kind:   .eof
 				pre_ws: pre_ws_str
-				source: l.filename
 				span:   l.pos()
 			}
 			break
@@ -226,7 +225,6 @@ fn (mut l Lexer) tokenize() []Token {
 		} else {
 			tok = l.scan_punct(pre_ws_str)
 		}
-		tok.source = l.filename
 		l.tokens << tok
 	}
 	return l.tokens
@@ -261,6 +259,14 @@ fn (l &Lexer) cache_key(inner string, span Span) string {
 	return '${l.filename}\x00${span.offset}\x00${inner}'
 }
 
+fn (l &Lexer) token_payload(inner string, span Span) &TokenPayload {
+	return &TokenPayload{
+		inner:      inner
+		inner_span: span
+		cache_key:  l.cache_key(inner, span)
+	}
+}
+
 fn (mut l Lexer) scan_string(pre_ws string) Token {
 	start := l.pos()
 	q := l.runes[l.i]
@@ -284,13 +290,11 @@ fn (mut l Lexer) scan_string(pre_ws string) Token {
 		}
 	}
 	return Token{
-		kind:       .str_lit
-		text:       l.src_slice(start.offset, l.byte_off)
-		pre_ws:     pre_ws
-		span:       start
-		inner:      l.src_slice(inner_start.offset, inner_end)
-		inner_span: inner_start
-		cache_key:  l.cache_key(l.src_slice(inner_start.offset, inner_end), inner_start)
+		kind:    .str_lit
+		text:    l.src_slice(start.offset, l.byte_off)
+		pre_ws:  pre_ws
+		span:    start
+		payload: l.token_payload(l.src_slice(inner_start.offset, inner_end), inner_start)
 	}
 }
 
@@ -310,13 +314,11 @@ fn (mut l Lexer) scan_raw(pre_ws string) Token {
 		inner_end = l.byte_off
 	}
 	return Token{
-		kind:       .raw_lit
-		text:       l.src_slice(start.offset, l.byte_off)
-		pre_ws:     pre_ws
-		span:       start
-		inner:      l.src_slice(inner_start.offset, inner_end)
-		inner_span: inner_start
-		cache_key:  l.cache_key(l.src_slice(inner_start.offset, inner_end), inner_start)
+		kind:    .raw_lit
+		text:    l.src_slice(start.offset, l.byte_off)
+		pre_ws:  pre_ws
+		span:    start
+		payload: l.token_payload(l.src_slice(inner_start.offset, inner_end), inner_start)
 	}
 }
 
@@ -337,13 +339,11 @@ fn (mut l Lexer) scan_interp(pre_ws string) Token {
 		inner_end = l.byte_off
 	}
 	return Token{
-		kind:       .interp
-		text:       l.src_slice(start.offset, l.byte_off)
-		pre_ws:     pre_ws
-		span:       start
-		inner:      l.src_slice(inner_start.offset, inner_end)
-		inner_span: inner_start
-		cache_key:  l.cache_key(l.src_slice(inner_start.offset, inner_end), inner_start)
+		kind:    .interp
+		text:    l.src_slice(start.offset, l.byte_off)
+		pre_ws:  pre_ws
+		span:    start
+		payload: l.token_payload(l.src_slice(inner_start.offset, inner_end), inner_start)
 	}
 }
 
@@ -399,13 +399,11 @@ fn (mut l Lexer) scan_url(pre_ws string, start Span) Token {
 		inner_end = l.byte_off
 	}
 	return Token{
-		kind:       .url
-		text:       l.src_slice(start.offset, l.byte_off)
-		pre_ws:     pre_ws
-		span:       start
-		inner:      l.src_slice(inner_start.offset, inner_end)
-		inner_span: inner_start
-		cache_key:  l.cache_key(l.src_slice(inner_start.offset, inner_end), inner_start)
+		kind:    .url
+		text:    l.src_slice(start.offset, l.byte_off)
+		pre_ws:  pre_ws
+		span:    start
+		payload: l.token_payload(l.src_slice(inner_start.offset, inner_end), inner_start)
 	}
 }
 

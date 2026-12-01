@@ -12,7 +12,7 @@ fn fragment_of(src string) CssFragment {
 			out << t
 		}
 	}
-	return fragment_from_tokens(out)
+	return fragment_from_tokens(out, '<stdin>')
 }
 
 fn test_fragment_roundtrips_exact_text() {
@@ -47,7 +47,7 @@ fn test_fragment_block_close_whitespace() {
 }
 
 fn test_fragment_empty() {
-	f := fragment_from_tokens([]Token{})
+	f := fragment_from_tokens([]Token{}, '<stdin>')
 	assert fragment_empty(f)
 	assert fragment_text(f) == ''
 	assert fragment_text_strip_first(f) == ''
@@ -145,7 +145,7 @@ fn test_fragment_fuzz_roundtrip() {
 				body << t
 			}
 		}
-		f := fragment_from_tokens(body)
+		f := fragment_from_tokens(body, '<stdin>')
 		errs := fragment_invariants(&f)
 		assert errs.len == 0, '${src}: ${errs}'
 		assert fragment_text(f) == fragment_source_text(body), 'round-trip mismatch: ${src}'

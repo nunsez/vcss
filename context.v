@@ -44,11 +44,11 @@ struct CachedExpr {
 	errs []CompileError
 }
 
-fn token_cache_key(t Token) string {
-	if t.cache_key != '' {
-		return t.cache_key
+fn token_cache_key(t Token, source string) string {
+	if t.cache_key() != '' {
+		return t.cache_key()
 	}
-	return '${t.source}\x00${t.inner_span.offset}\x00${t.inner}'
+	return '${source}\x00${t.inner_span().offset}\x00${t.inner()}'
 }
 
 fn simple_ref_name(inner string) string {

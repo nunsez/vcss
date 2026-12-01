@@ -25,18 +25,49 @@ enum TokenKind {
 	raw
 }
 
-struct Token {
-pub mut:
-	kind   TokenKind
-	text   string
-	pre_ws string
-	source string
-	span   Span
+// TokenPayload holds the literal-only part of a token. Most tokens have no
+// payload; keeping it behind a pointer shrinks every Token by 48 bytes.
+pub struct TokenPayload {
+pub:
 	// inner content of str_lit / raw_lit / url / interp tokens
 	inner      string
 	inner_span Span
 	// cache_key is precomputed for tokens that can be cached by the evaluator.
 	cache_key string
+}
+
+struct Token {
+pub mut:
+	kind    TokenKind
+	text    string
+	pre_ws  string
+	span    Span
+	payload &TokenPayload = unsafe { nil }
+}
+
+const empty_token_payload = TokenPayload{}
+
+@[inline]
+fn (t &Token) payload_data() &TokenPayload {
+	if t.payload == unsafe { nil } {
+		return &empty_token_payload
+	}
+	return t.payload
+}
+
+@[inline]
+fn (t &Token) inner() string {
+	return t.payload_data().inner
+}
+
+@[inline]
+fn (t &Token) inner_span() Span {
+	return t.payload_data().inner_span
+}
+
+@[inline]
+fn (t &Token) cache_key() string {
+	return t.payload_data().cache_key
 }
 
 // StringSeg is a piece of a string literal: literal text or an interpolation.
@@ -204,6 +235,13 @@ pub:
 }
 
 // Node is the AST of §4/§5.
+//
+// V 0.5.2 miscompiles `field as &Variant` when a pointer sum type is stored in
+// a struct field, so `Node` cannot be converted to
+// `&Rule | &Declaration | ...` yet. Instead, the largest inline fields
+// (`Expr` in VarDecl/EachDir) are behind pointers: this keeps `Node` at 424 B
+// instead of 768 B. When the V bug is fixed, pointerize Node/Expr directly and
+// remove these workarounds.
 type Node = Rule
 	| Declaration
 	| VarDecl
@@ -252,10 +290,11 @@ pub:
 
 struct VarDecl {
 pub:
-	span       Span
-	name       string
-	name_span  Span
-	expr       Expr
+	span      Span
+	name      string
+	name_span Span
+	// Pointer workaround for the V pointer-sum-type bug.
+	expr       &Expr
 	is_default bool
 	is_global  bool
 }
@@ -339,8 +378,9 @@ pub:
 	names        []string
 	name_spans   []Span
 	dollar_spans []Span
-	source       Expr
-	body         []Node
+	// Pointer workaround for the V pointer-sum-type bug.
+	source &Expr
+	body   []Node
 }
 
 struct WarnDir {

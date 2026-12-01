@@ -78,8 +78,9 @@ fn css_open_close(open string) string {
 
 struct FragmentBuilder {
 mut:
-	tree CssTree
-	i    int
+	tree   CssTree
+	i      int
+	source string
 }
 
 struct QualifiedNs {
@@ -120,10 +121,27 @@ fn (mut b FragmentBuilder) qualified_namespace(ids []i32, t Token) ?QualifiedNs 
 	}
 }
 
+// add_cv_payload stores the literal-only part of a token and returns its
+// index. Most CSS tokens have no payload, so they keep the compact default.
+fn (mut tree CssTree) add_cv_payload(t Token) i32 {
+	if t.cache_key() == '' && t.inner() == '' && t.inner_span().offset == 0 {
+		return -1
+	}
+	if tree.payloads == unsafe { nil } {
+		tree.payloads = &TokenPayloadArena{}
+	}
+	tree.payloads.items << TokenPayload{
+		inner:      t.inner()
+		inner_span: t.inner_span()
+		cache_key:  t.cache_key()
+	}
+	return i32(tree.payloads.items.len - 1)
+}
+
 // preserved_cv_node builds the tree node for a token that is emitted verbatim.
 // It is shared by the general builder and the single-token fast path so both
 // produce identical nodes.
-fn preserved_cv_node(t Token) CvNode {
+fn preserved_cv_node(t Token, payload i32, source string) CvNode {
 	return CvNode{
 		kind:       .preserved_token
 		token_kind: token_css_kind(t)
@@ -134,11 +152,9 @@ fn preserved_cv_node(t Token) CvNode {
 			end:   t.span.offset + t.text.len
 		}
 		span:       t.span
-		source:     t.source
+		source:     source
 		lang_kind:  t.kind
-		inner:      t.inner
-		inner_span: t.inner_span
-		cache_key:  t.cache_key
+		payload:    payload
 	}
 }
 
@@ -176,7 +192,7 @@ fn (mut b FragmentBuilder) build_until(tokens []Token, close string) (i32, i32, 
 					end:   t.span.offset + t.text.len
 				}
 				span:           t.span
-				source:         t.source
+				source:         b.source
 			})
 			ids << id
 			continue
@@ -198,7 +214,7 @@ fn (mut b FragmentBuilder) build_until(tokens []Token, close string) (i32, i32, 
 					end:   t.span.offset + t.text.len
 				}
 				span:       t.span
-				source:     t.source
+				source:     b.source
 				bridge:     i32(bridge)
 			})
 			ids << id
@@ -245,14 +261,14 @@ fn (mut b FragmentBuilder) build_until(tokens []Token, close string) (i32, i32, 
 					end:   name_tok.span.offset + name_tok.text.len
 				}
 				span:       bridge_span
-				source:     t.source
+				source:     b.source
 				bridge:     i32(bridge)
 			})
 			ids << id
 			b.i += 2
 			continue
 		}
-		id := b.add_node(preserved_cv_node(t))
+		id := b.add_node(preserved_cv_node(t, b.tree.add_cv_payload(t), b.source))
 		ids << id
 		b.i++
 	}
@@ -264,7 +280,7 @@ fn (mut b FragmentBuilder) build_until(tokens []Token, close string) (i32, i32, 
 // language bridge. Most declaration values (`red`, `4px`, `1px solid #ccc`) and
 // many selectors take this path, so they avoid FragmentBuilder's temporary id
 // slice and recursive walk.
-fn flat_token_fragment(tokens []Token) ?CssFragment {
+fn flat_token_fragment(tokens []Token, source string) ?CssFragment {
 	for i, t in tokens {
 		if t.kind == .interp {
 			return none
@@ -284,36 +300,37 @@ fn flat_token_fragment(tokens []Token) ?CssFragment {
 			}
 		}
 	}
-	mut nodes := []CvNode{cap: tokens.len}
-	mut children := []i32{cap: tokens.len}
+	mut tree := CssTree{
+		nodes:      []CvNode{cap: tokens.len}
+		children:   []i32{cap: tokens.len}
+		root_start: 0
+		root_count: i32(tokens.len)
+	}
 	for i, t in tokens {
-		nodes << preserved_cv_node(t)
-		children << i32(i)
+		payload := tree.add_cv_payload(t)
+		tree.nodes << preserved_cv_node(t, payload, source)
+		tree.children << i32(i)
 	}
 	return CssFragment{
-		tree: CssTree{
-			nodes:      nodes
-			children:   children
-			root_start: 0
-			root_count: i32(tokens.len)
-		}
+		tree: tree
 	}
 }
 
 // fragment_from_tokens converts a language token slice into a component-value
 // tree. Whitespace stays in `pre_ws`, so serialization is byte-exact.
-fn fragment_from_tokens(tokens []Token) CssFragment {
-	if f := flat_token_fragment(tokens) {
+fn fragment_from_tokens(tokens []Token, source string) CssFragment {
+	if f := flat_token_fragment(tokens, source) {
 		return f
 	}
 	// Most fragments are short declaration values. Reserving the token count
 	// avoids repeated growth of the arena arrays without retaining extra
 	// capacity beyond one node/child per token.
 	mut b := FragmentBuilder{
-		tree: CssTree{
+		tree:   CssTree{
 			nodes:    []CvNode{cap: tokens.len}
 			children: []i32{cap: tokens.len}
 		}
+		source: source
 	}
 	start, count, _, _ := b.build_until(tokens, '')
 	b.tree.root_start = start
@@ -433,15 +450,15 @@ fn fragment_has_substitution(f CssFragment) bool {
 			return true
 		}
 		if n.kind == .preserved_token {
-			t := n.as_token()
+			t := n.as_token(&f.tree)
 			if t.kind == .raw_lit || t.kind == .interp {
 				// Raw literals always lose their backticks during resolution.
 				return true
 			}
-			if (t.kind == .str_lit || t.kind == .url) && has_unescaped_interp(t.inner) {
+			if (t.kind == .str_lit || t.kind == .url) && has_unescaped_interp(t.inner()) {
 				return true
 			}
-			if t.kind == .url && find_bare_url_var(t.inner) != none {
+			if t.kind == .url && find_bare_url_var(t.inner()) != none {
 				return true
 			}
 		}
@@ -487,7 +504,7 @@ fn fragment_last_end_offset(f CssFragment) int {
 fn collect_fragment_tokens(tree &CssTree, id i32, mut out []Token) {
 	n := tree.node(id)
 	if n.kind == .preserved_token {
-		out << n.as_token()
+		out << n.as_token(tree)
 		return
 	}
 	if n.kind == .function || n.kind == .simple_block {

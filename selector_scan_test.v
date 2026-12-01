@@ -10,7 +10,7 @@ fn scan_fragment_of(src string) CssFragment {
 			out << t
 		}
 	}
-	return fragment_from_tokens(out)
+	return fragment_from_tokens(out, '<stdin>')
 }
 
 fn test_scan_selector_fragment_splits_top_level_commas() {

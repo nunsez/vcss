@@ -488,7 +488,7 @@ fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope,
 				out.declarations << make_source_declaration(.variable, node.name, node.span,
 					node.name_span, doc, lines, decl_scope)
 				pending.clear()
-				collect_expr_refs(node.expr, scope, mut out)
+				collect_expr_refs(*node.expr, scope, mut out)
 			}
 			MixinDir {
 				doc := doc_comment(pending, node.span.line)
@@ -549,7 +549,7 @@ fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope,
 			}
 			EachDir {
 				pending.clear()
-				collect_expr_refs(node.source, scope, mut out)
+				collect_expr_refs(*node.source, scope, mut out)
 				if node.body_start.line > 0 {
 					each_scope := SourceScope{
 						start: node.body_start
@@ -885,15 +885,15 @@ fn collect_fragment_node_refs(tree &CssTree, id i32, scope SourceScope, filename
 		.lang_interp {
 			if n.bridge >= 0 && int(n.bridge) < tree.bridges.len {
 				b := tree.bridges[int(n.bridge)]
-				e, _ := parse_expr_source(b.token.inner, b.token.inner_span, filename, lines)
+				e, _ := parse_expr_source(b.token.inner(), b.token.inner_span(), filename, lines)
 				collect_expr_refs(e, scope, mut out)
 			}
 		}
 		.preserved_token {
-			t := n.as_token()
+			t := n.as_token(tree)
 			if t.kind == .url || t.kind == .str_lit || t.kind == .raw_lit {
-				if has_unescaped_interp(t.inner) {
-					segs, _ := split_segments_source(t.inner, t.inner_span, filename, lines)
+				if has_unescaped_interp(t.inner()) {
+					segs, _ := split_segments_source(t.inner(), t.inner_span(), filename, lines)
 					collect_seg_refs(segs, scope, mut out)
 				}
 			}
