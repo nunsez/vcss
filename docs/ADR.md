@@ -205,19 +205,24 @@ references and interpolations are `lang_ref`/`lang_interp` nodes whose payload
 lives in `CssTree.bridges`. `pre_ws` is stored on every node, so a fragment
 serializes byte-exactly and the emitter can re-indent continuations without
 re-tokenizing. The parser builds fragments from its token slice; the evaluator
-resolves bridges into preserved raw nodes; the emitter walks the resolved tree
-and records source maps per node. Expression values that are CSS text also store a
-`CssFragment`; the parser keeps its indexing and string-concatenation checks
+resolves bridges into component values; the emitter walks the resolved tree and
+records source maps per node. Substituted text is parsed back into component
+values, so a `;`, an unclosed comment or an unbalanced delimiter cannot hide
+inside a single generated token. Expression values that are CSS text also store
+a `CssFragment`; the parser keeps its indexing and string-concatenation checks
 before building it.
 
 **Consequences.**
 
 - Prelude/value output is produced from the same tree that validation sees.
 - Bridge nodes make `$var`/`#{...}` first-class for tooling without a second
-  scanner.
+  scanner; generated text is reparsed into the same tree, not stored as an
+  opaque string.
 - Whitespace and close-delimiter spacing are part of the tree, so golden byte
   identity is preserved.
 - Pure CSS trees stay payload-free: `bridges` is empty and `token` is zero for
   nodes created by `parse_css`.
+- Selector scanning runs on the same fragment tree (`scan_selector_fragment`).
 - The formatter remains line-based; moving it to the tree is a separate change
-  because it intentionally preserves line contents.
+  because it intentionally preserves line contents and already shares the
+  lexer.

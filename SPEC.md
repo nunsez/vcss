@@ -590,10 +590,13 @@ property grammar.
 
 Rule preludes, declaration names/values and at-rule preludes are stored in the
 language AST as `CssFragment`: a `CssTree` plus bridge nodes for `$var` and
-`#{...}`. Whitespace lives on nodes as `pre_ws`, so serialization stays
-byte-exact and the emitter keeps the author's continuation layout. Expression
-values that are CSS text use the same fragment representation; the formatter
-remains line-based because it deliberately preserves line contents.
+`#{...}`. Substituted text is reparsed into component values before emit, so
+generated CSS is subject to the same structural rules as authored CSS.
+Whitespace lives on nodes as `pre_ws`, so serialization stays byte-exact and the
+emitter keeps the author's continuation layout. Expression values that are CSS
+text use the same fragment representation. Selector splitting and `&` detection
+also run on the fragment tree. The formatter remains line-based because it
+deliberately preserves line contents.
 
 Lint facts (`lint.v`) and design tokens (`tokens.v`) are side collectors owned
 by the evaluation context and shared with module contexts. They observe the

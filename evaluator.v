@@ -56,8 +56,9 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 	prelude := ctx.resolve_fragment(n.prelude, false)!
 	selector := fragment_text_strip_first(prelude)
 	rendered_selector := render_fragment(prelude, true, pad, e.indent_unit, false)
-	ctx.check_selector_text(selector, n.span)!
-	if opts.rule_depth == 0 && has_parent_ref(selector) {
+	ctx.check_selector_fragment(prelude, n.span)!
+	scan := scan_selector_fragment(prelude)
+	if opts.rule_depth == 0 && scan.parent_refs.len > 0 {
 		return ctx.err(n.span, .structure, '`&` is not allowed at the root')
 	}
 	child := EvalOpts{
@@ -68,7 +69,7 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 	if e.flatten && !(e.selectors.len == 0 && body_is_declarations(n.body)) {
 		root := e.selectors.len == 0
 		selectors := if root {
-			split_selector_list(selector)
+			scan.parts
 		} else {
 			combine_selectors(e.selectors, prelude, n.span, source)!
 		}

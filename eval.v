@@ -1064,7 +1064,68 @@ fn (ctx &EvalCtx) substitution_text(v Value, span Span, check_value bool) !strin
 	return text
 }
 
-fn (mut ctx EvalCtx) resolve_fragment_node(src &CssTree, id i32, next_id i32, check_value bool, mut out CssTree) !i32 {
+fn copy_substituted_node(src &CssTree, id i32, span Span, source string, first bool, pre_ws string, mut out CssTree) i32 {
+	n := src.node(id)
+	mut nn := *n
+	if first {
+		nn.pre_ws = pre_ws
+	}
+	nn.source = source
+	nn.span = span
+	nn.pos = CssPos{
+		start: span.offset
+		end:   span.offset + n.text.len
+	}
+	nn.token.source = source
+	nn.token.span = span
+	if n.kind == .function || n.kind == .simple_block {
+		children := src.children_of(n)
+		mut ids := []i32{cap: children.len}
+		for child in children {
+			ids << copy_substituted_node(src, child, span, source, false, '', mut out)
+		}
+		start := i32(out.children.len)
+		out.children << ids
+		nn.children_start = start
+		nn.children_count = i32(ids.len)
+	}
+	out.nodes << nn
+	return i32(out.nodes.len - 1)
+}
+
+// append_substituted parses generated CSS text into component values and
+// splices them into the output tree. Substituted text is therefore subject to
+// the same structural rules as authored text, while every generated node points
+// at the bridge span for source maps.
+fn (mut ctx EvalCtx) append_substituted(text string, pre_ws string, span Span, source string, mut out CssTree) ![]i32 {
+	parsed := parse_css(text)
+	mut ids := []i32{}
+	if parsed.tree.root_count > 0 && parsed.tree.root_start >= 0 {
+		start := int(parsed.tree.root_start)
+		end := start + int(parsed.tree.root_count)
+		for i in start .. end {
+			if i >= parsed.tree.children.len {
+				break
+			}
+			ids << copy_substituted_node(&parsed.tree, parsed.tree.children[i], span, source,
+				i == start, pre_ws, mut out)
+		}
+	}
+	if ids.len == 0 {
+		out.nodes << CvNode{
+			kind:       .preserved_token
+			token_kind: .delim
+			text:       ''
+			pre_ws:     pre_ws
+			span:       span
+			source:     source
+		}
+		ids << i32(out.nodes.len - 1)
+	}
+	return ids
+}
+
+fn (mut ctx EvalCtx) resolve_fragment_node(src &CssTree, id i32, next_id i32, check_value bool, mut out CssTree) ![]i32 {
 	n := src.node(id)
 	match n.kind {
 		.lang_ref {
@@ -1094,25 +1155,7 @@ fn (mut ctx EvalCtx) resolve_fragment_node(src &CssTree, id i32, next_id i32, ch
 				ctx.mark_used(b.name)
 			}
 			text := ctx.substitution_text(v, b.span, check_value)!
-			tok := Token{
-				kind:   .raw
-				text:   text
-				pre_ws: n.pre_ws
-				span:   b.span
-				source: n.source
-			}
-			nn := CvNode{
-				kind:       .preserved_token
-				token_kind: .delim
-				text:       text
-				pre_ws:     n.pre_ws
-				pos:        n.pos
-				span:       b.span
-				source:     n.source
-				token:      tok
-			}
-			out.nodes << nn
-			return i32(out.nodes.len - 1)
+			return ctx.append_substituted(text, n.pre_ws, b.span, n.source, mut out)!
 		}
 		.lang_interp {
 			if n.bridge < 0 || int(n.bridge) >= src.bridges.len {
@@ -1121,25 +1164,7 @@ fn (mut ctx EvalCtx) resolve_fragment_node(src &CssTree, id i32, next_id i32, ch
 			b := src.bridges[int(n.bridge)]
 			v := ctx.eval_interp_token(b.token)!
 			text := ctx.substitution_text(v, b.span, check_value)!
-			tok := Token{
-				kind:   .raw
-				text:   text
-				pre_ws: n.pre_ws
-				span:   b.span
-				source: n.source
-			}
-			nn := CvNode{
-				kind:       .preserved_token
-				token_kind: .delim
-				text:       text
-				pre_ws:     n.pre_ws
-				pos:        n.pos
-				span:       b.span
-				source:     n.source
-				token:      tok
-			}
-			out.nodes << nn
-			return i32(out.nodes.len - 1)
+			return ctx.append_substituted(text, n.pre_ws, b.span, n.source, mut out)!
 		}
 		.preserved_token {
 			mut nn := *n
@@ -1158,8 +1183,13 @@ fn (mut ctx EvalCtx) resolve_fragment_node(src &CssTree, id i32, next_id i32, ch
 				nn.text = text
 				nn.token.text = text
 			}
+			if t.kind == .str_lit || t.kind == .raw_lit || t.kind == .url {
+				if nn.text != t.text {
+					return ctx.append_substituted(nn.text, n.pre_ws, n.span, n.source, mut out)!
+				}
+			}
 			out.nodes << nn
-			return i32(out.nodes.len - 1)
+			return [i32(out.nodes.len - 1)]
 		}
 		.function, .simple_block {
 			children := src.children_of(n)
@@ -1174,7 +1204,7 @@ fn (mut ctx EvalCtx) resolve_fragment_node(src &CssTree, id i32, next_id i32, ch
 			nn.children_start = start
 			nn.children_count = i32(ids.len)
 			out.nodes << nn
-			return i32(out.nodes.len - 1)
+			return [i32(out.nodes.len - 1)]
 		}
 	}
 }
@@ -1230,8 +1260,8 @@ fn is_valid_ident(s string) bool {
 	return true
 }
 
-fn (ctx &EvalCtx) check_selector_text(text string, span Span) ! {
-	scan := scan_selector_list(text)
+fn (ctx &EvalCtx) check_selector_fragment(f CssFragment, span Span) ! {
+	scan := scan_selector_fragment(f)
 	if !scan.valid {
 		return ctx.err(span, .structure, scan.error)
 	}
@@ -1239,7 +1269,7 @@ fn (ctx &EvalCtx) check_selector_text(text string, span Span) ! {
 		return
 	}
 	for idx in scan.parent_refs {
-		if idx + 1 < text.len && is_ident_char(rune(text[idx + 1])) {
+		if idx + 1 < scan.text.len && is_ident_char(rune(scan.text[idx + 1])) {
 			mut msg := '`&` concatenation (BEM) requires --flatten or a `/* @vcss: flatten */` header directive'
 			if ctx.mixin_depth > 0 {
 				msg += '; this rule comes from a mixin, so flatten must be enabled in the file that includes it'
