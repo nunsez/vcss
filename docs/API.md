@@ -330,6 +330,52 @@ callers that only need existence should use `os.stat` directly. The
 implementation is portable across platforms and architectures (including ARM
 Linux and musl).
 
+## Low-level CSS tree
+
+The component-value layer is public for tools that need exact CSS structure
+without evaluating the language:
+
+```v
+tree := vcss.parse_css(src, .physical) or { panic(err.msg()) }
+text := tree.serialize() // byte-identical round-trip
+node := tree.node(tree.root_start)
+for id in tree.children_of(node) {
+	child := tree.node(id)
+	println(child.is_unclosed())
+}
+```
+
+`parse_css(text, mode)` tokenizes and parses component values without
+interpreting property grammar; `mode` is `.physical` or `.logical`, matching
+the compiler's CSS checks. `CssTree.serialize()` writes the tree back exactly,
+including comments and whitespace. `CssTree.node(id)` and
+`CssTree.children_of(node)` expose the flat arena; ids are `i32` and
+`css_empty_node` is `-1`. `CvNode.is_unclosed()` reports a block or function
+whose closing delimiter is missing. `css_tree_json` is the debug JSON form used
+by `--ast`. `is_css_ident_start(r)` and `is_css_ident_char(r)` are the shared
+CSS identifier predicates.
+
+## Lint configuration
+
+`find_config(start_dir, stop_dir)` walks upward and returns the first
+`vcss.config`; `load_config(path)` parses it strictly. `default_lint_pass_names()`
+is the public spelling of the default set (`important`, `unused`), and
+`LintConfig.resolve(defaults)` applies `disable`. Unknown sections, keys and
+passes are errors, never silent fallbacks.
+
+## Provider constructors
+
+`new_disk_provider()`, `new_cached_provider(inner)`, `cached_provider(inner)`,
+`new_overlay(inner)`, `new_sig_cache()` and `new_source_cache()` create the
+provider/cache layers described above; `SigCache.put(path, sig)` seeds a
+signature cache explicitly. `SourceCache.load_with(path, fs)` and
+`remove_with(path, fs)` are the provider-aware variants. `SourceSig.is_missing()`
+distinguishes a path the provider does not serve from an empty file.
+
+`inspect_module_with_provider(path, cache, fs)` is the provider-aware form of
+`inspect_module`. `default_module_namespace(path)` returns the namespace the
+compiler derives when `@use` has no `as` clause.
+
 ## Module exports (tooling)
 
 ```v

@@ -7,7 +7,8 @@ interpolation, selector shape), never CSS property grammar or browser support.
 One binary, zero dependencies, no Node.
 
 Language specification: [SPEC.md](SPEC.md). Architecture decisions:
-[docs/ADR.md](docs/ADR.md).
+[docs/ADR.md](docs/ADR.md). Source layout:
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Install
 
@@ -179,15 +180,16 @@ Check exact versions on caniuse for your project.
 
 ## Known limitations
 
-- Source maps are structural: rule and declaration starts are mapped, while
-  at-rule preludes, values, comments and raw `.css` modules are not.
+- Source maps are token-level for selectors, at-rule preludes, declaration
+  properties and values. Comments and raw `.css` modules are intentionally
+  unmapped.
 - Long-lived `Compiler`/LSP caches have no automatic eviction. Call
   `invalidate(path)` or `reset()` when the workspace changes substantially.
 
 ## Tests
 
 ```sh
-v test .
+v test . ./tests
 ```
 
 The tests include a golden suite (`tests/golden/`), idempotence checks,

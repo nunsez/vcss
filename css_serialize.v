@@ -9,7 +9,7 @@ import strings
 const css_hex_digits = '0123456789abcdef'
 
 fn css_close_delim(open string) u8 {
-	if open.len == 0 {
+	if open == '' {
 		return 0
 	}
 	return match open[0] {
