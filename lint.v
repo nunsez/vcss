@@ -1,5 +1,7 @@
 module vcss
 
+import os
+
 // Lint is an opt-in advisory layer. A lint pass never blocks emit and never
 // changes CSS: it only adds warnings with `layer: .lint`. Lint facts are
 // collected during evaluation so a warning points at the authored source, not
@@ -10,6 +12,7 @@ pub enum LintPass {
 	important
 	naming
 	unused
+	tokens
 }
 
 // str returns the pass name used in config files and diagnostics.
@@ -18,6 +21,7 @@ pub fn (p LintPass) str() string {
 		.important { 'important' }
 		.naming { 'naming' }
 		.unused { 'unused' }
+		.tokens { 'tokens' }
 	}
 }
 
@@ -26,6 +30,7 @@ fn parse_lint_pass(name string) ?LintPass {
 		'important' { LintPass.important }
 		'naming' { LintPass.naming }
 		'unused' { LintPass.unused }
+		'tokens' { LintPass.tokens }
 		else { none }
 	}
 }
@@ -42,7 +47,7 @@ pub fn default_lint_pass_names() []string {
 
 // all_lint_pass_names is the closed set accepted by the config loader.
 fn all_lint_pass_names() []string {
-	return ['important', 'naming', 'unused']
+	return ['important', 'naming', 'unused', 'tokens']
 }
 
 enum LintMemberKind {
@@ -85,6 +90,7 @@ mut:
 	modules map[string]&LintModule
 	rules   []LintRuleFact
 	decls   []LintDeclFact
+	tokens  []DesignToken
 }
 
 fn resolve_lint_passes(filename string, enabled bool, names []string) ![]LintPass {
@@ -149,6 +155,7 @@ fn run_lint(facts &LintFacts, passes []LintPass) []CompileWarning {
 			.important { out << lint_important(facts) }
 			.naming { out << lint_naming(facts) }
 			.unused { out << lint_unused(facts) }
+			.tokens { out << lint_tokens(facts) }
 		}
 	}
 	mut seen := map[string]bool{}
@@ -263,6 +270,49 @@ fn is_kebab_class_name(name string) bool {
 		return false
 	}
 	return true
+}
+
+fn lint_tokens(facts &LintFacts) []CompileWarning {
+	mut out := []CompileWarning{}
+	for d in facts.decls {
+		for t in d.value {
+			mut value := ''
+			mut type_ := ''
+			match t.kind {
+				.number {
+					value = t.text
+					type_ = number_literal_type(t.text)
+				}
+				.hash {
+					value = t.text
+					type_ = 'text'
+				}
+				.ident {
+					value = t.text
+					type_ = 'text'
+				}
+				.str_lit {
+					value = t.inner
+					type_ = 'text'
+				}
+				else {
+					continue
+				}
+			}
+			for token in facts.tokens {
+				if token.type_ != type_ || token.value != value {
+					continue
+				}
+				if os.norm_path(os.abs_path(token.source)) != os.norm_path(os.abs_path(d.path)) {
+					continue
+				}
+				out << lint_warning(d.path, t.span, 'tokens',
+					'literal "${value}" matches token \$${token.name}; use the token')
+				break
+			}
+		}
+	}
+	return out
 }
 
 fn lint_unused(facts &LintFacts) []CompileWarning {

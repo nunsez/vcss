@@ -91,3 +91,13 @@ fn test_find_config_walks_up_to_root() {
 		assert false, 'config outside root should not be found'
 	}
 }
+
+fn test_config_accepts_tokens_lint_pass() {
+	path := os.join_path(os.temp_dir(), 'vcss-config-tokens-${os.getpid()}.ini')
+	defer {
+		os.rm(path) or {}
+	}
+	os.write_file(path, '[lint]\npasses = tokens\n') or { panic(err.msg()) }
+	cfg := load_config(path) or { panic(err.msg()) }
+	assert cfg.lint.passes == ['tokens']
+}

@@ -133,6 +133,8 @@ Lint is opt-in and advisory. `--lint` enables it; a lint warning never blocks
 emit and never changes the generated CSS. The default passes are `important`
 (`!important` in a declaration) and `unused` (a top-level variable or mixin
 that is never referenced; in a module only private `_` members are provable).
+The opt-in `tokens` pass warns when a declaration literal already has a design
+token with the same structural type and value.
 
 Passes can be selected with a `vcss.config` file. Discovery walks upward from
 the input file to `--root` (or the filesystem root) and uses the first file
@@ -176,6 +178,8 @@ Tokens from `@use`d modules are included with their resolved value (including
 `@use ... with` overrides). Private `_` members are excluded. Tokens are sorted
 by name and then by source, so the output is stable across runs and machines.
 Types are `number`, `dimension`, `percentage`, `text`, `list` and `map`.
+The JSON schema and the diagnostics schema are documented in
+[JSON.md](JSON.md).
 
 ## Bundling
 

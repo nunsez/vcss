@@ -121,3 +121,15 @@ fn test_lint_survives_module_cache() {
 		assert found, 'lint warning missing: ${res.warnings}'
 	}
 }
+
+fn test_lint_tokens() {
+	w := lint_warnings('$brand: red;\n.a { color: red; }\n', ['tokens'])
+	assert w.len == 1
+	assert w[0].message.contains('matches token $brand')
+	assert w[0].pass == 'tokens'
+}
+
+fn test_lint_tokens_ignores_unrelated_values() {
+	w := lint_warnings('$brand: red;\n.a { color: blue; }\n', ['tokens'])
+	assert w.len == 0
+}

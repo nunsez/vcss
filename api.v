@@ -137,7 +137,7 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 		lint:              resolved.lint
 		lint_passes:       lint_passes
 		lint_facts:        new_lint_facts()
-		collect_tokens:    resolved.tokens
+		collect_tokens:    resolved.tokens || (LintPass.tokens in lint_passes)
 		tokens:            &TokenCollector{}
 		cache:             resolved.cache
 		fs:                fs
@@ -173,6 +173,11 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 	}
 	mut warnings := ctx.all_warnings(parsed.warnings)
 	if resolved.lint {
+		if LintPass.tokens in lint_passes {
+			mut token_facts := dedupe_design_tokens(ctx.tokens.items)
+			sort_design_tokens(mut token_facts)
+			ctx.lint_facts.tokens = token_facts
+		}
 		warnings << run_lint(ctx.lint_facts, lint_passes)
 	}
 	mut tokens := []DesignToken{}

@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vcss.dev/schema/diagnostics-v1.schema.json",
+  "title": "vcss diagnostics report",
+  "description": "The JSON emitted by `vcss --check --diagnostics=json` (and by `vcss check --diagnostics=json`). Version 1 is stable: fields are only added, never renamed or removed.",
+  "type": "object",
+  "required": ["version", "error_count", "warning_count", "diagnostics"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "error_count": { "type": "integer", "minimum": 0 },
+    "warning_count": { "type": "integer", "minimum": 0 },
+    "diagnostics": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/diagnostic" }
+    }
+  },
+  "$defs": {
+    "diagnostic": {
+      "type": "object",
+      "required": [
+        "severity",
+        "category",
+        "code",
+        "layer",
+        "pass",
+        "path",
+        "line",
+        "column",
+        "message",
+        "snippet",
+        "includes",
+        "includes_truncated"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "severity": { "enum": ["error", "warning"] },
+        "category": {
+          "type": "string",
+          "description": "Stable category: lexical, parse, structure, name, type, io, limit, user, unsupported, or lint."
+        },
+        "code": {
+          "type": "string",
+          "description": "Diagnostic code. Equal to category except that `type` is spelled without the trailing underscore."
+        },
+        "layer": {
+          "enum": ["core", "lint"],
+          "description": "core diagnostics always run and can block emit; lint diagnostics are opt-in warnings and never block emit."
+        },
+        "pass": {
+          "type": "string",
+          "description": "Lint pass name (`important`, `naming`, `unused`, `tokens`) or an empty string for core diagnostics."
+        },
+        "path": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "column": { "type": "integer", "minimum": 1 },
+        "message": { "type": "string" },
+        "snippet": { "type": "string" },
+        "includes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/include" }
+        },
+        "includes_truncated": { "type": "boolean" }
+      }
+    },
+    "include": {
+      "type": "object",
+      "required": ["path", "line", "column"],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "column": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}
