@@ -74,6 +74,7 @@ pub fn format_source(src string, filename string, indent string) !string {
 	mut leading_closes := []int{len: n + 1}
 	mut in_comment := []bool{len: n + 1}
 	mut in_raw := []bool{len: n + 1}
+	mut trailing_raw := []bool{len: n + 1}
 	mut in_string := []bool{len: n + 1}
 	mut in_url := []bool{len: n + 1}
 	mut comment_base := []string{len: n + 1}
@@ -103,6 +104,11 @@ pub fn format_source(src string, filename string, indent string) !string {
 			end := start + t.text.count('\n')
 			for ln := start + 1; ln <= end && ln <= n; ln++ {
 				in_raw[ln] = true
+			}
+			// The start line ends inside the literal when the literal spans
+			// lines, so its trailing whitespace is part of the value.
+			for ln := start; ln < end && ln <= n; ln++ {
+				trailing_raw[ln] = true
 			}
 		}
 		if t.kind == .str_lit || t.kind == .url {
@@ -211,7 +217,7 @@ pub fn format_source(src string, filename string, indent string) !string {
 			}
 			continue
 		}
-		content := raw.trim_space()
+		content := if trailing_raw[ln] { raw.trim_left(' \t') } else { raw.trim_space() }
 		if content == '' {
 			out_bytes++
 			if out_bytes > max_output_bytes {

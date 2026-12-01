@@ -134,3 +134,14 @@ fn test_is_code_offset_line_comment() {
 	assert uidx > 0
 	assert is_code_offset(url, uidx)
 }
+
+fn test_fmt_preserves_raw_literal_trailing_space() {
+	src := '$font: `system-ui,   \n\t"Segoe UI"`;\n'
+	out := format_source(src, '<stdin>', '\t')!
+	assert out == src
+}
+
+fn test_fmt_strips_trailing_space_outside_raw_literal() {
+	out := format_source('.a {   \n\tx: y;\n}\n', '<stdin>', '\t')!
+	assert out == '.a {\n\tx: y;\n}\n'
+}
