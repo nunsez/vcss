@@ -186,3 +186,12 @@ fn test_jsdoc_style_pragma() {
 	out := compile(src, '<stdin>') or { panic(err.msg()) }
 	assert out.contains('.a__b')
 }
+
+fn test_pragma_warnings_are_capped() {
+	mut src := '.a { x: y; }\n'
+	for _ in 0 .. 2000 {
+		src += '/* @vcss: flatten */\n'
+	}
+	_, warnings := parse_pragma(src, 'a.vcss')
+	assert warnings.len <= max_errors
+}

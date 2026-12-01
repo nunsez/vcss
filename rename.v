@@ -81,12 +81,14 @@ mut:
 }
 
 // root_for_path picks the deepest configured root that contains path. An
-// empty path means a workspace-wide request, so the first root is used.
+// empty path means a workspace-wide request, so the first root is used. A path
+// outside every root is rooted at its own directory: returning '' would remove
+// the @use/@forward restriction entirely.
 pub fn root_for_path(roots []string, path string) string {
-	if roots.len == 0 {
-		return ''
-	}
 	if path == '' || path == '<stdin>' {
+		if roots.len == 0 {
+			return ''
+		}
 		return canonical_path(roots[0], false)
 	}
 	norm := os.norm_path(os.abs_path(path))
@@ -99,7 +101,14 @@ pub fn root_for_path(roots []string, path string) string {
 			}
 		}
 	}
-	return best
+	if best != '' {
+		return best
+	}
+	dir := os.dir(norm)
+	if dir == '' {
+		return canonical_path(norm, false)
+	}
+	return canonical_path(dir, false)
 }
 
 fn new_workspace(opts RenameOptions, current_path string, scan bool) &Workspace {
@@ -205,6 +214,11 @@ fn (mut w Workspace) set_current(path string, src string) {
 
 fn (mut w Workspace) load(path string) ?SourceIndex {
 	key := os.norm_path(os.abs_path(path))
+	if size := w.overlay.size(key) {
+		if size > max_source_bytes {
+			return none
+		}
+	}
 	if index := w.indexes[key] {
 		return index
 	}
@@ -405,6 +419,11 @@ fn check_collision(mut w Workspace, target RenameTarget, new_name string) ?strin
 	path := target.decl.path
 	index := w.load(path) or { return none }
 	target_decl := target.decl.decl
+	if target_decl.scope.depth == 0 && !is_private_name(target_decl.name)
+		&& is_private_name(new_name) {
+		kind := if target_decl.kind == .mixin { 'mixin' } else { 'variable' }
+		return 'renaming a top-level public ${kind} to a private name would break @use'
+	}
 	if target_decl.kind == .mixin {
 		for d in index.declarations {
 			if d.kind == .mixin && d.name == new_name {

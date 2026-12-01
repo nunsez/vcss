@@ -161,7 +161,7 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 	mut source_map := ''
 	if resolved.source_map {
 		source_map = build_source_map(emitter.entries, emitter.pos.line + 1, resolved.source_map_file,
-			resolved.source_map_base, filename, parsed.lines.join('\n'), fs) or { return err }
+			resolved.source_map_base, filename, parsed.norm, fs) or { return err }
 	}
 	mut warnings := ctx.all_warnings(parsed.warnings)
 	mut tokens := []DesignToken{}

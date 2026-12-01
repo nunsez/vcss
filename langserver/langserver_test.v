@@ -63,7 +63,6 @@ fn test_lsp_completion_task_carries_document_version() {
 	docs[uri] = 'a { color: red; }'
 	mut versions := map[string]int{}
 	versions[uri] = 5
-	mut doc_cache := new_document_cache()
 	mut roots := []string{}
 	mut cancelled := map[string]bool{}
 	tasks := chan LspTask{cap: 1}
@@ -81,7 +80,7 @@ fn test_lsp_completion_task_carries_document_version() {
 			}
 		})
 	}
-	assert !handle_lsp_message(msg, mut docs, mut versions, mut doc_cache, mut roots, mut cancelled,
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled,
 		tasks, heavy, 'test')
 	task := <-tasks
 	assert task.version == 5
@@ -101,7 +100,6 @@ fn test_lsp_cancel_request_records_id() {
 	assert request_key(json2.Any('abc')) == '"abc"'
 	mut docs := map[string]string{}
 	mut versions := map[string]int{}
-	mut doc_cache := new_document_cache()
 	mut roots := []string{}
 	mut cancelled := map[string]bool{}
 	tasks := chan LspTask{cap: 1}
@@ -113,7 +111,7 @@ fn test_lsp_cancel_request_records_id() {
 			'id': 7
 		})
 	}
-	assert !handle_lsp_message(msg, mut docs, mut versions, mut doc_cache, mut roots, mut cancelled,
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled,
 		tasks, heavy, 'test')
 	assert cancelled['7']
 }
@@ -881,22 +879,21 @@ fn test_lsp_empty_overlay_replaces_previous_buffer() {
 	mut overlay := vcss.new_overlay(vcss.new_disk_provider())
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(overlay) })
 	mut cache := map[string]LspExportEntry{}
+	mut doc_cache := new_document_cache()
 	mut results := chan LspResult{cap: 1}
 	process_task(LspTask{
 		kind:    .diagnostics
 		uri:     tokens_uri
-		doc:     doc_for('$brand: blue;\n', tokens_uri)
 		version: 1
 		text:    '$brand: blue;\n'
-	}, mut comp, mut overlay, mut cache, results)
+	}, mut comp, mut overlay, mut cache, mut doc_cache, results)
 	_ := <-results
 	process_task(LspTask{
 		kind:    .diagnostics
 		uri:     tokens_uri
-		doc:     doc_for('', tokens_uri)
 		version: 2
 		text:    ''
-	}, mut comp, mut overlay, mut cache, results)
+	}, mut comp, mut overlay, mut cache, mut doc_cache, results)
 	_ := <-results
 	payload := diagnostics_payload(doc_for(main_text, main_uri), main_uri, 1, mut comp)
 	assert payload.contains('not exported') || payload.contains('brand'), payload
@@ -1235,4 +1232,66 @@ fn test_lsp_code_action_enable_flatten_is_idempotent() {
 	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(2, 2, 2, 10)),
 		index, map[string]string{}, context, []string{})
 	assert !action_titles(actions).any(it.contains('Enable flatten'))
+}
+
+fn test_strip_important_is_literal_aware() {
+	assert strip_important('red !important') == 'red'
+	assert strip_important('"!important"') == '"!important"'
+	assert strip_important('url("!important")') == 'url("!important")'
+}
+
+fn test_directive_insert_line_after_multiline_use_and_charset() {
+	src := '@use "x.vcss" with (\n\t$brand: red\n);\n.a { x: y; }\n'
+	assert directive_insert_line(vcss.source_index(src, 'a.vcss'), src) == 3
+	charset := '@charset "UTF-8";\n.a { x: y; }\n'
+	assert directive_insert_line(vcss.source_index(charset, 'a.vcss'), charset) == 1
+}
+
+fn test_has_flatten_directive_respects_no_flatten() {
+	assert has_flatten_directive('/* @vcss: flatten */\n.a { x: y; }\n', 'a.vcss')
+	assert !has_flatten_directive('/* @vcss: no-flatten */\n.a { x: y; }\n', 'a.vcss')
+}
+
+fn test_pragma_comment_is_not_a_doc_comment() {
+	index := vcss.source_index('/* @vcss: flatten */\n$x: 1;\n', 'a.vcss')
+	assert index.declarations.len == 1
+	assert index.declarations[0].doc == ''
+}
+
+fn test_watched_file_invalidation_refreshes_module_cache() {
+	dir := temp_test_dir('watched-invalidate')
+	defer { remove_test_dir(dir) }
+	lib := os.join_path(dir, 'lib.vcss')
+	app := os.join_path(dir, 'app.vcss')
+	app_text := '@use "lib.vcss";\n.a { color: lib.$brand; }\n'
+	os.write_file(lib, '$brand: red;\n') or { panic(err.msg()) }
+	os.write_file(app, app_text) or { panic(err.msg()) }
+	mut overlay := vcss.new_overlay(vcss.cached_provider(vcss.new_disk_provider()))
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(overlay) })
+	mut cache := map[string]LspExportEntry{}
+	mut doc_cache := new_document_cache()
+	mut results := chan LspResult{cap: 4}
+	process_task(LspTask{
+		kind:    .diagnostics
+		uri:     path_to_uri(app)
+		version: 1
+		text:    app_text
+	}, mut comp, mut overlay, mut cache, mut doc_cache, results)
+	first := (<-results).payload
+	assert !first.contains('error'), first
+	os.write_file(lib, '$brand: blue;\n') or { panic(err.msg()) }
+	process_task(LspTask{
+		kind:  .invalidate
+		paths: [lib]
+	}, mut comp, mut overlay, mut cache, mut doc_cache, results)
+	process_task(LspTask{
+		kind:    .diagnostics
+		uri:     path_to_uri(app)
+		version: 2
+		text:    app_text
+	}, mut comp, mut overlay, mut cache, mut doc_cache, results)
+	second := (<-results).payload
+	assert !second.contains('error'), second
+	compiled := comp.compile_file(app) or { panic(err.msg()) }
+	assert compiled.css.contains('blue')
 }

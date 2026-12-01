@@ -435,7 +435,7 @@ CLI to stderr. `@error` stops compilation with a source position.
 ```
 vcss [options] <input>
 vcss fmt [--verify | -w] <path>
-vcss tokens [--format=json] [-o <path>] <input>
+vcss tokens [-o <path>] <input>
 vcss lsp          # only when built with -d langserver
 ```
 
@@ -458,7 +458,6 @@ empty file empty. `fmt --verify` exits 1 when those rules would change the file.
 | `--warnings-as-errors` | treat warnings as errors |
 | `--diagnostics=json` | errors and warnings as JSON; check-only |
 | `--deps`, `--deps=json` | dependency graph; works on broken sources |
-| `--debug` | dependency paths to stderr |
 | `--watch` | rebuild when a dependency changes (stat fast path + content hash) |
 | `--source-map` | `<out>.map` (requires `-o` when writing CSS) |
 | `--filename <path>` | name for stdin only |
@@ -503,6 +502,13 @@ warnings are non-fatal diagnostics; all other categories are errors.
 | mixin/content nesting | 32 |
 | parent references / selector expansions | 32 / 10,000 |
 | snippet | 200 runes |
+
+`list.append` and `map.set` are immutable: each call produces a new collection.
+The total collection limit counts every produced value, so a loop that appends
+thousands of items can hit the limit before the final collection itself is
+large. Use literals for large collections and incremental append for small
+updates; `!global` only changes where the result is stored, not the cost of the
+copy.
 
 ---
 

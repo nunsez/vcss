@@ -1,5 +1,7 @@
 module vcss
 
+import strings
+
 struct Parser {
 mut:
 	tokens      []Token
@@ -112,33 +114,58 @@ fn (p &Parser) expr_source_text(start_idx int, end_idx int) string {
 	if start_idx < 0 || start_idx >= end {
 		return ''
 	}
-	mut raw := ''
+	mut b := SuggestionBuilder{}
 	for i in start_idx .. end {
 		t := p.tokens[i]
 		if i > start_idx {
-			raw += t.pre_ws
+			b.append(t.pre_ws)
 		}
-		raw += t.text
-	}
-	mut out := ''
-	mut prev_space := false
-	for r in raw.replace('\n', ' ').replace('\r', ' ').replace('\t', ' ').runes() {
-		if r == ` ` {
-			if !prev_space && out != '' {
-				out += ' '
-			}
-			prev_space = true
-			continue
+		b.append(t.text)
+		if b.truncated {
+			break
 		}
-		prev_space = false
-		out += r.str()
 	}
-	out = out.trim_space()
-	runes := out.runes()
-	if runes.len > max_suggestion_runes {
-		out = runes[..max_suggestion_runes].string() + '…'
+	mut out := b.b.str().trim_space()
+	if b.truncated {
+		out += '…'
 	}
 	return out
+}
+
+// SuggestionBuilder appends text with CSS whitespace collapsed. It stops after
+// max_suggestion_runes written runes so a pathological expression cannot
+// allocate a huge diagnostic.
+struct SuggestionBuilder {
+mut:
+	b          strings.Builder
+	prev_space bool
+	written    int
+	truncated  bool
+}
+
+fn (mut s SuggestionBuilder) append(text string) {
+	for r in text.runes() {
+		c := if r == `\n` || r == `\r` || r == `\t` { ` ` } else { r }
+		if c == ` ` {
+			if !s.prev_space && s.written > 0 {
+				if s.written >= max_suggestion_runes {
+					s.truncated = true
+					return
+				}
+				s.b.write_string(' ')
+				s.written++
+			}
+			s.prev_space = true
+			continue
+		}
+		s.prev_space = false
+		if s.written >= max_suggestion_runes {
+			s.truncated = true
+			return
+		}
+		s.b.write_rune(c)
+		s.written++
+	}
 }
 
 // css_text_hint builds the message for CSS text found where an expression was
@@ -635,8 +662,10 @@ fn (mut p Parser) parse_use(at Token) Node {
 		break
 	}
 	p.consume_semicolon()
+	end_span := if p.i > 0 { p.tokens[p.i - 1].span } else { at.span }
 	return UseDir{
 		span:           at.span
+		end_span:       end_span
 		path:           t.inner
 		path_span:      t.span
 		namespace:      namespace
@@ -734,8 +763,10 @@ fn (mut p Parser) parse_forward(at Token) Node {
 		break
 	}
 	p.consume_semicolon()
+	end_span := if p.i > 0 { p.tokens[p.i - 1].span } else { at.span }
 	return ForwardDir{
 		span:      at.span
+		end_span:  end_span
 		path:      t.inner
 		path_span: t.span
 		show:      show

@@ -207,3 +207,10 @@ fn test_source_map_maps_flat_root_selector_tokens() {
 	}
 	assert found, 'expected a mapping for the flat root selector token'
 }
+
+fn test_source_map_sources_content_keeps_final_newline() {
+	src := '$x: 1px;\n.a { w: #{$x}; }\n'
+	res := compile_result(src, 'app.vcss', source_map: true)!
+	decoded := json2.decode[SourceMapJson](res.source_map) or { panic(err.msg()) }
+	assert decoded.sources_content[0].ends_with('\n')
+}

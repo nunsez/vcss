@@ -66,14 +66,17 @@ fn (mut c Compiler) source_index_file(path string) !SourceIndex {
 	return c.indexes.load_with(path, c.fs) or { return error('cannot index ${path}') }
 }
 
-// invalidate drops cached state for one file.
+// invalidate drops cached state for one file. Unsaved Overlay buffers are
+// intentionally kept: invalidation is about stale disk/cache data, not about
+// closing an editor document.
 pub fn (mut c Compiler) invalidate(path string) {
 	c.cache.invalidate(path, virtual: c.fs.is_virtual())
 	c.indexes.remove_with(path, c.fs)
 	c.fs.invalidate(path)
 }
 
-// reset drops every cached module and parsed index.
+// reset drops every cached module and parsed index. Unsaved Overlay buffers
+// are intentionally kept; use Overlay.remove_all() to close the workspace.
 pub fn (mut c Compiler) reset() {
 	c.cache.clear()
 	c.indexes.clear()

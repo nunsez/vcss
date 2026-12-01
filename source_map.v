@@ -51,16 +51,30 @@ fn advance_pos(text string, mut pos MapPos) {
 }
 
 fn utf16_col(line string, rune_col int) int {
-	mut n := 0
-	mut i := 0
+	return utf16_col_from_prefix(utf16_prefix(line), rune_col)
+}
+
+// utf16_prefix returns the UTF-16 column for every rune boundary in line.
+// Source maps ask for many columns on the same line; building this once turns
+// repeated rescans into O(1) lookups.
+fn utf16_prefix(line string) []int {
+	mut out := []int{cap: line.len + 1}
+	out << 0
 	for r in line.runes() {
-		if i >= rune_col {
-			break
-		}
-		n += if r > 0xFFFF { 2 } else { 1 }
-		i++
+		width := if r > 0xFFFF { 2 } else { 1 }
+		out << out[out.len - 1] + width
 	}
-	return n
+	return out
+}
+
+fn utf16_col_from_prefix(prefix []int, rune_col int) int {
+	if rune_col <= 0 {
+		return 0
+	}
+	if rune_col >= prefix.len {
+		return prefix[prefix.len - 1]
+	}
+	return prefix[rune_col]
 }
 
 struct SourceMapJson {
@@ -161,9 +175,14 @@ fn build_source_map_with_limit(entries []SourceMapEntry, line_count int, file st
 	mut sources := []string{}
 	mut originals := map[string]string{}
 	mut source_positions := map[string]int{}
+	mut mapped_sources := map[string]string{}
 	for e in entries {
 		orig := source_key(e.source)
-		src := map_source(orig, base_dir)
+		src := mapped_sources[orig] or {
+			mapped := map_source(orig, base_dir)
+			mapped_sources[orig] = mapped
+			mapped
+		}
 		if src !in source_positions {
 			source_positions[src] = sources.len
 			sources << src
@@ -195,6 +214,7 @@ fn build_source_map_with_limit(entries []SourceMapEntry, line_count int, file st
 		source_lines[src] = text.split_into_lines()
 	}
 	mut out_lines := [][]string{len: line_count}
+	mut line_prefixes := map[string][]int{}
 	mut prev_src := 0
 	mut prev_oline := 0
 	mut prev_ocol := 0
@@ -205,12 +225,18 @@ fn build_source_map_with_limit(entries []SourceMapEntry, line_count int, file st
 			current_line++
 			prev_gcol = 0
 		}
-		src := map_source(source_key(e.source), base_dir)
+		src := mapped_sources[source_key(e.source)] or { map_source(source_key(e.source), base_dir) }
 		si := source_positions[src]
 		mut scol := e.src_col
 		if lines := source_lines[src] {
 			if e.src_line >= 0 && e.src_line < lines.len {
-				scol = utf16_col(lines[e.src_line], e.src_col)
+				key := '${src}\x00${e.src_line}'
+				prefix := line_prefixes[key] or {
+					p := utf16_prefix(lines[e.src_line])
+					line_prefixes[key] = p
+					p
+				}
+				scol = utf16_col_from_prefix(prefix, e.src_col)
 			}
 		}
 		seg := vlq(e.gen_col - prev_gcol) + vlq(si - prev_src) +

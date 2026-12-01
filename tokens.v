@@ -87,11 +87,8 @@ fn sort_design_tokens(mut tokens []DesignToken) {
 	})
 }
 
-fn (mut ctx EvalCtx) record_token(name string, v Value) {
-	if !ctx.collect_tokens || ctx.scopes.len != 1 {
-		return
-	}
-	if ctx.module_key != '' && is_private_name(name) {
+fn (mut ctx EvalCtx) push_token(name string, v Value) {
+	if is_private_name(name) {
 		return
 	}
 	ctx.tokens.items << DesignToken{
@@ -100,4 +97,21 @@ fn (mut ctx EvalCtx) record_token(name string, v Value) {
 		value:  design_token_text(v)
 		source: ctx.filename
 	}
+}
+
+fn (mut ctx EvalCtx) record_token(name string, v Value) {
+	if !ctx.collect_tokens || ctx.scopes.len != 1 {
+		return
+	}
+	ctx.push_token(name, v)
+}
+
+// record_global_token records a value written through !global. The assignment
+// targets the root scope even when it runs inside a mixin or loop, so it is a
+// top-level design token and must replace the earlier root value.
+fn (mut ctx EvalCtx) record_global_token(name string, v Value) {
+	if !ctx.collect_tokens {
+		return
+	}
+	ctx.push_token(name, v)
 }

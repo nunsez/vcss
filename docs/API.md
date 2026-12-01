@@ -70,8 +70,8 @@ mut compiler := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(o
 ```
 
 `new_compiler` takes the same `CompileOptions` as the one-shot API. When `fs` is
-omitted it uses a disk provider; an explicit provider is wrapped in a fresh
-signature cache. `Overlay` canonicalizes keys the same way the compiler does
+omitted it uses a disk provider; a provider that is not already a
+`CachedProvider` is wrapped in a fresh signature cache. `Overlay` canonicalizes keys the same way the compiler does
 (real path for disk-backed providers, normalised path for virtual providers),
 so an unsaved buffer opened through a symlink still wins.
 
@@ -89,6 +89,9 @@ cache when the underlying revision changes. This is what makes a cache above an
 overlay safe. `Compiler` itself is still single-writer: use one compiler per
 worker. After an external disk change, call `compiler.invalidate(path)` or
 `compiler.reset()`; the disk provider cannot detect a file edit by itself.
+Both calls invalidate caches only: they keep unsaved `Overlay` buffers. Use
+`Overlay.remove(path)` to close one document and `Overlay.remove_all()` to close
+the workspace.
 
 ## Signatures and virtual trees
 
@@ -187,8 +190,8 @@ for w in check.warnings { println(w.msg()) }
 
 `check_source` parses all top-level chunks and returns all lexical/parse errors.
 If parsing succeeds, it compiles the file to collect `@warn` diagnostics and the
-first evaluation error. `Compiler.check_source` reuses the compiler module cache for long-lived
-sessions; it does not cache the parse of the open document.
+first evaluation error. Use `Compiler.compile_parsed_result` when a long-lived
+session already has a parsed document.
 
 For tools that parse once and then run several operations, keep a
 `ParsedSource`:
@@ -259,8 +262,9 @@ changed and `reset()` when the compiler grows or changes shape.
   cannot poison CSS output.
 - `check_parsed` checks an already parsed document.
 - `invalidate(path)` drops cached state for one file; `reset()` drops every
-  cached module and parsed index and calls `SourceProvider.clear()`. Both need
-  a mutable compiler; every other method accepts an immutable one.
+  cached module and parsed index and clears the provider caches. Both keep
+  unsaved `Overlay` buffers; `Overlay.remove`/`remove_all` close documents.
+  Both need a mutable compiler; every other method accepts an immutable one.
 - `cache_hits()` and `cache_misses()` expose cache state.
 
 There is one long-lived configuration type: `CompileOptions`. `new_compiler`
@@ -313,7 +317,11 @@ The component-value layer is public for tools that need exact CSS structure
 without evaluating the language:
 
 ```v
-tree := vcss.parse_css(src, .physical) or { panic(err.msg()) }
+parsed := vcss.parse_css(src)
+if parsed.errors.len > 0 {
+	panic(parsed.errors[0].msg)
+}
+tree := parsed.tree
 text := tree.serialize() // byte-identical round-trip
 node := tree.node(tree.root_start)
 for id in tree.children_of(node) {
@@ -322,15 +330,14 @@ for id in tree.children_of(node) {
 }
 ```
 
-`parse_css(text, mode)` tokenizes and parses component values without
-interpreting property grammar; `mode` is `.physical` or `.logical`, matching
-the compiler's CSS checks. `CssTree.serialize()` writes the tree back exactly,
-including comments and whitespace. `CssTree.node(id)` and
-`CssTree.children_of(node)` expose the flat arena; ids are `i32` and
-`css_empty_node` is `-1`. `CvNode.is_unclosed()` reports a block or function
-whose closing delimiter is missing. `css_tree_json` is the debug JSON form used
-by `--ast`. `is_css_ident_start(r)` and `is_css_ident_char(r)` are the shared
-CSS identifier predicates.
+`parse_css(src)` tokenizes and parses physical CSS component values without
+interpreting property grammar. The logical mode is internal to the compiler.
+`CssTree.serialize()` writes the tree back exactly, including comments and
+whitespace. `CssTree.node(id)` and `CssTree.children_of(node)` expose the flat
+arena; ids are `i32` and `css_empty_node` is `-1`. `CvNode.is_unclosed()`
+reports a block or function whose closing delimiter is missing. `css_tree_json`
+is the debug JSON form used by `--ast`. `is_css_ident_start(r)` and
+`is_css_ident_char(r)` are the shared CSS identifier predicates.
 
 ## Provider constructors
 

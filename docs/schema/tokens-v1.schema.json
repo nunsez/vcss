@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://vcss.dev/schema/tokens-v1.schema.json",
   "title": "vcss design token report",
-  "description": "The JSON emitted by `vcss tokens --format=json`. Tokens are structural: type is number, dimension, percentage, text, list, or map; vcss never guesses CSS semantics.",
+  "description": "The JSON emitted by `vcss tokens`. Tokens are structural: type is number, dimension, percentage, text, list, or map; vcss never guesses CSS semantics.",
   "type": "object",
   "required": ["version", "tokens"],
   "additionalProperties": false,

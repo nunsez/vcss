@@ -14,8 +14,8 @@ array. Every item has:
 | Field | Meaning |
 | --- | --- |
 | `severity` | `error` or `warning` |
-| `category` | `lexical`, `parse`, `structure`, `name`, `type`, `io`, `limit`, `user` or `unsupported` |
-| `code` | Diagnostic code; `type` is spelled without the trailing underscore |
+| `category` | `lexical`, `parse`, `structure`, `name`, `type_`, `io`, `limit`, `user` or `unsupported` |
+| `code` | Diagnostic code; `type_` is spelled as `type` |
 | `path`, `line`, `column` | Source location, 1-based |
 | `message`, `snippet` | Human-readable text |
 | `includes` | `included from` frames, each `{path, line, column}` |
@@ -26,8 +26,8 @@ Schema: [`schema/diagnostics-v1.schema.json`](schema/diagnostics-v1.schema.json)
 ## Design tokens
 
 ```sh
-vcss tokens --format=json app.vcss
-vcss tokens --format=json -o tokens.json app.vcss
+vcss tokens app.vcss
+vcss tokens -o tokens.json app.vcss
 ```
 
 The report contains a deterministically ordered `tokens` array. Every item has

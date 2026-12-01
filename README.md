@@ -184,7 +184,8 @@ Check exact versions on caniuse for your project.
   properties and values. Comments and raw `.css` modules are intentionally
   unmapped.
 - Long-lived `Compiler`/LSP caches have no automatic eviction. Call
-  `invalidate(path)` or `reset()` when the workspace changes substantially.
+  `invalidate(path)` or `reset()` when the workspace changes substantially;
+  both keep unsaved `Overlay` buffers.
 
 ## Tests
 
@@ -205,7 +206,7 @@ negative cases by error category, loader tests, and CLI tests.
 - List slices and negative indexes: `$list[2..4]`, `$list[-1]`.
 - `vcss fmt` — idempotent formatting; `-w` writes in place, `--verify` for CI.
   It checks syntax/formatting only; use `--check` or a compile for semantics.
-- `--deps`, `--deps=json`, `--debug`, `--watch`, `--check`.
+- `--deps`, `--deps=json`, `--watch`, `--check`.
 - `--max-warnings=N`, `--warnings-as-errors`, `--diagnostics=json` for CI.
 - `vcss tokens` — deterministic JSON of resolved design tokens (module values
   and `@use ... with` overrides included) for JS/TS and design tooling. The

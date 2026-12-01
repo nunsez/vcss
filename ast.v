@@ -298,6 +298,7 @@ pub:
 struct UseDir {
 pub:
 	span           Span
+	end_span       Span
 	path           string
 	path_span      Span
 	namespace      string
@@ -308,6 +309,7 @@ pub:
 struct ForwardDir {
 pub:
 	span      Span
+	end_span  Span
 	path      string
 	path_span Span
 	show      []ForwardName

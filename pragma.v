@@ -43,13 +43,17 @@ fn parse_pragma(src string, filename string) (Pragma, []CompileWarning) {
 			continue
 		}
 		if c == `/` && i + 1 < src.len && src[i + 1] == `*` {
-			rel := src[i + 2..].index('*/') or { -1 }
-			if rel < 0 {
+			end := pragma_comment_end(src, i + 2)
+			if end < 0 {
 				// Unclosed comment: reported by the parser, nothing to read.
 				break
 			}
-			body := src[i + 2..i + 2 + rel]
-			next := i + 2 + rel + 2
+			body := src[i + 2..end]
+			next := end + 2
+			if !body.contains('@vcss') {
+				i = next
+				continue
+			}
 			trimmed := normalize_pragma_comment(body)
 			if !trimmed.starts_with(pragma_prefix) && trimmed.starts_with('@vcss') {
 				warnings << pragma_warning(src, filename, i, pragma_malformed_message)
@@ -72,12 +76,29 @@ fn parse_pragma(src string, filename string) (Pragma, []CompileWarning) {
 				}
 			}
 			i = next
+			if warnings.len >= max_errors {
+				break
+			}
 			continue
 		}
 		in_header = false
 		i++
 	}
 	return p, warnings
+}
+
+// pragma_comment_end returns the offset of the closing `*/` for a comment whose
+// body starts at start, or -1. It scans in place; slicing src[start..] would
+// copy the rest of the file for every comment and make pragma parsing quadratic.
+fn pragma_comment_end(src string, start int) int {
+	mut j := start
+	for j + 1 < src.len {
+		if src[j] == `*` && src[j + 1] == `/` {
+			return j
+		}
+		j++
+	}
+	return -1
 }
 
 // parse_pragma_directive parses the body of a directive comment. It returns
@@ -218,18 +239,27 @@ fn pragma_warning(src string, filename string, offset int, message string) Compi
 	}
 }
 
-// pragma_span converts a byte offset into a 1-based line/column span.
+// pragma_span converts a byte offset into a 1-based line/column span without
+// copying a prefix of the source for every warning.
 fn pragma_span(src string, offset int) Span {
 	end := if offset < src.len { offset } else { src.len }
 	mut line := 1
 	mut col := 1
-	for r in src[..end].runes() {
-		if r == `\n` {
+	mut i := 0
+	for i < end {
+		b := src[i]
+		if b == `\n` {
 			line++
 			col = 1
-		} else if r != `\r` {
-			col++
+			i++
+			continue
 		}
+		if b == `\r` {
+			i++
+			continue
+		}
+		col++
+		i += rune_len_at(src, i)
 	}
 	return Span{
 		offset: offset

@@ -110,17 +110,50 @@ fn send_body(body string) {
 	print('Content-Length: ${body.len}\r\n\r\n${body}')
 }
 
+// enqueue_lsp and enqueue_heavy bound how long the message loop can block on a
+// full worker queue. A worker that is waiting for the result channel can no
+// longer deadlock the server: the enqueue times out, and request tasks get an
+// explicit error instead of leaving the client waiting forever.
+fn enqueue_lsp(tasks chan LspTask, task LspTask) {
+	select {
+		tasks <- task {
+		}
+		100 * time.millisecond {
+			if task.id_json != '' {
+				send_raw_error(task.id_json, -32603, 'server busy')
+			}
+		}
+	}
+}
+
+fn enqueue_heavy(heavy chan HeavyTask, task HeavyTask) {
+	select {
+		heavy <- task {
+		}
+		100 * time.millisecond {
+			if task.id_json != '' {
+				send_raw_error(task.id_json, -32603, 'server busy')
+			}
+		}
+	}
+}
+
 fn send_json(v json2.Any) {
 	body := json2.encode(v, escape_unicode: true, time_as_unix: true)
 	send_body(body)
 }
 
 fn send_response(id json2.Any, result json2.Any) {
-	send_json(map[string]json2.Any{
+	body := json2.encode(json2.Any(map[string]json2.Any{
 		'jsonrpc': '2.0'
 		'id':      id
 		'result':  result
-	})
+	}), escape_unicode: true, time_as_unix: true)
+	if body.len > max_lsp_message_body {
+		send_raw_error(json2.encode(id), -32603, 'response is too large')
+		return
+	}
+	send_body(body)
 }
 
 fn send_error(id json2.Any, code int, message string) {
@@ -305,13 +338,14 @@ enum LspTaskKind {
 	completion
 	hover
 	definition
+	document_symbol
+	invalidate
 }
 
 struct LspTask {
 	kind      LspTaskKind
 	id_json   string
 	uri       string
-	doc       Document
 	version   int
 	line      int
 	character int
@@ -319,6 +353,7 @@ struct LspTask {
 	text      string
 	roots     []string
 	closed    bool
+	paths     []string
 }
 
 struct LspResult {
@@ -388,6 +423,10 @@ fn send_raw_notification(method string, params_json string) {
 
 fn send_raw_response(id_json string, result_json string) {
 	body := '{"jsonrpc":"2.0","id":${id_json},"result":${result_json}}'
+	if body.len > max_lsp_message_body {
+		send_raw_error(id_json, -32603, 'response is too large')
+		return
+	}
 	send_body(body)
 }
 
@@ -521,6 +560,9 @@ fn span_in_scope(span vcss.Span, scope vcss.SourceScope) bool {
 }
 
 fn completion_payload(doc Document, uri string, line int, character int, mut comp vcss.Compiler, mut export_cache map[string]LspExportEntry) string {
+	if !position_is_code(doc.text, line, character) {
+		return '[]'
+	}
 	at := vcss.Span{
 		line: line + 1
 		col:  character + 1
@@ -718,8 +760,16 @@ fn completion_config_keys(doc Document, uri string, at vcss.Span, mut comp vcss.
 	return out
 }
 
-fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, mut export_cache map[string]LspExportEntry, results chan LspResult) {
+fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, mut export_cache map[string]LspExportEntry, mut doc_cache DocumentCache, results chan LspResult) {
+	if task.kind == .invalidate {
+		for path in task.paths {
+			comp.invalidate(path)
+		}
+		export_cache.clear()
+		return
+	}
 	if task.closed {
+		doc_cache.remove(task.uri)
 		overlay.remove(uri_path(task.uri))
 		results <- LspResult{
 			kind:    .diagnostics
@@ -734,9 +784,10 @@ fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, 
 	// must not leave stale unsaved content visible to other documents.
 	comp.options.root = vcss.root_for_path(task.roots, uri_path(task.uri))
 	overlay.set(uri_path(task.uri), task.text)
+	doc := doc_cache.document(task.uri, task.text, task.version)
 	match task.kind {
 		.diagnostics {
-			payload := diagnostics_payload(task.doc, task.uri, task.version, mut comp)
+			payload := diagnostics_payload(doc, task.uri, task.version, mut comp)
 			results <- LspResult{
 				kind:    .diagnostics
 				uri:     task.uri
@@ -745,8 +796,8 @@ fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, 
 			}
 		}
 		.completion {
-			character := utf16_to_rune_col_at(task.doc.runes, task.line, task.character)
-			payload := completion_payload(task.doc, task.uri, task.line, character, mut comp, mut export_cache)
+			character := utf16_to_rune_col_at(doc.runes, task.line, task.character)
+			payload := completion_payload(doc, task.uri, task.line, character, mut comp, mut export_cache)
 			results <- LspResult{
 				kind:    .completion
 				id_json: task.id_json
@@ -756,8 +807,8 @@ fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, 
 			}
 		}
 		.hover {
-			character := utf16_to_rune_col_at(task.doc.runes, task.line, task.character)
-			hover := hover_text(task.doc, task.uri, task.line, character, mut comp)
+			character := utf16_to_rune_col_at(doc.runes, task.line, task.character)
+			hover := hover_text(doc, task.uri, task.line, character, mut comp)
 			payload := if hover != '' {
 				json2.encode(map[string]json2.Any{
 					'contents': map[string]json2.Any{
@@ -777,8 +828,8 @@ fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, 
 			}
 		}
 		.definition {
-			character := utf16_to_rune_col_at(task.doc.runes, task.line, task.character)
-			payload := if loc := definition_result(task.doc, task.uri, task.line, character, mut comp) {
+			character := utf16_to_rune_col_at(doc.runes, task.line, task.character)
+			payload := if loc := definition_result(doc, task.uri, task.line, character, mut comp) {
 				json2.encode(loc)
 			} else {
 				'null'
@@ -789,6 +840,15 @@ fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, 
 				uri:     task.uri
 				version: task.version
 				payload: payload
+			}
+		}
+		.document_symbol {
+			results <- LspResult{
+				kind:    .document_symbol
+				id_json: task.id_json
+				uri:     task.uri
+				version: task.version
+				payload: json2.encode(json2.Any(document_symbols_payload(doc.parsed.index, task.text)))
 			}
 		}
 	}
@@ -802,6 +862,7 @@ fn lsp_worker(tasks chan LspTask, results chan LspResult) {
 		fs: vcss.SourceProvider(overlay)
 	})
 	mut export_cache := map[string]LspExportEntry{}
+	mut doc_cache := new_document_cache()
 	for {
 		task := <-tasks
 		if task.kind == .diagnostics && !task.closed {
@@ -816,16 +877,16 @@ fn lsp_worker(tasks chan LspTask, results chan LspResult) {
 						if next.kind == .diagnostics && !next.closed {
 							latest = next
 						} else {
-							process_task(next, mut comp, mut overlay, mut export_cache, results)
+							process_task(next, mut comp, mut overlay, mut export_cache, mut doc_cache, results)
 						}
 					} else {
 						break
 					}
 				}
 			}
-			process_task(latest, mut comp, mut overlay, mut export_cache, results)
+			process_task(latest, mut comp, mut overlay, mut export_cache, mut doc_cache, results)
 		} else {
-			process_task(task, mut comp, mut overlay, mut export_cache, results)
+			process_task(task, mut comp, mut overlay, mut export_cache, mut doc_cache, results)
 		}
 	}
 }
@@ -943,12 +1004,12 @@ struct LspExportEntry {
 }
 
 fn lsp_sig(paths []string, mut comp vcss.Compiler) string {
-	mut out := ''
+	mut out := strings.Builder{}
 	for path in paths {
 		sig := comp.fs.sig(path).str()
-		out += '${path.len}:${path}${sig.len}:${sig}'
+		out.write_string('${path.len}:${path}${sig.len}:${sig}')
 	}
-	return out
+	return out.str()
 }
 
 fn cached_exports(path string, mut cache map[string]LspExportEntry, mut comp vcss.Compiler) ?vcss.ModuleExports {
@@ -1132,7 +1193,15 @@ fn byte_index_for_rune_col(line string, col int) int {
 		if n >= col {
 			return byte
 		}
-		byte += r.str().len
+		byte += if r < 0x80 {
+			1
+		} else if r < 0x800 {
+			2
+		} else if r < 0x10000 {
+			3
+		} else {
+			4
+		}
 		n++
 	}
 	return line.len
@@ -1250,6 +1319,11 @@ fn source_text_for_path(path string, docs map[string]string) string {
 	if text := docs[path_to_uri(path)] {
 		return text
 	}
+	if st := os.stat(path) {
+		if st.size > vcss.max_source_bytes {
+			return ''
+		}
+	}
 	return os.read_file(path) or { '' }
 }
 
@@ -1318,13 +1392,15 @@ fn relative_module_path(from_file string, target string) string {
 fn directive_insert_line(index vcss.SourceIndex, text string) int {
 	mut line := 0
 	for use in index.uses {
-		if use.span.line > line {
-			line = use.span.line
+		end := if use.end_span.line > 0 { use.end_span.line } else { use.span.line }
+		if end > line {
+			line = end
 		}
 	}
 	for fwd in index.forwards {
-		if fwd.span.line > line {
-			line = fwd.span.line
+		end := if fwd.end_span.line > 0 { fwd.end_span.line } else { fwd.span.line }
+		if end > line {
+			line = end
 		}
 	}
 	if line > 0 {
@@ -1346,6 +1422,11 @@ fn directive_insert_line(index vcss.SourceIndex, text string) int {
 				}
 				i++
 			}
+			continue
+		}
+		if trimmed.starts_with('@charset') || trimmed.starts_with('@namespace')
+			|| trimmed.starts_with('@import') {
+			i++
 			continue
 		}
 		break
@@ -1389,29 +1470,42 @@ fn code_edit_for_range(path string, range RuneRange, text string) CodeEdit {
 }
 
 fn strip_important(text string) string {
-	lower := text.to_lower()
-	imp := lower.last_index('important') or { return text }
-	bang := text.last_index('!') or { return text }
-	if bang > imp {
+	res := vcss.parse_css(text)
+	if res.errors.len > 0 {
 		return text
 	}
-	mut start := bang
-	for start > 0 {
-		c := text[start - 1]
-		if c == ` ` || c == `\t` || c == `\n` || c == `\r` {
-			start--
-		} else {
+	tree := res.tree
+	mut significant := []i32{}
+	for i in 0 .. int(tree.root_count) {
+		idx := int(tree.root_start) + i
+		if idx < 0 || idx >= tree.children.len {
 			break
 		}
+		id := tree.children[idx]
+		n := tree.node(id)
+		if n.token_kind == .whitespace || n.token_kind == .comment {
+			continue
+		}
+		significant << id
 	}
-	end := imp + 'important'.len
-	return text[..start] + text[end..]
+	if significant.len < 2 {
+		return text
+	}
+	last := tree.node(significant[significant.len - 1])
+	prev := tree.node(significant[significant.len - 2])
+	if last.token_kind != .ident || last.text.to_lower() != 'important' {
+		return text
+	}
+	if prev.token_kind != .delim || prev.text != '!' {
+		return text
+	}
+	return text[..prev.pos.start].trim_right(' \t\n\r')
 }
 
 fn has_flatten_directive(text string, path string) bool {
 	parsed := vcss.parse_source(text, path)
-	if _ := parsed.pragma.flatten {
-		return true
+	if value := parsed.pragma.flatten {
+		return value
 	}
 	return false
 }
@@ -1659,6 +1753,90 @@ fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.S
 	return actions
 }
 
+// position_is_code reports whether the cursor is in code rather than in a
+// comment, quoted string, raw literal or url literal. Interpolation inside a
+// quoted string (`#{...}`) is code and remains enabled.
+fn position_is_code(text string, line int, character int) bool {
+	lines := text.split_into_lines()
+	if line < 0 || line >= lines.len {
+		return false
+	}
+	mut offset := 0
+	for i in 0 .. line {
+		offset += lines[i].len + 1
+	}
+	offset += byte_index_for_rune_col(lines[line], character)
+	if offset > text.len {
+		offset = text.len
+	}
+	mut i := 0
+	mut quote := u8(0)
+	mut raw := false
+	mut comment := false
+	mut interp := 0
+	for i < offset {
+		c := text[i]
+		if comment {
+			if c == `*` && i + 1 < offset && text[i + 1] == `/` {
+				comment = false
+				i += 2
+			} else {
+				i++
+			}
+			continue
+		}
+		if interp > 0 {
+			if c == `{` {
+				interp++
+			} else if c == `}` {
+				interp--
+			}
+			i++
+			continue
+		}
+		if quote != 0 {
+			if c == `\\` && i + 1 < offset {
+				i += 2
+				continue
+			}
+			if c == `#` && i + 1 < offset && text[i + 1] == `{` {
+				interp = 1
+				i += 2
+				continue
+			}
+			if c == quote {
+				quote = 0
+			}
+			i++
+			continue
+		}
+		if raw {
+			if c == rune(96) {
+				raw = false
+			}
+			i++
+			continue
+		}
+		if c == `/` && i + 1 < offset && text[i + 1] == `*` {
+			comment = true
+			i += 2
+			continue
+		}
+		if c == `"` || c == `'` {
+			quote = c
+			i++
+			continue
+		}
+		if c == rune(96) {
+			raw = true
+			i++
+			continue
+		}
+		i++
+	}
+	return !comment && quote == 0 && !raw
+}
+
 fn source_lines(text string) [][]rune {
 	mut lines := [][]rune{}
 	for line in text.split_into_lines() {
@@ -1767,7 +1945,7 @@ fn whole_document(text string) map[string]json2.Any {
 	}
 }
 
-fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut doc_cache DocumentCache, mut roots []string, mut cancelled map[string]bool, tasks chan LspTask, heavy chan HeavyTask, server_version string) bool {
+fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut roots []string, mut cancelled map[string]bool, tasks chan LspTask, heavy chan HeavyTask, server_version string) bool {
 	match msg.method or { '' } {
 		'initialize' {
 			if id := msg.id {
@@ -1861,29 +2039,42 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			}
 			for uri, text in docs {
 				version := versions[uri] or { 0 }
-				doc := doc_cache.document(uri, text, version)
-				tasks <- LspTask{
+				enqueue_lsp(tasks, LspTask{
 					kind:    .diagnostics
 					uri:     uri
-					doc:     doc
 					version: version
 					text:    text
 					roots:   roots
-				}
+				})
 			}
 		}
 		'workspace/didChangeWatchedFiles' {
+			params := msg.params or { return false }
+			mut changed := []string{}
+			changes := any_get(params, 'changes')
+			if changes is []json2.Any {
+				for change in changes {
+					uri := any_str(any_mget(any_map(change), 'uri'))
+					if uri != '' {
+						changed << uri_path(uri)
+					}
+				}
+			}
+			if changed.len > 0 {
+				enqueue_lsp(tasks, LspTask{
+					kind:  .invalidate
+					paths: changed
+				})
+			}
 			for uri, text in docs {
 				version := versions[uri] or { 0 }
-				doc := doc_cache.document(uri, text, version)
-				tasks <- LspTask{
+				enqueue_lsp(tasks, LspTask{
 					kind:    .diagnostics
 					uri:     uri
-					doc:     doc
 					version: version
 					text:    text
 					roots:   roots
-				}
+				})
 			}
 		}
 		'textDocument/didOpen' {
@@ -1894,15 +2085,13 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			docs[uri] = text
 			version := any_int(any_mget(td, 'version'))
 			versions[uri] = version
-			doc := doc_cache.document(uri, text, version)
-			tasks <- LspTask{
+			enqueue_lsp(tasks, LspTask{
 				kind:    .diagnostics
 				uri:     uri
-				doc:     doc
 				version: version
 				text:    text
 				roots:   roots
-			}
+			})
 		}
 		'textDocument/didChange' {
 			params := msg.params or { return false }
@@ -1918,16 +2107,14 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			}
 			versions[uri] = version
 			text := docs[uri] or { '' }
-			doc := doc_cache.document(uri, text, version)
-			tasks <- LspTask{
+			enqueue_lsp(tasks, LspTask{
 				kind:     .diagnostics
 				uri:      uri
-				doc:      doc
 				version:  version
 				debounce: true
 				text:     text
 				roots:    roots
-			}
+			})
 		}
 		'textDocument/didClose' {
 			params := msg.params or { return false }
@@ -1935,12 +2122,11 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			uri := any_str(any_mget(td, 'uri'))
 			docs.delete(uri)
 			versions.delete(uri)
-			doc_cache.remove(uri)
-			tasks <- LspTask{
+			enqueue_lsp(tasks, LspTask{
 				kind:   .diagnostics
 				uri:    uri
 				closed: true
-			}
+			})
 		}
 		'textDocument/hover' {
 			if id := msg.id {
@@ -1949,18 +2135,16 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
 				version := versions[uri] or { 0 }
-				doc := doc_cache.document(uri, docs[uri] or { '' }, version)
-				tasks <- LspTask{
+				enqueue_lsp(tasks, LspTask{
 					kind:      .hover
 					id_json:   json2.encode(id)
 					uri:       uri
-					doc:       doc
 					version:   version
 					line:      any_int(any_mget(pos, 'line'))
 					character: any_int(any_mget(pos, 'character'))
 					text:      docs[uri] or { '' }
 					roots:     roots
-				}
+				})
 			}
 		}
 		'textDocument/definition' {
@@ -1970,18 +2154,16 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
 				version := versions[uri] or { 0 }
-				doc := doc_cache.document(uri, docs[uri] or { '' }, version)
-				tasks <- LspTask{
+				enqueue_lsp(tasks, LspTask{
 					kind:      .definition
 					id_json:   json2.encode(id)
 					uri:       uri
-					doc:       doc
 					version:   version
 					line:      any_int(any_mget(pos, 'line'))
 					character: any_int(any_mget(pos, 'character'))
 					text:      docs[uri] or { '' }
 					roots:     roots
-				}
+				})
 			}
 		}
 		'textDocument/completion' {
@@ -1991,18 +2173,16 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
 				version := versions[uri] or { 0 }
-				doc := doc_cache.document(uri, docs[uri] or { '' }, version)
-				tasks <- LspTask{
+				enqueue_lsp(tasks, LspTask{
 					kind:      .completion
 					id_json:   json2.encode(id)
 					uri:       uri
-					doc:       doc
 					version:   version
 					line:      any_int(any_mget(pos, 'line'))
 					character: any_int(any_mget(pos, 'character'))
 					text:      docs[uri] or { '' }
 					roots:     roots
-				}
+				})
 			}
 		}
 		'textDocument/formatting' {
@@ -2028,9 +2208,15 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				params := msg.params or { return false }
 				td := any_map(any_get(params, 'textDocument'))
 				uri := any_str(any_mget(td, 'uri'))
-				text := docs[uri] or { '' }
-				index := vcss.source_index(text, uri_path(uri))
-				send_response(id, document_symbols_payload(index, text))
+				version := versions[uri] or { 0 }
+				enqueue_lsp(tasks, LspTask{
+					kind:    .document_symbol
+					id_json: json2.encode(id)
+					uri:     uri
+					version: version
+					text:    docs[uri] or { '' }
+					roots:   roots
+				})
 			}
 		}
 		'textDocument/references' {
@@ -2041,7 +2227,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				text := docs[uri] or { '' }
 				pos := any_map(any_get(params, 'position'))
 				context := any_map(any_get(params, 'context'))
-				heavy <- HeavyTask{
+				enqueue_heavy(heavy, HeavyTask{
 					kind:      .references
 					id_json:   json2.encode(id)
 					path:      uri_path(uri)
@@ -2053,7 +2239,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					line:      any_int(any_mget(pos, 'line'))
 					character: any_int(any_mget(pos, 'character'))
 					include:   any_bool(any_mget(context, 'includeDeclaration'))
-				}
+				})
 			}
 		}
 		'textDocument/documentHighlight' {
@@ -2084,13 +2270,13 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 		'workspace/symbol' {
 			if id := msg.id {
 				params := msg.params or { return false }
-				heavy <- HeavyTask{
+				enqueue_heavy(heavy, HeavyTask{
 					kind:    .workspace_symbol
 					id_json: json2.encode(id)
 					query:   any_str(any_mget(any_map(params), 'query'))
 					docs:    docs.clone()
 					roots:   roots.clone()
-				}
+				})
 			}
 		}
 		'textDocument/codeAction' {
@@ -2098,7 +2284,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				params := msg.params or { return false }
 				td := any_map(any_get(params, 'textDocument'))
 				uri := any_str(any_mget(td, 'uri'))
-				heavy <- HeavyTask{
+				enqueue_heavy(heavy, HeavyTask{
 					kind:    .code_action
 					id_json: json2.encode(id)
 					path:    uri_path(uri)
@@ -2109,7 +2295,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					version: versions[uri] or { 0 }
 					range:   any_get(params, 'range')
 					context: any_get(params, 'context')
-				}
+				})
 			}
 		}
 		'textDocument/prepareRename' {
@@ -2118,7 +2304,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				td := any_map(any_get(params, 'textDocument'))
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
-				heavy <- HeavyTask{
+				enqueue_heavy(heavy, HeavyTask{
 					kind:      .prepare_rename
 					id_json:   json2.encode(id)
 					path:      uri_path(uri)
@@ -2129,7 +2315,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					version:   versions[uri] or { 0 }
 					line:      any_int(any_mget(pos, 'line'))
 					character: any_int(any_mget(pos, 'character'))
-				}
+				})
 			}
 		}
 		'textDocument/rename' {
@@ -2138,7 +2324,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				td := any_map(any_get(params, 'textDocument'))
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
-				heavy <- HeavyTask{
+				enqueue_heavy(heavy, HeavyTask{
 					kind:      .rename
 					id_json:   json2.encode(id)
 					path:      uri_path(uri)
@@ -2150,7 +2336,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					line:      any_int(any_mget(pos, 'line'))
 					character: any_int(any_mget(pos, 'character'))
 					new_name:  any_str(any_get(params, 'newName'))
-				}
+				})
 			}
 		}
 		else {
@@ -2231,7 +2417,6 @@ pub fn run(version string) {
 	mut versions := map[string]int{}
 	mut roots := []string{}
 	mut cancelled := map[string]bool{}
-	mut doc_cache := new_document_cache()
 	input := chan string{cap: 64}
 	tasks := chan LspTask{cap: 128}
 	results := chan LspResult{cap: 64}
@@ -2247,7 +2432,7 @@ pub fn run(version string) {
 				if body == '' {
 					running = false
 				} else if msg := json2.decode[RpcIn](body) {
-					if handle_lsp_message(msg, mut docs, mut versions, mut doc_cache, mut roots, mut cancelled, tasks, heavy, version) {
+					if handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, tasks, heavy, version) {
 						running = false
 					}
 				}
@@ -2259,7 +2444,7 @@ pub fn run(version string) {
 							send_raw_notification('textDocument/publishDiagnostics', res.payload)
 						}
 					}
-					.completion, .hover, .definition {
+					.completion, .hover, .definition, .document_symbol {
 						if cancelled[res.id_json] {
 							cancelled.delete(res.id_json)
 							send_raw_cancelled(res.id_json)

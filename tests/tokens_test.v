@@ -84,3 +84,16 @@ fn test_tokens_from_modules_and_config_override() {
 		assert token.name != '_private'
 	}
 }
+
+fn test_tokens_global_assignment_updates_root_value() {
+	toks := token_report('$x: 0;\n@mixin m { $x: 1 !global; }\n@include m;\n')
+	assert toks.len == 1
+	assert toks[0].name == 'x'
+	assert toks[0].value == '1'
+}
+
+fn test_tokens_exclude_private_names_in_entry_file() {
+	toks := token_report('$_private: 1px;\n$public: 2px;\n')
+	assert toks.len == 1
+	assert toks[0].name == 'public'
+}

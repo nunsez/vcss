@@ -16,7 +16,6 @@ vcss [options] <input>
 | `--diagnostics=json` | write errors and warnings as JSON to stdout; implies check-only and writes no CSS |
 | `--deps` | print a Make/Ninja depfile (no CSS is written; works on broken sources) |
 | `--deps=json` | print dependencies as JSON (no CSS is written; works on broken sources) |
-| `--debug` | print dependency paths to stderr |
 | `--ast` | print the emitted CSS component-value tree as JSON (debug aid; writes no CSS) |
 | `--watch` | recompile when a dependency changes; requires a file input (not `-`), uses an in-memory module cache, adaptive 50–200 ms polling, and discovers dependencies with the parser so missing modules are watched too; cannot be combined with `--deps`/`--deps=json` |
 | `--source-map` | write `<out>.map` (requires `-o` when CSS is written); raw CSS modules are unmapped |
@@ -72,8 +71,8 @@ without compiling, so they also work when the source has syntax errors or
 missing modules. Add `--check` to validate as well.
 
 `--deps` keeps the entry path exactly as written on the command line; module
-paths are resolved and canonicalized. `compile_result.deps` in the API follows
-the same rule. `--debug` prints the dependency paths to stderr.
+paths are resolved and printed in the same relative or absolute form returned by
+`resolve_module_path`. `compile_result.deps` in the API follows the same rule.
 
 ## Diagnostics JSON
 
@@ -128,7 +127,7 @@ reported as `text`, never guessed to be a color or a keyword.
 
 ```sh
 vcss tokens src/tokens.vcss > tokens.json
-vcss tokens --format=json -o build/tokens.json src/tokens.vcss
+vcss tokens -o build/tokens.json src/tokens.vcss
 ```
 
 ```json

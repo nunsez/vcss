@@ -35,7 +35,7 @@
         "severity": { "enum": ["error", "warning"] },
         "category": {
           "type": "string",
-          "description": "Stable category: lexical, parse, structure, name, type, io, limit, user, or unsupported."
+          "description": "Stable category: lexical, parse, structure, name, type_, io, limit, user, or unsupported."
         },
         "code": {
           "type": "string",

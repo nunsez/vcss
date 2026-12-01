@@ -299,3 +299,23 @@ fn test_cached_provider_invalidates_on_overlay_revision() {
 	second := cached.sig('/virtual/app.vcss')
 	assert first.hash != second.hash
 }
+
+fn test_compiler_invalidate_keeps_overlay_buffer() {
+	dir := prov_temp_dir('invalidate-overlay')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	path := os.join_path(dir, 'a.vcss')
+	os.write_file(path, '$x: red;\n.a { color: $x; }\n') or { panic(err.msg()) }
+	mut overlay := new_overlay(new_disk_provider())
+	overlay.set(path, '$x: blue;\n.a { color: $x; }\n')
+	mut comp := new_compiler(CompileOptions{ fs: SourceProvider(overlay) })
+	before := comp.compile_file(path) or { panic(err.msg()) }
+	comp.invalidate(path)
+	after := comp.compile_file(path) or { panic(err.msg()) }
+	comp.reset()
+	after_reset := comp.compile_file(path) or { panic(err.msg()) }
+	assert before.css.contains('blue')
+	assert after.css.contains('blue')
+	assert after_reset.css.contains('blue')
+}

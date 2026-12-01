@@ -69,6 +69,9 @@ fn test_cli() {
 	assert r_tok.output.contains('"value":"2px"')
 	r_tok_bad := sh('"${bin}" tokens --format=yaml "${tok_in}"')
 	assert r_tok_bad.exit_code == 2
+	r_tok_same := sh('"${bin}" tokens -o "${tok_in}" "${tok_in}"')
+	assert r_tok_same.exit_code == 2
+	assert os.read_file(tok_in) or { '' }.contains('$b: 2px')
 
 	// -o creates parent dirs
 	out := os.join_path(dir, 'sub', 'a.css')
@@ -160,9 +163,8 @@ fn test_cli() {
 	r15c := sh('"${bin}" --check --deps "${inp}"')
 	assert r15c.exit_code == 0
 	assert r15c.output.contains('a.vcss')
-	r15d := sh('"${bin}" --debug --deps --check "${inp}"')
+	r15d := sh('"${bin}" --deps --check "${inp}"')
 	assert r15d.exit_code == 0
-	assert r15d.output.count('dep: ') == 1
 	map_out := os.join_path(dir, 'mapped.css')
 	r16 := sh('"${bin}" --source-map -o "${map_out}" "${inp}"')
 	assert r16.exit_code == 0

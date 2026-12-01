@@ -236,6 +236,9 @@ fn mixin_hover(doc Document, uri string, r MixinRef, mut comp vcss.Compiler) ?st
 }
 
 fn hover_text(doc Document, uri string, line int, character int, mut comp vcss.Compiler) string {
+	if !position_is_code(doc.text, line, character) {
+		return ''
+	}
 	q := qualified_at(doc, line, character)
 	if q.ns != '' && !cursor_on_namespace(doc, line, character, q) {
 		if hover := qualified_hover(doc, uri, q, mut comp) {
@@ -263,6 +266,9 @@ fn hover_text(doc Document, uri string, line int, character int, mut comp vcss.C
 }
 
 fn definition_result(doc Document, uri string, line int, character int, mut comp vcss.Compiler) ?map[string]json2.Any {
+	if !position_is_code(doc.text, line, character) {
+		return none
+	}
 	q := qualified_at(doc, line, character)
 	if q.ns != '' {
 		if cursor_on_namespace(doc, line, character, q) {

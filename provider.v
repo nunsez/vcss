@@ -103,7 +103,13 @@ pub fn new_disk_provider() &DiskProvider {
 
 // load reads a file and its signature in one pass.
 pub fn (p &DiskProvider) load(path string) ?Source {
+	if !os.is_file(path) {
+		return none
+	}
 	st := os.stat(path) or { return none }
+	if st.size > max_source_bytes {
+		return none
+	}
 	text := os.read_file(path) or { return none }
 	return Source{
 		path: path
@@ -120,6 +126,9 @@ pub fn (p &DiskProvider) size(path string) ?i64 {
 
 // sig hashes the file on every call. Use CachedProvider to avoid re-hashing.
 pub fn (p &DiskProvider) sig(path string) SourceSig {
+	if !os.is_file(path) {
+		return missing_sig
+	}
 	return file_signature(path)
 }
 
@@ -495,15 +504,20 @@ pub fn (o &Overlay) size(path string) ?i64 {
 	return o.base.size(key)
 }
 
-// invalidate drops the overlay entry and forwards to the base provider.
+// invalidate drops cached base-provider state for path but keeps any unsaved
+// buffer. Use remove() when the editor closes a document.
 pub fn (o &Overlay) invalidate(path string) {
-	key := o.key(path)
-	o.state.remove(key)
-	o.base.invalidate(key)
+	o.base.invalidate(o.key(path))
 }
 
-// clear drops every unsaved buffer and clears the base provider.
+// clear drops cached base-provider state but keeps every unsaved buffer. Use
+// remove_all() when the editor closes the whole workspace.
 pub fn (o &Overlay) clear() {
+	o.base.clear()
+}
+
+// remove_all drops every unsaved buffer and clears the base provider.
+pub fn (mut o Overlay) remove_all() {
 	o.state.clear_all()
 	o.base.clear()
 }

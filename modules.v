@@ -57,15 +57,14 @@ fn value_signature(v Value) string {
 			return out.str()
 		}
 		VMap {
-			mut entries := []string{}
-			for entry in v.entries {
-				entries << value_signature(entry.key) + value_signature(entry.value)
-			}
-			entries.sort()
+			// Map order is observable through @each, map.keys and map.values,
+			// so it is part of the value. Sorting here would let two different
+			// configurations share one module-cache entry and emit wrong CSS.
 			mut out := strings.Builder{}
-			out.write_string('m${entries.len}')
-			for entry in entries {
-				out.write_string(entry)
+			out.write_string('m${v.entries.len}')
+			for entry in v.entries {
+				out.write_string(value_signature(entry.key))
+				out.write_string(value_signature(entry.value))
 			}
 			return out.str()
 		}

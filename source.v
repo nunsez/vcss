@@ -33,7 +33,9 @@ pub:
 	warnings []CompileWarning
 	// pragma holds the header directives that affect compilation.
 	pragma Pragma
-	lines  []string
+	// norm is the normalized source (LF line endings, no BOM).
+	norm  string
+	lines []string
 mut:
 	chunks [][]Node
 }

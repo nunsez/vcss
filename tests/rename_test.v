@@ -591,3 +591,32 @@ fn test_workspace_cache_invalidates_changed_file() {
 	old := vcss.workspace_symbols('brand', roots: [dir], cache: cache)!
 	assert old.len == 0
 }
+
+fn test_rename_public_to_private_is_rejected() {
+	dir := rename_temp_dir('public-private')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	write_rename_files(dir, {
+		'lib.vcss': '$brand: red;\n'
+		'app.vcss': '@use "lib.vcss";\n.a { color: lib.$brand; }\n'
+	})
+	path := os.join_path(dir, 'lib.vcss')
+	src := os.read_file(path) or { panic(err.msg()) }
+	vcss.rename_symbol(path, src, 1, col_of(src, 1, 'brand'), '_brand', roots: [dir]) or {
+		assert err.msg().contains('private name')
+		return
+	}
+	assert false, 'expected a public-to-private rename error'
+}
+
+fn test_root_for_path_never_returns_empty_for_a_real_file() {
+	dir := rename_temp_dir('root-outside')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	inside := os.join_path(dir, 'a.vcss')
+	assert vcss.root_for_path([dir], inside) == os.real_path(dir)
+	outside := os.join_path(os.temp_dir(), 'outside-root-probe.vcss')
+	assert vcss.root_for_path([dir], outside) == os.real_path(os.temp_dir())
+}

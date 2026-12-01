@@ -41,6 +41,7 @@ pub:
 	path           string
 	namespace      string
 	span           Span
+	end_span       Span
 	path_span      Span
 	namespace_span Span
 }
@@ -310,6 +311,7 @@ fn parse_source_impl(src string, filename string, build_index bool) ParsedSource
 		errors:   doc.errors
 		warnings: doc.warnings
 		pragma:   doc.pragma
+		norm:     doc.norm
 		lines:    doc.lines
 		chunks:   doc.chunks
 	}
@@ -332,6 +334,7 @@ fn make_source_use(node UseDir) SourceUse {
 		path:           node.path
 		namespace:      use_namespace(node.path, node.namespace)
 		span:           node.span
+		end_span:       node.end_span
 		path_span:      node.path_span
 		namespace_span: node.namespace_span
 	}
@@ -353,11 +356,12 @@ fn make_source_forward(node ForwardDir) SourceForward {
 		}
 	}
 	return SourceForward{
-		span:   node.span
-		path:   node.path
-		prefix: node.prefix
-		show:   show
-		hide:   hide
+		span:     node.span
+		end_span: node.end_span
+		path:     node.path
+		prefix:   node.prefix
+		show:     show
+		hide:     hide
 	}
 }
 
@@ -588,6 +592,9 @@ fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope,
 	for node in nodes {
 		match node {
 			CommentNode {
+				if is_pragma_comment(node.text) {
+					continue
+				}
 				if pending.len > 0 {
 					last := pending[pending.len - 1]
 					last_end := last.span.line + last.text.count('\n')
@@ -1232,11 +1239,12 @@ pub:
 // SourceForward is a `@forward` directive as seen by tooling.
 pub struct SourceForward {
 pub:
-	span   Span
-	path   string
-	prefix string
-	show   []SourceForwardName
-	hide   []SourceForwardName
+	span     Span
+	end_span Span
+	path     string
+	prefix   string
+	show     []SourceForwardName
+	hide     []SourceForwardName
 }
 
 // source_forwards returns the `@forward` directives of src.

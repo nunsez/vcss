@@ -31,7 +31,6 @@ options:
   --diagnostics=json   write errors and warnings as JSON to stdout (no CSS)
   --deps               print a Make/Ninja depfile (no CSS is written)
   --deps=json          print the dependency graph as JSON (no CSS is written)
-  --debug              print dependency paths to stderr
   --ast                print the emitted CSS component-value tree as JSON
   --watch              recompile when a dependency changes (file input only)
   --source-map         write <out>.map (requires -o <path>)
@@ -81,7 +80,6 @@ mut:
 	diagnostics_json   bool
 	deps               bool
 	deps_json          bool
-	debug              bool
 	ast                bool
 	watch              bool
 	source_map         bool
@@ -258,11 +256,6 @@ fn parse_args(args []string) !Options {
 			}
 			if a == '--deps=json' {
 				o.deps_json = true
-				i++
-				continue
-			}
-			if a == '--debug' {
-				o.debug = true
 				i++
 				continue
 			}
@@ -616,8 +609,6 @@ fn run_inner(args []string) !int {
 		mut check_opts := opts
 		check_opts.deps = false
 		check_opts.deps_json = false
-		// run_deps already printed the debug dependency list.
-		check_opts.debug = false
 		run_once(check_opts)!
 		return 0
 	}
@@ -626,6 +617,9 @@ fn run_inner(args []string) !int {
 }
 
 fn read_source_file(path string) !string {
+	if !os.is_file(path) {
+		return error('cannot read "${path}": not a regular file')
+	}
 	st := os.stat(path) or { return error('cannot read "${path}": ${err.msg()}') }
 	if st.size > vcss.max_source_bytes {
 		return error('input is too large (max ${vcss.max_source_bytes} bytes): ${path}')
@@ -694,11 +688,6 @@ fn run_deps(opts Options) ! {
 	source, filename := input_source(opts)!
 	tune_gc(source.len)
 	deps := vcss.collect_dependencies(source, filename, root: opts.root)
-	if opts.debug {
-		for dep in deps {
-			eprintln('dep: ${dep}')
-		}
-	}
 	if opts.deps_json {
 		println(json2.encode(deps, escape_unicode: true, time_as_unix: true))
 	} else {
@@ -725,11 +714,6 @@ fn emit_result(opts Options, result vcss.CompileResult) ! {
 			if out_norm == normalized(dep) {
 				fail_usage('-o must not overwrite a dependency: ${dep}')!
 			}
-		}
-	}
-	if opts.debug {
-		for dep in result.deps {
-			eprintln('dep: ${dep}')
 		}
 	}
 	if opts.deps || opts.deps_json {
@@ -841,7 +825,6 @@ struct JsonTokensReport {
 // report. It is a separate subcommand so the normal compile path stays
 // unaffected.
 fn run_tokens(args []string) !int {
-	mut format := 'json'
 	mut input := ''
 	mut has_input := false
 	mut out := ''
@@ -855,19 +838,6 @@ fn run_tokens(args []string) !int {
 		if !end_flags {
 			if a == '--' {
 				end_flags = true
-				i++
-				continue
-			}
-			if a == '--format' {
-				if i + 1 >= args.len {
-					fail_usage('option ${a} requires a value')!
-				}
-				format = args[i + 1]
-				i += 2
-				continue
-			}
-			if a.starts_with('--format=') {
-				format = a['--format='.len..]
 				i++
 				continue
 			}
@@ -926,11 +896,14 @@ fn run_tokens(args []string) !int {
 	if !has_input {
 		fail_usage('missing <input>')!
 	}
-	if format != 'json' {
-		fail_usage('unknown tokens format "${format}"; supported: json')!
-	}
 	if filename != '' && input != '-' {
 		fail_usage('--filename is only valid with stdin (-)')!
+	}
+	if has_out && out == '' {
+		fail_usage('option -o requires a non-empty path')!
+	}
+	if has_out && out != '-' && input != '-' && normalized(out) == normalized(input) {
+		fail_usage('-o must not be the same file as <input>')!
 	}
 	mut opts := Options{}
 	opts.input = input
