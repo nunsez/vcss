@@ -25,6 +25,11 @@ fn doc_for(text string, uri string) Document {
 	return new_document(uri, text, 0, text.hash())
 }
 
+fn diagnostics_for(doc Document, uri string, version int, mut comp vcss.Compiler) string {
+	mut cache := new_lsp_config_cache()
+	return diagnostics_payload(doc, uri, version, mut comp, mut cache, [])
+}
+
 fn hover_at(text string, uri string, line int, character int, mut comp vcss.Compiler) string {
 	return hover_text(doc_for(text, uri), uri, line, character, mut comp)
 }
@@ -563,7 +568,7 @@ fn test_lsp_diagnostics_collect_all_syntax_errors() {
 	uri := 'file:///tmp/vcss-lsp-all-errors.vcss'
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
-	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp)
+	payload := diagnostics_for(doc_for(text, uri), uri, 1, mut comp)
 	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
 	assert any_int(any_mget(params, 'version')) == 1
 	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
@@ -592,7 +597,7 @@ fn test_lsp_diagnostics_publish_warnings() {
 	uri := 'file:///tmp/vcss-lsp-warnings.vcss'
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
-	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp)
+	payload := diagnostics_for(doc_for(text, uri), uri, 1, mut comp)
 	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
 	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
 	assert diags is []json2.Any
@@ -636,7 +641,7 @@ fn test_lsp_publishes_lint_warnings() {
 		fs:   vcss.SourceProvider(prov)
 		lint: true
 	})
-	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp)
+	payload := diagnostics_for(doc_for(text, uri), uri, 1, mut comp)
 	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
 	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
 	assert diags is []json2.Any
@@ -658,7 +663,7 @@ fn test_lsp_module_warning_points_at_include_site() {
 	text := os.read_file(main) or { panic(err.msg()) }
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
-	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp)
+	payload := diagnostics_for(doc_for(text, uri), uri, 1, mut comp)
 	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
 	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
 	assert diags is []json2.Any
@@ -689,7 +694,7 @@ fn test_lsp_module_error_points_at_include_site() {
 	text := os.read_file(main) or { panic(err.msg()) }
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
-	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp)
+	payload := diagnostics_for(doc_for(text, uri), uri, 1, mut comp)
 	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
 	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
 	assert diags is []json2.Any
@@ -763,7 +768,7 @@ fn test_lsp_diagnostics_use_overlay_module() {
 	mut overlay := vcss.new_overlay(prov)
 	overlay.set(tokens, '$brand: blue;\n')
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(overlay) })
-	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp)
+	payload := diagnostics_for(doc_for(text, uri), uri, 1, mut comp)
 	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
 	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
 	assert diags is []json2.Any
@@ -851,6 +856,7 @@ fn test_lsp_empty_overlay_replaces_previous_buffer() {
 	mut overlay := vcss.new_overlay(vcss.new_disk_provider())
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(overlay) })
 	mut cache := map[string]LspExportEntry{}
+	mut config_cache := new_lsp_config_cache()
 	mut results := chan LspResult{cap: 1}
 	process_task(LspTask{
 		kind:    .diagnostics
@@ -858,7 +864,7 @@ fn test_lsp_empty_overlay_replaces_previous_buffer() {
 		doc:     doc_for('$brand: blue;\n', tokens_uri)
 		version: 1
 		text:    '$brand: blue;\n'
-	}, mut comp, mut overlay, mut cache, results)
+	}, mut comp, mut overlay, mut cache, mut config_cache, results)
 	_ := <-results
 	process_task(LspTask{
 		kind:    .diagnostics
@@ -866,9 +872,10 @@ fn test_lsp_empty_overlay_replaces_previous_buffer() {
 		doc:     doc_for('', tokens_uri)
 		version: 2
 		text:    ''
-	}, mut comp, mut overlay, mut cache, results)
+	}, mut comp, mut overlay, mut cache, mut config_cache, results)
 	_ := <-results
-	payload := diagnostics_payload(doc_for(main_text, main_uri), main_uri, 1, mut comp)
+	payload := diagnostics_payload(doc_for(main_text, main_uri), main_uri, 1, mut comp,
+		mut config_cache, [])
 	assert payload.contains('not exported') || payload.contains('brand'), payload
 }
 
@@ -882,7 +889,8 @@ fn test_lsp_module_parse_error_points_at_later_include_site() {
 	os.write_file(main, text) or { panic(err.msg()) }
 	uri := path_to_uri(main)
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(vcss.new_disk_provider()) })
-	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp)
+	mut config_cache := new_lsp_config_cache()
+	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp, mut config_cache, [])
 	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
 	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
 	assert diags is []json2.Any
@@ -1265,4 +1273,69 @@ fn test_lsp_completion_use_paths() {
 	items := completion_use_paths(path_to_uri(main))
 	assert items.len == 1
 	assert any_str(any_mget(any_map(items[0]), 'label')) == 'tokens.vcss'
+}
+
+fn test_lsp_config_cache_discovers_and_invalidates() {
+	dir := temp_test_dir('config-cache')
+	defer { remove_test_dir(dir) }
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(main, '.a { color: red; }\n') or { panic(err.msg()) }
+	cfg := os.join_path(dir, 'vcss.config')
+	os.write_file(cfg, '[lint]\npasses = naming\n') or { panic(err.msg()) }
+	mut cache := new_lsp_config_cache()
+	first := cache.resolve(main, [dir])
+	assert first.path == cfg
+	assert first.enabled
+	assert first.passes == ['naming']
+	assert first.error_message == ''
+
+	os.write_file(cfg, '[lint]\npasses = tokens\n') or { panic(err.msg()) }
+	second := cache.resolve(main, [dir])
+	assert second.passes == ['tokens']
+
+	os.write_file(cfg, '[lint]\npasses = nope\n') or { panic(err.msg()) }
+	third := cache.resolve(main, [dir])
+	assert third.error_message != ''
+	assert third.passes == vcss.default_lint_pass_names()
+}
+
+fn test_lsp_diagnostics_use_project_config() {
+	dir := temp_test_dir('config-diag')
+	defer { remove_test_dir(dir) }
+	main := os.join_path(dir, 'main.vcss')
+	text := '.BadClass { color: red; }\n'
+	os.write_file(main, text) or { panic(err.msg()) }
+	cfg := os.join_path(dir, 'vcss.config')
+	os.write_file(cfg, '[lint]\npasses = naming\n') or { panic(err.msg()) }
+	uri := path_to_uri(main)
+	doc := new_document(uri, text, 1, text.hash())
+	mut cache := new_lsp_config_cache()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{
+		lint: true
+	})
+	with_naming := diagnostics_payload(doc, uri, 1, mut comp, mut cache, [dir])
+	assert with_naming.contains('kebab-case')
+
+	os.write_file(cfg, '[lint]\ndisable = naming\n') or { panic(err.msg()) }
+	without_naming := diagnostics_payload(doc, uri, 1, mut comp, mut cache, [dir])
+	assert !without_naming.contains('kebab-case')
+}
+
+fn test_lsp_diagnostics_report_config_errors() {
+	dir := temp_test_dir('config-error')
+	defer { remove_test_dir(dir) }
+	main := os.join_path(dir, 'main.vcss')
+	text := '.a { color: red; }\n'
+	os.write_file(main, text) or { panic(err.msg()) }
+	os.write_file(os.join_path(dir, 'vcss.config'), '[lint]\npasses = nope\n') or {
+		panic(err.msg())
+	}
+	uri := path_to_uri(main)
+	doc := new_document(uri, text, 1, text.hash())
+	mut cache := new_lsp_config_cache()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{
+		lint: true
+	})
+	payload := diagnostics_payload(doc, uri, 1, mut comp, mut cache, [dir])
+	assert payload.contains('vcss.config:')
 }

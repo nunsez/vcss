@@ -107,6 +107,9 @@ fn resolve_lint_passes(filename string, enabled bool, names []string) ![]LintPas
 	if names.len == 0 {
 		return default_lint_passes()
 	}
+	if names.len == 1 && names[0] == 'none' {
+		return []LintPass{}
+	}
 	mut out := []LintPass{}
 	for name in names {
 		p := parse_lint_pass(name) or {

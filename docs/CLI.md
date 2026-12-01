@@ -150,6 +150,10 @@ passes = important, naming
 disable = naming
 ```
 
+The LSP discovers the same file from the open document up to the workspace
+root, so editor diagnostics and `vcss --lint` agree. A malformed config is
+reported as a diagnostic on the open document instead of being ignored.
+
 The format is strict: unknown sections, keys, duplicate keys and unknown pass
 names are errors. `naming` checks class selectors for lowercase kebab-case
 (BEM `__`/`--` suffixes are allowed) and is not in the default set because it

@@ -703,7 +703,10 @@ fn lint_passes_for(opts Options, filename string) ![]string {
 		return []
 	}
 	cfg := vcss.load_config(path)!
-	return cfg.lint.resolve(vcss.default_lint_pass_names())
+	passes := cfg.lint.resolve(vcss.default_lint_pass_names())
+	// An explicit config that disables every pass must not fall back to the
+	// default set: `lint_passes: []` already means "default" in the API.
+	return if passes.len == 0 { ['none'] } else { passes }
 }
 
 fn compile_input(opts Options) !vcss.CompileResult {

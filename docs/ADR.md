@@ -82,7 +82,9 @@ definitions.
   fact collection. Correctness wins over reuse.
 - The LSP enables the default passes and publishes lint warnings with code
   `lint`, distinct from core warnings.
-- Per-workspace LSP configuration discovery is a follow-up, not a contract yet.
+- The LSP discovers `vcss.config` from the open document to the workspace root
+  and uses the same resolved pass set as the CLI; malformed configs are
+  diagnostics, never silent fallbacks.
 
 ## ADR-003 — the CSS tree is a flat arena, built per fragment
 

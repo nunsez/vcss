@@ -317,6 +317,7 @@ struct LspTask {
 	character int
 	debounce  bool
 	text      string
+	roots     []string
 	closed    bool
 }
 
@@ -370,8 +371,19 @@ fn diagnostic_item(doc Document, span vcss.Span, severity int, category vcss.Err
 	return json2.Any(item)
 }
 
-fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Compiler) string {
+fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Compiler, mut config_cache LspConfigCache, roots []string) string {
+	config := config_cache.resolve(doc.parsed.filename, roots)
+	if config.path != '' {
+		comp.options.lint = config.enabled
+		comp.options.lint_passes = config.passes
+	}
 	mut out := []json2.Any{}
+	if config.error_message != '' {
+		out << diagnostic_item(doc, vcss.Span{
+			line: 1
+			col:  1
+		}, 1, .user, 'vcss.config: ${config.error_message}', []vcss.IncludeFrame{}, comp.fs)
+	}
 	check := comp.check_parsed(doc.parsed)
 	doc_path := doc.parsed.filename
 	for e in check.errors {
@@ -639,7 +651,7 @@ fn completion_config_keys(doc Document, uri string, at vcss.Span, mut comp vcss.
 	return out
 }
 
-fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, mut export_cache map[string]LspExportEntry, results chan LspResult) {
+fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, mut export_cache map[string]LspExportEntry, mut config_cache LspConfigCache, results chan LspResult) {
 	if task.closed {
 		overlay.remove(uri_path(task.uri))
 		results <- LspResult{
@@ -656,7 +668,8 @@ fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, 
 	overlay.set(uri_path(task.uri), task.text)
 	match task.kind {
 		.diagnostics {
-			payload := diagnostics_payload(task.doc, task.uri, task.version, mut comp)
+			payload := diagnostics_payload(task.doc, task.uri, task.version, mut comp,
+				mut config_cache, task.roots)
 			results <- LspResult{
 				kind:    .diagnostics
 				uri:     task.uri
@@ -717,6 +730,7 @@ fn lsp_worker(tasks chan LspTask, results chan LspResult) {
 		lint: true
 	})
 	mut export_cache := map[string]LspExportEntry{}
+	mut config_cache := new_lsp_config_cache()
 	for {
 		task := <-tasks
 		if task.kind == .diagnostics && !task.closed {
@@ -731,16 +745,18 @@ fn lsp_worker(tasks chan LspTask, results chan LspResult) {
 						if next.kind == .diagnostics && !next.closed {
 							latest = next
 						} else {
-							process_task(next, mut comp, mut overlay, mut export_cache, results)
+							process_task(next, mut comp, mut overlay, mut export_cache, mut config_cache,
+								results)
 						}
 					} else {
 						break
 					}
 				}
 			}
-			process_task(latest, mut comp, mut overlay, mut export_cache, results)
+			process_task(latest, mut comp, mut overlay, mut export_cache, mut config_cache,
+				results)
 		} else {
-			process_task(task, mut comp, mut overlay, mut export_cache, results)
+			process_task(task, mut comp, mut overlay, mut export_cache, mut config_cache, results)
 		}
 	}
 }
@@ -1901,6 +1917,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				doc:     doc
 				version: version
 				text:    text
+				roots:   roots
 			}
 		}
 		'textDocument/didChange' {
@@ -1925,6 +1942,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				version:  version
 				debounce: true
 				text:     text
+				roots:    roots
 			}
 		}
 		'textDocument/didClose' {
