@@ -554,3 +554,11 @@ fn test_map_literal_rejects_non_scalar_keys() {
 		assert err.msg().contains('map keys must be numbers or text')
 	}
 }
+
+fn test_builtin_list_contains_incomparable_units() {
+	expect_err('@use "vcss:list";\n.a { x: #{list.contains([1px], 1)}; }\n', 'cannot compare')
+}
+
+fn test_builtin_list_index_nested_list() {
+	expect_err('@use "vcss:list";\n.a { x: #{list.index([[a]], [a])}; }\n', 'lists cannot be compared')
+}
