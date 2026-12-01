@@ -1,0 +1,180 @@
+module langserver
+
+import json2
+import os
+import vcss
+
+// lsp_range_width builds a range from UTF-16 columns.
+fn lsp_range_width(line int, col int, width int) map[string]json2.Any {
+	return map[string]json2.Any{
+		'start': map[string]json2.Any{
+			'line':      line
+			'character': col
+		}
+		'end':   map[string]json2.Any{
+			'line':      line
+			'character': col + width
+		}
+	}
+}
+
+fn utf16_width(r rune) int {
+	return if r > 0xFFFF { 2 } else { 1 }
+}
+
+// utf16_to_rune_col converts an LSP UTF-16 column to a rune index.
+fn utf16_to_rune_col(line []rune, utf16_col int) int {
+	if utf16_col <= 0 {
+		return 0
+	}
+	mut units := 0
+	for i, r in line {
+		width := utf16_width(r)
+		if units + width > utf16_col {
+			return i
+		}
+		units += width
+		if units == utf16_col {
+			return i + 1
+		}
+	}
+	return line.len
+}
+
+// rune_to_utf16_col converts a rune index to an LSP UTF-16 column.
+fn rune_to_utf16_col(line []rune, rune_col int) int {
+	mut units := 0
+	for i, r in line {
+		if i >= rune_col {
+			break
+		}
+		units += utf16_width(r)
+	}
+	return units
+}
+
+fn utf16_to_rune_col_at(runes [][]rune, line int, utf16_col int) int {
+	if line < 0 || line >= runes.len {
+		return utf16_col
+	}
+	return utf16_to_rune_col(runes[line], utf16_col)
+}
+
+fn diagnostic_range(runes [][]rune, span vcss.Span) map[string]json2.Any {
+	line := if span.line > 0 { span.line - 1 } else { 0 }
+	mut col := if span.col > 0 { span.col - 1 } else { 0 }
+	mut width := 1
+	mut line_runes := []rune{}
+	if line >= 0 && line < runes.len {
+		line_runes = runes[line]
+		if line_runes.len == 0 {
+			col = 0
+		} else {
+			if col >= line_runes.len {
+				col = line_runes.len - 1
+			}
+			width = diagnostic_token_width(line_runes, col)
+		}
+	}
+	start := rune_to_utf16_col(line_runes, col)
+	end := rune_to_utf16_col(line_runes, col + width)
+	return lsp_range_width(line, start, end - start)
+}
+
+fn lsp_source_text(path string, fs ?vcss.SourceProvider) string {
+	if provider := fs {
+		if src := provider.load(path) {
+			return src.text
+		}
+		return ''
+	}
+	return os.read_file(path) or { '' }
+}
+
+// lsp_range_for_source converts a rune-based source position to an LSP range.
+fn lsp_range_for_source(path string, line int, col int, width int, fs ?vcss.SourceProvider) map[string]json2.Any {
+	line_idx := line - 1
+	lines := lsp_source_text(path, fs).split_into_lines()
+	if line_idx < 0 || line_idx >= lines.len {
+		return lsp_range_width(if line_idx < 0 { 0 } else { line_idx }, if col > 0 {
+			col - 1
+		} else {
+			0
+		}, width)
+	}
+	runes := lines[line_idx].runes()
+	start_rune := if col > 0 { col - 1 } else { 0 }
+	start := rune_to_utf16_col(runes, start_rune)
+	end := rune_to_utf16_col(runes, start_rune + width)
+	return lsp_range_width(line_idx, start, end - start)
+}
+
+fn diagnostic_token_width(runes []rune, start int) int {
+	c := runes[start]
+	if c == `$` || c == `@` {
+		mut end := start + 1
+		for end < runes.len && vcss.is_css_ident_char(runes[end]) {
+			end++
+		}
+		return if end > start + 1 { end - start } else { 1 }
+	}
+	if c == `"` || c == `'` {
+		mut end := start + 1
+		for end < runes.len {
+			if runes[end] == `\\` {
+				end += 2
+				continue
+			}
+			if runes[end] == c {
+				end++
+				break
+			}
+			end++
+		}
+		return end - start
+	}
+	if c == `/` && start + 1 < runes.len && runes[start + 1] == `*` {
+		return runes.len - start
+	}
+	if vcss.is_css_ident_char(c) {
+		mut end := start + 1
+		for end < runes.len && vcss.is_css_ident_char(runes[end]) {
+			end++
+		}
+		return end - start
+	}
+	return 1
+}
+
+enum LspTaskKind {
+	diagnostics
+	completion
+	hover
+	definition
+	document_symbol
+	invalidate
+}
+
+// position_is_code reports whether the cursor is in code rather than in a
+// comment, quoted string, raw literal or url literal. Interpolation inside a
+// quoted string (`#{...}`) is code and remains enabled.
+fn position_is_code(text string, line int, character int) bool {
+	lines := text.split_into_lines()
+	if line < 0 || line >= lines.len {
+		return false
+	}
+	mut offset := 0
+	for i in 0 .. line {
+		offset += lines[i].len + 1
+	}
+	offset += byte_index_for_rune_col(lines[line], character)
+	return vcss.is_code_offset(text, offset)
+}
+
+fn source_lines(text string) [][]rune {
+	mut lines := [][]rune{}
+	for line in text.split_into_lines() {
+		lines << line.runes()
+	}
+	return lines
+}

@@ -202,15 +202,13 @@ negative cases by error category, loader tests, and CLI tests.
 - `/* @vcss: flatten */` header directive — per-file flattening, so a BEM
   component works without flags and without LSP configuration.
 - Arithmetic `+ - * / %` in expressions with unit checks.
+- Built-in modules `vcss:list`, `vcss:map`, `vcss:string` and `vcss:math`.
 - `@mixin` / `@include` with positional arguments and default values.
 - List slices and negative indexes: `$list[2..4]`, `$list[-1]`.
 - `vcss fmt` — idempotent formatting; `-w` writes in place, `--verify` for CI.
   It checks syntax/formatting only; use `--check` or a compile for semantics.
 - `--deps`, `--deps=json`, `--watch`, `--check`.
 - `--max-warnings=N`, `--warnings-as-errors`, `--diagnostics=json` for CI.
-- `vcss tokens` — deterministic JSON of resolved design tokens (module values
-  and `@use ... with` overrides included) for JS/TS and design tooling. The
-  wire format is documented in [docs/JSON.md](docs/JSON.md).
 - `--source-map` (sidecar `<out>.map`) with token-level mappings for selectors,
   at-rule preludes, declaration properties and values, including interpolated
   values.
@@ -222,8 +220,7 @@ negative cases by error category, loader tests, and CLI tests.
   document highlights, workspace-wide references, workspace symbols, completion
   for `ns.` members, `@use` paths and `with (...)` keys, live refresh when
   watched `.vcss`/`.css` files change, code actions (add an explicit namespace,
-  extract a value, use or create a design token, remove `!important`, enable
-  flatten for the file)
+  extract a value, remove `!important`, enable flatten for the file)
   and workspace-wide rename. Rename follows the compiler's own scope and module
   rules: namespaced variables (`ns.$var`), `@use`/`@forward` config keys,
   `show`/`hide` lists, `as p-*` prefixes and namespace aliases are all updated.
@@ -236,7 +233,6 @@ vcss --flatten app.vcss -o app.css
 vcss --no-flatten app.vcss -o app.css
 vcss --deps=json app.vcss
 vcss --check app.vcss
-vcss tokens app.vcss > tokens.json
 vcss fmt --verify app.vcss
 ```
 
@@ -251,7 +247,5 @@ vcss fmt --verify app.vcss
   miscompiling.
 - No dynamic plugin ABI. The LSP and the public V API are the integration
   surfaces; built-in modules are compile-time.
-- No workspace-wide design-token scan. Token-aware code actions use the current
-  file and its imported module graph.
 
 More: [docs/](docs/), [examples](examples/), [CONTRIBUTING.md](CONTRIBUTING.md).

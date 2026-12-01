@@ -39,6 +39,14 @@ const builtin_defs = [
 				name:      'to-text'
 				signature: 'to-text($list, $sep)'
 			},
+			BuiltinFunction{
+				name:      'index'
+				signature: 'index($list, $value)'
+			},
+			BuiltinFunction{
+				name:      'contains'
+				signature: 'contains($list, $value)'
+			},
 		]
 	},
 	BuiltinModuleDef{
@@ -85,6 +93,26 @@ const builtin_defs = [
 				name:      'encode-url'
 				signature: 'encode-url($text)'
 			},
+			BuiltinFunction{
+				name:      'to-upper'
+				signature: 'to-upper($text)'
+			},
+			BuiltinFunction{
+				name:      'to-lower'
+				signature: 'to-lower($text)'
+			},
+			BuiltinFunction{
+				name:      'split'
+				signature: 'split($text, $sep)'
+			},
+			BuiltinFunction{
+				name:      'starts-with'
+				signature: 'starts-with($text, $prefix)'
+			},
+			BuiltinFunction{
+				name:      'ends-with'
+				signature: 'ends-with($text, $suffix)'
+			},
 		]
 	},
 	BuiltinModuleDef{
@@ -105,6 +133,26 @@ const builtin_defs = [
 			BuiltinFunction{
 				name:      'abs'
 				signature: 'abs($n)'
+			},
+			BuiltinFunction{
+				name:      'min'
+				signature: 'min($a, $b)'
+			},
+			BuiltinFunction{
+				name:      'max'
+				signature: 'max($a, $b)'
+			},
+			BuiltinFunction{
+				name:      'clamp'
+				signature: 'clamp($value, $min, $max)'
+			},
+			BuiltinFunction{
+				name:      'pow'
+				signature: 'pow($base, $exponent)'
+			},
+			BuiltinFunction{
+				name:      'percentage'
+				signature: 'percentage($n)'
 			},
 		]
 	},
@@ -260,10 +308,9 @@ fn (mut ctx EvalCtx) call_list(name string, args []Value, span Span) !Value {
 			n := value_as_number(args[1]) or {
 				return ctx.err(span, .type_, 'list.get index must be a number')
 			}
-			if n.unit != '' || !is_safe_int(n.value) || n.value != f64(int(n.value)) {
+			mut i := int_value(n) or {
 				return ctx.err(span, .type_, 'list.get index must be a unitless integer')
 			}
-			mut i := int(n.value)
 			if i < 0 {
 				i = list.items.len + i + 1
 			}
@@ -341,6 +388,32 @@ fn (mut ctx EvalCtx) call_list(name string, args []Value, span Span) !Value {
 			return Value(VText{
 				text: parts.join(sep)
 			})
+		}
+		'index' {
+			ctx.check_arity('list.index', args, 2, span)!
+			list := match args[0] {
+				VList { args[0] }
+				else { return ctx.err(span, .type_, 'list.index expects a list') }
+			}
+			for i, item in list.items {
+				if values_equal(item, args[1]) or { continue } {
+					return number_value(f64(i + 1), '')
+				}
+			}
+			return number_value(0, '')
+		}
+		'contains' {
+			ctx.check_arity('list.contains', args, 2, span)!
+			list := match args[0] {
+				VList { args[0] }
+				else { return ctx.err(span, .type_, 'list.contains expects a list') }
+			}
+			for item in list.items {
+				if values_equal(item, args[1]) or { continue } {
+					return number_value(1, '')
+				}
+			}
+			return number_value(0, '')
 		}
 		else {
 			return ctx.err(span, .name, 'unknown function "list.${name}"')
@@ -498,10 +571,9 @@ fn (ctx &EvalCtx) expect_int_arg(fn_name string, v Value, what string, span Span
 	n := value_as_number(v) or {
 		return ctx.err(span, .type_, '${fn_name} ${what} must be a number')
 	}
-	if n.unit != '' || !is_safe_int(n.value) || n.value != f64(int(n.value)) {
+	return int_value(n) or {
 		return ctx.err(span, .type_, '${fn_name} ${what} must be a unitless integer')
 	}
-	return int(n.value)
 }
 
 fn (mut ctx EvalCtx) call_string(name string, args []Value, span Span) !Value {
@@ -568,6 +640,53 @@ fn (mut ctx EvalCtx) call_string(name string, args []Value, span Span) !Value {
 				text: encode_url(text)
 			})
 		}
+		'to-upper' {
+			ctx.check_arity('string.to-upper', args, 1, span)!
+			text := ctx.expect_text_arg('string.to-upper', args[0], span)!
+			ctx.check_text_size(text.len, span, 'string.to-upper result')!
+			return Value(VText{
+				text: text.to_upper()
+			})
+		}
+		'to-lower' {
+			ctx.check_arity('string.to-lower', args, 1, span)!
+			text := ctx.expect_text_arg('string.to-lower', args[0], span)!
+			ctx.check_text_size(text.len, span, 'string.to-lower result')!
+			return Value(VText{
+				text: text.to_lower()
+			})
+		}
+		'split' {
+			ctx.check_arity('string.split', args, 2, span)!
+			text := ctx.expect_text_arg('string.split', args[0], span)!
+			sep := ctx.expect_text_arg('string.split', args[1], span)!
+			if sep == '' {
+				return ctx.err(span, .type_, 'string.split separator must not be empty')
+			}
+			parts := text.split(sep)
+			ctx.check_collection_size(parts.len, span, 'string.split result')!
+			mut items := []Value{cap: parts.len}
+			for part in parts {
+				items << Value(VText{
+					text: part
+				})
+			}
+			return Value(VList{
+				items: items
+			})
+		}
+		'starts-with' {
+			ctx.check_arity('string.starts-with', args, 2, span)!
+			text := ctx.expect_text_arg('string.starts-with', args[0], span)!
+			prefix := ctx.expect_text_arg('string.starts-with', args[1], span)!
+			return number_value(if text.starts_with(prefix) { 1 } else { 0 }, '')
+		}
+		'ends-with' {
+			ctx.check_arity('string.ends-with', args, 2, span)!
+			text := ctx.expect_text_arg('string.ends-with', args[0], span)!
+			suffix := ctx.expect_text_arg('string.ends-with', args[1], span)!
+			return number_value(if text.ends_with(suffix) { 1 } else { 0 }, '')
+		}
 		else {
 			return ctx.err(span, .name, 'unknown function "string.${name}"')
 		}
@@ -597,21 +716,107 @@ fn encode_url(s string) string {
 	return b.str()
 }
 
+fn (ctx &EvalCtx) common_unit(a VNumber, b VNumber, span Span) !string {
+	if !units_compatible(a.unit, a.value, b.unit, b.value) {
+		return ctx.err(span, .type_,
+			'numbers must have compatible units: "${a.unit}" and "${b.unit}"')
+	}
+	return if a.unit != '' { a.unit } else { b.unit }
+}
+
 fn (mut ctx EvalCtx) call_math(name string, args []Value, span Span) !Value {
-	ctx.check_arity('math.${name}', args, 1, span)!
-	n := value_as_number(args[0]) or {
-		return ctx.err(span, .type_, 'math.${name} expects a number')
+	match name {
+		'round', 'floor', 'ceil', 'abs' {
+			ctx.check_arity('math.${name}', args, 1, span)!
+			n := value_as_number(args[0]) or {
+				return ctx.err(span, .type_, 'math.${name} expects a number')
+			}
+			value := match name {
+				'round' { math.round(n.value) }
+				'floor' { math.floor(n.value) }
+				'ceil' { math.ceil(n.value) }
+				else { math.abs(n.value) }
+			}
+			return number_value(value, n.unit)
+		}
+		'min', 'max' {
+			ctx.check_arity('math.${name}', args, 2, span)!
+			a := value_as_number(args[0]) or {
+				return ctx.err(span, .type_, 'math.${name} expects numbers')
+			}
+			b := value_as_number(args[1]) or {
+				return ctx.err(span, .type_, 'math.${name} expects numbers')
+			}
+			unit := ctx.common_unit(a, b, span)!
+			value := if name == 'min' {
+				if a.value < b.value { a.value } else { b.value }
+			} else {
+				if a.value > b.value { a.value } else { b.value }
+			}
+			return number_value(value, unit)
+		}
+		'clamp' {
+			ctx.check_arity('math.clamp', args, 3, span)!
+			v := value_as_number(args[0]) or {
+				return ctx.err(span, .type_, 'math.clamp expects numbers')
+			}
+			lo := value_as_number(args[1]) or {
+				return ctx.err(span, .type_, 'math.clamp expects numbers')
+			}
+			hi := value_as_number(args[2]) or {
+				return ctx.err(span, .type_, 'math.clamp expects numbers')
+			}
+			if !units_compatible(v.unit, v.value, lo.unit, lo.value)
+				|| !units_compatible(v.unit, v.value, hi.unit, hi.value) {
+				return ctx.err(span, .type_, 'math.clamp expects compatible units')
+			}
+			if lo.value > hi.value {
+				return ctx.err(span, .type_, 'math.clamp minimum must not exceed maximum')
+			}
+			unit := if v.unit != '' {
+				v.unit
+			} else if lo.unit != '' {
+				lo.unit
+			} else {
+				hi.unit
+			}
+			value := if v.value < lo.value {
+				lo.value
+			} else if v.value > hi.value {
+				hi.value
+			} else {
+				v.value
+			}
+			return number_value(value, unit)
+		}
+		'pow' {
+			ctx.check_arity('math.pow', args, 2, span)!
+			base := value_as_number(args[0]) or {
+				return ctx.err(span, .type_, 'math.pow expects numbers')
+			}
+			exponent := value_as_number(args[1]) or {
+				return ctx.err(span, .type_, 'math.pow expects numbers')
+			}
+			if base.unit != '' || exponent.unit != '' {
+				return ctx.err(span, .type_, 'math.pow expects unitless numbers')
+			}
+			return number_value(math.pow(base.value, exponent.value), '')
+		}
+		'percentage' {
+			ctx.check_arity('math.percentage', args, 1, span)!
+			n := value_as_number(args[0]) or {
+				return ctx.err(span, .type_, 'math.percentage expects a number')
+			}
+			if n.unit == '%' {
+				return number_value(n.value, '%')
+			}
+			if n.unit != '' {
+				return ctx.err(span, .type_, 'math.percentage expects a unitless number')
+			}
+			return number_value(n.value * 100, '%')
+		}
+		else {
+			return ctx.err(span, .name, 'unknown function "math.${name}"')
+		}
 	}
-	value := match name {
-		'round' { math.round(n.value) }
-		'floor' { math.floor(n.value) }
-		'ceil' { math.ceil(n.value) }
-		'abs' { math.abs(n.value) }
-		else { return ctx.err(span, .name, 'unknown function "math.${name}"') }
-	}
-	return Value(VNumber{
-		text:  number_text(value, n.unit)
-		value: value
-		unit:  n.unit
-	})
 }

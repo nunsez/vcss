@@ -4,6 +4,14 @@ import json2
 import os
 import time
 
+fn inspect_module(path string) !ModuleExports {
+	return inspect_module_with_provider(path, new_module_cache(), new_disk_provider())
+}
+
+fn inspect_module_cached(path string, cache &ModuleCache) !ModuleExports {
+	return inspect_module_with_provider(path, cache, new_disk_provider())
+}
+
 fn temp_root(name string) string {
 	dir := os.join_path(os.temp_dir(), 'vcss-test-${os.getpid()}-${name}')
 	os.rmdir_all(dir) or {}

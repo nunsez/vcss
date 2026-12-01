@@ -163,6 +163,10 @@ interpolation.
 }
 ```
 
+A map needs two loop variables (`$key, $value`); iterating a map with one
+variable is an error. A list accepts one variable (the value) or two (1-based
+index and value).
+
 ## Arithmetic
 
 Arithmetic is allowed only in expression positions: conditions, indexes,
@@ -301,9 +305,16 @@ forwards and load-once CSS. `--root <dir>` restricts file modules. Builtin
 
 Builtin modules: `vcss:list`, `vcss:map`, `vcss:string`, `vcss:math`.
 
+- `vcss:list`: `length`, `get`, `join`, `append`, `to-text`, `index`, `contains`.
+  `index` returns a 1-based position or `0`; `contains` returns `1` or `0`.
 - `vcss:map`: `get`, `set`, `merge`, `keys`, `values`. All map operations and
   `$map[$key]` use the same key equality; `1` and `1.0` are one key.
-- `vcss:string`: `replace`, `slice`, `length`, `encode-url`.
+- `vcss:string`: `replace`, `slice`, `length`, `encode-url`, `to-upper`,
+  `to-lower`, `split`, `starts-with`, `ends-with`. `starts-with` and `ends-with`
+  return `1` or `0`, so use them in comparisons (`@if string.starts-with(...) == 1`).
+- `vcss:math`: `round`, `floor`, `ceil`, `abs`, `min`, `max`, `clamp`, `pow`,
+  `percentage`. `min`/`max`/`clamp` keep compatible units; `pow` and
+  `percentage` take unitless numbers.
 
 `@import` is CSS passthrough and never reads the disk. `@charset`, `@import`,
 and `@namespace` are allowed only in the entry file, before `@use`/`@forward`

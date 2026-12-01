@@ -13,7 +13,7 @@ public type through a second package, and the layers are mutually dependent:
 - the parser produces the language AST and the CSS fragment tree;
 - evaluation needs both, plus module loading;
 - the emitter needs evaluation facts, the CSS tree and source maps;
-- tooling (`SourceIndex`, rename, tokens) reads the same parse and the
+- tooling (`SourceIndex`, rename) reads the same parse and the
   same resolver as the compiler.
 
 Splitting those into packages would either create import cycles or duplicate
@@ -34,7 +34,7 @@ because they exercise private helpers and invariants.
 | evaluation | `eval.v`, `evaluator.v`, `context.v`, `atrules.v`, `mixins.v`, `builtins.v` | scopes, expressions, control flow, modules, builtins |
 | emit | `emitter.v`, `flatten.v`, `source_map.v` | CSS text, flattening, token-level source maps |
 | modules and caches | `loader.v`, `modules.v`, `compiler.v`, `api.v`, `provider.v`, `file_sig.v`, `index_cache.v` | `@use`/`@forward`, module cache, providers, public API |
-| tooling | `declarations.v`, `rename.v`, `tokens.v`, `fmt.v` | `SourceIndex`, rename/references, design tokens, formatter |
+| tooling | `declarations.v`, `rename.v`, `fmt.v` | `SourceIndex`, rename/references, formatter |
 | entry points | `cmd/cli`, `cmd/lsp`, `vcsscli/`, `langserver/` | CLI, LSP transport and protocol adapters |
 | tests | `*_test.v`, `tests/*.v`, `tests/golden/` | unit invariants, public-API integration, golden output |
 | support | `bench/`, `scripts/`, `editors/`, `docs/` | benchmarks, version checks, editor grammars, documentation |
@@ -55,7 +55,7 @@ emitter / flatten / source_map
         ↓
 compiler / api
 
-declarations / rename / tokens / fmt  →  api
+declarations / rename / fmt  →  api
 ```
 
 Rules of thumb:

@@ -1,6 +1,6 @@
 # Examples
 
-- `tokens.vcss` — design tokens. It only declares variables, so compiling it
+- `tokens.vcss` — shared variables. It only declares variables, so compiling it
 alone produces empty CSS; use it from another file via `@use`.
 - `bem.vcss` — BEM component with `&`; it declares `/* @vcss: flatten */`, so it
 needs no flag.

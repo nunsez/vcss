@@ -43,19 +43,17 @@ fn test_raw_css_real_import_is_still_rejected() {
 	}
 }
 
-fn test_tokens_survive_module_cache_hit() {
+fn test_module_cache_hit_keeps_output() {
 	dir := regression_temp_dir('token-cache')
 	defer { os.rmdir_all(dir) or {} }
 	os.write_file(os.join_path(dir, 'm.vcss'), '$x: red;\n') or { panic(err.msg()) }
 	entry := os.join_path(dir, 'main.vcss')
 	src := '@use "m.vcss";\n.a { color: m.$x; }\n'
 	cache := new_module_cache()
-	first := compile_result(src, entry, cache: cache, tokens: true)!
-	second := compile_result(src, entry, cache: cache, tokens: true)!
-	assert first.tokens.len == 1
-	assert second.tokens.len == 1
-	assert first.tokens[0].name == 'x'
-	assert second.tokens[0].name == 'x'
+	first := compile_result(src, entry, cache: cache)!
+	second := compile_result(src, entry, cache: cache)!
+	assert first.css == second.css
+	assert first.deps.len == second.deps.len
 }
 
 fn test_collect_workspace_files_respects_max_files() {

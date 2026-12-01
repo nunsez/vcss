@@ -23,7 +23,7 @@ fn (p &MapProvider) sig(path string) SourceSig {
 	key := os.norm_path(path)
 	text := p.files[key] or { return missing_sig }
 	return SourceSig{
-		origin: .virtual
+		origin: .overlay
 		hash:   text.hash().str()
 		size:   text.len
 	}
@@ -73,10 +73,6 @@ fn test_sig_str_contract() {
 		origin: .overlay
 		hash:   'abc'
 	}.str() == 'overlay:abc'
-	assert SourceSig{
-		origin: .virtual
-		hash:   'abc'
-	}.str() == 'virtual:abc'
 	assert !SourceSig{
 		origin: .overlay
 		hash:   'abc'

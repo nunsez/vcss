@@ -28,6 +28,5 @@ const max_errors = 1000
 // CSS component values are a separate syntax tree; their nesting limit is
 // independent of the vcss block depth.
 const max_css_component_depth = 256
-const max_css_json_depth = 256
 const max_snippet_runes = 200
 const snippet_context_runes = 80

@@ -103,39 +103,16 @@ fn css_escape_rune(cp i64) rune {
 	return rune(int(cp))
 }
 
-// serialize_quoted renders a logical string as a CSS quoted string. The
-// logical text is already decoded; this layer only escapes characters that
-// would change the CSS structure.
-fn serialize_quoted(s string, quote u8) string {
-	runes := s.runes()
-	mut b := strings.Builder{}
-	for i, r in runes {
-		if r == `\\` {
-			b.write_string('\\\\')
-		} else if r == quote {
-			b.write_u8(`\\`)
-			b.write_rune(r)
-		} else if r == `\n` {
-			b.write_string('\\a ')
-		} else if r == `\r` {
-			b.write_string('\\d ')
-		} else if r == rune(0x0c) {
-			b.write_string('\\c ')
-		} else if r == rune(0) {
-			b.write_string('\\fffd ')
-		} else if r == `#` && i + 1 < runes.len && runes[i + 1] == `{` {
-			b.write_string('\\#')
-		} else {
-			b.write_rune(r)
-		}
-	}
-	return b.str()
+enum CssTextMode {
+	quoted
+	unquoted
+	url_unquoted
 }
 
-// serialize_unquoted renders a logical string for a CSS value or selector.
-// Structural characters are rejected by the checker before this function, so
-// they are not escaped here.
-fn serialize_unquoted(s string) string {
+// serialize_css_text renders logical text for a CSS string, value/selector or
+// url-token. Structural characters are rejected before this point, so only
+// escaping that changes the CSS structure is applied here.
+fn serialize_css_text(s string, mode CssTextMode, quote u8) string {
 	runes := s.runes()
 	mut b := strings.Builder{}
 	for i, r in runes {
@@ -151,38 +128,12 @@ fn serialize_unquoted(s string) string {
 			b.write_string('\\fffd ')
 		} else if r == `#` && i + 1 < runes.len && runes[i + 1] == `{` {
 			b.write_string('\\#')
-		} else {
-			b.write_rune(r)
-		}
-	}
-	return b.str()
-}
-
-fn serialize_url_quoted(s string, quote u8) string {
-	return serialize_quoted(s, quote)
-}
-
-// serialize_url_unquoted escapes the characters that cannot appear literally
-// in a CSS url-token. Semicolons are allowed, which keeps data URLs working.
-fn serialize_url_unquoted(s string) string {
-	runes := s.runes()
-	mut b := strings.Builder{}
-	for i, r in runes {
-		if r == `\\` {
-			b.write_string('\\\\')
-		} else if r == ` ` || r == `\t` {
+		} else if mode == .quoted && r == quote {
 			b.write_u8(`\\`)
 			b.write_rune(r)
-		} else if r == `\n` {
-			b.write_string('\\a ')
-		} else if r == `\r` {
-			b.write_string('\\d ')
-		} else if r == rune(0x0c) {
-			b.write_string('\\c ')
-		} else if r == rune(0) {
-			b.write_string('\\fffd ')
-		} else if r == `"` || r == `'` || r == `(` || r == `)` || r == `{` || r == `}`
-			|| r == `#` && i + 1 < runes.len && runes[i + 1] == `{` {
+		} else if mode == .url_unquoted
+			&& (r == ` ` || r == `\t` || r == `"` || r == `'` || r == `(` || r == `)`
+				|| r == `{` || r == `}`) {
 			b.write_u8(`\\`)
 			b.write_rune(r)
 		} else {
@@ -201,21 +152,27 @@ fn (ctx &EvalCtx) check_logical_structure(text string, span Span) ! {
 	}
 }
 
+fn units_compatible(ua string, av f64, ub string, bv f64) bool {
+	if ua == ub {
+		return true
+	}
+	return (ua == '' && av == 0) || (ub == '' && bv == 0)
+}
+
+fn int_value(n VNumber) ?int {
+	if n.unit != '' || !is_safe_int(n.value) || n.value != f64(int(n.value)) {
+		return none
+	}
+	return int(n.value)
+}
+
 fn values_equal(a Value, b Value) !bool {
 	match a {
 		VNumber {
 			match b {
 				VNumber {
-					ua := a.unit
-					ub := b.unit
-					if ua != ub {
-						if ua == '' && a.value == 0 {
-							// zero without unit is compatible with any unit
-						} else if ub == '' && b.value == 0 {
-							// ditto
-						} else {
-							return error('cannot compare numbers with different units: "${a.unit}" and "${b.unit}"')
-						}
+					if !units_compatible(a.unit, a.value, b.unit, b.value) {
+						return error('cannot compare numbers with different units: "${a.unit}" and "${b.unit}"')
 					}
 					return a.value == b.value
 				}
@@ -258,14 +215,8 @@ fn values_equal(a Value, b Value) !bool {
 }
 
 fn compare_numbers(a VNumber, b VNumber) !int {
-	if a.unit != b.unit {
-		if a.unit == '' && a.value == 0 {
-			// compatible
-		} else if b.unit == '' && b.value == 0 {
-			// compatible
-		} else {
-			return error('cannot compare numbers with different units: "${a.unit}" and "${b.unit}"')
-		}
+	if !units_compatible(a.unit, a.value, b.unit, b.value) {
+		return error('cannot compare numbers with different units: "${a.unit}" and "${b.unit}"')
 	}
 	if a.value < b.value {
 		return -1
@@ -461,6 +412,14 @@ fn arith_precedence(op string) int {
 	return 1
 }
 
+fn number_value(value f64, unit string) Value {
+	return Value(VNumber{
+		text:  number_text(value, unit)
+		value: value
+		unit:  unit
+	})
+}
+
 fn number_text(value f64, unit string) string {
 	mut v := value
 	if math.abs(v) < 1e15 {
@@ -507,17 +466,11 @@ fn (mut ctx EvalCtx) apply_arith(op string, a Value, b Value, span Span) !Value 
 	mut value := f64(0)
 	match op {
 		'+', '-' {
-			unit = an.unit
-			if an.unit != bn.unit {
-				if an.value == 0 && an.unit == '' {
-					unit = bn.unit
-				} else if bn.value == 0 && bn.unit == '' {
-					unit = an.unit
-				} else {
-					return ctx.err(span, .type_,
-						'cannot add/subtract numbers with different units: "${an.unit}" and "${bn.unit}"')
-				}
+			if !units_compatible(an.unit, an.value, bn.unit, bn.value) {
+				return ctx.err(span, .type_,
+					'cannot add/subtract numbers with different units: "${an.unit}" and "${bn.unit}"')
 			}
+			unit = if an.unit == '' && an.value == 0 { bn.unit } else { an.unit }
 			value = if op == '+' { an.value + bn.value } else { an.value - bn.value }
 		}
 		'*' {
@@ -546,14 +499,16 @@ fn (mut ctx EvalCtx) apply_arith(op string, a Value, b Value, span Span) !Value 
 			if an.unit != '' || bn.unit != '' {
 				return ctx.err(span, .type_, 'modulo requires unitless operands')
 			}
-			if !is_safe_int(an.value) || !is_safe_int(bn.value)
-				|| an.value != f64(int(an.value)) || bn.value != f64(int(bn.value)) {
+			ai := int_value(an) or {
 				return ctx.err(span, .type_, 'modulo requires integer operands')
 			}
-			if int(bn.value) == 0 {
+			bi := int_value(bn) or {
+				return ctx.err(span, .type_, 'modulo requires integer operands')
+			}
+			if bi == 0 {
 				return ctx.err(span, .type_, 'modulo by zero')
 			}
-			value = f64(int(an.value) % int(bn.value))
+			value = f64(ai % bi)
 		}
 		else {
 			return ctx.err(span, .type_, 'unknown arithmetic operator "${op}"')
@@ -891,7 +846,7 @@ fn (mut ctx EvalCtx) resolve_string_token(t Token) !string {
 	for seg in segs {
 		match seg {
 			StrText {
-				b.write_string(serialize_quoted(decode_css_escapes(seg.text), q))
+				b.write_string(serialize_css_text(decode_css_escapes(seg.text), .quoted, q))
 			}
 			StrExpr {
 				v := ctx.eval_expr(seg.expr)!
@@ -901,12 +856,12 @@ fn (mut ctx EvalCtx) resolve_string_token(t Token) !string {
 							ctx.check_string_insert_byte(v.text, q, expr_span(seg.expr))!
 							b.write_string(v.text)
 						} else {
-							b.write_string(serialize_quoted(v.text, q))
+							b.write_string(serialize_css_text(v.text, .quoted, q))
 						}
 					}
 					else {
 						text := ctx.value_to_text(v, expr_span(seg.expr))!
-						b.write_string(serialize_quoted(text, q))
+						b.write_string(serialize_css_text(text, .quoted, q))
 					}
 				}
 			}
@@ -963,17 +918,17 @@ fn (mut ctx EvalCtx) resolve_url_token(t Token) !string {
 							}
 							b.write_string(v.text)
 						} else if quote != 0 {
-							b.write_string(serialize_url_quoted(v.text, quote))
+							b.write_string(serialize_css_text(v.text, .quoted, quote))
 						} else {
-							b.write_string(serialize_url_unquoted(v.text))
+							b.write_string(serialize_css_text(v.text, .url_unquoted, 0))
 						}
 					}
 					else {
 						text := ctx.value_to_text(v, expr_span(seg.expr))!
 						if quote != 0 {
-							b.write_string(serialize_url_quoted(text, quote))
+							b.write_string(serialize_css_text(text, .quoted, quote))
 						} else {
-							b.write_string(serialize_url_unquoted(text))
+							b.write_string(serialize_css_text(text, .url_unquoted, 0))
 						}
 					}
 				}
@@ -1058,7 +1013,7 @@ fn (ctx &EvalCtx) substitution_text(v Value, span Span, check_value bool) !strin
 		if check_value {
 			ctx.check_logical_structure(text, span)!
 		}
-		return serialize_unquoted(text)
+		return serialize_css_text(text, .unquoted, 0)
 	}
 	if check_value {
 		ctx.check_structure(text, span)!

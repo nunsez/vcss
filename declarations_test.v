@@ -286,9 +286,4 @@ fn test_source_index_css_declarations() {
 	assert decl.value_span.line == 2
 	assert decl.value_span.col == 9
 	assert decl.indent == '\t'
-	assert decl.literals.len == 2
-	assert decl.literals[0].text == '#06c'
-	assert decl.literals[0].type_ == 'text'
-	assert decl.literals[1].text == '4px'
-	assert decl.literals[1].type_ == 'dimension'
 }

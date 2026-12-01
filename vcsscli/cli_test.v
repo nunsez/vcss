@@ -45,33 +45,12 @@ fn test_cli() {
 	r3 := sh('cat "${inp}" | "${bin}" -')
 	assert r3.exit_code == 0
 	assert r3.output.contains('color: #06c;')
-	r3_ast := sh('"${bin}" "${inp}" --ast')
-	assert r3_ast.exit_code == 0
-	assert r3_ast.output.contains('"kind":"root"')
-	assert r3_ast.output.contains('"kind":"simple_block"')
-	r3_ast_out := sh('"${bin}" "${inp}" --ast -o "${dir}/ast.css"')
-	assert r3_ast_out.exit_code == 2
-	assert r3_ast_out.output.contains('-o is not supported')
 	r3_limit := sh('head -c 16777217 /dev/zero | "${bin}" -')
 	assert r3_limit.exit_code == 1
 	assert r3_limit.output.contains('input is too large')
 	r3_fmt_limit := sh('head -c 16777217 /dev/zero | "${bin}" fmt -')
 	assert r3_fmt_limit.exit_code == 1
 	assert r3_fmt_limit.output.contains('input is too large')
-
-	// tokens subcommand prints a deterministic resolved-token report.
-	tok_in := os.join_path(dir, 'tok.vcss')
-	os.write_file(tok_in, '$b: 2px;\n$a: #06c;\n') or { panic(err.msg()) }
-	r_tok := sh('"${bin}" tokens "${tok_in}"')
-	assert r_tok.exit_code == 0, r_tok.output
-	assert r_tok.output.contains('"name":"a"')
-	assert r_tok.output.contains('"type":"text"')
-	assert r_tok.output.contains('"value":"2px"')
-	r_tok_bad := sh('"${bin}" tokens --format=yaml "${tok_in}"')
-	assert r_tok_bad.exit_code == 2
-	r_tok_same := sh('"${bin}" tokens -o "${tok_in}" "${tok_in}"')
-	assert r_tok_same.exit_code == 2
-	assert os.read_file(tok_in) or { '' }.contains('$b: 2px')
 
 	// -o creates parent dirs
 	out := os.join_path(dir, 'sub', 'a.css')

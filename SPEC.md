@@ -336,8 +336,10 @@ is not allowed. `@if` does not create a scope.
 @each $i, $s in $sizes { .m-#{$i}-#{$s} { margin: $s; } }
 ```
 
-- List: `$i` is the 1-based index, `$s` is the value.
-- Map: `$k` is the key, `$v` is the value.
+- List: `$i` is the 1-based index, `$s` is the value. One variable receives the
+  value.
+- Map: `$k` is the key, `$v` is the value. A map requires both variables;
+  iterating a map with one variable is an error.
 - Loop variables are fresh on each iteration and are not visible after the loop.
 
 ### 7.6 `@warn` / `@error`
@@ -361,12 +363,16 @@ CLI to stderr. `@error` stops compilation with a source position.
 ```
 
 - `vcss:list`: `length($list)`, `get($list, $index, $default)`,
-  `join($a, $b)`, `append($list, $value)`, `to-text($list, $sep)`.
+  `join($a, $b)`, `append($list, $value)`, `to-text($list, $sep)`,
+  `index($list, $value)`, `contains($list, $value)`.
 - `vcss:map`: `get($map, $key, $default)`, `set($map, $key, $value)`,
   `merge($base, $overrides)`, `keys($map)`, `values($map)`.
 - `vcss:string`: `replace($text, $from, $to)`, `slice($text, $start, $end)`,
-  `length($text)`, `encode-url($text)`.
-- `vcss:math`: `round($n)`, `floor($n)`, `ceil($n)`, `abs($n)`.
+  `length($text)`, `encode-url($text)`, `to-upper($text)`, `to-lower($text)`,
+  `split($text, $sep)`, `starts-with($text, $prefix)`, `ends-with($text, $suffix)`.
+- `vcss:math`: `round($n)`, `floor($n)`, `ceil($n)`, `abs($n)`, `min($a, $b)`,
+  `max($a, $b)`, `clamp($value, $min, $max)`, `pow($base, $exponent)`,
+  `percentage($n)`.
 - `get` requires a default; `to-text` requires a separator; an empty list or
   nested lists in `to-text` are an error.
 - `map.set` returns a new map; an existing key keeps its position, a new key is
@@ -379,7 +385,14 @@ CLI to stderr. `@error` stops compilation with a source position.
   All `vcss:string` functions operate on logical text for non-raw strings
   (CSS escapes already decoded) and on the raw text for backtick literals.
   `string.encode-url` percent-encodes every UTF-8 byte except the RFC 3986
-  unreserved characters `A-Z a-z 0-9 - . _ ~`.
+  unreserved characters `A-Z a-z 0-9 - . _ ~`. `string.split` rejects an empty
+  separator and returns a list. `starts-with` and `ends-with` return `1` or `0`
+  so they can be used in comparisons.
+- `list.index` returns a 1-based position or `0`; `list.contains` returns `1` or
+  `0`. Elements are compared with the same equality as `==`.
+- `math.min`/`max`/`clamp` require compatible units and preserve them;
+  `math.pow` and `math.percentage` require unitless numbers. `percentage(0.5)`
+  is `50%`.
 - Built-in modules do not read the disk and emit no CSS.
 - `vcss:color` is not supported.
 
@@ -435,14 +448,8 @@ CLI to stderr. `@error` stops compilation with a source position.
 ```
 vcss [options] <input>
 vcss fmt [--verify | -w] <path>
-vcss tokens [-o <path>] <input>
 vcss lsp          # only when built with -d langserver
 ```
-
-`tokens` resolves top-level variables (including `@use ... with` overrides and
-`@use`d modules) and prints a deterministic JSON report for design-tool
-consumption. It is structural: a text value is `text`, never guessed to be a
-color or a keyword.
 
 `fmt` uses LF, strips a UTF-8 BOM, guarantees a final newline and leaves an
 empty file empty. `fmt --verify` exits 1 when those rules would change the file.
@@ -603,8 +610,3 @@ emitter keeps the author's continuation layout. Expression values that are CSS
 text use the same fragment representation. Selector splitting and `&` detection
 also run on the fragment tree. The formatter remains line-based because it
 deliberately preserves line contents.
-
-Design tokens (`tokens.v`) are a side collector owned by the evaluation
-context and shared with module contexts. They observe the same resolved values
-the emitter writes, so `vcss tokens` never re-parses CSS to recover information
-the compiler already had.

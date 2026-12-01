@@ -45,7 +45,6 @@ css := vcss.compile(src, 'app.vcss', opts)!
 | `source_map_base` | optional directory used to relativize `sources` (the CLI passes the output directory) |
 | `cache` | optional `ModuleCache` for incremental module reuse |
 | `fs` | optional `SourceProvider`; defaults to a disk provider |
-| `tokens` | collect resolved top-level variables in `CompileResult.tokens` |
 
 ## Long-lived compiler and source providers
 
@@ -257,9 +256,9 @@ visible when the provider is an `Overlay`. The caches have no automatic
 eviction; long-lived servers should call `invalidate(path)` for files they know
 changed and `reset()` when the compiler grows or changes shape.
 
-- `compile`, `compile_file`, `compile_parsed_result` and `inspect_module` share
-  the same `ModuleCache` object; inspect-only entries use separate keys so they
-  cannot poison CSS output.
+- `compile`, `compile_file`, `compile_parsed_result` and
+  `Compiler.inspect_module` share the same `ModuleCache` object; inspect-only
+  entries use separate keys so they cannot poison CSS output.
 - `check_parsed` checks an already parsed document.
 - `invalidate(path)` drops cached state for one file; `reset()` drops every
   cached module and parsed index and clears the provider caches. Both keep
@@ -335,8 +334,7 @@ interpreting property grammar. The logical mode is internal to the compiler.
 `CssTree.serialize()` writes the tree back exactly, including comments and
 whitespace. `CssTree.node(id)` and `CssTree.children_of(node)` expose the flat
 arena; ids are `i32` and `css_empty_node` is `-1`. `CvNode.is_unclosed()`
-reports a block or function whose closing delimiter is missing. `css_tree_json`
-is the debug JSON form used by `--ast`. `is_css_ident_start(r)` and
+reports a block or function whose closing delimiter is missing. `is_css_ident_start(r)` and
 `is_css_ident_char(r)` are the shared CSS identifier predicates.
 
 ## Provider constructors
@@ -347,25 +345,24 @@ described above; `SigCache.put(path, sig)` seeds a signature cache explicitly.
 `SourceSig.is_missing()` distinguishes a path the provider does not serve from
 an empty file.
 
-`inspect_module_with_provider(path, cache, fs)` is the provider-aware form of
-`inspect_module`. `default_module_namespace(path)` returns the namespace the
-compiler derives when `@use` has no `as` clause.
+`Compiler.inspect_module(path)` is the provider-aware form. `default_module_namespace(path)`
+returns the namespace the compiler derives when `@use` has no `as` clause.
 
 ## Module exports (tooling)
 
 ```v
-exports := vcss.inspect_module('tokens.vcss')!
+mut compiler := vcss.new_compiler(vcss.CompileOptions{})
+exports := compiler.inspect_module('tokens.vcss')!
 println(exports.variables) // ['brand', 'gap']
 println(exports.mixins)    // ['button']
 println(exports.functions) // builtin functions, if any
 ```
 
-`inspect_module` loads a `.vcss` module or a `vcss:*` builtin and returns only
-public exports. It still evaluates top-level control flow and mixins, but does
+`Compiler.inspect_module` loads a `.vcss` module or a `vcss:*` builtin and
+returns only public exports. It still evaluates top-level control flow and mixins, but does
 not build CSS or source maps; inspect results are cached separately from real
 compilation entries. `ModuleExports.deps` lists the module files read while
-loading it. `inspect_module_cached` accepts a shared `ModuleCache`. Both are
-intended for LSP/completion and build tooling.
+loading it. It is intended for LSP/completion and build tooling.
 
 ## Source declarations (tooling)
 
@@ -494,22 +491,16 @@ cache per editor worker.
 ## CSS declaration facts (tooling)
 
 The same index also records every CSS declaration with its value span, value
-text, indentation, scope and literal tokens:
+text, indentation and scope:
 
 ```v
 for d in index.css_decls {
 	println('${d.path}:${d.span.line} ${d.value_text}')
-	for lit in d.literals {
-		println('  ${lit.type_}: ${lit.text} at ${lit.span.col}')
-	}
 }
 ```
 
 `SourceCssDeclaration` is used by LSP code actions: extract a value into a
-variable, replace a literal with a design token, create a token, or remove
-`!important`. `property` is the authored property text. `SourceLiteral.type_` is
-structural (`number`, `dimension`, `percentage`, `text`); it is never a guess
-about CSS semantics. `SourceUse` carries the `@use` directive span in addition
+variable or remove `!important`. `property` is the authored property text. `SourceUse` carries the `@use` directive span in addition
 to the path and namespace spans, so a tool can add an explicit `as <ns>`.
 
 ## Formatting

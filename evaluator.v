@@ -368,22 +368,13 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 		}
 		match n {
 			VarDecl {
-				if n.is_default {
-					if existing := ctx.lookup(n.name) {
-						if n.is_global {
-							ctx.record_global_token(n.name, existing)
-						} else {
-							ctx.record_token(n.name, existing)
-						}
-						continue
-					}
+				if n.is_default && ctx.lookup(n.name) != none {
+					continue
 				}
 				v := ctx.eval_expr(n.expr)!
 				if n.is_global {
-					ctx.record_global_token(n.name, v)
 					ctx.scopes[0][n.name] = v
 				} else {
-					ctx.record_token(n.name, v)
 					ctx.assign(n.name, v)
 				}
 			}

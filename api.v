@@ -24,8 +24,6 @@ pub mut:
 	cache ?&ModuleCache
 	// fs supplies module files. When nil, a disk provider is used.
 	fs ?SourceProvider
-	// tokens collects resolved top-level variables for `vcss tokens`.
-	tokens bool
 }
 
 fn compile_error(filename string, cat ErrCategory, msg string) IError {
@@ -47,7 +45,6 @@ pub:
 	deps       []string
 	source_map string
 	warnings   []CompileWarning
-	tokens     []DesignToken
 }
 
 // compile compiles vcss source. `filename` is used for diagnostics and for
@@ -139,8 +136,6 @@ fn compile_parsed_internal(parsed ParsedSource, opts CompileOptions, root string
 		consumed_config:   map[string]bool{}
 		emit_module_css:   true
 		track_source_map:  resolved.source_map && emit_css
-		collect_tokens:    resolved.tokens
-		tokens:            &TokenCollector{}
 		inspect_only:      !emit_css
 		cache:             resolved.cache
 		fs:                fs
@@ -176,17 +171,11 @@ fn compile_parsed_internal(parsed ParsedSource, opts CompileOptions, root string
 			resolved.source_map_base, filename, parsed.norm, fs) or { return err }
 	}
 	mut warnings := ctx.all_warnings(parsed.warnings)
-	mut tokens := []DesignToken{}
-	if resolved.tokens {
-		tokens = dedupe_design_tokens(ctx.tokens.items)
-		sort_design_tokens(mut tokens)
-	}
 	return CompileResult{
 		css:        css
 		deps:       ctx.deps
 		source_map: source_map
 		warnings:   warnings
-		tokens:     tokens
 	}
 }
 

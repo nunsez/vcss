@@ -10,7 +10,6 @@ pub enum SigOrigin {
 	missing
 	disk
 	overlay
-	virtual
 }
 
 // SourceSig is a content signature plus its provenance. `hash` is the only
@@ -45,15 +44,14 @@ pub fn (s SourceSig) same_content(other SourceSig) bool {
 }
 
 // str returns a stable textual form:
-// `missing`, `disk:<hash>:<mtime>:<size>`, `overlay:<hash>` or
-// `virtual:<hash>`. The format is part of the public contract: tools may use it
+// `missing`, `disk:<hash>:<mtime>:<size>` or `overlay:<hash>`. The format is
+// part of the public contract: tools may use it
 // as a cache key or compare it across processes.
 pub fn (s SourceSig) str() string {
 	return match s.origin {
 		.missing { 'missing' }
 		.disk { 'disk:${s.hash}:${s.mtime}:${s.size}' }
 		.overlay { 'overlay:${s.hash}' }
-		.virtual { 'virtual:${s.hash}' }
 	}
 }
 

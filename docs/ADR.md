@@ -21,8 +21,7 @@ tokenization. It classifies tokens, nests blocks and functions, and records
 byte positions. It is used for:
 
 - structural validation of substituted values and selectors;
-- round-trip serialization (valid and broken input);
-- tooling views such as `--ast`.
+- round-trip serialization (valid and broken input).
 
 It never interprets property grammar, never checks browser support and never
 rewrites unknown constructs. Comments and whitespace are preserved tokens.
@@ -55,15 +54,13 @@ and the CSS tree.
 
 **Context.** Lint collected facts for every declaration and rule, disabled the
 module cache whenever it was enabled, and required a separate config-discovery
-layer in the CLI and LSP. The `tokens` pass duplicated `vcss tokens` and code
-actions, while `naming` was opinionated and easy to replace with an external
-linter. The maintenance and performance cost outweighed the value for the
+layer in the CLI and LSP, while `naming` was opinionated and easy to replace
+with an external linter. The maintenance and performance cost outweighed the value for the
 core product.
 
 **Decision.** Remove the lint subsystem, `LintPass`, lint facts, the
 `DiagnosticLayer`/`pass` fields and `vcss.config`. `@warn` and pragma warnings
-remain ordinary non-fatal diagnostics. `vcss tokens` and token-aware code
-actions remain, but only use the current module graph.
+remain ordinary non-fatal diagnostics.
 
 **Consequences.**
 
@@ -77,7 +74,7 @@ actions remain, but only use the current module graph.
 **Status:** accepted.
 
 **Context.** The component-value tree is parsed for every substituted value
-and selector, and for `--ast`. It is short-lived and often small. A pointer
+and selector. It is short-lived and often small. A pointer
 graph would allocate one object per node and make traversal cache-hostile; a
 process-wide arena would leak across compilations and complicate the API.
 
@@ -109,19 +106,16 @@ resolver would eventually disagree about shadowing or `@forward` chains.
 
 **Decision.** The language server is a thin protocol adapter over
 `SourceIndex` and the public `vcss` API. `SourceIndex` records CSS declaration
-facts (`css_decls`) and literal tokens in the same parse as the language
-declarations. Code actions that need evaluated tokens call `compile_result`
-with an `Overlay`; they never invent a value or a namespace. The LSP only
-converts UTF-16 positions at the boundary.
+facts (`css_decls`) in the same parse as the language declarations. Code
+actions never invent a value or a namespace. The LSP only converts UTF-16
+positions at the boundary.
 
 **Consequences.**
 
-- Semantic tokens and code actions cannot resolve a name differently from a
-  build.
+- Code actions cannot resolve a name differently from a build.
 - Code actions are conservative: add an explicit namespace, extract a value
-  into a fresh name, use an already-visible token, or delete a proven-unused
-  single-line variable, or add an explicit `@vcss: flatten` header. They do
-  not rewrite CSS semantics.
+  into a fresh name, delete a proven-unused single-line variable, or add an
+  explicit `@vcss: flatten` header. They do not rewrite CSS semantics.
 - The index is larger, but it is built once per document change and shared by
   every feature.
 
@@ -156,8 +150,7 @@ vcss does not own; they stay intentionally unmapped.
 
 **Status:** accepted.
 
-**Context.** References, workspace symbols and token-aware code actions need a
-workspace view. A stale cache can return a wrong reference, and an unbounded
+**Context.** References and workspace symbols need a workspace view. A stale cache can return a wrong reference, and an unbounded
 scan can hang an editor on a monorepo. A partial reference list is worse than
 an error because it looks authoritative.
 
@@ -165,8 +158,7 @@ an error because it looks authoritative.
 resolver. Scans are bounded by `max_files`; exceeding the bound is an error,
 not a partial result. Open buffers are supplied through an `Overlay`, closed
 files are read from disk. `document_highlights` is intentionally local and
-never scans. Token-aware code actions only use the current file and its
-imported module graph; they do not scan the rest of the workspace.
+never scans.
 
 **Consequences.**
 
@@ -174,8 +166,6 @@ imported module graph; they do not scan the rest of the workspace.
   symbol, or receive an explicit failure.
 - A large workspace may require raising `max_files`; this is visible, not
   silent.
-- Token-aware code actions can scan the workspace on demand. The scan is
-  bounded and only runs when the cursor is on a literal.
 - `WorkspaceCache` keys parsed indexes by source signature. An editor worker
   owns one cache; a changed file invalidates its entry without a global
   invalidation sweep.

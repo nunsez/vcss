@@ -69,16 +69,6 @@ pub:
 	is_var         bool
 }
 
-// SourceLiteral is one literal token inside a CSS declaration value, with its
-// exact source span. Tooling uses it to offer token substitution.
-pub struct SourceLiteral {
-pub:
-	text        string
-	source_text string
-	span        Span
-	type_       string
-}
-
 // SourceCssDeclaration is one emitted CSS declaration as seen by tooling.
 pub struct SourceCssDeclaration {
 pub:
@@ -89,7 +79,6 @@ pub:
 	value_text string
 	indent     string
 	scope      SourceScope
-	literals   []SourceLiteral
 	path       string
 }
 
@@ -389,45 +378,6 @@ fn source_directives(src string, filename string) SourceDirectives {
 	return out
 }
 
-fn is_ascii_digit(c u8) bool {
-	return c >= `0` && c <= `9`
-}
-
-fn number_literal_type(text string) string {
-	mut i := 0
-	if i < text.len && (text[i] == `+` || text[i] == `-`) {
-		i++
-	}
-	for i < text.len && is_ascii_digit(text[i]) {
-		i++
-	}
-	if i < text.len && text[i] == `.` {
-		i++
-		for i < text.len && is_ascii_digit(text[i]) {
-			i++
-		}
-	}
-	if i < text.len && (text[i] == `e` || text[i] == `E`) {
-		mut j := i + 1
-		if j < text.len && (text[j] == `+` || text[j] == `-`) {
-			j++
-		}
-		if j < text.len && is_ascii_digit(text[j]) {
-			i = j
-			for i < text.len && is_ascii_digit(text[i]) {
-				i++
-			}
-		}
-	}
-	if i >= text.len {
-		return 'number'
-	}
-	if text[i..] == '%' {
-		return 'percentage'
-	}
-	return 'dimension'
-}
-
 fn span_at_offset(offsets []int, lines []string, offset int) Span {
 	mut line := 1
 	mut lo := 0
@@ -485,78 +435,7 @@ fn line_indent(line string) string {
 	return line[..i]
 }
 
-fn collect_fragment_node_literals(tree &CssTree, id i32, mut out []SourceLiteral) {
-	n := tree.node(id)
-	if n.kind == .preserved_token {
-		t := n.as_token()
-		match t.kind {
-			.number {
-				out << SourceLiteral{
-					text:        t.text
-					source_text: t.text
-					span:        t.span
-					type_:       number_literal_type(t.text)
-				}
-			}
-			.hash {
-				out << SourceLiteral{
-					text:        t.text
-					source_text: t.text
-					span:        t.span
-					type_:       'text'
-				}
-			}
-			.ident {
-				out << SourceLiteral{
-					text:        t.text
-					source_text: t.text
-					span:        t.span
-					type_:       'text'
-				}
-			}
-			.str_lit {
-				out << SourceLiteral{
-					text:        t.inner
-					source_text: t.text
-					span:        t.span
-					type_:       'text'
-				}
-			}
-			else {}
-		}
-		return
-	}
-	if n.kind == .function || n.kind == .simple_block {
-		if n.children_count > 0 && n.children_start >= 0 {
-			start := int(n.children_start)
-			end := start + int(n.children_count)
-			for i in start .. end {
-				if i >= tree.children.len {
-					break
-				}
-				collect_fragment_node_literals(tree, tree.children[i], mut out)
-			}
-		}
-	}
-}
-
-fn collect_fragment_literals(f CssFragment, mut out []SourceLiteral) {
-	if f.tree.root_count <= 0 || f.tree.root_start < 0 {
-		return
-	}
-	start := int(f.tree.root_start)
-	end := start + int(f.tree.root_count)
-	for i in start .. end {
-		if i >= f.tree.children.len {
-			break
-		}
-		collect_fragment_node_literals(&f.tree, f.tree.children[i], mut out)
-	}
-}
-
 fn make_css_declaration(node Declaration, scope SourceScope, filename string, lines []string, offsets []int) SourceCssDeclaration {
-	mut literals := []SourceLiteral{}
-	collect_fragment_literals(node.value, mut literals)
 	indent := if node.span.line >= 1 && node.span.line <= lines.len {
 		line_indent(lines[node.span.line - 1])
 	} else {
@@ -582,7 +461,6 @@ fn make_css_declaration(node Declaration, scope SourceScope, filename string, li
 		value_text: fragment_text_strip_first(node.value)
 		indent:     indent
 		scope:      scope
-		literals:   literals
 		path:       filename
 	}
 }

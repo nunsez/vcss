@@ -138,7 +138,6 @@ pub:
 	warning_items  []CompileWarning
 	dep_sigs       map[string]SourceSig
 	dep_order      []string
-	tokens         []DesignToken
 	cacheable      bool
 }
 
@@ -269,8 +268,6 @@ mut:
 	deps              []string
 	deps_seen         map[string]bool
 	steps             int
-	collect_tokens    bool
-	tokens            &TokenCollector = unsafe { nil }
 }
 
 fn (mut ctx EvalCtx) add_dep(path string) {

@@ -486,3 +486,33 @@ fn test_map_zero_units_follow_value_equality() {
 	assert out.contains('y: b;')
 	assert out.contains('z: a;')
 }
+
+fn test_math_extended_builtins() {
+	src := '@use "vcss:math";\n.a { a: #{math.min(2px, 1px)}; b: #{math.max(2px, 1px)}; c: #{math.clamp(5, 1, 3)}; d: #{math.clamp(0, 1px, 3px)}; p: #{math.pow(2, 3)}; q: #{math.percentage(0.5)}; }\n'
+	out := c2(src)
+	assert out.contains('a: 1px;')
+	assert out.contains('b: 2px;')
+	assert out.contains('c: 3;')
+	assert out.contains('d: 1px;')
+	assert out.contains('p: 8;')
+	assert out.contains('q: 50%;')
+}
+
+fn test_string_extended_builtins() {
+	src := '@use "vcss:string";\n@use "vcss:list";\n.a { u: #{string.to-upper("ab")}; l: #{string.to-lower("AB")}; s: #{list.to-text(string.split("a-b", "-"), ",")}; p: #{string.starts-with("abc", "ab")}; q: #{string.ends-with("abc", "bc")}; }\n'
+	out := c2(src)
+	assert out.contains('u: AB;')
+	assert out.contains('l: ab;')
+	assert out.contains('s: a,b;')
+	assert out.contains('p: 1;')
+	assert out.contains('q: 1;')
+}
+
+fn test_list_index_and_contains() {
+	src := '@use "vcss:list";\n$l: [a, b];\n.a { i: #{list.index($l, b)}; j: #{list.index($l, c)}; c: #{list.contains($l, a)}; d: #{list.contains($l, z)}; }\n'
+	out := c2(src)
+	assert out.contains('i: 2;')
+	assert out.contains('j: 0;')
+	assert out.contains('c: 1;')
+	assert out.contains('d: 0;')
+}

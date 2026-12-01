@@ -16,7 +16,6 @@ vcss [options] <input>
 | `--diagnostics=json` | write errors and warnings as JSON to stdout; implies check-only and writes no CSS |
 | `--deps` | print a Make/Ninja depfile (no CSS is written; works on broken sources) |
 | `--deps=json` | print dependencies as JSON (no CSS is written; works on broken sources) |
-| `--ast` | print the emitted CSS component-value tree as JSON (debug aid; writes no CSS) |
 | `--watch` | recompile when a dependency changes; requires a file input (not `-`), uses an in-memory module cache, adaptive 50–200 ms polling, and discovers dependencies with the parser so missing modules are watched too; cannot be combined with `--deps`/`--deps=json` |
 | `--source-map` | write `<out>.map` (requires `-o` when CSS is written); raw CSS modules are unmapped |
 | `--filename <path>` | virtual filename for stdin only |
@@ -31,8 +30,6 @@ vcss fmt -w <path>          # format the file in place
 vcss fmt --verify <path>    # exit 1 if the file is not formatted
 vcss fmt - < styles.vcss    # read from stdin
 vcss fmt --filename styles.vcss - < styles.vcss
-vcss tokens <input>         # print resolved design tokens as JSON
-vcss tokens -o tokens.json <input>
 vcss lsp                    # only when built with -d langserver
 ```
 
@@ -118,128 +115,3 @@ control the exit code. With `--warnings-as-errors`, warnings are reported with
 
 This JSON is an internal stable format, not a GitHub/GitLab native annotation
 format. SARIF and GitLab Code Quality adapters can be added on top of it later.
-
-## Design tokens
-
-`vcss tokens <input>` resolves top-level variables and prints a deterministic
-JSON report. It is a structural view, not a CSS-semantic one: a text value is
-reported as `text`, never guessed to be a color or a keyword.
-
-```sh
-vcss tokens src/tokens.vcss > tokens.json
-vcss tokens -o build/tokens.json src/tokens.vcss
-```
-
-```json
-{
-  "version": 1,
-  "tokens": [
-    {"name": "color-primary", "type": "text", "value": "#06c", "source": "src/tokens.vcss"},
-    {"name": "space-sm", "type": "dimension", "value": "4px", "source": "src/tokens.vcss"}
-  ]
-}
-```
-
-Tokens from `@use`d modules are included with their resolved value (including
-`@use ... with` overrides). Private `_` members are excluded. Tokens are sorted
-by name and then by source, so the output is stable across runs and machines.
-Types are `number`, `dimension`, `percentage`, `text`, `list` and `map`.
-The JSON schema and the diagnostics schema are documented in
-[JSON.md](JSON.md).
-
-## Bundling
-
-A bundle is not a separate command: one input — one output, and `@use` /
-`@forward` pull the rest of the tree into that single file. The entry file is
-the bundle.
-
-```vcss
-/* src/index.vcss */
-@use "tokens.vcss";
-@use "layout/header.vcss";
-@use "layout/footer.vcss";
-```
-
-```sh
-vcss src/index.vcss -o dist/bundle.css
-```
-
-Guarantees:
-
-- The output order is the textual order of `@use` / `@forward` in each file; a
-  module's own CSS follows the CSS of its dependencies.
-- A module is emitted once per compilation, keyed by its resolved path, so a
-  shared dependency is never duplicated.
-- A `.css` module is inserted verbatim once, at the position of its first
-  `@use` / `@forward`.
-- `--source-map`, `--deps`, `--deps=json`, `--watch` and `--root`
-  work on the whole graph. Raw `.css` modules are not mapped.
-- Source maps are token-level for selectors, at-rule preludes, declaration
-  properties and values, including interpolated values. Comments and raw CSS
-  are intentionally unmapped. Flattening and mixins map back to the source
-  token that produced the output.
-
-A barrel of `@forward` concatenates CSS without creating namespaces, so files
-that export the same names can be bundled together:
-
-```vcss
-/* src/index.vcss — pure CSS concatenation */
-@forward "reset.css";
-@forward "layout/header.vcss";
-@forward "layout/footer.vcss";
-```
-
-A barrel of `@use` creates one namespace per module (the file name without the
-extension); use `as` when two files share a name:
-
-```vcss
-@use "components/button.vcss" as component-button;
-@use "legacy/button.vcss" as legacy-button;
-```
-
-To bundle without adding an entry file, feed it through stdin. `--filename`
-sets the directory the module paths are resolved against:
-
-```sh
-printf '@use "a.vcss";\n@use "b.vcss";\n' |
-	vcss --filename src/index.vcss - -o dist/bundle.css
-```
-
-A working barrel lives in [examples/index.vcss](../examples/index.vcss).
-
-Not covered by design: glob imports (`@use "components/*.vcss"`), tree shaking,
-several entry points per run (one entry per output), and `@import` resolution.
-Generate a barrel with a script when the list is long, and keep the order
-explicit.
-
-## Header directives
-
-A `.vcss` file may start with directive comments that override the build
-defaults for that file only:
-
-```vcss
-/* @vcss: flatten */
-.card {
-	&__title { font-weight: bold; }
-}
-```
-
-Grammar: `/* @vcss: name */` or `/* @vcss: name = value */`. Directives are
-read only from the file header (before the first non-comment content); a
-directive anywhere else is ignored with a warning. Unknown or malformed
-directives warn and are ignored, so a file written for a newer release still
-compiles. Directives never reach the CSS output.
-
-`--flatten` / `--no-flatten` set the default; a directive overrides that
-default for its own file, including files pulled in with `@use`. A module
-without a directive inherits the mode of the file that includes it, so a
-component keeps one output mode together with its helpers. A mixin body is
-emitted with the mode of the file that includes it, not of the file that
-defines it. Available directives:
-
-| directive | meaning |
-|---|---|
-| `flatten` | flatten nesting and resolve `&` for this file |
-| `no-flatten` | keep nesting for this file |
-
-`flatten = true` and `flatten = false` are equivalent to the two forms above.

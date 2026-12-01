@@ -125,7 +125,7 @@ fn test_lsp_module_completions() {
 	assert 'tokens' in names
 	assert 'l' in names
 	assert 'theme' !in names
-	assert builtin_functions('list').len == 5
+	assert builtin_functions('list').len == 7
 	assert builtin_functions('unknown').len == 0
 	mixin_index := vcss.source_index('@mixin button($bg: #333) { color: red; }\n', 'test.vcss')
 	mut mixins := []string{}
@@ -1016,7 +1016,7 @@ fn test_lsp_code_action_add_namespace_alias() {
 	src := '@use "tokens.vcss";\n.a { color: tokens.$brand; }\n'
 	index := vcss.source_index(src, main)
 	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 0, 0, 5)),
-		index, map[string]string{}, json2.Any(map[string]json2.Any{}), []string{})
+		index, json2.Any(map[string]json2.Any{}))
 	titles := action_titles(actions)
 	assert titles.any(it.contains('as tokens'))
 	edits := action_edits(actions, 0, path_to_uri(main))
@@ -1034,7 +1034,7 @@ fn test_lsp_code_action_extract_value() {
 	src := '.a { color: red; }\n'
 	index := vcss.source_index(src, main)
 	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 12, 0, 15)),
-		index, map[string]string{}, json2.Any(map[string]json2.Any{}), []string{})
+		index, json2.Any(map[string]json2.Any{}))
 	titles := action_titles(actions)
 	assert titles.any(it.contains('Extract value to $extracted'))
 	mut extract_index := -1
@@ -1062,71 +1062,6 @@ fn test_lsp_code_action_extract_value() {
 	assert saw_ref
 }
 
-fn test_lsp_code_action_use_token() {
-	dir := temp_test_dir('action-token')
-	defer {
-		remove_test_dir(dir)
-	}
-	main := os.join_path(dir, 'main.vcss')
-	src := '$brand: red;\n.a { color: red; }\n'
-	index := vcss.source_index(src, main)
-	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(1, 12, 1, 15)),
-		index, map[string]string{}, json2.Any(map[string]json2.Any{}), []string{})
-	titles := action_titles(actions)
-	assert titles.any(it.contains('Use token $brand'))
-}
-
-fn test_lsp_code_action_use_token_rejects_later_declaration() {
-	dir := temp_test_dir('action-token-later')
-	defer {
-		remove_test_dir(dir)
-	}
-	main := os.join_path(dir, 'main.vcss')
-	src := '.a { color: red; }\n$brand: red;\n'
-	index := vcss.source_index(src, main)
-	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 12, 0, 15)),
-		index, map[string]string{}, json2.Any(map[string]json2.Any{}), []string{})
-	titles := action_titles(actions)
-	assert !titles.any(it.contains('Use token $brand'))
-}
-
-fn test_lsp_code_action_create_token() {
-	dir := temp_test_dir('action-create-token')
-	defer {
-		remove_test_dir(dir)
-	}
-	main := os.join_path(dir, 'main.vcss')
-	src := '$brand: red;\n.a { color: blue; }\n'
-	index := vcss.source_index(src, main)
-	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(1, 12, 1, 16)),
-		index, map[string]string{}, json2.Any(map[string]json2.Any{}), []string{})
-	titles := action_titles(actions)
-	assert titles.any(it.contains('Create token $color-blue'))
-	mut action_index := -1
-	for i, title in titles {
-		if title.contains('Create token') {
-			action_index = i
-			break
-		}
-	}
-	assert action_index >= 0
-	edits := action_edits(actions, action_index, path_to_uri(main))
-	assert edits.len == 2
-	mut saw_decl := false
-	mut saw_ref := false
-	for edit in edits {
-		text := any_str(any_mget(any_map(edit), 'newText'))
-		if text == '$color-blue: blue;\n' {
-			saw_decl = true
-		}
-		if text == '$color-blue' {
-			saw_ref = true
-		}
-	}
-	assert saw_decl
-	assert saw_ref
-}
-
 fn test_lsp_code_action_remove_important() {
 	dir := temp_test_dir('action-important')
 	defer {
@@ -1136,7 +1071,7 @@ fn test_lsp_code_action_remove_important() {
 	src := '.a { color: red !important; }\n'
 	index := vcss.source_index(src, main)
 	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 12, 0, 23)),
-		index, map[string]string{}, json2.Any(map[string]json2.Any{}), []string{})
+		index, json2.Any(map[string]json2.Any{}))
 	titles := action_titles(actions)
 	assert titles.any(it.contains('Remove !important'))
 	mut action_index := -1
@@ -1194,7 +1129,7 @@ fn test_lsp_code_action_enable_flatten() {
 		'diagnostics': json2.Any(diagnostics)
 	})
 	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(1, 2, 1, 10)),
-		index, map[string]string{}, context, []string{})
+		index, context)
 	titles := action_titles(actions)
 	assert titles.any(it.contains('Enable flatten'))
 	mut action_index := -1
@@ -1230,7 +1165,7 @@ fn test_lsp_code_action_enable_flatten_is_idempotent() {
 		'diagnostics': json2.Any(diagnostics)
 	})
 	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(2, 2, 2, 10)),
-		index, map[string]string{}, context, []string{})
+		index, context)
 	assert !action_titles(actions).any(it.contains('Enable flatten'))
 }
 

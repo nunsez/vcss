@@ -105,17 +105,6 @@ fn test_css_tree_bounds() {
 	assert t.serialize() == ''
 }
 
-fn test_css_tree_json() {
-	res := parse_css('a { width: calc(1px); }')
-	assert res.errors.len == 0
-	doc := css_tree_json(res.tree)
-	assert doc.starts_with('{"kind":"root","children":[')
-	assert doc.ends_with(']}')
-	assert doc.contains('"kind":"function"')
-	assert doc.contains('"kind":"simple_block"')
-	assert doc.contains('"text":"calc("')
-}
-
 fn test_css_deep_nesting_is_bounded() {
 	mut src := ''
 	for _ in 0 .. max_css_component_depth + 8 {

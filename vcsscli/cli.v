@@ -31,7 +31,6 @@ options:
   --diagnostics=json   write errors and warnings as JSON to stdout (no CSS)
   --deps               print a Make/Ninja depfile (no CSS is written)
   --deps=json          print the dependency graph as JSON (no CSS is written)
-  --ast                print the emitted CSS component-value tree as JSON
   --watch              recompile when a dependency changes (file input only)
   --source-map         write <out>.map (requires -o <path>)
   --filename <path>    virtual filename for stdin diagnostics/@use base
@@ -41,7 +40,6 @@ options:
 
 subcommands:
   fmt [options] <path> format a .vcss file (stdout by default; -w writes in place)
-  tokens [options] <input>  print resolved design tokens as JSON
   lsp                  language server (build with -d langserver)
 
 notes:
@@ -80,7 +78,6 @@ mut:
 	diagnostics_json   bool
 	deps               bool
 	deps_json          bool
-	ast                bool
 	watch              bool
 	source_map         bool
 	cache              ?&vcss.ModuleCache
@@ -256,11 +253,6 @@ fn parse_args(args []string) !Options {
 			}
 			if a == '--deps=json' {
 				o.deps_json = true
-				i++
-				continue
-			}
-			if a == '--ast' {
-				o.ast = true
 				i++
 				continue
 			}
@@ -516,9 +508,6 @@ fn run_inner(args []string) !int {
 	if argv.len > 0 && argv[0] == 'fmt' {
 		return run_fmt(argv[1..])!
 	}
-	if argv.len > 0 && argv[0] == 'tokens' {
-		return run_tokens(argv[1..])!
-	}
 	opts := parse_args(argv)!
 	if opts.help {
 		print(help_text)
@@ -575,24 +564,6 @@ fn run_inner(args []string) !int {
 	}
 	if opts.diagnostics_json {
 		return run_diagnostics(opts)
-	}
-	if opts.ast {
-		if opts.has_out {
-			fail_usage('--ast writes to stdout; -o is not supported')!
-		}
-		if opts.source_map {
-			fail_usage('--ast cannot be combined with --source-map')!
-		}
-		if opts.watch {
-			fail_usage('--ast cannot be combined with --watch')!
-		}
-		if opts.check {
-			fail_usage('--ast cannot be combined with --check')!
-		}
-		if opts.deps || opts.deps_json {
-			fail_usage('--ast cannot be combined with --deps')!
-		}
-		return run_ast(opts)
 	}
 	if opts.watch {
 		mut watch_opts := opts
@@ -830,131 +801,6 @@ fn run_check(opts Options) !int {
 			eprintln('vcss: too many warnings: ${result.warnings.len} (max ${max})')
 			return 1
 		}
-	}
-	return 0
-}
-
-// run_ast parses the emitted CSS into the component-value tree and prints the
-// tree as JSON. It is a debugging aid for the CSS layer.
-fn run_ast(opts Options) !int {
-	result := compile_input(opts)!
-	for warning in result.warnings {
-		eprintln(warning.msg())
-	}
-	parsed := vcss.parse_css(result.css)
-	for e in parsed.errors {
-		eprintln('vcss: CSS parse error at byte ${e.start}: ${e.msg}')
-	}
-	println(vcss.css_tree_json(parsed.tree))
-	return if parsed.errors.len > 0 { 1 } else { 0 }
-}
-
-struct JsonTokensReport {
-	version int
-	tokens  []vcss.DesignToken
-}
-
-// run_tokens resolves top-level variables and prints a deterministic token
-// report. It is a separate subcommand so the normal compile path stays
-// unaffected.
-fn run_tokens(args []string) !int {
-	mut input := ''
-	mut has_input := false
-	mut out := ''
-	mut has_out := false
-	mut root := ''
-	mut filename := ''
-	mut end_flags := false
-	mut i := 0
-	for i < args.len {
-		a := args[i]
-		if !end_flags {
-			if a == '--' {
-				end_flags = true
-				i++
-				continue
-			}
-			if a == '-o' || a == '--out' {
-				if i + 1 >= args.len {
-					fail_usage('option ${a} requires a value')!
-				}
-				out = args[i + 1]
-				has_out = true
-				i += 2
-				continue
-			}
-			if a.starts_with('--out=') {
-				out = a['--out='.len..]
-				has_out = true
-				i++
-				continue
-			}
-			if a == '--root' {
-				if i + 1 >= args.len {
-					fail_usage('option ${a} requires a value')!
-				}
-				root = args[i + 1]
-				i += 2
-				continue
-			}
-			if a.starts_with('--root=') {
-				root = a['--root='.len..]
-				i++
-				continue
-			}
-			if a == '--filename' {
-				if i + 1 >= args.len {
-					fail_usage('option ${a} requires a value')!
-				}
-				filename = args[i + 1]
-				i += 2
-				continue
-			}
-			if a.starts_with('--filename=') {
-				filename = a['--filename='.len..]
-				i++
-				continue
-			}
-			if a.len > 1 && a.starts_with('-') && a != '-' {
-				fail_usage('unknown option "${a}"')!
-			}
-		}
-		if has_input {
-			fail_usage('unexpected extra argument "${a}"')!
-		}
-		input = a
-		has_input = true
-		i++
-	}
-	if !has_input {
-		fail_usage('missing <input>')!
-	}
-	if filename != '' && input != '-' {
-		fail_usage('--filename is only valid with stdin (-)')!
-	}
-	if has_out && out == '' {
-		fail_usage('option -o requires a non-empty path')!
-	}
-	if has_out && out != '-' && input != '-' && normalized(out) == normalized(input) {
-		fail_usage('-o must not be the same file as <input>')!
-	}
-	mut opts := Options{}
-	opts.input = input
-	opts.filename = filename
-	source, name := input_source(opts)!
-	tune_gc(source.len)
-	result := vcss.compile_result(source, name, root: root, tokens: true)!
-	for warning in result.warnings {
-		eprintln(warning.msg())
-	}
-	text := json2.encode(JsonTokensReport{
-		version: 1
-		tokens:  result.tokens
-	}, escape_unicode: true, time_as_unix: true)
-	if has_out && out != '-' {
-		write_output(out, text + '\n')!
-	} else {
-		println(text)
 	}
 	return 0
 }
