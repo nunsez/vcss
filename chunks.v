@@ -46,6 +46,10 @@ fn next_keeps_block(src string, i int) bool {
 			}
 			continue
 		}
+		if j + 1 < src.len && src[j] == `/` && src[j + 1] == `/` {
+			j = scan_line_comment(src, j)
+			continue
+		}
 		break
 	}
 	if j >= src.len {
@@ -91,6 +95,14 @@ fn split_top_level_chunks(src string) []SourceChunk {
 		c := src[i]
 		if c == `/` && i + 1 < src.len && src[i + 1] == `*` {
 			end := scan_comment(src, i)
+			line, col = scan_advance_pos(src, i, end, line, col)
+			i = end
+			continue
+		}
+		// A `//` inside parentheses may be part of a `url(...)` value, so only
+		// treat it as a comment at the top level of the chunk.
+		if c == `/` && i + 1 < src.len && src[i + 1] == `/` && paren == 0 {
+			end := scan_line_comment(src, i)
 			line, col = scan_advance_pos(src, i, end, line, col)
 			i = end
 			continue

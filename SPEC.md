@@ -43,7 +43,9 @@ syntax pass through untouched. That boundary is deliberate and is recorded in
 
 ## 3. Lexical structure
 
-- Comments `/* ... */` are opaque to the scanner.
+- Comments `/* ... */` are opaque to the scanner and are preserved in the
+  output. `//` line comments are opaque, silent and never emitted. Inside a
+  string, a raw literal or `url(...)`, `//` is literal text.
 - Strings: `"..."` and `'...'`; `\#{` is an escaped interpolation.
 - Raw CSS text: `` `...` ``; emitted verbatim, keeps CSS escapes, allows raw
   newlines, and uses `#{}` for interpolation. `` \` `` writes a literal

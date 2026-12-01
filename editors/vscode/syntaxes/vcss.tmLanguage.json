@@ -57,6 +57,10 @@
           "name": "comment.block.vcss",
           "begin": "/\\*",
           "end": "\\*/"
+        },
+        {
+          "name": "comment.line.double-slash.vcss",
+          "match": "(?<![:/(])//.*$"
         }
       ]
     },

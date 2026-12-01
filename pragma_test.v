@@ -195,3 +195,17 @@ fn test_pragma_warnings_are_capped() {
 	_, warnings := parse_pragma(src, 'a.vcss')
 	assert warnings.len <= max_errors
 }
+
+fn test_line_comment_pragma_is_not_a_directive() {
+	src := '// @vcss: flatten\n.a { &__b { x: y; } }\n'
+	p, warnings := parse_pragma(src, '<stdin>')
+	assert warnings.len == 0
+	assert p.flatten == none
+}
+
+fn test_line_comment_before_header_pragma_keeps_header() {
+	src := '// note\n/* @vcss: flatten */\n.a { &__b { x: y; } }\n'
+	p, warnings := parse_pragma(src, '<stdin>')
+	assert warnings.len == 0
+	assert p.flatten or { false }
+}

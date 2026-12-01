@@ -98,3 +98,39 @@ fn test_fmt_indent_limit() {
 		assert err.msg().contains('indent is too long')
 	}
 }
+
+fn test_line_comment_is_silent() {
+	src := '// c1\n.a { x: y; }\n// c2\n.b { z: w; }\n'
+	out := compile(src, '<stdin>')!
+	assert !out.contains('//')
+	assert out.contains('.a')
+	assert out.contains('.b')
+}
+
+fn test_line_comment_between_declarations_is_silent() {
+	src := '.a {\n  color: red;\n  // note\n  width: 1px;\n}\n'
+	out := compile(src, '<stdin>')!
+	assert !out.contains('//')
+	assert out.contains('color: red;')
+	assert out.contains('width: 1px;')
+}
+
+fn test_line_comment_inside_url_string_and_raw_is_literal() {
+	out := compile('.a { background: url(//cdn/x.png); content: "a//b"; }\n', '<stdin>')!
+	assert out.contains('url(//cdn/x.png)')
+	assert out.contains('"a//b"')
+	raw := compile('$x: `a // b`;\n.a { x: $x; }\n', '<stdin>')!
+	assert raw.contains('a // b')
+}
+
+fn test_is_code_offset_line_comment() {
+	src := '.a { color: red; // note\n}\n'
+	idx := src.index('note') or { -1 }
+	assert idx > 0
+	assert !is_code_offset(src, idx)
+	assert is_code_offset(src, 0)
+	url := '.a { background: url(http://x); }\n'
+	uidx := url.index('http') or { -1 }
+	assert uidx > 0
+	assert is_code_offset(url, uidx)
+}

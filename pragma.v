@@ -42,6 +42,12 @@ fn parse_pragma(src string, filename string) (Pragma, []CompileWarning) {
 			i = skip_pragma_raw(src, i)
 			continue
 		}
+		if c == `/` && i + 1 < src.len && src[i + 1] == `/` {
+			// A `//` comment is still a comment: it does not end the header and
+			// a directive written in it is ignored.
+			i = scan_line_comment(src, i)
+			continue
+		}
 		if c == `/` && i + 1 < src.len && src[i + 1] == `*` {
 			end := pragma_comment_end(src, i + 2)
 			if end < 0 {

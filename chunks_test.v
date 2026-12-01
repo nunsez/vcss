@@ -47,3 +47,26 @@ fn test_raw_literal_escaped_backtick() {
 	assert chunks[1].text == '\n.a { v: $x; }'
 	assert chunks[2].text == '\n'
 }
+
+// A `//` comment is silent and may contain structural characters. The chunker
+// must skip it so a `;` or `}` inside the comment cannot split a chunk.
+fn test_line_comment_semicolon_is_opaque() {
+	chunks := split_top_level_chunks('.a { color: red; // x; y\n}\n.b { z: w; }\n')
+	assert chunks.len == 3
+	assert chunks[0].text == '.a { color: red; // x; y\n}'
+	assert chunks[1].text == '\n.b { z: w; }'
+	assert chunks[2].text == '\n'
+}
+
+fn test_line_comment_brace_is_opaque() {
+	chunks := split_top_level_chunks('.a { color: red; // }\n}\n')
+	assert chunks.len == 2
+	assert chunks[0].text == '.a { color: red; // }\n}'
+}
+
+// `//` inside `url(...)` is part of the URL, not a comment.
+fn test_line_comment_inside_url_does_not_swallow_chunk() {
+	chunks := split_top_level_chunks('.a { background: url(http://x); color: red; }\n')
+	assert chunks.len == 2
+	assert chunks[0].text == '.a { background: url(http://x); color: red; }'
+}

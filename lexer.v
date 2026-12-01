@@ -206,6 +206,10 @@ fn (mut l Lexer) tokenize() []Token {
 		mut tok := Token{}
 		if ch == `/` && l.peek(1) == `*` {
 			tok = l.scan_comment(pre_ws_str)
+		} else if ch == `/` && l.peek(1) == `/` {
+			// `//` comments are silent: they never reach the AST or output.
+			l.skip_line_comment()
+			continue
 		} else if ch == `"` || ch == `'` {
 			tok = l.scan_string(pre_ws_str)
 		} else if ch == rune(96) {
@@ -228,6 +232,14 @@ fn (mut l Lexer) tokenize() []Token {
 		l.tokens << tok
 	}
 	return l.tokens
+}
+
+fn (mut l Lexer) skip_line_comment() {
+	l.advance() // '/'
+	l.advance() // '/'
+	for l.i < l.n && l.runes[l.i] != `\n` {
+		l.advance()
+	}
 }
 
 fn (mut l Lexer) scan_comment(pre_ws string) Token {

@@ -13,6 +13,19 @@ Variables are module-scoped. `$x: value !default` assigns only when `$x` is not
 defined yet. `$x: value !global` writes to the current module root, which is
 useful for accumulators inside `@each` or a mixin.
 
+## Comments
+
+`/* ... */` is a preserved CSS comment: it is emitted to the output (unless it
+is a `@vcss:` header directive). `//` is a silent line comment: it runs to the
+end of the line and never reaches the output. A `//` inside a string, a raw
+literal or `url(...)` is literal text, not a comment.
+
+```vcss
+// not emitted
+/* emitted */
+.a { color: red; } // also not emitted
+```
+
 ## Interpolation
 
 A plain variable is substituted with `$name` — no wrapper. It works in values,

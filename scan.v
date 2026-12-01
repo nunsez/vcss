@@ -60,6 +60,17 @@ fn scan_comment(src string, i int) int {
 	return src.len
 }
 
+// scan_line_comment returns the offset of the newline that ends a `//`
+// comment, or src.len. The newline is not part of the comment, so the next
+// token keeps it as leading whitespace.
+fn scan_line_comment(src string, i int) int {
+	mut j := i + 2
+	for j < src.len && src[j] != `\n` {
+		j++
+	}
+	return j
+}
+
 fn scan_raw(src string, start int) ScanRange {
 	mut i := start
 	for i < src.len {
@@ -111,6 +122,10 @@ fn scan_interpolation(src string, start int) ScanRange {
 		}
 		if c == `/` && i + 1 < src.len && src[i + 1] == `*` {
 			i = scan_comment(src, i)
+			continue
+		}
+		if c == `/` && i + 1 < src.len && src[i + 1] == `/` {
+			i = scan_line_comment(src, i)
 			continue
 		}
 		if c == `{` {
@@ -237,6 +252,14 @@ fn raw_code_at(src string, start int, offset int) bool {
 	return false
 }
 
+// is_code_comment_boundary reports whether a byte before `//` can start a line
+// comment for tooling. Requiring a boundary keeps `http://` inside url-like
+// text treated as code while still recognising ordinary comments.
+fn is_code_comment_boundary(b u8) bool {
+	return b == ` ` || b == `\t` || b == `\n` || b == `\r` || b == `;` || b == `{`
+		|| b == `}` || b == `)` || b == `,`
+}
+
 // is_code_offset reports whether a byte offset is in code rather than inside a
 // comment, quoted literal or raw literal. Interpolation inside a literal counts
 // as code.
@@ -253,6 +276,15 @@ pub fn is_code_offset(src string, offset int) bool {
 		c := src[i]
 		if c == `/` && i + 1 < src.len && src[i + 1] == `*` {
 			next := scan_comment(src, i)
+			if end <= next {
+				return false
+			}
+			i = next
+			continue
+		}
+		if c == `/` && i + 1 < src.len && src[i + 1] == `/`
+			&& (i == 0 || is_code_comment_boundary(src[i - 1])) {
+			next := scan_line_comment(src, i)
 			if end <= next {
 				return false
 			}
