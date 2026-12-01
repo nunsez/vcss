@@ -180,13 +180,22 @@ fn (mut e Emitter) emit_inline_body(mut ctx EvalCtx, n Rule, child EvalOpts, pad
 		e.write(' }\n')
 		return
 	}
-	e.b.write_string(temp.b.str())
+	chunk := temp.b.str()
+	if !e.silent && chunk != '' {
+		if e.b.len + chunk.len > max_output_bytes {
+			e.overflow = true
+		} else {
+			e.b.write_string(chunk)
+			if e.track_map {
+				e.pos = temp.pos
+			}
+		}
+	}
 	if e.track_map {
 		for ent in temp.entries {
 			e.entries << ent
 		}
 	}
-	e.pos = temp.pos
 	e.write(pad)
 	e.write('}\n')
 }
