@@ -396,3 +396,85 @@ fn test_rename_without_roots_uses_current_directory() {
 	res := rename_symbol(main, src, 2, col_of(src, 2, 'brand'), 'primary')!
 	assert res.edits.len == 2
 }
+
+fn test_rename_allows_unreferenced_loop_shadow() {
+	dir := rename_temp_dir('precise-loop-ok')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	src := '$a: 1;\n@each $b in [1] { .x { width: $b; } }\n'
+	edits := rename_edits(dir, 'main.vcss', src, 1, col_of(src, 1, 'a'), 'b')!
+	assert edits.len == 1
+}
+
+fn test_rename_rejects_loop_capture() {
+	dir := rename_temp_dir('precise-loop-bad')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	src := '$a: 1;\n@each $b in [1] { .x { color: $a; } }\n'
+	path := os.join_path(dir, 'main.vcss')
+	rename_symbol(path, src, 1, col_of(src, 1, 'a'), 'b', roots: [dir]) or {
+		assert err.msg().contains('change the meaning')
+		return
+	}
+	assert false, 'expected a capture error'
+}
+
+fn test_rename_rejects_outer_capture() {
+	dir := rename_temp_dir('precise-outer')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	src := '$b: 0;\n.a { $a: 1; color: $b; }\n'
+	path := os.join_path(dir, 'main.vcss')
+	rename_symbol(path, src, 2, col_of(src, 2, 'a:'), 'b', roots: [dir]) or {
+		assert err.msg().contains('change the meaning')
+		return
+	}
+	assert false, 'expected a capture error'
+}
+
+fn test_rename_allows_unreferenced_outer_shadow() {
+	dir := rename_temp_dir('precise-outer-ok')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	src := '$b: 0;\n.a { $a: 1; }\n'
+	edits := rename_edits(dir, 'main.vcss', src, 2, col_of(src, 2, 'a:'), 'b')!
+	assert edits.len == 1
+}
+
+fn test_rename_rejects_parameter_capture() {
+	dir := rename_temp_dir('precise-param')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	src := '$a: 1;\n@mixin m($b) { color: $a; }\n'
+	path := os.join_path(dir, 'main.vcss')
+	rename_symbol(path, src, 1, col_of(src, 1, 'a'), 'b', roots: [dir]) or {
+		assert err.msg().contains('change the meaning')
+		return
+	}
+	assert false, 'expected a capture error'
+}
+
+fn test_rename_allows_unreferenced_parameter_shadow() {
+	dir := rename_temp_dir('precise-param-ok')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	src := '$a: 1;\n@mixin m($b) { color: red; }\n'
+	edits := rename_edits(dir, 'main.vcss', src, 1, col_of(src, 1, 'a'), 'b')!
+	assert edits.len == 1
+}
+
+fn test_rename_allows_shadowing_outer_name() {
+	dir := rename_temp_dir('precise-shadow-ok')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	src := '$b: 0;\n.a { $a: 1; color: $a; }\n'
+	edits := rename_edits(dir, 'main.vcss', src, 2, col_of(src, 2, 'a:'), 'b')!
+	assert edits.len == 2
+}

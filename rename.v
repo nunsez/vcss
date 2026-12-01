@@ -292,16 +292,23 @@ fn renamed_exposed_name(exposed string, old_name string, new_name string) string
 	return new_name
 }
 
-fn scopes_overlap(a SourceScope, b SourceScope) bool {
-	return span_cmp(a.start, b.end) <= 0 && span_cmp(b.start, a.end) <= 0
+fn same_scope(a SourceScope, b SourceScope) bool {
+	return a.depth == b.depth && a.start.offset == b.start.offset
+		&& a.end.offset == b.end.offset
+}
+
+fn same_declaration_identity(a SourceDeclaration, b SourceDeclaration) bool {
+	return a.kind == b.kind && a.span.line == b.span.line && a.span.col == b.span.col
+		&& a.span.offset == b.span.offset && same_scope(a.scope, b.scope)
+}
+
+fn same_source_declaration(a SourceDeclaration, b SourceDeclaration) bool {
+	return a.name == b.name && same_declaration_identity(a, b)
 }
 
 fn is_variable_kind(kind DeclarationKind) bool {
-	if kind == .variable || kind == .parameter || kind == .loop_variable
-		|| kind == .content_parameter {
-		return true
-	}
-	return false
+	return kind == .variable || kind == .parameter || kind == .loop_variable
+		|| kind == .content_parameter
 }
 
 fn check_collision(mut w Workspace, target RenameTarget, new_name string) ?string {
@@ -325,27 +332,55 @@ fn check_collision(mut w Workspace, target RenameTarget, new_name string) ?strin
 		}
 		return none
 	}
-	// A variable-like symbol must not collide in an overlapping scope. A
-	// top-level symbol only collides with another top-level symbol; a nested
-	// symbol also collides with anything visible or declared inside its scope.
-	for d in index.declarations {
+	// Simulate the rename on the declaration list and verify that every local
+	// reference still resolves to the same declaration. This catches both
+	// directions: a reference to the renamed symbol captured by an existing
+	// `new_name`, and a reference to another `new_name` captured by the renamed
+	// symbol. It is precise, so a shadowing declaration in a sibling or
+	// unreferenced scope does not block a safe rename.
+	mut renamed := index.declarations.clone()
+	mut target_index := -1
+	for i, d in renamed {
+		if same_source_declaration(d, target_decl) {
+			target_index = i
+			break
+		}
+	}
+	if target_index < 0 {
+		return none
+	}
+	target_copy := renamed[target_index]
+	renamed[target_index] = SourceDeclaration{
+		kind:      target_copy.kind
+		name:      new_name
+		span:      target_copy.span
+		name_span: target_copy.name_span
+		doc:       target_copy.doc
+		signature: target_copy.signature
+		scope:     target_copy.scope
+	}
+	for d in renamed {
 		if d.name != new_name || !is_variable_kind(d.kind) {
 			continue
 		}
-		if target_decl.scope.depth == 0 {
-			if d.scope.depth == 0 {
-				return 'variable "${new_name}" is already defined in this module'
-			}
+		if same_source_declaration(d, renamed[target_index]) {
 			continue
 		}
-		if scopes_overlap(d.scope, target_decl.scope) {
+		if same_scope(d.scope, target_decl.scope) {
 			return 'variable "${new_name}" is already defined in this scope'
 		}
 	}
-	if d := find_variable_at(index.declarations, new_name, target_decl.span) {
-		if !(d.name_span.line == target_decl.name_span.line
-			&& d.name_span.col == target_decl.name_span.col) {
-			return 'variable "${new_name}" is already visible here'
+	for r in index.references {
+		if r.kind != .variable || r.namespace != '' {
+			continue
+		}
+		old := find_variable_at(index.declarations, r.name, r.name_span) or { continue }
+		ref_name := if same_source_declaration(old, target_decl) { new_name } else { r.name }
+		new := find_variable_at(renamed, ref_name, r.name_span) or {
+			return 'renaming to "${new_name}" would leave a reference unresolved'
+		}
+		if !same_declaration_identity(old, new) {
+			return 'renaming to "${new_name}" would change the meaning of a reference'
 		}
 	}
 	return none

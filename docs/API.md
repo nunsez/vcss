@@ -431,8 +431,12 @@ cover; `placeholder` is the resolved symbol name, so a namespaced `t.$brand`
 returns `brand`. `rename_symbol` returns every edit needed to keep
 the program meaning the same: the declaration, local references, namespaced
 references, config keys, `show`/`hide` members and namespace aliases. It
-rejects invalid identifiers, collisions in overlapping scopes and workspaces
-larger than `max_files` (default 20000) instead of returning a partial result.
+rejects invalid identifiers, same-scope duplicates, any rename that would
+change how a local reference resolves (simulated against the declaration
+list), and workspaces larger than `max_files` (default 20000) instead of
+returning a partial result. A shadowing declaration in a scope that is never
+referenced does not block a safe rename.
+
 All spans are 1-based rune positions; the LSP converts UTF-16 positions at the
 boundary.
 
