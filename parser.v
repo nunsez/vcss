@@ -1257,6 +1257,7 @@ struct PreludeScan {
 	end_idx   int
 	ended     string
 	has_colon bool
+	colon_idx int
 }
 
 // scan_prelude consumes a statement prelude up to a top-level block, semicolon
@@ -1268,6 +1269,7 @@ fn (mut p Parser) scan_prelude(custom_props bool, eof_msg string) PreludeScan {
 	mut depth_brace := 0
 	mut is_custom := custom_props && first.kind == .ident && first.text.starts_with('--')
 	mut has_colon := false
+	mut colon_idx := -1
 	mut ended := ''
 	for {
 		if p.aborted {
@@ -1306,6 +1308,9 @@ fn (mut p Parser) scan_prelude(custom_props bool, eof_msg string) PreludeScan {
 				':' {
 					if depth_paren == 0 && depth_brack == 0 && depth_brace == 0 {
 						has_colon = true
+						if colon_idx < 0 {
+							colon_idx = p.i
+						}
 					}
 					p.advance()
 				}
@@ -1353,6 +1358,7 @@ fn (mut p Parser) scan_prelude(custom_props bool, eof_msg string) PreludeScan {
 		end_idx:   end_idx
 		ended:     ended
 		has_colon: has_colon
+		colon_idx: colon_idx
 	}
 }
 
@@ -1418,47 +1424,7 @@ fn (mut p Parser) parse_prelude_item() Node {
 			body:    []Node{}
 		}
 	}
-	mut colon_idx := -1
-	mut dp := 0
-	mut db := 0
-	mut dbr := 0
-	for i, t in prelude_tokens {
-		if t.kind == .punct {
-			match t.text {
-				'(' {
-					dp++
-				}
-				')' {
-					if dp > 0 {
-						dp--
-					}
-				}
-				'[' {
-					db++
-				}
-				']' {
-					if db > 0 {
-						db--
-					}
-				}
-				'{' {
-					dbr++
-				}
-				'}' {
-					if dbr > 0 {
-						dbr--
-					}
-				}
-				':' {
-					if dp == 0 && db == 0 && dbr == 0 {
-						colon_idx = i
-						break
-					}
-				}
-				else {}
-			}
-		}
-	}
+	colon_idx := if scan.colon_idx >= 0 { scan.colon_idx - start_idx } else { -1 }
 	if colon_idx < 0 {
 		p.error(first.span, 'expected ":" in declaration')
 		return Declaration{
