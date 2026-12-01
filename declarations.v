@@ -346,17 +346,6 @@ fn number_literal_type(text string) string {
 	return 'dimension'
 }
 
-fn source_value_text(tokens []Token) string {
-	mut b := strings.Builder{}
-	for i, t in tokens {
-		if i > 0 {
-			b.write_string(t.pre_ws)
-		}
-		b.write_string(t.text)
-	}
-	return b.str()
-}
-
 fn span_at_offset(offsets []int, lines []string, offset int) Span {
 	mut line := 1
 	for i, start in offsets {
@@ -404,12 +393,13 @@ fn line_indent(line string) string {
 	return line[..i]
 }
 
-fn make_css_declaration(node Declaration, scope SourceScope, filename string, lines []string, offsets []int) SourceCssDeclaration {
-	mut literals := []SourceLiteral{}
-	for t in node.value {
+fn collect_fragment_node_literals(tree &CssTree, id i32, mut out []SourceLiteral) {
+	n := tree.node(id)
+	if n.kind == .preserved_token {
+		t := n.token
 		match t.kind {
 			.number {
-				literals << SourceLiteral{
+				out << SourceLiteral{
 					text:        t.text
 					source_text: t.text
 					span:        t.span
@@ -417,7 +407,7 @@ fn make_css_declaration(node Declaration, scope SourceScope, filename string, li
 				}
 			}
 			.hash {
-				literals << SourceLiteral{
+				out << SourceLiteral{
 					text:        t.text
 					source_text: t.text
 					span:        t.span
@@ -425,7 +415,7 @@ fn make_css_declaration(node Declaration, scope SourceScope, filename string, li
 				}
 			}
 			.ident {
-				literals << SourceLiteral{
+				out << SourceLiteral{
 					text:        t.text
 					source_text: t.text
 					span:        t.span
@@ -433,7 +423,7 @@ fn make_css_declaration(node Declaration, scope SourceScope, filename string, li
 				}
 			}
 			.str_lit {
-				literals << SourceLiteral{
+				out << SourceLiteral{
 					text:        t.inner
 					source_text: t.text
 					span:        t.span
@@ -442,30 +432,62 @@ fn make_css_declaration(node Declaration, scope SourceScope, filename string, li
 			}
 			else {}
 		}
+		return
 	}
+	if n.kind == .function || n.kind == .simple_block {
+		if n.children_count > 0 && n.children_start >= 0 {
+			start := int(n.children_start)
+			end := start + int(n.children_count)
+			for i in start .. end {
+				if i >= tree.children.len {
+					break
+				}
+				collect_fragment_node_literals(tree, tree.children[i], mut out)
+			}
+		}
+	}
+}
+
+fn collect_fragment_literals(f CssFragment, mut out []SourceLiteral) {
+	if f.tree.root_count <= 0 || f.tree.root_start < 0 {
+		return
+	}
+	start := int(f.tree.root_start)
+	end := start + int(f.tree.root_count)
+	for i in start .. end {
+		if i >= f.tree.children.len {
+			break
+		}
+		collect_fragment_node_literals(&f.tree, f.tree.children[i], mut out)
+	}
+}
+
+fn make_css_declaration(node Declaration, scope SourceScope, filename string, lines []string, offsets []int) SourceCssDeclaration {
+	mut literals := []SourceLiteral{}
+	collect_fragment_literals(node.value, mut literals)
 	indent := if node.span.line >= 1 && node.span.line <= lines.len {
 		line_indent(lines[node.span.line - 1])
 	} else {
 		''
 	}
-	if node.value.len == 0 {
+	property := fragment_text_strip_first(node.prelude)
+	if fragment_empty(node.value) {
 		return SourceCssDeclaration{
 			span:     node.span
-			property: source_value_text(node.prelude)
+			property: property
 			indent:   indent
 			scope:    scope
 			path:     filename
 		}
 	}
-	first := node.value[0]
-	last := node.value[node.value.len - 1]
-	end_offset := last.span.offset + last.text.len
+	first := fragment_first_span(node.value) or { node.span }
+	end_offset := fragment_last_end_offset(node.value)
 	return SourceCssDeclaration{
 		span:       node.span
-		property:   source_value_text(node.prelude)
-		value_span: first.span
+		property:   property
+		value_span: first
 		value_end:  span_at_offset(offsets, lines, end_offset)
-		value_text: source_value_text(node.value)
+		value_text: fragment_text_strip_first(node.value)
 		indent:     indent
 		scope:      scope
 		literals:   literals
@@ -515,7 +537,7 @@ fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope,
 			}
 			Rule {
 				pending.clear()
-				collect_token_refs(node.prelude, scope, filename, lines, mut out)
+				collect_fragment_refs(node.prelude, scope, filename, lines, mut out)
 				if node.body_start.line > 0 {
 					body_scope := SourceScope{
 						start: node.body_start
@@ -527,7 +549,7 @@ fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope,
 			}
 			AtRule {
 				pending.clear()
-				collect_token_refs(node.prelude, scope, filename, lines, mut out)
+				collect_fragment_refs(node.prelude, scope, filename, lines, mut out)
 				if node.has_body && node.body_start.line > 0 {
 					body_scope := SourceScope{
 						start: node.body_start
@@ -539,8 +561,8 @@ fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope,
 			}
 			Declaration {
 				pending.clear()
-				collect_token_refs(node.prelude, scope, filename, lines, mut out)
-				collect_token_refs(node.value, scope, filename, lines, mut out)
+				collect_fragment_refs(node.prelude, scope, filename, lines, mut out)
+				collect_fragment_refs(node.value, scope, filename, lines, mut out)
 				out.css_decls << make_css_declaration(node, scope, filename, lines, offsets)
 			}
 			IfDir {
@@ -905,33 +927,59 @@ fn collect_css_token_refs(tokens []Token, scope SourceScope, mut out SourceIndex
 	}
 }
 
-fn collect_token_refs(tokens []Token, scope SourceScope, filename string, lines []string, mut out SourceIndex) {
-	mut i := 0
-	for i < tokens.len {
-		t := tokens[i]
-		if t.kind == .punct && t.text == '$' && i + 1 < tokens.len && tokens[i + 1].kind == .ident
-			&& tokens[i + 1].pre_ws == '' {
-			name_tok := tokens[i + 1]
-			qualified := i >= 2 && t.pre_ws == '' && tokens[i - 1].kind == .punct
-				&& tokens[i - 1].text == '.' && tokens[i - 1].pre_ws == ''
-				&& tokens[i - 2].kind == .ident
-			ns := if qualified { tokens[i - 2].text } else { '' }
-			ns_span := if qualified { tokens[i - 2].span } else { Span{} }
-			add_reference(mut out, .variable, name_tok.text, name_tok.span, ns, ns_span, scope)
-			i += 2
-			continue
-		}
-		if t.kind == .interp {
-			e, _ := parse_expr_source(t.inner, t.inner_span, filename, lines)
-			collect_expr_refs(e, scope, mut out)
-		}
-		if t.kind == .url || t.kind == .str_lit || t.kind == .raw_lit {
-			if has_unescaped_interp(t.inner) {
-				segs, _ := split_segments_source(t.inner, t.inner_span, filename, lines)
-				collect_seg_refs(segs, scope, mut out)
+fn collect_fragment_node_refs(tree &CssTree, id i32, scope SourceScope, filename string, lines []string, mut out SourceIndex) {
+	n := tree.node(id)
+	match n.kind {
+		.lang_ref {
+			if n.bridge >= 0 && int(n.bridge) < tree.bridges.len {
+				b := tree.bridges[int(n.bridge)]
+				add_reference(mut out, .variable, b.name, b.name_span, b.namespace,
+					b.namespace_span, scope)
 			}
 		}
-		i++
+		.lang_interp {
+			if n.bridge >= 0 && int(n.bridge) < tree.bridges.len {
+				b := tree.bridges[int(n.bridge)]
+				e, _ := parse_expr_source(b.token.inner, b.token.inner_span, filename, lines)
+				collect_expr_refs(e, scope, mut out)
+			}
+		}
+		.preserved_token {
+			t := n.token
+			if t.kind == .url || t.kind == .str_lit || t.kind == .raw_lit {
+				if has_unescaped_interp(t.inner) {
+					segs, _ := split_segments_source(t.inner, t.inner_span, filename, lines)
+					collect_seg_refs(segs, scope, mut out)
+				}
+			}
+		}
+		.function, .simple_block {
+			if n.children_count > 0 && n.children_start >= 0 {
+				start := int(n.children_start)
+				end := start + int(n.children_count)
+				for i in start .. end {
+					if i >= tree.children.len {
+						break
+					}
+					collect_fragment_node_refs(tree, tree.children[i], scope, filename,
+						lines, mut out)
+				}
+			}
+		}
+	}
+}
+
+fn collect_fragment_refs(f CssFragment, scope SourceScope, filename string, lines []string, mut out SourceIndex) {
+	if f.tree.root_count <= 0 || f.tree.root_start < 0 {
+		return
+	}
+	start := int(f.tree.root_start)
+	end := start + int(f.tree.root_count)
+	for i in start .. end {
+		if i >= f.tree.children.len {
+			break
+		}
+		collect_fragment_node_refs(&f.tree, f.tree.children[i], scope, filename, lines, mut out)
 	}
 }
 

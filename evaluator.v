@@ -25,20 +25,20 @@ fn (mut ctx EvalCtx) resolve_declaration(n Declaration, opts EvalOpts) !Declarat
 		return ctx.err(n.span, .structure,
 			'declaration is not allowed directly inside a group at-rule without a rule ancestor')
 	}
-	prelude := ctx.resolve_tokens(n.prelude, false)!
-	prop := tokens_text_strip_first(prelude).trim_space()
-	if tokens_have_substitution(n.prelude) && !is_valid_ident(prop) {
+	prelude := ctx.resolve_fragment(n.prelude, false)!
+	prop := fragment_text_strip_first(prelude).trim_space()
+	if fragment_has_substitution(n.prelude) && !is_valid_ident(prop) {
 		return ctx.err(n.span, .type_,
 			'interpolated property name is not a valid identifier')
 	}
-	value := ctx.resolve_tokens(n.value, true)!
-	if value.len == 0 && !prop.starts_with('--') {
+	value := ctx.resolve_fragment(n.value, true)!
+	if fragment_empty(value) && !prop.starts_with('--') {
 		return ctx.err(n.span, .structure, 'declaration value is empty')
 	}
 	if ctx.lint {
 		ctx.lint_facts.decls << LintDeclFact{
 			prop:       prop
-			value:      value
+			value:      fragment_tokens(value)
 			span:       n.span
 			path:       ctx.filename
 			module_key: ctx.module_key
@@ -53,9 +53,9 @@ fn (mut ctx EvalCtx) resolve_declaration(n Declaration, opts EvalOpts) !Declarat
 }
 
 fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string) ! {
-	prelude := ctx.resolve_tokens(n.prelude, false)!
-	selector := tokens_text_strip_first(prelude)
-	rendered_selector := render_tokens(prelude, true, pad, e.indent_unit, false)
+	prelude := ctx.resolve_fragment(n.prelude, false)!
+	selector := fragment_text_strip_first(prelude)
+	rendered_selector := render_fragment(prelude, true, pad, e.indent_unit, false)
 	ctx.check_selector_text(selector, n.span)!
 	if opts.rule_depth == 0 && has_parent_ref(selector) {
 		return ctx.err(n.span, .structure, '`&` is not allowed at the root')
@@ -88,7 +88,7 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 				track_map:   e.track_map
 				silent:      e.silent
 			}
-			temp.write_tokens_mapped(prelude, true, pad, false)
+			temp.write_fragment_mapped(prelude, true, pad, false)
 			display_entries = temp.entries
 		}
 		e.selectors = selectors
@@ -98,7 +98,7 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 			selectors:       selectors
 			display:         if root { rendered_selector } else { '' }
 			display_entries: display_entries
-			multiline:       prelude_has_newline(prelude)
+			multiline:       fragment_has_newline(prelude)
 			inline:          n.layout.mode == .inline && body_is_declarations(n.body)
 			span:            n.span
 			source:          source
@@ -134,7 +134,7 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 					if i == 0 {
 						e.mark(n.span, source)
 						e.write(pad)
-						e.write_tokens_mapped(prelude, true, pad, false)
+						e.write_fragment_mapped(prelude, true, pad, false)
 						e.write(' { ')
 					} else {
 						e.write(' ')
@@ -158,7 +158,7 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 	}
 	e.mark(n.span, source)
 	e.write(pad)
-	e.write_tokens_mapped(prelude, true, pad, false)
+	e.write_fragment_mapped(prelude, true, pad, false)
 	e.write(' {\n')
 	e.emit_items(mut ctx, n.body, child, pad + e.indent_unit) or {
 		ctx.pop_scope()
@@ -175,7 +175,7 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 // appears (then flushed as a normal block). This replaces the old second
 // evaluator: directives are executed exactly once by emit_items.
 fn (mut e Emitter) emit_inline_body(mut ctx EvalCtx, n Rule, child EvalOpts, pad string,
-	prelude []Token, source string) ! {
+	prelude CssFragment, source string) ! {
 	mut temp := Emitter{
 		indent_unit:   e.indent_unit
 		track_map:     e.track_map
@@ -185,13 +185,13 @@ fn (mut e Emitter) emit_inline_body(mut ctx EvalCtx, n Rule, child EvalOpts, pad
 	}
 	temp.mark(n.span, source)
 	temp.write(pad)
-	temp.write_tokens_mapped(prelude, true, pad, false)
+	temp.write_fragment_mapped(prelude, true, pad, false)
 	temp.write(' {\n')
 	temp.emit_items(mut ctx, n.body, child, pad + e.indent_unit)!
 	if !temp.non_decl && temp.buffered_decls.len > 0 {
 		e.mark(n.span, source)
 		e.write(pad)
-		e.write_tokens_mapped(prelude, true, pad, false)
+		e.write_fragment_mapped(prelude, true, pad, false)
 		e.write(' { ')
 		for i, bd in temp.buffered_decls {
 			if i > 0 {
@@ -227,7 +227,7 @@ fn (mut e Emitter) render_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad s
 }
 
 fn (mut e Emitter) emit_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad string) ! {
-	prelude := ctx.resolve_tokens(n.prelude, true)!
+	prelude := ctx.resolve_fragment(n.prelude, true)!
 	source := if n.source == '' { ctx.filename } else { n.source }
 	name_lower := n.name.to_lower()
 	is_group := is_group_atrule(name_lower)
@@ -238,7 +238,7 @@ fn (mut e Emitter) emit_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad str
 		e.mark(n.span, source)
 		e.write(at_pad)
 		e.write('@' + n.name)
-		e.write_tokens_mapped(prelude, false, at_pad, false)
+		e.write_fragment_mapped(prelude, false, at_pad, false)
 		e.write(' {\n')
 		e.frames << FlatFrame{
 			selectors: e.selectors
@@ -278,7 +278,7 @@ fn (mut e Emitter) emit_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad str
 	e.mark(n.span, source)
 	e.write(pad)
 	e.write('@' + n.name)
-	e.write_tokens_mapped(prelude, false, pad, false)
+	e.write_fragment_mapped(prelude, false, pad, false)
 	if n.has_body {
 		container := if is_group {
 			ContainerKind.group

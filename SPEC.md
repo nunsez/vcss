@@ -580,14 +580,20 @@ quote/escape/interpolation rules cannot drift between passes. Entry files and
 modules share `parse_document`; a module parse error carries the same
 `included from` frames as an evaluation error.
 
-The CSS layer (`css_ast.v`, `css_parse.v`, `css_serialize.v`) is a
-syntax-preserving component-value tree built on the same lexical rules. It is
-the single structural validator: substituted values and selectors are parsed
-into the tree and rejected if they could break out of their context (a
-top-level `;`, an unmatched closing delimiter, a brace block, an unclosed
-comment, or an odd trailing backslash). The tree never interprets property
-grammar, and it is built on demand rather than stored in the language AST, so
-the language and CSS layers stay separate.
+The CSS layer (`css_ast.v`, `css_parse.v`, `css_serialize.v`,
+`css_fragment.v`) is a syntax-preserving component-value tree built on the same
+lexical rules. It is the single structural validator: substituted values and
+selectors are parsed into the tree and rejected if they could break out of
+their context (a top-level `;`, an unmatched closing delimiter, a brace block,
+an unclosed comment, or an odd trailing backslash). The tree never interprets
+property grammar.
+
+Rule preludes, declaration names/values and at-rule preludes are stored in the
+language AST as `CssFragment`: a `CssTree` plus bridge nodes for `$var` and
+`#{...}`. Whitespace lives on nodes as `pre_ws`, so serialization stays
+byte-exact and the emitter keeps the author's continuation layout. Expression
+values that are CSS text still resolve through the same tree on demand; the
+formatter remains line-based because it deliberately preserves line contents.
 
 Lint facts (`lint.v`) and design tokens (`tokens.v`) are side collectors owned
 by the evaluation context and shared with module contexts. They observe the

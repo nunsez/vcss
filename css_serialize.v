@@ -48,14 +48,16 @@ fn (t &CssTree) write_node(mut b strings.Builder, id i32) {
 		return
 	}
 	n := t.nodes[int(id)]
+	b.write_string(n.pre_ws)
 	match n.kind {
-		.preserved_token {
+		.preserved_token, .lang_ref, .lang_interp {
 			b.write_string(n.text)
 		}
 		.function {
 			b.write_string(n.text)
 			t.write_nodes(mut b, n.children_start, n.children_count)
 			if !n.is_unclosed() {
+				b.write_string(n.close_pre_ws)
 				b.write_u8(`)`)
 			}
 		}
@@ -63,6 +65,7 @@ fn (t &CssTree) write_node(mut b strings.Builder, id i32) {
 			b.write_string(n.text)
 			t.write_nodes(mut b, n.children_start, n.children_count)
 			if !n.is_unclosed() {
+				b.write_string(n.close_pre_ws)
 				b.write_u8(css_close_delim(n.text))
 			}
 		}

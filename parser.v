@@ -1359,7 +1359,8 @@ fn (mut p Parser) scan_prelude(custom_props bool, eof_msg string) PreludeScan {
 fn (mut p Parser) parse_generic_at(at Token, name string) Node {
 	start_idx := p.i
 	scan := p.scan_prelude(false, 'unexpected end of file in at-rule')
-	prelude := p.tokens[start_idx..scan.end_idx].clone()
+	prelude_tokens := p.tokens[start_idx..scan.end_idx].clone()
+	prelude := fragment_from_tokens(prelude_tokens)
 	if scan.ended == 'block' {
 		body_start := p.tokens[p.i - 1].span
 		body := p.parse_block_items()
@@ -1386,9 +1387,10 @@ fn (mut p Parser) parse_prelude_item() Node {
 	first := p.peek()
 	start_idx := p.i
 	scan := p.scan_prelude(true, '')
-	prelude := p.tokens[start_idx..scan.end_idx].clone()
+	prelude_tokens := p.tokens[start_idx..scan.end_idx].clone()
+	prelude := fragment_from_tokens(prelude_tokens)
 	if scan.ended == 'block' {
-		if prelude.len == 0 {
+		if prelude_tokens.len == 0 {
 			p.error(first.span, 'expected selector before "{"')
 		}
 		body_start := p.tokens[p.i - 1].span
@@ -1418,7 +1420,7 @@ fn (mut p Parser) parse_prelude_item() Node {
 	mut dp := 0
 	mut db := 0
 	mut dbr := 0
-	for i, t in prelude {
+	for i, t in prelude_tokens {
 		if t.kind == .punct {
 			match t.text {
 				'(' {
@@ -1460,13 +1462,13 @@ fn (mut p Parser) parse_prelude_item() Node {
 		return Declaration{
 			span:    first.span
 			prelude: prelude
-			value:   []Token{}
+			value:   fragment_from_tokens([]Token{})
 		}
 	}
 	return Declaration{
 		span:    first.span
-		prelude: prelude[..colon_idx].clone()
-		value:   prelude[colon_idx + 1..].clone()
+		prelude: fragment_from_tokens(prelude_tokens[..colon_idx].clone())
+		value:   fragment_from_tokens(prelude_tokens[colon_idx + 1..].clone())
 	}
 }
 

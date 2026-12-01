@@ -49,6 +49,10 @@ pub enum CvKind as u8 {
 	preserved_token
 	function
 	simple_block
+	// lang_ref and lang_interp are bridge nodes used by the language AST. A
+	// pure CSS tree never contains them; `bridge` indexes CssTree.bridges.
+	lang_ref
+	lang_interp
 }
 
 // CssPos is a byte range into CssTree.src. Line and column are resolved only
@@ -68,10 +72,16 @@ pub mut:
 	kind           CvKind
 	token_kind     CssTokenKind
 	text           string
+	pre_ws         string
 	children_start i32
 	children_count i32
+	close_pre_ws   string
 	flags          u8
 	pos            CssPos
+	span           Span
+	source         string
+	token          Token
+	bridge         i32 = -1
 }
 
 // is_unclosed reports whether a block or function has no closing delimiter.
@@ -87,6 +97,7 @@ pub mut:
 	src        string
 	nodes      []CvNode
 	children   []i32
+	bridges    []CvBridge
 	root_start i32
 	root_count i32
 }
@@ -137,6 +148,8 @@ fn cv_kind_name(kind CvKind) string {
 		.preserved_token { 'preserved_token' }
 		.function { 'function' }
 		.simple_block { 'simple_block' }
+		.lang_ref { 'lang_ref' }
+		.lang_interp { 'lang_interp' }
 	}
 }
 

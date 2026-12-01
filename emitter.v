@@ -252,12 +252,81 @@ fn (mut e Emitter) write_tokens_mapped(tokens []Token, strip_first bool, base_pa
 	}
 }
 
+// render_fragment serializes a component-value fragment with the same
+// continuation indentation as render_tokens.
+fn render_fragment(f CssFragment, strip_first bool, base_pad string, indent_unit string, value_mode bool) string {
+	mut temp := Emitter{
+		indent_unit: indent_unit
+	}
+	temp.write_fragment_mapped(f, strip_first, base_pad, value_mode)
+	return temp.b.str()
+}
+
+struct FragmentWriterState {
+mut:
+	depth int
+	first bool
+}
+
+fn (mut e Emitter) write_fragment_node(tree &CssTree, id i32, strip_first bool, base_pad string, value_mode bool, mut st FragmentWriterState) {
+	n := tree.node(id)
+	if !(strip_first && st.first) {
+		e.write(reindent_ws(n.pre_ws, base_pad, e.indent_unit, value_mode, st.depth))
+	}
+	st.first = false
+	if n.source != '' && n.span.line > 0 {
+		e.mark(n.span, n.source)
+	}
+	e.write(n.text)
+	match n.kind {
+		.simple_block, .function {
+			st.depth++
+			children := tree.children_of(n)
+			for child in children {
+				e.write_fragment_node(tree, child, false, base_pad, value_mode, mut st)
+			}
+			if st.depth > 0 {
+				st.depth--
+			}
+			if !n.is_unclosed() {
+				e.write(reindent_ws(n.close_pre_ws, base_pad, e.indent_unit, value_mode, st.depth))
+				e.write(if n.kind == .function { ')' } else { css_open_close(n.text) })
+			}
+		}
+		else {}
+	}
+}
+
+// write_fragment_mapped writes a component-value fragment and records a
+// source-map entry before every node that carries an authored span.
+fn (mut e Emitter) write_fragment_mapped(f CssFragment, strip_first bool, base_pad string, value_mode bool) {
+	if e.silent || f.tree.root_count <= 0 || f.tree.root_start < 0 {
+		return
+	}
+	mut st := FragmentWriterState{
+		first: true
+	}
+	children := if f.tree.root_start >= 0 {
+		start := int(f.tree.root_start)
+		mut end := start + int(f.tree.root_count)
+		if end > f.tree.children.len {
+			end = f.tree.children.len
+		}
+		f.tree.children[start..end]
+	} else {
+		[]i32{}
+	}
+	for child in children {
+		e.write_fragment_node(&f.tree, child, strip_first, base_pad, value_mode, mut st)
+	}
+}
+
 fn (mut e Emitter) write_declaration(decl Declaration, pad string) {
-	e.write_tokens_mapped(decl.prelude, true, pad, false)
+	e.write_fragment_mapped(decl.prelude, true, pad, false)
 	// Always a space after the colon: an empty custom property is `--x: ;`,
 	// because `--x:;` has no value token and is not a valid declaration.
 	e.write(': ')
-	e.write_tokens_mapped(decl.value, true, pad, true)
+	e.write_fragment_mapped(decl.value, true, pad, true)
 	e.write(';')
 }
 
@@ -334,7 +403,11 @@ fn (e &Emitter) flat_entry_pad(fallback string) string {
 	return fallback
 }
 
-fn prelude_has_newline(prelude []Token) bool {
+fn prelude_has_newline(prelude CssFragment) bool {
+	return fragment_has_newline(prelude)
+}
+
+fn unused_prelude_has_newline(prelude []Token) bool {
 	for i, t in prelude {
 		if i == 0 {
 			continue

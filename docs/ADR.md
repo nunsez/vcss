@@ -5,7 +5,7 @@ the context, the decision and its consequences.
 
 ## ADR-001 — CSS component values are a structural layer, not a validator
 
-**Status:** accepted.
+**Status:** accepted; the storage decision is superseded by ADR-007.
 
 **Context.** A preprocessor sees CSS it does not own: vendor prefixes, future
 properties, custom syntax, values produced by other tools. Validating property
@@ -45,8 +45,9 @@ and the CSS tree.
 - Character scanners per feature: duplicated quote/escape rules and drift.
 - A validating CSS parser: rejects valid future CSS and needs a property
   database.
-- Storing the tree in the AST with bridge nodes: duplicate representation and a
-  large, risky rewrite for no tooling benefit.
+- Storing the tree in the AST with bridge nodes: rejected at the time; later
+  adopted for preludes and values in ADR-007 after the tooling layer made the
+  bridge payloads worth owning.
 
 ## ADR-002 — Lint is an opt-in advisory layer with a strict config
 
@@ -103,8 +104,8 @@ validation finishes. Accessors are `@[direct_array_access; inline]`.
 
 - Traversal is sequential memory access; no per-node allocations or cycles.
 - The tree is not shared across threads and needs no lock or global table.
-- Storing the tree in the language AST was rejected (ADR-001); the arena only
-  backs on-demand parsing.
+- The arena backs both on-demand parsing and the `CssFragment` stored in the
+  language AST (ADR-007).
 - `serialize()` walks the arena and reproduces the source exactly, including
   broken input, which is what makes the round-trip safety net possible.
 
@@ -188,3 +189,34 @@ module that is actually imported.
 - `WorkspaceCache` keys parsed indexes by source signature. An editor worker
   owns one cache; a changed file invalidates its entry without a global
   invalidation sweep.
+
+## ADR-007 — language AST stores component-value fragments
+
+**Status:** accepted.
+
+**Context.** Phase 0 built the component-value tree as an on-demand validator.
+Tooling then needed exact token spans, bridge-aware references and a stable
+serialization for preludes and values. Keeping a second `[]Token` representation
+next to the tree made every consumer choose one and risked drift.
+
+**Decision.** `Rule.prelude`, `Declaration.prelude`, `Declaration.value` and
+`AtRule.prelude` are `CssFragment`. A fragment owns a `CssTree`; language
+references and interpolations are `lang_ref`/`lang_interp` nodes whose payload
+lives in `CssTree.bridges`. `pre_ws` is stored on every node, so a fragment
+serializes byte-exactly and the emitter can re-indent continuations without
+re-tokenizing. The parser builds fragments from its token slice; the evaluator
+resolves bridges into preserved raw nodes; the emitter walks the resolved tree
+and records source maps per node. Expression values that are CSS text still use
+the on-demand path until their indexing/concatenation rules are migrated.
+
+**Consequences.**
+
+- Prelude/value output is produced from the same tree that validation sees.
+- Bridge nodes make `$var`/`#{...}` first-class for tooling without a second
+  scanner.
+- Whitespace and close-delimiter spacing are part of the tree, so golden byte
+  identity is preserved.
+- Pure CSS trees stay payload-free: `bridges` is empty and `token` is zero for
+  nodes created by `parse_css`.
+- The formatter remains line-based; moving it to the tree is a separate change
+  because it intentionally preserves line contents.

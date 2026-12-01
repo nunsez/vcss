@@ -24,8 +24,8 @@ fn flatten_limit_error(filename string, span Span, msg string) IError {
 	})
 }
 
-fn combine_selectors(parents []string, prelude []Token, span Span, filename string) ![]string {
-	text := tokens_text_strip_first(prelude).trim_space()
+fn combine_selectors(parents []string, prelude CssFragment, span Span, filename string) ![]string {
+	text := fragment_text_strip_first(prelude).trim_space()
 	children := split_selector_list(text)
 	if children.len == 0 {
 		return flatten_error(filename, span, 'empty selector')

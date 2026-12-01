@@ -1123,6 +1123,153 @@ fn (ctx &EvalCtx) substitution_text(v Value, span Span, check_value bool) !strin
 	return text
 }
 
+fn (mut ctx EvalCtx) resolve_fragment_node(src &CssTree, id i32, next_id i32, check_value bool, mut out CssTree) !i32 {
+	n := src.node(id)
+	match n.kind {
+		.lang_ref {
+			if n.bridge < 0 || int(n.bridge) >= src.bridges.len {
+				return ctx.err(n.span, .structure, 'invalid variable bridge')
+			}
+			b := src.bridges[int(n.bridge)]
+			if check_value && next_id >= 0 {
+				next := src.node(next_id)
+				if next.kind == .simple_block && next.text == '[' && next.pre_ws == '' {
+					mut hint := '#{'
+					if b.namespace != '' {
+						hint += '${b.namespace}.'
+					}
+					hint += '$' + b.name + '[...]}'
+					return ctx.err(next.span, .parse,
+						'indexing in a value position requires #{}; write ${hint}')
+				}
+			}
+			mut v := Value(VText{})
+			if b.namespace != '' {
+				v = ctx.lookup_module_var(b.namespace, b.name, b.span)!
+			} else {
+				v = ctx.lookup(b.name) or {
+					return ctx.err(b.span, .name, ctx.undefined_var_message(b.name))
+				}
+				ctx.mark_used(b.name)
+			}
+			text := ctx.substitution_text(v, b.span, check_value)!
+			tok := Token{
+				kind:   .raw
+				text:   text
+				pre_ws: n.pre_ws
+				span:   b.span
+				source: n.source
+			}
+			nn := CvNode{
+				kind:       .preserved_token
+				token_kind: .delim
+				text:       text
+				pre_ws:     n.pre_ws
+				pos:        n.pos
+				span:       b.span
+				source:     n.source
+				token:      tok
+			}
+			out.nodes << nn
+			return i32(out.nodes.len - 1)
+		}
+		.lang_interp {
+			if n.bridge < 0 || int(n.bridge) >= src.bridges.len {
+				return ctx.err(n.span, .structure, 'invalid interpolation bridge')
+			}
+			b := src.bridges[int(n.bridge)]
+			v := ctx.eval_interp_token(b.token)!
+			text := ctx.substitution_text(v, b.span, check_value)!
+			tok := Token{
+				kind:   .raw
+				text:   text
+				pre_ws: n.pre_ws
+				span:   b.span
+				source: n.source
+			}
+			nn := CvNode{
+				kind:       .preserved_token
+				token_kind: .delim
+				text:       text
+				pre_ws:     n.pre_ws
+				pos:        n.pos
+				span:       b.span
+				source:     n.source
+				token:      tok
+			}
+			out.nodes << nn
+			return i32(out.nodes.len - 1)
+		}
+		.preserved_token {
+			mut nn := *n
+			t := n.token
+			if t.kind == .str_lit && has_unescaped_interp(t.inner) {
+				text := ctx.resolve_string_token(t)!
+				nn.text = text
+				nn.token.text = text
+			} else if t.kind == .raw_lit {
+				text := ctx.resolve_raw_token(t)!
+				nn.text = text
+				nn.token.text = text
+			} else if t.kind == .url
+				&& (has_unescaped_interp(t.inner) || find_bare_url_var(t.inner) != none) {
+				text := ctx.resolve_url_token(t)!
+				nn.text = text
+				nn.token.text = text
+			}
+			out.nodes << nn
+			return i32(out.nodes.len - 1)
+		}
+		.function, .simple_block {
+			children := src.children_of(n)
+			mut ids := []i32{cap: children.len}
+			for i, child in children {
+				next := if i + 1 < children.len { children[i + 1] } else { i32(-1) }
+				ids << ctx.resolve_fragment_node(src, child, next, check_value, mut out)!
+			}
+			start := i32(out.children.len)
+			out.children << ids
+			mut nn := *n
+			nn.children_start = start
+			nn.children_count = i32(ids.len)
+			out.nodes << nn
+			return i32(out.nodes.len - 1)
+		}
+	}
+}
+
+// resolve_fragment substitutes language bridges and interpolated strings in a
+// component-value fragment, returning a tree with only preserved CSS values.
+fn (mut ctx EvalCtx) resolve_fragment(f CssFragment, check_value bool) !CssFragment {
+	if !fragment_has_substitution(f) {
+		return f
+	}
+	mut out := CssTree{
+		src: f.tree.src
+	}
+	mut ids := []i32{}
+	children := if f.tree.root_count > 0 && f.tree.root_start >= 0 {
+		start := int(f.tree.root_start)
+		mut end := start + int(f.tree.root_count)
+		if end > f.tree.children.len {
+			end = f.tree.children.len
+		}
+		f.tree.children[start..end]
+	} else {
+		[]i32{}
+	}
+	for i, child in children {
+		next := if i + 1 < children.len { children[i + 1] } else { i32(-1) }
+		ids << ctx.resolve_fragment_node(&f.tree, child, next, check_value, mut out)!
+	}
+	out.root_start = i32(out.children.len)
+	out.children << ids
+	out.root_count = i32(ids.len)
+	return CssFragment{
+		tree: out
+	}
+}
+
 fn (mut ctx EvalCtx) resolve_tokens(tokens []Token, check_value bool) ![]Token {
 	if !tokens_need_resolve(tokens) {
 		return tokens

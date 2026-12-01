@@ -697,6 +697,7 @@ fn css_node_list_breaks(tree &CssTree, start i32, count i32) bool {
 					return true
 				}
 			}
+			else {}
 		}
 	}
 	return false

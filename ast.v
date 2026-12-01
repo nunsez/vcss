@@ -265,7 +265,7 @@ pub:
 	end_span   Span
 	source     string
 	layout     Layout
-	prelude    []Token
+	prelude    CssFragment
 	body       []Node
 }
 
@@ -273,8 +273,8 @@ struct Declaration {
 pub:
 	span    Span
 	source  string
-	prelude []Token
-	value   []Token
+	prelude CssFragment
+	value   CssFragment
 }
 
 struct VarDecl {
@@ -300,7 +300,7 @@ pub:
 	end_span   Span
 	source     string
 	name       string
-	prelude    []Token
+	prelude    CssFragment
 	has_body   bool
 	body       []Node
 }
