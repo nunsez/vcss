@@ -1076,8 +1076,6 @@ fn copy_substituted_node(src &CssTree, id i32, span Span, source string, first b
 		start: span.offset
 		end:   span.offset + n.text.len
 	}
-	nn.token.source = source
-	nn.token.span = span
 	if n.kind == .function || n.kind == .simple_block {
 		children := src.children_of(n)
 		mut ids := []i32{cap: children.len}
@@ -1168,20 +1166,17 @@ fn (mut ctx EvalCtx) resolve_fragment_node(src &CssTree, id i32, next_id i32, ch
 		}
 		.preserved_token {
 			mut nn := *n
-			t := n.token
+			t := n.as_token()
 			if t.kind == .str_lit && has_unescaped_interp(t.inner) {
 				text := ctx.resolve_string_token(t)!
 				nn.text = text
-				nn.token.text = text
 			} else if t.kind == .raw_lit {
 				text := ctx.resolve_raw_token(t)!
 				nn.text = text
-				nn.token.text = text
 			} else if t.kind == .url
 				&& (has_unescaped_interp(t.inner) || find_bare_url_var(t.inner) != none) {
 				text := ctx.resolve_url_token(t)!
 				nn.text = text
-				nn.token.text = text
 			}
 			if t.kind == .str_lit || t.kind == .raw_lit || t.kind == .url {
 				if nn.text != t.text {

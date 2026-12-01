@@ -396,7 +396,7 @@ fn line_indent(line string) string {
 fn collect_fragment_node_literals(tree &CssTree, id i32, mut out []SourceLiteral) {
 	n := tree.node(id)
 	if n.kind == .preserved_token {
-		t := n.token
+		t := n.as_token()
 		match t.kind {
 			.number {
 				out << SourceLiteral{
@@ -917,7 +917,7 @@ fn collect_fragment_node_refs(tree &CssTree, id i32, scope SourceScope, filename
 			}
 		}
 		.preserved_token {
-			t := n.token
+			t := n.as_token()
 			if t.kind == .url || t.kind == .str_lit || t.kind == .raw_lit {
 				if has_unescaped_interp(t.inner) {
 					segs, _ := split_segments_source(t.inner, t.inner_span, filename, lines)

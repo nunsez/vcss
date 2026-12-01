@@ -220,8 +220,12 @@ before building it.
   opaque string.
 - Whitespace and close-delimiter spacing are part of the tree, so golden byte
   identity is preserved.
-- Pure CSS trees stay payload-free: `bridges` is empty and `token` is zero for
-  nodes created by `parse_css`.
+- Pure CSS trees stay payload-free: `bridges` is empty and the language-token
+  fields are zero for nodes created by `parse_css`.
+- `CvNode` stores only the token payload it needs (`lang_kind`, `inner`,
+  `inner_span`, `cache_key`) instead of an embedded `Token`; `as_token()`
+  reconstructs a `Token` at the few boundaries that still need one. This keeps
+  the arena compact without a side table.
 - Selector scanning runs on the same fragment tree (`scan_selector_fragment`).
 - The formatter remains line-based; moving it to the tree is a separate change
   because it intentionally preserves line contents and already shares the

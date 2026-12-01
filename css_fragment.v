@@ -109,7 +109,7 @@ fn (mut b FragmentBuilder) qualified_namespace(ids []i32, t Token) ?QualifiedNs 
 	if dot.kind != .preserved_token || dot.text != '.' || dot.pre_ws != '' {
 		return none
 	}
-	if ns.kind != .preserved_token || ns.token.kind != .ident {
+	if ns.kind != .preserved_token || ns.lang_kind != .ident {
 		return none
 	}
 	return QualifiedNs{
@@ -212,7 +212,6 @@ fn (mut b FragmentBuilder) build_until(tokens []Token, close string) (i32, i32, 
 				name_span:      name_tok.span
 				namespace_span: namespace_span
 				span:           bridge_span
-				token:          t
 			}
 			id := b.add_node(CvNode{
 				kind:       .lang_ref
@@ -242,7 +241,10 @@ fn (mut b FragmentBuilder) build_until(tokens []Token, close string) (i32, i32, 
 			}
 			span:       t.span
 			source:     t.source
-			token:      t
+			lang_kind:  t.kind
+			inner:      t.inner
+			inner_span: t.inner_span
+			cache_key:  t.cache_key
 		})
 		ids << id
 		b.i++
@@ -361,7 +363,7 @@ fn fragment_has_substitution(f CssFragment) bool {
 			return true
 		}
 		if n.kind == .preserved_token {
-			t := n.token
+			t := n.as_token()
 			if t.kind == .raw_lit || t.kind == .interp {
 				return true
 			}
@@ -417,7 +419,7 @@ fn fragment_last_end_offset(f CssFragment) int {
 fn collect_fragment_tokens(tree &CssTree, id i32, mut out []Token) {
 	n := tree.node(id)
 	if n.kind == .preserved_token {
-		out << n.token
+		out << n.as_token()
 		return
 	}
 	if n.kind == .function || n.kind == .simple_block {

@@ -80,8 +80,27 @@ pub mut:
 	pos            CssPos
 	span           Span
 	source         string
-	token          Token
+	lang_kind      TokenKind
+	inner          string
+	inner_span     Span
+	cache_key      string
 	bridge         i32 = -1
+}
+
+// as_token reconstructs the language token payload of a preserved node.
+// Pure CSS nodes have no language payload, so their fields are zero.
+@[inline]
+fn (n &CvNode) as_token() Token {
+	return Token{
+		kind:       n.lang_kind
+		text:       n.text
+		pre_ws:     n.pre_ws
+		source:     n.source
+		span:       n.span
+		inner:      n.inner
+		inner_span: n.inner_span
+		cache_key:  n.cache_key
+	}
 }
 
 // is_unclosed reports whether a block or function has no closing delimiter.
