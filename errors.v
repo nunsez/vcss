@@ -85,6 +85,7 @@ pub:
 	span               Span
 	category           ErrCategory
 	layer              DiagnosticLayer
+	pass               string
 	message            string
 	includes           []IncludeFrame
 	includes_truncated bool

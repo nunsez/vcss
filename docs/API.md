@@ -47,6 +47,7 @@ css := vcss.compile(src, 'app.vcss', opts)!
 | `fs` | optional `SourceProvider`; defaults to a disk provider |
 | `lint` | enable opt-in lint warnings (never changes CSS) |
 | `lint_passes` | selected lint passes; empty means `important` + `unused` |
+| `tokens` | collect resolved top-level variables in `CompileResult.tokens` |
 
 ## Long-lived compiler and source providers
 

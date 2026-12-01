@@ -517,6 +517,8 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		lint:              ctx.lint
 		lint_passes:       ctx.lint_passes
 		lint_facts:        ctx.lint_facts
+		collect_tokens:    ctx.collect_tokens
+		tokens:            ctx.tokens
 	}
 	mut emitter := Emitter{
 		indent_unit: child.indent_unit

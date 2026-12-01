@@ -45,6 +45,7 @@ options:
 
 subcommands:
   fmt [options] <path> format a .vcss file (stdout by default; -w writes in place)
+  tokens [options] <input>  print resolved design tokens as JSON
   lsp                  language server (build with -d langserver)
 
 notes:
@@ -553,6 +554,9 @@ fn run_inner(args []string) !int {
 	if argv.len > 0 && argv[0] == 'fmt' {
 		return run_fmt(argv[1..])!
 	}
+	if argv.len > 0 && argv[0] == 'tokens' {
+		return run_tokens(argv[1..])!
+	}
 	opts := parse_args(argv)!
 	if opts.help {
 		print(help_text)
@@ -886,6 +890,142 @@ fn run_ast(opts Options) !int {
 	}
 	println(vcss.css_tree_json(parsed.tree))
 	return if parsed.errors.len > 0 { 1 } else { 0 }
+}
+
+struct JsonDesignToken {
+	name   string
+	type_  string @[json: 'type']
+	value  string
+	source string
+}
+
+struct JsonTokensReport {
+	version int
+	tokens  []JsonDesignToken
+}
+
+// run_tokens resolves top-level variables and prints a deterministic token
+// report. It is a separate subcommand so the normal compile path stays
+// unaffected.
+fn run_tokens(args []string) !int {
+	mut format := 'json'
+	mut input := ''
+	mut has_input := false
+	mut out := ''
+	mut has_out := false
+	mut root := ''
+	mut filename := ''
+	mut end_flags := false
+	mut i := 0
+	for i < args.len {
+		a := args[i]
+		if !end_flags {
+			if a == '--' {
+				end_flags = true
+				i++
+				continue
+			}
+			if a == '--format' {
+				if i + 1 >= args.len {
+					fail_usage('option ${a} requires a value')!
+				}
+				format = args[i + 1]
+				i += 2
+				continue
+			}
+			if a.starts_with('--format=') {
+				format = a['--format='.len..]
+				i++
+				continue
+			}
+			if a == '-o' || a == '--out' {
+				if i + 1 >= args.len {
+					fail_usage('option ${a} requires a value')!
+				}
+				out = args[i + 1]
+				has_out = true
+				i += 2
+				continue
+			}
+			if a.starts_with('--out=') {
+				out = a['--out='.len..]
+				has_out = true
+				i++
+				continue
+			}
+			if a == '--root' {
+				if i + 1 >= args.len {
+					fail_usage('option ${a} requires a value')!
+				}
+				root = args[i + 1]
+				i += 2
+				continue
+			}
+			if a.starts_with('--root=') {
+				root = a['--root='.len..]
+				i++
+				continue
+			}
+			if a == '--filename' {
+				if i + 1 >= args.len {
+					fail_usage('option ${a} requires a value')!
+				}
+				filename = args[i + 1]
+				i += 2
+				continue
+			}
+			if a.starts_with('--filename=') {
+				filename = a['--filename='.len..]
+				i++
+				continue
+			}
+			if a.len > 1 && a.starts_with('-') && a != '-' {
+				fail_usage('unknown option "${a}"')!
+			}
+		}
+		if has_input {
+			fail_usage('unexpected extra argument "${a}"')!
+		}
+		input = a
+		has_input = true
+		i++
+	}
+	if !has_input {
+		fail_usage('missing <input>')!
+	}
+	if format != 'json' {
+		fail_usage('unknown tokens format "${format}"; supported: json')!
+	}
+	if filename != '' && input != '-' {
+		fail_usage('--filename is only valid with stdin (-)')!
+	}
+	mut opts := Options{}
+	opts.input = input
+	opts.filename = filename
+	source, name := input_source(opts)!
+	result := vcss.compile_result(source, name, root: root, tokens: true)!
+	for warning in result.warnings {
+		eprintln(warning.msg())
+	}
+	mut items := []JsonDesignToken{cap: result.tokens.len}
+	for token in result.tokens {
+		items << JsonDesignToken{
+			name:   token.name
+			type_:  token.type_
+			value:  token.value
+			source: token.source
+		}
+	}
+	text := json2.encode(JsonTokensReport{
+		version: 1
+		tokens:  items
+	}, escape_unicode: true, time_as_unix: true)
+	if has_out && out != '-' {
+		write_output(out, text + '\n')!
+	} else {
+		println(text)
+	}
+	return 0
 }
 
 fn source_metadata_changed(path string, sig vcss.SourceSig) bool {

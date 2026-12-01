@@ -94,6 +94,17 @@ fn test_cli() {
 	r_cfg_missing := sh('"${bin}" --lint --config "${dir}/missing.config" "${cfg_sub}/n.vcss" -o "${dir}/n-missing.css"')
 	assert r_cfg_missing.exit_code == 1
 
+	// tokens subcommand prints a deterministic resolved-token report.
+	tok_in := os.join_path(dir, 'tok.vcss')
+	os.write_file(tok_in, '$b: 2px;\n$a: #06c;\n') or { panic(err.msg()) }
+	r_tok := sh('"${bin}" tokens "${tok_in}"')
+	assert r_tok.exit_code == 0, r_tok.output
+	assert r_tok.output.contains('"name":"a"')
+	assert r_tok.output.contains('"type":"text"')
+	assert r_tok.output.contains('"value":"2px"')
+	r_tok_bad := sh('"${bin}" tokens --format=yaml "${tok_in}"')
+	assert r_tok_bad.exit_code == 2
+
 	// -o creates parent dirs
 	out := os.join_path(dir, 'sub', 'a.css')
 	r4 := sh('"${bin}" "${inp}" -o "${out}"')

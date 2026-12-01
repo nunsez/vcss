@@ -28,6 +28,8 @@ pub mut:
 	lint bool
 	// lint_passes selects lint passes; empty means the default set.
 	lint_passes []string
+	// tokens collects resolved top-level variables for `vcss tokens`.
+	tokens bool
 }
 
 fn compile_error(filename string, cat ErrCategory, msg string) IError {
@@ -49,6 +51,7 @@ pub:
 	deps       []string
 	source_map string
 	warnings   []CompileWarning
+	tokens     []DesignToken
 }
 
 // compile compiles vcss source. `filename` is used for diagnostics and for
@@ -134,6 +137,8 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 		lint:              resolved.lint
 		lint_passes:       lint_passes
 		lint_facts:        new_lint_facts()
+		collect_tokens:    resolved.tokens
+		tokens:            &TokenCollector{}
 		cache:             resolved.cache
 		fs:                fs
 		virtual:           fs.is_virtual()
@@ -170,11 +175,17 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 	if resolved.lint {
 		warnings << run_lint(ctx.lint_facts, lint_passes)
 	}
+	mut tokens := []DesignToken{}
+	if resolved.tokens {
+		tokens = dedupe_design_tokens(ctx.tokens.items)
+		sort_design_tokens(mut tokens)
+	}
 	return CompileResult{
 		css:        css
 		deps:       ctx.deps
 		source_map: source_map
 		warnings:   warnings
+		tokens:     tokens
 	}
 }
 

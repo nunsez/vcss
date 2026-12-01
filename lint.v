@@ -131,12 +131,13 @@ fn (mut f LintFacts) mark_used(key string, name string) {
 	f.module(key).used[name] = true
 }
 
-fn lint_warning(path string, span Span, message string) CompileWarning {
+fn lint_warning(path string, span Span, pass string, message string) CompileWarning {
 	return CompileWarning{
 		path:     path
 		span:     span
 		category: .lint
 		layer:    .lint
+		pass:     pass
 		message:  message
 	}
 }
@@ -182,7 +183,7 @@ fn lint_important(facts &LintFacts) []CompileWarning {
 	mut out := []CompileWarning{}
 	for d in facts.decls {
 		if declaration_has_important(d.value) {
-			out << lint_warning(d.path, d.span,
+			out << lint_warning(d.path, d.span, 'important',
 				'declaration uses !important; prefer a more specific selector')
 		}
 	}
@@ -228,7 +229,7 @@ fn lint_naming(facts &LintFacts) []CompileWarning {
 					continue
 				}
 				if !is_kebab_class_name(name) {
-					out << lint_warning(r.path, r.span,
+					out << lint_warning(r.path, r.span, 'naming',
 						'class name ".${name}" is not lowercase kebab-case')
 				}
 			}
@@ -281,7 +282,7 @@ fn lint_unused(facts &LintFacts) []CompileWarning {
 				continue
 			}
 			what := if d.kind == .mixin { 'mixin' } else { 'variable' }
-			out << lint_warning(d.path, d.span, 'unused ${what} "${d.name}"')
+			out << lint_warning(d.path, d.span, 'unused', 'unused ${what} "${d.name}"')
 		}
 	}
 	return out

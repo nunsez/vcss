@@ -16,6 +16,7 @@ struct JsonDiagnostic {
 	category           string
 	code               string
 	layer              string
+	pass               string
 	path               string
 	line               int
 	column             int
@@ -46,6 +47,7 @@ fn json_diagnostic_from_error(e vcss.CompileError) JsonDiagnostic {
 		category:           e.category.str()
 		code:               e.category.diagnostic_code()
 		layer:              'core'
+		pass:               ''
 		path:               e.path
 		line:               e.span.line
 		column:             e.span.col
@@ -70,6 +72,7 @@ fn json_diagnostic_from_warning(w vcss.CompileWarning, as_error bool) JsonDiagno
 		category:           w.category.str()
 		code:               w.category.diagnostic_code()
 		layer:              w.layer.str()
+		pass:               w.pass
 		path:               w.path
 		line:               w.span.line
 		column:             w.span.col
@@ -107,6 +110,7 @@ fn diagnostics_report_io(path string, message string) JsonDiagnosticsReport {
 				category: 'io'
 				code:     'io'
 				layer:    'core'
+				pass:     ''
 				path:     path
 				line:     1
 				column:   1

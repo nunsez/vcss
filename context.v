@@ -270,6 +270,8 @@ mut:
 	lint              bool
 	lint_passes       []LintPass
 	lint_facts        &LintFacts = unsafe { nil }
+	collect_tokens    bool
+	tokens            &TokenCollector = unsafe { nil }
 }
 
 fn (mut ctx EvalCtx) add_dep(path string) {

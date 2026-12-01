@@ -35,6 +35,8 @@ vcss fmt -w <path>          # format the file in place
 vcss fmt --verify <path>    # exit 1 if the file is not formatted
 vcss fmt - < styles.vcss    # read from stdin
 vcss fmt --filename styles.vcss - < styles.vcss
+vcss tokens <input>         # print resolved design tokens as JSON
+vcss tokens -o tokens.json <input>
 vcss lsp                    # only when built with -d langserver
 ```
 
@@ -97,6 +99,7 @@ vcss --diagnostics=json src/app.vcss > diagnostics.json
       "category": "user",
       "code": "user",
       "layer": "core",
+      "pass": "",
       "path": "src/app.vcss",
       "line": 1,
       "column": 1,
@@ -111,9 +114,10 @@ vcss --diagnostics=json src/app.vcss > diagnostics.json
 
 `category` keeps the internal spelling (`type_`), while `code` is the stable
 wire spelling (`type`) used by tooling. `layer` is `core` for compiler
-warnings and `lint` for opt-in lint advisories. Errors carry `snippet` and
-`includes`; warnings have an empty `snippet` and may carry `includes` when they
-cross a module or mixin boundary.
+warnings and `lint` for opt-in lint advisories; `pass` names the lint pass
+(empty for core warnings). Errors carry `snippet` and `includes`; warnings have
+an empty `snippet` and may carry `includes` when they cross a module or mixin
+boundary.
 
 `--diagnostics=json` is mutually exclusive with `-o`, `--deps`, `--deps=json`,
 `--watch` and `--source-map`. `--max-warnings` and `--warnings-as-errors` still
@@ -146,6 +150,32 @@ The format is strict: unknown sections, keys, duplicate keys and unknown pass
 names are errors. `naming` checks class selectors for lowercase kebab-case
 (BEM `__`/`--` suffixes are allowed) and is not in the default set because it
 is opinionated.
+
+## Design tokens
+
+`vcss tokens <input>` resolves top-level variables and prints a deterministic
+JSON report. It is a structural view, not a CSS-semantic one: a text value is
+reported as `text`, never guessed to be a color or a keyword.
+
+```sh
+vcss tokens src/tokens.vcss > tokens.json
+vcss tokens --format=json -o build/tokens.json src/tokens.vcss
+```
+
+```json
+{
+  "version": 1,
+  "tokens": [
+    {"name": "color-primary", "type": "text", "value": "#06c", "source": "src/tokens.vcss"},
+    {"name": "space-sm", "type": "dimension", "value": "4px", "source": "src/tokens.vcss"}
+  ]
+}
+```
+
+Tokens from `@use`d modules are included with their resolved value (including
+`@use ... with` overrides). Private `_` members are excluded. Tokens are sorted
+by name and then by source, so the output is stable across runs and machines.
+Types are `number`, `dimension`, `percentage`, `text`, `list` and `map`.
 
 ## Bundling
 
