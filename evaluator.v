@@ -122,12 +122,11 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 					if i == 0 {
 						e.mark(n.span, source)
 						e.write(pad)
-						e.write(rendered_selector)
+						e.write_tokens_mapped(prelude, true, pad, false)
 						e.write(' { ')
 					} else {
 						e.write(' ')
 					}
-					e.mark(decl.span, decl.source)
 					e.write_declaration(decl, pad)
 				}
 				else {}
@@ -138,7 +137,7 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 		return
 	}
 	if n.layout.mode == .inline {
-		e.emit_inline_body(mut ctx, n, child, pad, rendered_selector, source) or {
+		e.emit_inline_body(mut ctx, n, child, pad, prelude, source) or {
 			ctx.pop_scope()
 			return err
 		}
@@ -147,7 +146,7 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 	}
 	e.mark(n.span, source)
 	e.write(pad)
-	e.write(rendered_selector)
+	e.write_tokens_mapped(prelude, true, pad, false)
 	e.write(' {\n')
 	e.emit_items(mut ctx, n.body, child, pad + e.indent_unit) or {
 		ctx.pop_scope()
@@ -164,7 +163,7 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 // appears (then flushed as a normal block). This replaces the old second
 // evaluator: directives are executed exactly once by emit_items.
 fn (mut e Emitter) emit_inline_body(mut ctx EvalCtx, n Rule, child EvalOpts, pad string,
-	selector string, source string) ! {
+	prelude []Token, source string) ! {
 	mut temp := Emitter{
 		indent_unit:   e.indent_unit
 		track_map:     e.track_map
@@ -174,19 +173,18 @@ fn (mut e Emitter) emit_inline_body(mut ctx EvalCtx, n Rule, child EvalOpts, pad
 	}
 	temp.mark(n.span, source)
 	temp.write(pad)
-	temp.write(selector)
+	temp.write_tokens_mapped(prelude, true, pad, false)
 	temp.write(' {\n')
 	temp.emit_items(mut ctx, n.body, child, pad + e.indent_unit)!
 	if !temp.non_decl && temp.buffered_decls.len > 0 {
 		e.mark(n.span, source)
 		e.write(pad)
-		e.write(selector)
+		e.write_tokens_mapped(prelude, true, pad, false)
 		e.write(' { ')
 		for i, bd in temp.buffered_decls {
 			if i > 0 {
 				e.write(' ')
 			}
-			e.mark(bd.decl.span, bd.decl.source)
 			e.write_declaration(bd.decl, bd.pad)
 		}
 		e.write(' }\n')
@@ -219,10 +217,6 @@ fn (mut e Emitter) render_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad s
 fn (mut e Emitter) emit_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad string) ! {
 	prelude := ctx.resolve_tokens(n.prelude, true)!
 	source := if n.source == '' { ctx.filename } else { n.source }
-	mut text := '@' + n.name
-	if prelude.len > 0 {
-		text += render_tokens(prelude, false, pad, e.indent_unit, false)
-	}
 	name_lower := n.name.to_lower()
 	is_group := is_group_atrule(name_lower)
 	if e.flatten && n.has_body && is_group {
@@ -231,7 +225,8 @@ fn (mut e Emitter) emit_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad str
 		e.flush_current()
 		e.mark(n.span, source)
 		e.write(at_pad)
-		e.write(text)
+		e.write('@' + n.name)
+		e.write_tokens_mapped(prelude, false, at_pad, false)
 		e.write(' {\n')
 		e.frames << FlatFrame{
 			selectors: e.selectors
@@ -270,7 +265,8 @@ fn (mut e Emitter) emit_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad str
 	}
 	e.mark(n.span, source)
 	e.write(pad)
-	e.write(text)
+	e.write('@' + n.name)
+	e.write_tokens_mapped(prelude, false, pad, false)
 	if n.has_body {
 		container := if is_group {
 			ContainerKind.group
@@ -419,14 +415,22 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 						pad:  pad
 					}
 				} else if e.flatten && e.frames.len > 0 {
+					mut temp := Emitter{
+						indent_unit: e.indent_unit
+						track_map:   e.track_map
+						silent:      e.silent
+					}
+					temp.write(e.flat_entry_pad(pad))
+					temp.write_declaration(decl, pad)
+					temp.write('\n')
 					e.add_flat_entry(FlatEntry{
-						text:   e.flat_entry_pad(pad) + inline_declaration_text(decl, pad) + '\n'
-						span:   decl.span
-						source: decl.source
-						mark:   true
+						text:    temp.b.str()
+						span:    decl.span
+						source:  decl.source
+						mark:    false
+						entries: temp.entries
 					})
 				} else {
-					e.mark(decl.span, decl.source)
 					e.write(pad)
 					e.write_declaration(decl, pad)
 					e.write('\n')

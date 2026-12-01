@@ -93,3 +93,101 @@ fn test_source_map_escapes_json_control_characters() {
 	decoded := json2.decode[SourceMapJson](text) or { panic(err.msg()) }
 	assert decoded.sources_content == [root]
 }
+
+struct MapSegment {
+	gen_line int
+	gen_col  int
+	source   int
+	src_line int
+	src_col  int
+}
+
+fn decode_vlq_values(text string) []int {
+	base64 := 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+	mut out := []int{}
+	mut shift := 0
+	mut value := 0
+	for c in text {
+		digit := base64.index_u8(c)
+		if digit < 0 {
+			continue
+		}
+		continuation := (digit & 32) != 0
+		value += (digit & 31) << shift
+		if continuation {
+			shift += 5
+		} else {
+			negative := (value & 1) != 0
+			value >>= 1
+			out << if negative { -value } else { value }
+			shift = 0
+			value = 0
+		}
+	}
+	return out
+}
+
+fn decode_mappings(mappings string) []MapSegment {
+	mut out := []MapSegment{}
+	mut source := 0
+	mut src_line := 0
+	mut src_col := 0
+	for gen_line, line in mappings.split(';') {
+		mut gen_col := 0
+		for segment in line.split(',') {
+			if segment == '' {
+				continue
+			}
+			values := decode_vlq_values(segment)
+			if values.len < 4 {
+				continue
+			}
+			gen_col += values[0]
+			source += values[1]
+			src_line += values[2]
+			src_col += values[3]
+			out << MapSegment{
+				gen_line: gen_line
+				gen_col:  gen_col
+				source:   source
+				src_line: src_line
+				src_col:  src_col
+			}
+		}
+	}
+	return out
+}
+
+fn test_source_map_maps_value_tokens() {
+	src := '.a { color: red; }\n'
+	res := compile_result(src, 'app.vcss', source_map: true)!
+	decoded := json2.decode[SourceMapJson](res.source_map) or { panic(err.msg()) }
+	segments := decode_mappings(decoded.mappings)
+	mut found := false
+	for seg in segments {
+		if seg.gen_line == 0 && seg.gen_col == 12 {
+			assert seg.src_line == 0
+			assert seg.src_col == 12
+			found = true
+		}
+	}
+	assert found, 'expected a mapping for the value token'
+}
+
+fn test_source_map_maps_interpolated_value_to_interpolation() {
+	src := '$x: 1px;\n.a { w: #{$x}; }\n'
+	res := compile_result(src, 'app.vcss', source_map: true)!
+	decoded := json2.decode[SourceMapJson](res.source_map) or { panic(err.msg()) }
+	segments := decode_mappings(decoded.mappings)
+	// The generated value is `1px`; it must point at the `#{...}` source span,
+	// not at an empty or unknown source.
+	mut found := false
+	for seg in segments {
+		if seg.gen_line == 0 && seg.gen_col == 8 {
+			assert seg.src_line == 1
+			assert seg.src_col == 8
+			found = true
+		}
+	}
+	assert found, 'expected a mapping for the interpolated value'
+}

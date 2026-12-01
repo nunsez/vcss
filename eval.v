@@ -1179,6 +1179,7 @@ fn (mut ctx EvalCtx) resolve_tokens(tokens []Token, check_value bool) ![]Token {
 						text:   ctx.substitution_text(v, sub_span, check_value)!
 						pre_ws: sub_pre_ws
 						span:   sub_span
+						source: if qualified { tokens[i - 2].source } else { t.source }
 					}
 					consumed = 2
 				}
@@ -1190,6 +1191,7 @@ fn (mut ctx EvalCtx) resolve_tokens(tokens []Token, check_value bool) ![]Token {
 					text:   ctx.substitution_text(v, t.span, check_value)!
 					pre_ws: t.pre_ws
 					span:   t.span
+					source: t.source
 				}
 			}
 			.str_lit {

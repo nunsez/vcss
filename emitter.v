@@ -67,15 +67,6 @@ fn unescape_raw_backticks(s string) string {
 	return s.replace('\\`', '`')
 }
 
-fn inline_declaration_text(n Declaration, pad string) string {
-	mut b := strings.Builder{}
-	b.write_string(render_tokens(n.prelude, true, pad, '  ', false))
-	b.write_string(': ')
-	b.write_string(render_tokens(n.value, true, pad, '  ', true))
-	b.write_u8(`;`)
-	return b.str()
-}
-
 // reindent_ws rewrites the whitespace before a token when it starts a new
 // source line. Selector/prelude continuations align with the construct's pad;
 // value continuations grow by one unit per open bracket/paren. The source
@@ -219,12 +210,53 @@ fn (mut e Emitter) write_tokens(tokens []Token, strip_first bool, base_pad strin
 	e.write(render_tokens(tokens, strip_first, base_pad, e.indent_unit, value_mode))
 }
 
+// write_tokens_mapped writes tokens with the same layout as render_tokens and
+// records a source-map entry before every token that carries a source span.
+// This is what makes value and property mappings point at the authored token
+// instead of only at the declaration start.
+fn (mut e Emitter) write_tokens_mapped(tokens []Token, strip_first bool, base_pad string, value_mode bool) {
+	if e.silent || tokens.len == 0 {
+		return
+	}
+	mut depth := 0
+	for i, t in tokens {
+		mut line_depth := depth
+		if value_mode && t.kind == .punct {
+			if t.text == ')' || t.text == ']' || t.text == '}' {
+				if line_depth > 0 {
+					line_depth--
+				}
+			}
+		}
+		if !(strip_first && i == 0) {
+			e.write(reindent_ws(t.pre_ws, base_pad, e.indent_unit, value_mode, line_depth))
+		}
+		if t.source != '' && t.span.line > 0 {
+			e.mark(t.span, t.source)
+		}
+		e.write(t.text)
+		if value_mode && t.kind == .punct {
+			match t.text {
+				'(', '[', '{' {
+					depth++
+				}
+				')', ']', '}' {
+					if depth > 0 {
+						depth--
+					}
+				}
+				else {}
+			}
+		}
+	}
+}
+
 fn (mut e Emitter) write_declaration(decl Declaration, pad string) {
-	e.write_tokens(decl.prelude, true, pad, false)
+	e.write_tokens_mapped(decl.prelude, true, pad, false)
 	// Always a space after the colon: an empty custom property is `--x: ;`,
 	// because `--x:;` has no value token and is not a valid declaration.
 	e.write(': ')
-	e.write_tokens(decl.value, true, pad, true)
+	e.write_tokens_mapped(decl.value, true, pad, true)
 	e.write(';')
 }
 
@@ -237,7 +269,6 @@ fn (mut e Emitter) ensure_block() {
 	e.non_decl = true
 	e.inline_buffer = false
 	for bd in e.buffered_decls {
-		e.mark(bd.decl.span, bd.decl.source)
 		e.write(bd.pad)
 		e.write_declaration(bd.decl, bd.pad)
 		e.write('\n')
