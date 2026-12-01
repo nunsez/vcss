@@ -478,3 +478,37 @@ fn test_rename_allows_shadowing_outer_name() {
 	edits := rename_edits(dir, 'main.vcss', src, 2, col_of(src, 2, 'a:'), 'b')!
 	assert edits.len == 2
 }
+
+fn test_rename_inside_selector_and_property_interpolation() {
+	dir := rename_temp_dir('interp-sites')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	src := '$name: foo;\n$prop: color;\n.#{$name} { #{$prop}: red; }\n'
+	name_edits := rename_edits(dir, 'main.vcss', src, 1, col_of(src, 1, 'name'), 'bar')!
+	assert name_edits.len == 2
+	prop_edits := rename_edits(dir, 'main.vcss', src, 2, col_of(src, 2, 'prop'), 'attribute')!
+	assert prop_edits.len == 2
+}
+
+fn test_rename_inside_warn_interpolation() {
+	dir := rename_temp_dir('interp-warn')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	src := '$x: 1;\n@warn "x=#{$x}";\n'
+	edits := rename_edits(dir, 'main.vcss', src, 1, col_of(src, 1, 'x'), 'value')!
+	assert edits.len == 2
+}
+
+fn test_rename_parameter_default() {
+	dir := rename_temp_dir('param-default')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	src := '$base: 1;\n@mixin m($x: $base) { width: $x; }\n'
+	base_edits := rename_edits(dir, 'main.vcss', src, 1, col_of(src, 1, 'base'), 'root')!
+	assert base_edits.len == 2
+	param_edits := rename_edits(dir, 'main.vcss', src, 2, col_of(src, 2, 'x:'), 'size')!
+	assert param_edits.len == 2
+}
