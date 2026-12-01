@@ -256,7 +256,15 @@ fn (mut b FragmentBuilder) build_until(tokens []Token, close string) (i32, i32, 
 // fragment_from_tokens converts a language token slice into a component-value
 // tree. Whitespace stays in `pre_ws`, so serialization is byte-exact.
 fn fragment_from_tokens(tokens []Token) CssFragment {
-	mut b := FragmentBuilder{}
+	// Most fragments are short declaration values. Reserving the token count
+	// avoids repeated growth of the arena arrays without retaining extra
+	// capacity beyond one node/child per token.
+	mut b := FragmentBuilder{
+		tree: CssTree{
+			nodes:    []CvNode{cap: tokens.len}
+			children: []i32{cap: tokens.len}
+		}
+	}
 	start, count, _, _ := b.build_until(tokens, '')
 	b.tree.root_start = start
 	b.tree.root_count = count
