@@ -276,3 +276,18 @@ fn test_source_references_content_parameters() {
 	names := reference_names('@mixin m { @content; }\n@include m using ($x) { width: $x; }\n')
 	assert names == ['m', 'x']
 }
+
+fn test_source_index_css_declarations() {
+	index := source_index('.a {\n\tcolor: #06c 4px;\n}\n', 'test.vcss')
+	assert index.css_decls.len == 1
+	decl := index.css_decls[0]
+	assert decl.value_text == '#06c 4px'
+	assert decl.value_span.line == 2
+	assert decl.value_span.col == 9
+	assert decl.indent == '\t'
+	assert decl.literals.len == 2
+	assert decl.literals[0].text == '#06c'
+	assert decl.literals[0].type_ == 'text'
+	assert decl.literals[1].text == '4px'
+	assert decl.literals[1].type_ == 'dimension'
+}

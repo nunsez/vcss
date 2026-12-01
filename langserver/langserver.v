@@ -3,6 +3,7 @@ module langserver
 import json2
 import os
 import strconv
+import strings
 import time
 import vcss
 
@@ -786,6 +787,574 @@ fn builtin_functions(ns string) []string {
 	return vcss.builtin_functions('vcss:${ns}')
 }
 
+const semantic_token_types = ['variable', 'mixin', 'parameter', 'namespace']
+const semantic_token_modifiers = ['declaration']
+
+struct SemToken {
+	line     int
+	col      int
+	length   int
+	type_idx int
+	mods     int
+}
+
+fn utf16_len(runes []rune) int {
+	mut n := 0
+	for r in runes {
+		n += utf16_width(r)
+	}
+	return n
+}
+
+fn sem_add(mut tokens []SemToken, lines [][]rune, span vcss.Span, name string, type_idx int, mods int) {
+	if span.line <= 0 || span.col <= 0 || name == '' {
+		return
+	}
+	line := span.line - 1
+	if line < 0 || line >= lines.len {
+		return
+	}
+	col := rune_to_utf16_col(lines[line], span.col - 1)
+	length := utf16_len(name.runes())
+	if length <= 0 {
+		return
+	}
+	tokens << SemToken{
+		line:     line
+		col:      col
+		length:   length
+		type_idx: type_idx
+		mods:     mods
+	}
+}
+
+fn semantic_tokens_payload(index vcss.SourceIndex, text string) map[string]json2.Any {
+	lines := source_lines(text)
+	mut tokens := []SemToken{}
+	for d in index.declarations {
+		type_idx := match d.kind {
+			.variable { 0 }
+			.mixin { 1 }
+			else { 2 }
+		}
+		sem_add(mut tokens, lines, d.name_span, d.name, type_idx, 1)
+	}
+	for r in index.references {
+		type_idx := match r.kind {
+			.variable { 0 }
+			.mixin { 1 }
+			.config_key { 0 }
+			.forward_member {
+				if r.is_var { 0 } else { 1 }
+			}
+		}
+		sem_add(mut tokens, lines, r.name_span, r.name, type_idx, 0)
+		if r.namespace_span.line > 0 {
+			sem_add(mut tokens, lines, r.namespace_span, r.namespace, 3, 0)
+		}
+	}
+	for use in index.uses {
+		if use.namespace_span.line > 0 {
+			sem_add(mut tokens, lines, use.namespace_span, use.namespace, 3, 0)
+		}
+	}
+	tokens.sort_with_compare(fn (a &SemToken, b &SemToken) int {
+		if a.line != b.line {
+			return a.line - b.line
+		}
+		if a.col != b.col {
+			return a.col - b.col
+		}
+		if a.length != b.length {
+			return a.length - b.length
+		}
+		if a.type_idx != b.type_idx {
+			return a.type_idx - b.type_idx
+		}
+		return a.mods - b.mods
+	})
+	mut data := []int{cap: tokens.len * 5}
+	mut prev_line := 0
+	mut prev_col := 0
+	mut prev := SemToken{}
+	mut has_prev := false
+	for t in tokens {
+		if has_prev && t.line == prev.line && t.col == prev.col && t.length == prev.length
+			&& t.type_idx == prev.type_idx && t.mods == prev.mods {
+			continue
+		}
+		delta_line := t.line - prev_line
+		delta_col := if delta_line == 0 { t.col - prev_col } else { t.col }
+		data << delta_line
+		data << delta_col
+		data << t.length
+		data << t.type_idx
+		data << t.mods
+		prev_line = t.line
+		prev_col = t.col
+		prev = t
+		has_prev = true
+	}
+	return {
+		'data': json2.Any(data)
+	}
+}
+
+struct RuneRange {
+	start_line int
+	start_col  int
+	end_line   int
+	end_col    int
+}
+
+struct CodeEdit {
+	path       string
+	start_line int
+	start_col  int
+	end_line   int
+	end_col    int
+	text       string
+}
+
+fn pos_lt(l1 int, c1 int, l2 int, c2 int) bool {
+	return l1 < l2 || (l1 == l2 && c1 < c2)
+}
+
+fn range_intersects(a RuneRange, b RuneRange) bool {
+	return !pos_lt(a.end_line, a.end_col, b.start_line, b.start_col)
+		&& !pos_lt(b.end_line, b.end_col, a.start_line, a.start_col)
+}
+
+fn lsp_rune_range(range_ json2.Any, lines [][]rune) RuneRange {
+	r := any_map(range_)
+	start := any_map(any_mget(r, 'start'))
+	end := any_map(any_mget(r, 'end'))
+	sl := any_int(any_mget(start, 'line'))
+	sc := any_int(any_mget(start, 'character'))
+	el := any_int(any_mget(end, 'line'))
+	ec := any_int(any_mget(end, 'character'))
+	return RuneRange{
+		start_line: sl
+		start_col:  utf16_to_rune_col_at(lines, sl, sc)
+		end_line:   el
+		end_col:    utf16_to_rune_col_at(lines, el, ec)
+	}
+}
+
+fn range_for_span_text(span vcss.Span, text string, lines [][]rune) RuneRange {
+	line := span.line - 1
+	if line < 0 || line >= lines.len {
+		return RuneRange{}
+	}
+	col := rune_to_utf16_col(lines[line], span.col - 1)
+	return RuneRange{
+		start_line: line
+		start_col:  col
+		end_line:   line
+		end_col:    col + utf16_len(text.runes())
+	}
+}
+
+fn lsp_range_map(sl int, sc int, el int, ec int) map[string]json2.Any {
+	return {
+		'start': map[string]json2.Any{
+			'line':      sl
+			'character': sc
+		}
+		'end':   map[string]json2.Any{
+			'line':      el
+			'character': ec
+		}
+	}
+}
+
+fn changes_from_code_edits(edits []CodeEdit) map[string]json2.Any {
+	mut grouped := map[string][]CodeEdit{}
+	for e in edits {
+		mut list := grouped[e.path] or { []CodeEdit{} }
+		list << e
+		grouped[e.path] = list
+	}
+	mut changes := map[string]json2.Any{}
+	for path, list in grouped {
+		mut sorted := list.clone()
+		sorted.sort_with_compare(fn (a &CodeEdit, b &CodeEdit) int {
+			if a.start_line != b.start_line {
+				return b.start_line - a.start_line
+			}
+			return b.start_col - a.start_col
+		})
+		mut arr := []json2.Any{cap: sorted.len}
+		for e in sorted {
+			arr << json2.Any(map[string]json2.Any{
+				'range':   lsp_range_map(e.start_line, e.start_col, e.end_line, e.end_col)
+				'newText': e.text
+			})
+		}
+		changes[path_to_uri(path)] = json2.Any(arr)
+	}
+	return changes
+}
+
+fn code_action_json(title string, kind string, preferred bool, edits []CodeEdit) json2.Any {
+	return json2.Any(map[string]json2.Any{
+		'title':       title
+		'kind':        kind
+		'isPreferred': preferred
+		'edit':        map[string]json2.Any{
+			'changes': changes_from_code_edits(edits)
+		}
+	})
+}
+
+// quoted_token_end_col returns the 1-based column just after the closing quote
+// of a string token that starts at `start_col` (also 1-based). Escaped quotes
+// and escaped backslashes are skipped, so the returned column is a real source
+// position even when the decoded path is shorter than its source text.
+fn quoted_token_end_col(line string, start_col int) int {
+	start := byte_index_for_rune_col(line, start_col - 1)
+	if start < 0 || start >= line.len {
+		return start_col
+	}
+	quote := line[start]
+	mut i := start + 1
+	for i < line.len {
+		c := line[i]
+		if c == `\\` {
+			i += 2
+			continue
+		}
+		if c == quote {
+			return line[..i + 1].runes().len + 1
+		}
+		i++
+	}
+	return line.len + 1
+}
+
+fn byte_index_for_rune_col(line string, col int) int {
+	mut n := 0
+	mut byte := 0
+	for r in line.runes() {
+		if n >= col {
+			return byte
+		}
+		byte += r.str().len
+		n++
+	}
+	return line.len
+}
+
+fn same_scope(a vcss.SourceScope, b vcss.SourceScope) bool {
+	return a.depth == b.depth && a.start.offset == b.start.offset
+		&& a.end.offset == b.end.offset
+}
+
+fn unique_extract_name(index vcss.SourceIndex, d vcss.SourceCssDeclaration) string {
+	mut n := 1
+	for {
+		candidate := if n == 1 { 'extracted' } else { 'extracted-${n}' }
+		mut conflict := false
+		for decl in index.declarations {
+			if decl.name == candidate && same_scope(decl.scope, d.scope) {
+				conflict = true
+				break
+			}
+		}
+		if !conflict {
+			if _ := vcss.find_variable_at(index.declarations, candidate, d.span) {
+				conflict = true
+			}
+		}
+		if !conflict {
+			return candidate
+		}
+		n++
+	}
+	return 'extracted'
+}
+
+fn suggest_namespace(path string, index vcss.SourceIndex, current vcss.SourceUse) string {
+	raw := vcss.default_module_namespace(path)
+	mut out := strings.Builder{}
+	for i, r in raw.runes() {
+		if i == 0 {
+			out.write_rune(if vcss.is_css_ident_start(r) { r } else { `_` })
+		} else {
+			out.write_rune(if vcss.is_css_ident_char(r) { r } else { `_` })
+		}
+	}
+	mut base := out.str()
+	if base == '' || base == '-' || base == '--' {
+		base = 'module'
+	}
+	mut candidate := base
+	mut n := 2
+	for {
+		mut taken := false
+		for use in index.uses {
+			if use.span.line == current.span.line && use.span.col == current.span.col {
+				continue
+			}
+			if use.namespace == candidate {
+				taken = true
+				break
+			}
+		}
+		if !taken {
+			return candidate
+		}
+		candidate = '${base}_${n}'
+		n++
+	}
+	return base
+}
+
+fn use_for_source(path string, index vcss.SourceIndex, source string) ?vcss.SourceUse {
+	target := os.norm_path(os.abs_path(source))
+	for use in index.uses {
+		if use.path.starts_with('vcss:') {
+			continue
+		}
+		resolved := vcss.resolve_module_path(path, use.path)
+		if os.norm_path(os.abs_path(resolved)) == target {
+			return use
+		}
+	}
+	return none
+}
+
+fn token_visible(index vcss.SourceIndex, name string, at vcss.Span) bool {
+	if d := vcss.find_variable_at(index.declarations, name, at) {
+		return d.kind == .variable && d.scope.depth == 0
+	}
+	// No visible declaration. A top-level variable with the same name may be
+	// declared later; using it here would introduce a name error.
+	for d in index.declarations {
+		if d.kind == .variable && d.scope.depth == 0 && d.name == name {
+			return false
+		}
+	}
+	return true
+}
+
+fn collect_design_tokens(path string, text string, docs map[string]string) []vcss.DesignToken {
+	mut overlay := vcss.new_overlay(vcss.new_disk_provider())
+	for uri, t in docs {
+		overlay.set(uri_path(uri), t)
+	}
+	overlay.set(path, text)
+	res := vcss.compile_result(text, path, tokens: true, fs: vcss.SourceProvider(overlay)) or {
+		return []
+	}
+	return res.tokens
+}
+
+fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.SourceIndex, docs map[string]string, context json2.Any) []json2.Any {
+	lines := source_lines(text)
+	rr := lsp_rune_range(range_, lines)
+	mut actions := []json2.Any{}
+	// Add an explicit `as <ns>` to a bare @use. This also makes the namespace
+	// renamable, because a default namespace has no alias token.
+	for use in index.uses {
+		if use.namespace_span.line > 0 || use.span.line <= 0 || use.path_span.line <= 0 {
+			continue
+		}
+		path_line_text := text.split_into_lines()[use.path_span.line - 1]
+		path_end_col := quoted_token_end_col(path_line_text, use.path_span.col)
+		directive := RuneRange{
+			start_line: use.span.line - 1
+			start_col:  use.span.col - 1
+			end_line:   use.path_span.line - 1
+			end_col:    path_end_col
+		}
+		if !range_intersects(rr, directive) {
+			continue
+		}
+		ns := suggest_namespace(use.path, index, use)
+		line := use.path_span.line - 1
+		col := rune_to_utf16_col(lines[line], path_end_col - 1)
+		actions << code_action_json('Add explicit namespace "as ${ns}"', 'quickfix', true, [
+			CodeEdit{
+				path:       path
+				start_line: line
+				start_col:  col
+				end_line:   line
+				end_col:    col
+				text:       ' as ${ns}'
+			},
+		])
+	}
+	// Extract a declaration value into a variable. The declaration is inserted
+	// immediately before the target declaration, so the value sees exactly the
+	// same scope it saw before.
+	for d in index.css_decls {
+		if d.value_text.trim_space() == '' || d.value_span.line <= 0 || d.value_end.line <= 0 {
+			continue
+		}
+		start_line := d.value_span.line - 1
+		end_line := d.value_end.line - 1
+		if start_line < 0 || start_line >= lines.len || end_line < 0 || end_line >= lines.len {
+			continue
+		}
+		value_range := RuneRange{
+			start_line: start_line
+			start_col:  rune_to_utf16_col(lines[start_line], d.value_span.col - 1)
+			end_line:   end_line
+			end_col:    rune_to_utf16_col(lines[end_line], d.value_end.col - 1)
+		}
+		if !range_intersects(rr, value_range) {
+			continue
+		}
+		name := unique_extract_name(index, d)
+		decl_line := text.split_into_lines()[d.span.line - 1]
+		prefix := decl_line[..byte_index_for_rune_col(decl_line, d.span.col - 1)]
+		mut edits := []CodeEdit{}
+		edits << CodeEdit{
+			path:       path
+			start_line: value_range.start_line
+			start_col:  value_range.start_col
+			end_line:   value_range.end_line
+			end_col:    value_range.end_col
+			text:       '$' + name
+		}
+		if prefix.trim_space() == '' {
+			edits << CodeEdit{
+				path:       path
+				start_line: d.span.line - 1
+				start_col:  0
+				end_line:   d.span.line - 1
+				end_col:    0
+				text:       '${d.indent}\$${name}: ${d.value_text};\n'
+			}
+		} else if !d.value_text.contains('\n') {
+			line := d.span.line - 1
+			col := rune_to_utf16_col(lines[line], d.span.col - 1)
+			edits << CodeEdit{
+				path:       path
+				start_line: line
+				start_col:  col
+				end_line:   line
+				end_col:    col
+				text:       '\$${name}: ${d.value_text}; '
+			}
+		} else {
+			continue
+		}
+		actions << code_action_json('Extract value to \$${name}', 'refactor.extract', false,
+			edits)
+	}
+	// Replace a literal with an existing design token. Tokens from the current
+	// file are preferred; a token from an already imported module is offered as
+	// ns.$token. We never add an @use here: that is a separate refactor.
+	mut tokens := []vcss.DesignToken{}
+	mut tokens_loaded := false
+	mut seen_refs := map[string]bool{}
+	for d in index.css_decls {
+		for lit in d.literals {
+			lit_range := range_for_span_text(lit.span, lit.source_text, lines)
+			if !range_intersects(rr, lit_range) {
+				continue
+			}
+			if !tokens_loaded {
+				tokens = collect_design_tokens(path, text, docs)
+				tokens_loaded = true
+			}
+			for token in tokens {
+				if token.value != lit.text || token.type_ != lit.type_ {
+					continue
+				}
+				mut reference := ''
+				mut title := ''
+				if os.norm_path(os.abs_path(token.source)) == os.norm_path(os.abs_path(path)) {
+					if !token_visible(index, token.name, lit.span) {
+						continue
+					}
+					reference = '$' + token.name
+					title = 'Use token \$${token.name}'
+				} else {
+					use := use_for_source(path, index, token.source) or { continue }
+					reference = '${use.namespace}.$' + token.name
+					title = 'Use token ${use.namespace}.\$${token.name}'
+				}
+				if reference in seen_refs {
+					continue
+				}
+				seen_refs[reference] = true
+				actions << code_action_json(title, 'refactor.rewrite', false, [
+					CodeEdit{
+						path:       path
+						start_line: lit_range.start_line
+						start_col:  lit_range.start_col
+						end_line:   lit_range.end_line
+						end_col:    lit_range.end_col
+						text:       reference
+					},
+				])
+			}
+		}
+	}
+	// Remove a private variable flagged by the unused lint pass. Only a
+	// single-line declaration at the start of its line is safe to delete.
+	diagnostics := any_get(context, 'diagnostics')
+	if diagnostics is []json2.Any {
+		for diagnostic in diagnostics {
+			item := any_map(diagnostic)
+			if any_str(any_mget(item, 'code')) != 'lint' {
+				continue
+			}
+			message := any_str(any_mget(item, 'message'))
+			if !message.starts_with('unused variable "') {
+				continue
+			}
+			dr := any_map(any_mget(item, 'range'))
+			start := any_map(any_mget(dr, 'start'))
+			line := any_int(any_mget(start, 'line'))
+			character := any_int(any_mget(start, 'character'))
+			if line < 0 || line >= lines.len {
+				continue
+			}
+			rune_col := utf16_to_rune_col_at(lines, line, character) + 1
+			mut target := vcss.SourceDeclaration{}
+			mut found := false
+			for decl in index.declarations {
+				if decl.kind == .variable && decl.span.line == line + 1
+					&& decl.span.col == rune_col {
+					target = decl
+					found = true
+					break
+				}
+			}
+			if !found {
+				continue
+			}
+			line_text := text.split_into_lines()[line]
+			prefix := line_text[..byte_index_for_rune_col(line_text, target.span.col - 1)]
+			if prefix.trim_space() != '' || !line_text.trim_space().ends_with(';') {
+				continue
+			}
+			mut end_line := line + 1
+			mut end_col := 0
+			if end_line >= lines.len {
+				end_line = line
+				end_col = utf16_len(lines[line])
+			}
+			actions << code_action_json('Remove unused variable "${target.name}"', 'quickfix',
+				true, [
+					CodeEdit{
+						path:       path
+						start_line: line
+						start_col:  0
+						end_line:   end_line
+						end_col:    end_col
+						text:       ''
+					},
+				])
+		}
+	}
+	return actions
+}
+
 fn source_lines(text string) [][]rune {
 	mut lines := [][]rune{}
 	for line in text.split_into_lines() {
@@ -921,6 +1490,16 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 						'documentSymbolProvider':     true
 						'renameProvider':             map[string]json2.Any{
 							'prepareProvider': true
+						}
+						'codeActionProvider':         map[string]json2.Any{
+							'codeActionKinds': ['quickfix', 'refactor.extract', 'refactor.rewrite']
+						}
+						'semanticTokensProvider':     map[string]json2.Any{
+							'legend': map[string]json2.Any{
+								'tokenTypes':     semantic_token_types
+								'tokenModifiers': semantic_token_modifiers
+							}
+							'full':   true
 						}
 						'completionProvider':         map[string]json2.Any{
 							'triggerCharacters': ['$', '@']
@@ -1079,6 +1658,28 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				text := docs[uri] or { '' }
 				index := vcss.source_index(text, uri_path(uri))
 				send_response(id, document_symbols_payload(index, text))
+			}
+		}
+		'textDocument/codeAction' {
+			if id := msg.id {
+				params := msg.params or { return false }
+				td := any_map(any_get(params, 'textDocument'))
+				uri := any_str(any_mget(td, 'uri'))
+				text := docs[uri] or { '' }
+				index := vcss.source_index(text, uri_path(uri))
+				actions := code_actions_payload(uri_path(uri), text, any_get(params, 'range'),
+					index, docs, any_get(params, 'context'))
+				send_response(id, json2.Any(actions))
+			}
+		}
+		'textDocument/semanticTokens/full' {
+			if id := msg.id {
+				params := msg.params or { return false }
+				td := any_map(any_get(params, 'textDocument'))
+				uri := any_str(any_mget(td, 'uri'))
+				text := docs[uri] or { '' }
+				index := vcss.source_index(text, uri_path(uri))
+				send_response(id, semantic_tokens_payload(index, text))
 			}
 		}
 		'textDocument/prepareRename' {

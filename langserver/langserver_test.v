@@ -960,3 +960,174 @@ fn test_lsp_prepare_rename_on_namespaced_reference() {
 	assert any_int(any_mget(start, 'line')) == 1
 	assert any_int(any_mget(start, 'character')) == 15
 }
+
+struct SemanticPayload {
+	data []int
+}
+
+fn test_lsp_semantic_tokens_variable() {
+	src := '$brand: red;\n.a { color: $brand; }\n'
+	index := vcss.source_index(src, 'main.vcss')
+	payload := semantic_tokens_payload(index, src)
+	raw := json2.encode(payload)
+	decoded := json2.decode[SemanticPayload](raw) or { panic(err.msg()) }
+	assert decoded.data.len == 10
+	// declaration: line 0, col 1, length 5, type variable, modifier declaration
+	assert decoded.data[0] == 0
+	assert decoded.data[1] == 1
+	assert decoded.data[2] == 5
+	assert decoded.data[3] == 0
+	assert decoded.data[4] == 1
+	// reference: line 1, delta col 15, length 5, type variable
+	assert decoded.data[5] == 1
+	assert decoded.data[6] == 13
+	assert decoded.data[7] == 5
+	assert decoded.data[8] == 0
+	assert decoded.data[9] == 0
+}
+
+fn test_lsp_semantic_tokens_namespace() {
+	src := '@use "tokens.vcss" as t;\n.a { color: t.$brand; }\n'
+	index := vcss.source_index(src, 'main.vcss')
+	payload := semantic_tokens_payload(index, src)
+	raw := json2.encode(payload)
+	decoded := json2.decode[SemanticPayload](raw) or { panic(err.msg()) }
+	assert decoded.data.len % 5 == 0
+	mut namespaces := 0
+	mut variables := 0
+	for i := 0; i < decoded.data.len; i += 5 {
+		if decoded.data[i + 3] == 3 {
+			namespaces++
+		}
+		if decoded.data[i + 3] == 0 {
+			variables++
+		}
+	}
+	assert namespaces == 2
+	assert variables == 1
+}
+
+fn action_titles(actions []json2.Any) []string {
+	mut out := []string{}
+	for action in actions {
+		out << any_str(any_mget(any_map(action), 'title'))
+	}
+	return out
+}
+
+fn action_edits(actions []json2.Any, action_index int, uri string) []json2.Any {
+	action := any_map(actions[action_index])
+	edit := any_map(any_mget(action, 'edit'))
+	changes := any_map(any_mget(edit, 'changes'))
+	value := changes[uri] or { json2.Any([]json2.Any{}) }
+	if value is []json2.Any {
+		return value
+	}
+	return []
+}
+
+fn test_lsp_code_action_add_namespace_alias() {
+	dir := temp_test_dir('action-alias')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	src := '@use "tokens.vcss";\n.a { color: tokens.$brand; }\n'
+	index := vcss.source_index(src, main)
+	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 0, 0, 5)),
+		index, map[string]string{}, json2.Any(map[string]json2.Any{}))
+	titles := action_titles(actions)
+	assert titles.any(it.contains('as tokens'))
+	edits := action_edits(actions, 0, path_to_uri(main))
+	assert edits.len == 1
+	item := any_map(edits[0])
+	assert any_str(any_mget(item, 'newText')) == ' as tokens'
+}
+
+fn test_lsp_code_action_extract_value() {
+	dir := temp_test_dir('action-extract')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	src := '.a { color: red; }\n'
+	index := vcss.source_index(src, main)
+	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 12, 0, 15)),
+		index, map[string]string{}, json2.Any(map[string]json2.Any{}))
+	titles := action_titles(actions)
+	assert titles.any(it.contains('Extract value to $extracted'))
+	mut extract_index := -1
+	for i, title in titles {
+		if title.contains('Extract value') {
+			extract_index = i
+			break
+		}
+	}
+	assert extract_index >= 0
+	edits := action_edits(actions, extract_index, path_to_uri(main))
+	assert edits.len == 2
+	mut saw_decl := false
+	mut saw_ref := false
+	for edit in edits {
+		text := any_str(any_mget(any_map(edit), 'newText'))
+		if text.contains('$extracted: red;') {
+			saw_decl = true
+		}
+		if text == '$extracted' {
+			saw_ref = true
+		}
+	}
+	assert saw_decl
+	assert saw_ref
+}
+
+fn test_lsp_code_action_use_token() {
+	dir := temp_test_dir('action-token')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	src := '$brand: red;\n.a { color: red; }\n'
+	index := vcss.source_index(src, main)
+	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(1, 12, 1, 15)),
+		index, map[string]string{}, json2.Any(map[string]json2.Any{}))
+	titles := action_titles(actions)
+	assert titles.any(it.contains('Use token $brand'))
+}
+
+fn test_lsp_code_action_remove_unused_variable() {
+	dir := temp_test_dir('action-unused')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	src := '$_unused: 1;\n.a { color: red; }\n'
+	index := vcss.source_index(src, main)
+	mut diagnostics := []json2.Any{}
+	diagnostics << json2.Any(map[string]json2.Any{
+		'code':    'lint'
+		'message': 'unused variable "_unused"'
+		'range':   lsp_range_map(0, 0, 0, 8)
+	})
+	context := json2.Any(map[string]json2.Any{
+		'diagnostics': json2.Any(diagnostics)
+	})
+	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 0, 0, 8)),
+		index, map[string]string{}, context)
+	titles := action_titles(actions)
+	assert titles.any(it.contains('Remove unused variable "_unused"'))
+}
+
+fn test_lsp_code_action_use_token_rejects_later_declaration() {
+	dir := temp_test_dir('action-token-later')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	src := '.a { color: red; }\n$brand: red;\n'
+	index := vcss.source_index(src, main)
+	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 12, 0, 15)),
+		index, map[string]string{}, json2.Any(map[string]json2.Any{}))
+	titles := action_titles(actions)
+	assert !titles.any(it.contains('Use token $brand'))
+}

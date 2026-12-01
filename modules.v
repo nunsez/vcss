@@ -3,6 +3,11 @@ module vcss
 import os
 import strings
 
+// default_module_namespace is the namespace a bare @use would bind.
+pub fn default_module_namespace(path string) string {
+	return module_default_namespace(path)
+}
+
 fn module_default_namespace(path string) string {
 	if path.starts_with('vcss:') {
 		return path[5..]

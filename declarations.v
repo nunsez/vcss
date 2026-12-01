@@ -40,6 +40,7 @@ pub struct SourceUse {
 pub:
 	path           string
 	namespace      string
+	span           Span
 	path_span      Span
 	namespace_span Span
 }
@@ -67,6 +68,29 @@ pub:
 	is_var         bool
 }
 
+// SourceLiteral is one literal token inside a CSS declaration value, with its
+// exact source span. Tooling uses it to offer token substitution.
+pub struct SourceLiteral {
+pub:
+	text        string
+	source_text string
+	span        Span
+	type_       string
+}
+
+// SourceCssDeclaration is one emitted CSS declaration as seen by tooling.
+pub struct SourceCssDeclaration {
+pub:
+	span       Span
+	value_span Span
+	value_end  Span
+	value_text string
+	indent     string
+	scope      SourceScope
+	literals   []SourceLiteral
+	path       string
+}
+
 // SourceIndex is the tooling index of one source file.
 pub struct SourceIndex {
 pub mut:
@@ -74,6 +98,7 @@ pub mut:
 	references   []SourceReference
 	forwards     []SourceForward
 	uses         []SourceUse
+	css_decls    []SourceCssDeclaration
 }
 
 enum ParseMode {
@@ -227,6 +252,7 @@ fn make_source_use(node UseDir) SourceUse {
 	return SourceUse{
 		path:           node.path
 		namespace:      use_namespace(node.path, node.namespace)
+		span:           node.span
 		path_span:      node.path_span
 		namespace_span: node.namespace_span
 	}
@@ -277,6 +303,170 @@ fn source_directives(src string, filename string) SourceDirectives {
 		}
 	}
 	return out
+}
+
+fn is_ascii_digit(c u8) bool {
+	return c >= `0` && c <= `9`
+}
+
+fn number_literal_type(text string) string {
+	mut i := 0
+	if i < text.len && (text[i] == `+` || text[i] == `-`) {
+		i++
+	}
+	for i < text.len && is_ascii_digit(text[i]) {
+		i++
+	}
+	if i < text.len && text[i] == `.` {
+		i++
+		for i < text.len && is_ascii_digit(text[i]) {
+			i++
+		}
+	}
+	if i < text.len && (text[i] == `e` || text[i] == `E`) {
+		mut j := i + 1
+		if j < text.len && (text[j] == `+` || text[j] == `-`) {
+			j++
+		}
+		if j < text.len && is_ascii_digit(text[j]) {
+			i = j
+			for i < text.len && is_ascii_digit(text[i]) {
+				i++
+			}
+		}
+	}
+	if i >= text.len {
+		return 'number'
+	}
+	if text[i..] == '%' {
+		return 'percentage'
+	}
+	return 'dimension'
+}
+
+fn source_value_text(tokens []Token) string {
+	mut b := strings.Builder{}
+	for i, t in tokens {
+		if i > 0 {
+			b.write_string(t.pre_ws)
+		}
+		b.write_string(t.text)
+	}
+	return b.str()
+}
+
+fn span_at_offset(offsets []int, lines []string, offset int) Span {
+	mut line := 1
+	for i, start in offsets {
+		if start <= offset {
+			line = i + 1
+		} else {
+			break
+		}
+	}
+	if line < 1 || line > lines.len {
+		return Span{
+			offset: offset
+			line:   line
+			col:    1
+		}
+	}
+	start := offsets[line - 1]
+	if offset < start {
+		return Span{
+			offset: offset
+			line:   line
+			col:    1
+		}
+	}
+	mut end := offset - start
+	if end < 0 {
+		end = 0
+	}
+	if end > lines[line - 1].len {
+		end = lines[line - 1].len
+	}
+	col := lines[line - 1][..end].runes().len + 1
+	return Span{
+		offset: offset
+		line:   line
+		col:    col
+	}
+}
+
+fn line_indent(line string) string {
+	mut i := 0
+	for i < line.len && (line[i] == ` ` || line[i] == `\t`) {
+		i++
+	}
+	return line[..i]
+}
+
+fn make_css_declaration(node Declaration, scope SourceScope, filename string, lines []string, offsets []int) SourceCssDeclaration {
+	mut literals := []SourceLiteral{}
+	for t in node.value {
+		match t.kind {
+			.number {
+				literals << SourceLiteral{
+					text:        t.text
+					source_text: t.text
+					span:        t.span
+					type_:       number_literal_type(t.text)
+				}
+			}
+			.hash {
+				literals << SourceLiteral{
+					text:        t.text
+					source_text: t.text
+					span:        t.span
+					type_:       'text'
+				}
+			}
+			.ident {
+				literals << SourceLiteral{
+					text:        t.text
+					source_text: t.text
+					span:        t.span
+					type_:       'text'
+				}
+			}
+			.str_lit {
+				literals << SourceLiteral{
+					text:        t.inner
+					source_text: t.text
+					span:        t.span
+					type_:       'text'
+				}
+			}
+			else {}
+		}
+	}
+	indent := if node.span.line >= 1 && node.span.line <= lines.len {
+		line_indent(lines[node.span.line - 1])
+	} else {
+		''
+	}
+	if node.value.len == 0 {
+		return SourceCssDeclaration{
+			span:   node.span
+			indent: indent
+			scope:  scope
+			path:   filename
+		}
+	}
+	first := node.value[0]
+	last := node.value[node.value.len - 1]
+	end_offset := last.span.offset + last.text.len
+	return SourceCssDeclaration{
+		span:       node.span
+		value_span: first.span
+		value_end:  span_at_offset(offsets, lines, end_offset)
+		value_text: source_value_text(node.value)
+		indent:     indent
+		scope:      scope
+		literals:   literals
+		path:       filename
+	}
 }
 
 fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope, filename string, lines []string, offsets []int, mut out SourceIndex) {
@@ -347,6 +537,7 @@ fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope,
 				pending.clear()
 				collect_token_refs(node.prelude, scope, filename, lines, mut out)
 				collect_token_refs(node.value, scope, filename, lines, mut out)
+				out.css_decls << make_css_declaration(node, scope, filename, lines, offsets)
 			}
 			IfDir {
 				pending.clear()
