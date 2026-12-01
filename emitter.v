@@ -148,15 +148,16 @@ mut:
 	selectors []string
 	// display is the authored selector text for a root rule. It preserves the
 	// author's line breaks and comma spacing when no expansion is needed.
-	display      string
-	multiline    bool
-	inline       bool
-	has_non_decl bool
-	span         Span
-	source       string
-	pad          string
-	entries      []FlatEntry
-	keep_empty   bool
+	display         string
+	display_entries []SourceMapEntry
+	multiline       bool
+	inline          bool
+	has_non_decl    bool
+	span            Span
+	source          string
+	pad             string
+	entries         []FlatEntry
+	keep_empty      bool
 }
 
 struct BufferedDecl {
@@ -355,6 +356,34 @@ fn (e &Emitter) flat_selectors_text(frame FlatFrame) string {
 	return frame.selectors.join(', ')
 }
 
+fn (mut e Emitter) write_entries(entries []SourceMapEntry) {
+	if !e.track_map || entries.len == 0 {
+		return
+	}
+	base_line := e.pos.line
+	base_col := e.pos.col
+	for ent in entries {
+		e.entries << SourceMapEntry{
+			gen_line: base_line + ent.gen_line
+			gen_col:  if ent.gen_line == 0 { base_col + ent.gen_col } else { ent.gen_col }
+			source:   ent.source
+			src_line: ent.src_line
+			src_col:  ent.src_col
+		}
+	}
+}
+
+// write_flat_selectors writes the selector text and, for a root rule, the
+// token-level entries captured when the authored selector was rendered.
+fn (mut e Emitter) write_flat_selectors(frame &FlatFrame) {
+	if frame.display != '' && frame.display_entries.len > 0 {
+		e.write_entries(frame.display_entries)
+		e.write(frame.display)
+	} else {
+		e.write(e.flat_selectors_text(frame))
+	}
+}
+
 fn (mut e Emitter) flush_current() {
 	if e.frames.len == 0 {
 		return
@@ -364,7 +393,7 @@ fn (mut e Emitter) flush_current() {
 		if frame.keep_empty && frame.selectors.len > 0 {
 			e.mark(frame.span, frame.source)
 			e.write(frame.pad)
-			e.write(e.flat_selectors_text(frame))
+			e.write_flat_selectors(frame)
 			e.write(' {\n')
 			e.write(frame.pad)
 			e.write('}\n')
@@ -380,7 +409,7 @@ fn (mut e Emitter) flush_current() {
 	} else if frame.inline && !frame.has_non_decl {
 		e.mark(frame.span, frame.source)
 		e.write(frame.pad)
-		e.write(e.flat_selectors_text(frame))
+		e.write_flat_selectors(frame)
 		e.write(' { ')
 		for i, entry in frame.entries {
 			if i > 0 {
@@ -392,7 +421,7 @@ fn (mut e Emitter) flush_current() {
 	} else {
 		e.mark(frame.span, frame.source)
 		e.write(frame.pad)
-		e.write(e.flat_selectors_text(frame))
+		e.write_flat_selectors(frame)
 		e.write(' {\n')
 		for entry in frame.entries {
 			e.write_flat_entry(entry)

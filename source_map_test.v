@@ -191,3 +191,19 @@ fn test_source_map_maps_interpolated_value_to_interpolation() {
 	}
 	assert found, 'expected a mapping for the interpolated value'
 }
+
+fn test_source_map_maps_flat_root_selector_tokens() {
+	src := '.a {\n  color: red;\n  .b { color: blue; }\n}\n'
+	res := compile_result(src, 'app.vcss', flatten: true, source_map: true)!
+	decoded := json2.decode[SourceMapJson](res.source_map) or { panic(err.msg()) }
+	segments := decode_mappings(decoded.mappings)
+	mut found := false
+	for seg in segments {
+		if seg.gen_line == 0 && seg.gen_col == 1 {
+			assert seg.src_line == 0
+			assert seg.src_col == 1
+			found = true
+		}
+	}
+	assert found, 'expected a mapping for the flat root selector token'
+}

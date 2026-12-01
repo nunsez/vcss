@@ -80,18 +80,29 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 		}
 		old_selectors := e.selectors
 		rule_pad := if e.frames.len > 0 { e.frames[e.frames.len - 1].pad } else { pad }
+		mut display_entries := []SourceMapEntry{}
+		if root {
+			mut temp := Emitter{
+				indent_unit: e.indent_unit
+				track_map:   e.track_map
+				silent:      e.silent
+			}
+			temp.write_tokens_mapped(prelude, true, pad, false)
+			display_entries = temp.entries
+		}
 		e.selectors = selectors
 		e.mark_flat_nested()
 		e.flush_current()
 		e.frames << FlatFrame{
-			selectors:  selectors
-			display:    if root { rendered_selector } else { '' }
-			multiline:  prelude_has_newline(prelude)
-			inline:     n.layout.mode == .inline && body_is_declarations(n.body)
-			span:       n.span
-			source:     source
-			pad:        rule_pad
-			keep_empty: true
+			selectors:       selectors
+			display:         if root { rendered_selector } else { '' }
+			display_entries: display_entries
+			multiline:       prelude_has_newline(prelude)
+			inline:          n.layout.mode == .inline && body_is_declarations(n.body)
+			span:            n.span
+			source:          source
+			pad:             rule_pad
+			keep_empty:      true
 		}
 		ctx.push_scope()
 		e.emit_items(mut ctx, n.body, child, rule_pad + e.indent_unit) or {
