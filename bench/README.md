@@ -15,14 +15,42 @@ v run bench/check.vsh
 
 ## Compare with Dart Sass
 
+Use the native Dart Sass executable, not the npm JS wrapper, so process startup
+is comparable:
+
 ```sh
+# macOS arm64 example; use the matching release asset for other platforms
+curl -L https://github.com/sass/dart-sass/releases/download/1.108.2/dart-sass-1.108.2-macos-arm64.tar.gz |
+  tar -xz -C /tmp
 v build -prod -o ./vcss ./cmd/cli
-VCSS=./vcss SASS=sass v run bench/compare_sass.vsh
+VCSS=./vcss SASS=/tmp/dart-sass/sass v run bench/compare_sass.vsh
 ```
 
-The script generates equivalent 10k/20k-rule workloads, warms both binaries
-with three runs, then reports the median of seven measured runs. It compares
-end-to-end process time, including startup and CSS generation.
+The script generates equivalent 2k and 10k workloads for five shapes: literal
+flat rules, nested BEM rules (vcss runs with `--flatten`), mixin includes,
+`@each`/`@for` loops, and declaration-heavy rules. It warms both binaries with
+two runs and reports the median of five measured runs. It compares end-to-end
+process time, including startup and CSS generation.
+
+Reference run on Apple Silicon macOS, V 0.5.2, Dart Sass 1.108.2 (`sass/vcss`
+above 1 means vcss is faster):
+
+| workload | vcss ms | sass ms | sass/vcss |
+|---|---:|---:|---:|
+| flat 2000 | 33.6 | 75.6 | 2.25 |
+| flat 10000 | 249.3 | 163.2 | 0.65 |
+| nested 2000 | 69.5 | 98.7 | 1.42 |
+| nested 10000 | 683.5 | 331.4 | 0.48 |
+| mixins 2000 | 16.0 | 56.3 | 3.52 |
+| mixins 10000 | 62.1 | 110.6 | 1.78 |
+| loops 2000 | 51.2 | 130.1 | 2.54 |
+| loops 10000 | 187.9 | 499.5 | 2.66 |
+| decls 2000 | 108.4 | 106.9 | 0.99 |
+| decls 10000 | 1270.6 | 394.0 | 0.31 |
+
+vcss wins on evaluation-heavy workloads (mixins, loops) and on small inputs.
+Large literal files are dominated by per-declaration fragment allocation and
+GC; that is the next profile target if large plain-CSS inputs become a priority.
 
 ## Module workload
 

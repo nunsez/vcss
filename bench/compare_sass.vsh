@@ -1,6 +1,7 @@
 #!/usr/bin/env -S v run
 
 import os
+import strings
 import time
 
 struct Case {
@@ -8,12 +9,106 @@ struct Case {
 	cmd  []string
 }
 
-fn vcss_source(n int) string {
-	return '$names: [a, b, c, d, e];\n$sizes: [4px, 8px, 12px, 16px, 20px];\n@each $i in [1..${n}] {\n  @each $j, $name in $names {\n    .c-#{$i}-#{$name} { margin: #{$sizes[$j]}; }\n  }\n}\n'
+fn vcss_source(kind string, n int) string {
+	mut b := strings.Builder{}
+	match kind {
+		'flat' {
+			for i in 0 .. n {
+				b.writeln('.r-${i} { color: #06c; margin: ${i % 10}px; }')
+			}
+		}
+		'nested' {
+			for i in 0 .. n {
+				b.writeln('.c-${i} {')
+				b.writeln('  color: red;')
+				b.writeln('  &__title { font-weight: bold; }')
+				b.writeln('  &:hover { color: blue; }')
+				b.writeln('}')
+			}
+		}
+		'mixins' {
+			b.writeln('@mixin card($pad) { padding: $pad; margin: $pad; }')
+			b.writeln('@each $i in [1..${n}] { .m-#{$i} { @include card(4px); } }')
+		}
+		'loops' {
+			b.writeln('$names: [a, b, c, d, e];')
+			b.writeln('$sizes: [4px, 8px, 12px, 16px, 20px];')
+			b.writeln('@each $i in [1..${n}] {')
+			b.writeln('  @each $j, $name in $names {')
+			b.writeln('    .c-#{$i}-#{$name} { margin: #{$sizes[$j]}; }')
+			b.writeln('  }')
+			b.writeln('}')
+		}
+		'decls' {
+			for i in 0 .. n {
+				b.writeln('.d-${i} {')
+				b.writeln('  display: block;')
+				b.writeln('  color: #06c;')
+				b.writeln('  margin: 4px;')
+				b.writeln('  padding: 4px;')
+				b.writeln('  border: 1px solid #ccc;')
+				b.writeln('  font-size: 14px;')
+				b.writeln('  line-height: 1.5;')
+				b.writeln('  width: 100%;')
+				b.writeln('  height: auto;')
+				b.writeln('  opacity: 1;')
+				b.writeln('}')
+			}
+		}
+		else { panic('unknown workload ${kind}') }
+	}
+	return b.str()
 }
 
-fn sass_source(n int) string {
-	return '$names: a, b, c, d, e;\n$sizes: 4px, 8px, 12px, 16px, 20px;\n@for $i from 1 through ${n} {\n  @each $name in $names {\n    .c-#{$i}-#{$name} { margin: nth($sizes, index($names, $name)); }\n  }\n}\n'
+fn sass_source(kind string, n int) string {
+	mut b := strings.Builder{}
+	match kind {
+		'flat' {
+			for i in 0 .. n {
+				b.writeln('.r-${i} { color: #06c; margin: ${i % 10}px; }')
+			}
+		}
+		'nested' {
+			for i in 0 .. n {
+				b.writeln('.c-${i} {')
+				b.writeln('  color: red;')
+				b.writeln('  &__title { font-weight: bold; }')
+				b.writeln('  &:hover { color: blue; }')
+				b.writeln('}')
+			}
+		}
+		'mixins' {
+			b.writeln('@mixin card($pad) { padding: $pad; margin: $pad; }')
+			b.writeln('@for $i from 1 through ${n} { .m-#{$i} { @include card(4px); } }')
+		}
+		'loops' {
+			b.writeln('$names: a, b, c, d, e;')
+			b.writeln('$sizes: 4px, 8px, 12px, 16px, 20px;')
+			b.writeln('@for $i from 1 through ${n} {')
+			b.writeln('  @each $name in $names {')
+			b.writeln('    .c-#{$i}-#{$name} { margin: nth($sizes, index($names, $name)); }')
+			b.writeln('  }')
+			b.writeln('}')
+		}
+		'decls' {
+			for i in 0 .. n {
+				b.writeln('.d-${i} {')
+				b.writeln('  display: block;')
+				b.writeln('  color: #06c;')
+				b.writeln('  margin: 4px;')
+				b.writeln('  padding: 4px;')
+				b.writeln('  border: 1px solid #ccc;')
+				b.writeln('  font-size: 14px;')
+				b.writeln('  line-height: 1.5;')
+				b.writeln('  width: 100%;')
+				b.writeln('  height: auto;')
+				b.writeln('  opacity: 1;')
+				b.writeln('}')
+			}
+		}
+		else { panic('unknown workload ${kind}') }
+	}
+	return b.str()
 }
 
 fn run(cmd []string) f64 {
@@ -63,24 +158,31 @@ fn main() {
 	}
 
 	mut cases := []Case{}
-	for n in [2000, 4000] {
-		v := os.join_path(tmp, 'v${n}.vcss')
-		s := os.join_path(tmp, 's${n}.scss')
-		os.write_file(v, vcss_source(n)) or { panic(err) }
-		os.write_file(s, sass_source(n)) or { panic(err) }
-		cases << Case{
-			name: 'vcss ${n / 2000}x'
-			cmd:  [vcss, v]
-		}
-		cases << Case{
-			name: 'sass ${n / 2000}x'
-			cmd:  [sass, '--no-source-map', s]
+	for kind in ['flat', 'nested', 'mixins', 'loops', 'decls'] {
+		for n in [2000, 10000] {
+			v := os.join_path(tmp, 'v-${kind}-${n}.vcss')
+			s := os.join_path(tmp, 's-${kind}-${n}.scss')
+			os.write_file(v, vcss_source(kind, n)) or { panic(err) }
+			os.write_file(s, sass_source(kind, n)) or { panic(err) }
+			mut vcmd := [vcss]
+			if kind == 'nested' {
+				vcmd << '--flatten'
+			}
+			vcmd << v
+			cases << Case{
+				name: '${kind} ${n} vcss'
+				cmd:  vcmd
+			}
+			cases << Case{
+				name: '${kind} ${n} sass'
+				cmd:  [sass, '--no-source-map', s]
+			}
 		}
 	}
 
 	// Warm up both binaries and the page cache.
 	for c in cases {
-		for _ in 0 .. 3 {
+		for _ in 0 .. 2 {
 			run(c.cmd)
 		}
 	}
@@ -88,18 +190,28 @@ fn main() {
 	mut results := map[string][]f64{}
 	for c in cases {
 		mut samples := []f64{}
-		for _ in 0 .. 7 {
+		for _ in 0 .. 5 {
 			samples << run(c.cmd)
 		}
 		results[c.name] = samples.clone()
 		println('${c.name}: median=${median(mut samples):7.1f} ms min=${min_value(samples):7.1f} ms')
 	}
-	for lang in ['vcss', 'sass'] {
-		mut one := results['${lang} 1x'] or { []f64{} }
-		mut two := results['${lang} 2x'] or { []f64{} }
-		if one.len > 0 && two.len > 0 {
-			ratio := median(mut two) / median(mut one)
-			println('${lang} 2x/1x ratio = ${ratio:.2f}')
+
+	println('')
+	println('workload                 vcss ms   sass ms   sass/vcss')
+	for kind in ['flat', 'nested', 'mixins', 'loops', 'decls'] {
+		for n in [2000, 10000] {
+			mut v := results['${kind} ${n} vcss'] or { []f64{} }
+			mut s := results['${kind} ${n} sass'] or { []f64{} }
+			if v.len == 0 || s.len == 0 {
+				continue
+			}
+			vm := median(mut v)
+			sm := median(mut s)
+			label := '${kind} ${n}'
+			pad := if label.len < 22 { ' '.repeat(22 - label.len) } else { ' ' }
+			ratio := sm / vm
+			println('${label}${pad}${vm:8.1f} ${sm:9.1f} ${ratio:10.2f}')
 		}
 	}
 }
