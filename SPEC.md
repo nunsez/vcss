@@ -568,8 +568,10 @@ lifetime; the chunked fallback bounds it for larger files. Modules are cached in
 `ModuleCache` reuses modules across compilations (`--watch`, API), invalidating
 by source signature, configuration, and emitter options. The CLI pre-sizes the
 Boehm heap for inputs above 128 KiB (`vcsscli/gc_tune.v`); without it, growing
-token and AST arrays trigger repeated full collections. The LSP keeps the
-default policy because it is long-lived.
+token and AST arrays trigger repeated full collections. Inputs above the 8 MiB
+single-pass limit also switch to incremental collection, because the chunked
+path keeps a large AST alive and full collections rescan it repeatedly. The LSP
+keeps the default policy because it is long-lived.
 
 All source scanning goes through one set of primitives (`scan.v`): strings,
 raw literals, comments, escapes and `#{...}` interpolation. The lexer, chunker,

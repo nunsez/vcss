@@ -344,6 +344,8 @@ struct HeavyTask {
 	text      string
 	docs      map[string]string
 	roots     []string
+	uri       string
+	version   int
 	line      int
 	character int
 	include   bool
@@ -357,6 +359,26 @@ struct HeavyResult {
 	id_json       string
 	payload       string
 	error_message string
+	uri           string
+	version       int
+}
+
+fn heavy_ok(task HeavyTask, payload string) HeavyResult {
+	return HeavyResult{
+		id_json: task.id_json
+		uri:     task.uri
+		version: task.version
+		payload: payload
+	}
+}
+
+fn heavy_error(task HeavyTask, message string) HeavyResult {
+	return HeavyResult{
+		id_json:       task.id_json
+		uri:           task.uri
+		version:       task.version
+		error_message: message
+	}
 }
 
 fn send_raw_notification(method string, params_json string) {
@@ -379,8 +401,20 @@ fn send_raw_cancelled(id_json string) {
 	send_body(body)
 }
 
+fn send_raw_content_modified(id_json string) {
+	body := '{"jsonrpc":"2.0","id":${id_json},"error":{"code":-32801,"message":"Content modified"}}'
+	send_body(body)
+}
+
 fn request_key(id json2.Any) string {
 	return json2.encode(id)
+}
+
+fn result_is_stale(uri string, version int, versions map[string]int) bool {
+	if uri == '' || version == 0 {
+		return false
+	}
+	return (versions[uri] or { 0 }) != version
 }
 
 fn send_raw_request(id_json string, method string, params_json string) {
@@ -716,6 +750,8 @@ fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, 
 			results <- LspResult{
 				kind:    .completion
 				id_json: task.id_json
+				uri:     task.uri
+				version: task.version
 				payload: payload
 			}
 		}
@@ -735,6 +771,8 @@ fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, 
 			results <- LspResult{
 				kind:    .hover
 				id_json: task.id_json
+				uri:     task.uri
+				version: task.version
 				payload: payload
 			}
 		}
@@ -748,6 +786,8 @@ fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, 
 			results <- LspResult{
 				kind:    .definition
 				id_json: task.id_json
+				uri:     task.uri
+				version: task.version
 				payload: payload
 			}
 		}
@@ -1915,6 +1955,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					id_json:   json2.encode(id)
 					uri:       uri
 					doc:       doc
+					version:   version
 					line:      any_int(any_mget(pos, 'line'))
 					character: any_int(any_mget(pos, 'character'))
 					text:      docs[uri] or { '' }
@@ -1935,6 +1976,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					id_json:   json2.encode(id)
 					uri:       uri
 					doc:       doc
+					version:   version
 					line:      any_int(any_mget(pos, 'line'))
 					character: any_int(any_mget(pos, 'character'))
 					text:      docs[uri] or { '' }
@@ -1955,6 +1997,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					id_json:   json2.encode(id)
 					uri:       uri
 					doc:       doc
+					version:   version
 					line:      any_int(any_mget(pos, 'line'))
 					character: any_int(any_mget(pos, 'character'))
 					text:      docs[uri] or { '' }
@@ -2005,6 +2048,8 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					text:      text
 					docs:      docs.clone()
 					roots:     roots.clone()
+					uri:       uri
+					version:   versions[uri] or { 0 }
 					line:      any_int(any_mget(pos, 'line'))
 					character: any_int(any_mget(pos, 'character'))
 					include:   any_bool(any_mget(context, 'includeDeclaration'))
@@ -2060,6 +2105,8 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					text:    docs[uri] or { '' }
 					docs:    docs.clone()
 					roots:   roots.clone()
+					uri:     uri
+					version: versions[uri] or { 0 }
 					range:   any_get(params, 'range')
 					context: any_get(params, 'context')
 				}
@@ -2078,6 +2125,8 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					text:      docs[uri] or { '' }
 					docs:      docs.clone()
 					roots:     roots.clone()
+					uri:       uri
+					version:   versions[uri] or { 0 }
 					line:      any_int(any_mget(pos, 'line'))
 					character: any_int(any_mget(pos, 'character'))
 				}
@@ -2096,6 +2145,8 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					text:      docs[uri] or { '' }
 					docs:      docs.clone()
 					roots:     roots.clone()
+					uri:       uri
+					version:   versions[uri] or { 0 }
 					line:      any_int(any_mget(pos, 'line'))
 					character: any_int(any_mget(pos, 'character'))
 					new_name:  any_str(any_get(params, 'newName'))
@@ -2132,10 +2183,7 @@ fn heavy_worker(tasks chan HeavyTask, results chan HeavyResult) {
 				for r in refs {
 					out << location_json(r.path, r.span, task.docs)
 				}
-				results <- HeavyResult{
-					id_json: task.id_json
-					payload: json2.encode(json2.Any(out))
-				}
+				results <- heavy_ok(task, json2.encode(json2.Any(out)))
 			}
 			.workspace_symbol {
 				symbols := vcss.workspace_symbols(task.query,
@@ -2151,40 +2199,25 @@ fn heavy_worker(tasks chan HeavyTask, results chan HeavyResult) {
 						'location': location_json(symbol.path, symbol.span, task.docs)
 					})
 				}
-				results <- HeavyResult{
-					id_json: task.id_json
-					payload: json2.encode(json2.Any(out))
-				}
+				results <- heavy_ok(task, json2.encode(json2.Any(out)))
 			}
 			.code_action {
 				index := vcss.source_index(task.text, task.path)
 				actions := code_actions_payload(task.path, task.text, task.range, index,
 					task.docs, task.context, task.roots)
-				results <- HeavyResult{
-					id_json: task.id_json
-					payload: json2.encode(json2.Any(actions))
-				}
+				results <- heavy_ok(task, json2.encode(json2.Any(actions)))
 			}
 			.prepare_rename {
 				payload := lsp_prepare_rename(task.path, task.text, task.line, task.character,
 					task.roots, task.docs)
-				results <- HeavyResult{
-					id_json: task.id_json
-					payload: if p := payload { json2.encode(p) } else { 'null' }
-				}
+				results <- heavy_ok(task, if p := payload { json2.encode(p) } else { 'null' })
 			}
 			.rename {
 				if payload := lsp_rename(task.path, task.text, task.line, task.character,
 					task.new_name, task.roots, task.docs) {
-					results <- HeavyResult{
-						id_json: task.id_json
-						payload: json2.encode(payload)
-					}
+					results <- heavy_ok(task, json2.encode(payload))
 				} else {
-					results <- HeavyResult{
-						id_json:       task.id_json
-						error_message: err.msg()
-					}
+					results <- heavy_error(task, err.msg())
 				}
 			}
 		}
@@ -2230,6 +2263,8 @@ pub fn run(version string) {
 						if cancelled[res.id_json] {
 							cancelled.delete(res.id_json)
 							send_raw_cancelled(res.id_json)
+						} else if result_is_stale(res.uri, res.version, versions) {
+							send_raw_content_modified(res.id_json)
 						} else {
 							send_raw_response(res.id_json, res.payload)
 						}
@@ -2240,6 +2275,8 @@ pub fn run(version string) {
 				if cancelled[heavy_res.id_json] {
 					cancelled.delete(heavy_res.id_json)
 					send_raw_cancelled(heavy_res.id_json)
+				} else if result_is_stale(heavy_res.uri, heavy_res.version, versions) {
+					send_raw_content_modified(heavy_res.id_json)
 				} else if heavy_res.error_message != '' {
 					send_raw_error(heavy_res.id_json, -32603, heavy_res.error_message)
 				} else {

@@ -57,6 +57,45 @@ fn test_uri_path_handles_localhost_and_unc() {
 	assert path_to_uri('rel/a.vcss') == path_to_uri(os.abs_path('rel/a.vcss'))
 }
 
+fn test_lsp_completion_task_carries_document_version() {
+	uri := 'file:///tmp/versioned.vcss'
+	mut docs := map[string]string{}
+	docs[uri] = 'a { color: red; }'
+	mut versions := map[string]int{}
+	versions[uri] = 5
+	mut doc_cache := new_document_cache()
+	mut roots := []string{}
+	mut cancelled := map[string]bool{}
+	tasks := chan LspTask{cap: 1}
+	heavy := chan HeavyTask{cap: 1}
+	msg := RpcIn{
+		id:     json2.Any(1)
+		method: 'textDocument/completion'
+		params: json2.Any(map[string]json2.Any{
+			'textDocument': map[string]json2.Any{
+				'uri': uri
+			}
+			'position':     map[string]json2.Any{
+				'line':      0
+				'character': 3
+			}
+		})
+	}
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut doc_cache, mut roots, mut cancelled,
+		tasks, heavy, 'test')
+	task := <-tasks
+	assert task.version == 5
+}
+
+fn test_lsp_result_is_stale_by_version() {
+	mut versions := map[string]int{}
+	versions['file:///a.vcss'] = 2
+	assert !result_is_stale('file:///a.vcss', 2, versions)
+	assert result_is_stale('file:///a.vcss', 1, versions)
+	assert !result_is_stale('file:///a.vcss', 0, versions)
+	assert !result_is_stale('', 1, versions)
+}
+
 fn test_lsp_cancel_request_records_id() {
 	assert request_key(json2.Any(7)) == '7'
 	assert request_key(json2.Any('abc')) == '"abc"'

@@ -89,6 +89,24 @@ It builds map literals with 2k/4k/8k/16k entries and prints the median of five
 runs. Canonical map keys keep duplicate detection O(1), so doubling the entries
 should roughly double the time; a quadratic regression shows up as a ~4x jump.
 
+## Large inputs
+
+Inputs above 8 MiB use the chunked parse path. A declaration-heavy 15 MB file
+(80k rules with 10 declarations each) is a useful worst case. Reference on
+Apple Silicon macOS, V 0.5.2, `-prod`:
+
+| variant | time | max RSS |
+|---|---:|---:|
+| chunked, full GC | 15.3 s | 2.4 GB |
+| chunked, `parse_chunk_group=512` | 15.1 s | 2.4 GB |
+| single-pass limit 16 MiB | 23.2 s | 3.5 GB |
+| chunked, incremental GC | **5.2 s** | 2.6 GB |
+
+The CLI enables incremental collection at runtime for inputs ≥8 MiB. Keeping
+the 8 MiB single-pass limit avoids the 3.5 GB peak of parsing the whole file at
+once. A full fix would stream parsed chunks through evaluation and emission
+instead of retaining the whole AST; that is still future work.
+
 ## GC interval
 
 `gc_collect_every` controls how often the compiler runs a full collection while
