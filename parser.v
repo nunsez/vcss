@@ -1432,6 +1432,7 @@ fn (mut p Parser) parse_prelude_item() Node {
 	scan := p.scan_prelude(true, '')
 	prelude_tokens := unsafe { p.tokens[start_idx..scan.end_idx] }
 	if scan.ended == 'block' {
+		p.check_rule_prelude(prelude_tokens)
 		prelude := fragment_from_tokens(prelude_tokens, p.filename)
 		if prelude_tokens.len == 0 {
 			p.error(first.span, 'expected selector before "{"')
@@ -1473,6 +1474,67 @@ fn (mut p Parser) parse_prelude_item() Node {
 		prelude: fragment_from_tokens(prelude_tokens[..colon_idx], p.filename)
 		value:   fragment_from_tokens(prelude_tokens[colon_idx + 1..], p.filename)
 	}
+}
+
+// check_rule_prelude rejects Sass constructs that would otherwise be emitted
+// as invalid CSS: `%placeholder` selectors and nested property blocks
+// (`font: { ... }`). Keyframe selectors such as `0%` are numbers, not `%`
+// tokens, so they are unaffected.
+fn (mut p Parser) check_rule_prelude(tokens []Token) {
+	mut depth := 0
+	mut part_start := true
+	mut last_sig := -1
+	for i, t in tokens {
+		if t.kind == .comment {
+			continue
+		}
+		last_sig = i
+		if part_start && depth == 0 && t.kind == .punct && t.text == '%' {
+			if next := next_significant_token(tokens, i + 1) {
+				if tokens[next].kind == .ident {
+					p.error_cat(t.span, .unsupported,
+						'placeholders are not supported; use @mixin/@include or a utility class')
+				}
+			}
+		}
+		if t.kind == .punct {
+			match t.text {
+				'(', '[' {
+					depth++
+					part_start = false
+				}
+				')', ']' {
+					if depth > 0 {
+						depth--
+					}
+					part_start = false
+				}
+				',' {
+					part_start = depth == 0
+				}
+				else {
+					part_start = false
+				}
+			}
+		} else {
+			part_start = false
+		}
+	}
+	if last_sig >= 0 && tokens[last_sig].kind == .punct && tokens[last_sig].text == ':' {
+		p.error_cat(tokens[last_sig].span, .unsupported,
+			'nested property blocks are not supported; write the full property name')
+	}
+}
+
+fn next_significant_token(tokens []Token, start int) ?int {
+	mut i := start
+	for i < tokens.len {
+		if tokens[i].kind != .comment {
+			return i
+		}
+		i++
+	}
+	return none
 }
 
 fn token_number(t Token) (f64, string) {

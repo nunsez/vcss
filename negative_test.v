@@ -562,3 +562,15 @@ fn test_builtin_list_contains_incomparable_units() {
 fn test_builtin_list_index_nested_list() {
 	expect_err('@use "vcss:list";\n.a { x: #{list.index([[a]], [a])}; }\n', 'lists cannot be compared')
 }
+
+fn test_placeholder_selector_is_rejected() {
+	expect_err('%button { color: red; }\n', 'placeholders are not supported')
+}
+
+fn test_placeholder_in_selector_list_is_rejected() {
+	expect_err('.a, %b { color: red; }\n', 'placeholders are not supported')
+}
+
+fn test_nested_property_block_is_rejected() {
+	expect_err('.a { font: { family: x; } }\n', 'nested property blocks are not supported')
+}

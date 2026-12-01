@@ -244,7 +244,8 @@ vcss fmt --verify app.vcss
   round-trips untouched.
 - No `@function`, `@for`, `@while`, `@extend`, `@at-root` or `@debug`. These
   emit explicit unsupported errors with suggestions instead of silently
-  miscompiling.
+  miscompiling. `%placeholder` selectors and nested property blocks
+  (`font: { ... }`) are rejected for the same reason.
 - No dynamic plugin ABI. The LSP and the public V API are the integration
   surfaces; built-in modules are compile-time.
 
