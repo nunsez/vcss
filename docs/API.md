@@ -443,6 +443,31 @@ referenced does not block a safe rename.
 All spans are 1-based rune positions; the LSP converts UTF-16 positions at the
 boundary.
 
+## References, highlights and workspace symbols
+
+The same resolver powers read-only tooling:
+
+```v
+refs := vcss.find_references('src/app.vcss', src, line, col,
+	roots: ['src'], include_declaration: true)!
+for ref in refs {
+	println('${ref.path}:${ref.span.line}:${ref.span.col}')
+}
+
+spans := vcss.document_highlights('src/app.vcss', src, line, col)!
+symbols := vcss.workspace_symbols('brand', roots: ['src'])!
+tokens := vcss.workspace_tokens(roots: ['src'])!
+```
+
+`find_references` follows the compiler's own scope and `@forward` rules, so a
+namespaced reference, a config key and a `show`/`hide` member resolve to the
+same declaration as a build. A workspace larger than `max_files` is an error,
+not a partial list. `document_highlights` never scans the workspace.
+`workspace_symbols` returns top-level variables and mixins only.
+`workspace_tokens` compiles each workspace file independently and skips files
+that do not compile on their own; it is intended for code actions, not for a
+build.
+
 ## CSS declaration facts (tooling)
 
 The same index also records every CSS declaration with its value span, value
@@ -458,7 +483,8 @@ for d in index.css_decls {
 ```
 
 `SourceCssDeclaration` is used by LSP code actions: extract a value into a
-variable, or replace a literal with a design token. `SourceLiteral.type_` is
+variable, replace a literal with a design token, create a token, or remove
+`!important`. `property` is the authored property text. `SourceLiteral.type_` is
 structural (`number`, `dimension`, `percentage`, `text`); it is never a guess
 about CSS semantics. `SourceUse` carries the `@use` directive span in addition
 to the path and namespace spans, so a tool can add an explicit `as <ns>`.

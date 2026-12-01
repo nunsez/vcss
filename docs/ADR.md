@@ -158,3 +158,30 @@ are skipped; raw CSS modules stay intentionally unmapped.
   allocation.
 - Output bytes are unchanged: mappings are metadata only, and the golden corpus
   stays byte-identical.
+
+## ADR-006 — workspace tooling is bounded, read-only and honest
+
+**Status:** accepted.
+
+**Context.** References, workspace symbols and token-aware code actions need a
+workspace view. A stale cache can return a wrong reference, and an unbounded
+scan can hang an editor on a monorepo. A partial reference list is worse than
+an error because it looks authoritative.
+
+**Decision.** Workspace tooling reuses `SourceIndex` and the compiler's
+resolver. Scans are bounded by `max_files`; exceeding the bound is an error,
+not a partial result. Open buffers are supplied through an `Overlay`, closed
+files are read from disk. `document_highlights` is intentionally local and
+never scans. `workspace_tokens` compiles files independently and skips files
+that do not compile on their own, because offering a token from a broken module
+would be a guess. Cross-file lint `tokens` only suggests `ns.$token` for a
+module that is actually imported.
+
+**Consequences.**
+
+- An editor can trust that a returned reference belongs to the requested
+  symbol, or receive an explicit failure.
+- A large workspace may require raising `max_files`; this is visible, not
+  silent.
+- Token-aware code actions can scan the workspace on demand. The scan is
+  bounded and only runs when the cursor is on a literal.

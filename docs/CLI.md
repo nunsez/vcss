@@ -134,7 +134,9 @@ emit and never changes the generated CSS. The default passes are `important`
 (`!important` in a declaration) and `unused` (a top-level variable or mixin
 that is never referenced; in a module only private `_` members are provable).
 The opt-in `tokens` pass warns when a declaration literal already has a design
-token with the same structural type and value.
+token with the same structural type and value. A token from a module imported
+with `@use` is suggested as `ns.$token`; tokens from a module that is not
+imported are not guessed.
 
 Passes can be selected with a `vcss.config` file. Discovery walks upward from
 the input file to `--root` (or the filesystem root) and uses the first file

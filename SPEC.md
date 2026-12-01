@@ -559,7 +559,8 @@ The compiler is a pipeline of small modules with one job each:
    `Compiler` (shared module and index caches), the CLI and the LSP. The core
    never depends on the CLI or the LSP. The source index records declarations
    and references with exact name spans and lexical scopes; the LSP uses it for
-   hover, definition, document symbols, semantic tokens, code actions and
+   hover, definition, document symbols, semantic tokens, document highlights,
+   workspace-wide references, workspace symbols, completion, code actions and
    workspace-wide rename. Rename
    resolves names with the same scope and `@forward` rules as evaluation, so a
    namespaced `ns.$var`, a `with` config key and a `show`/`hide` list all move
