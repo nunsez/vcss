@@ -37,10 +37,11 @@ fn (mut ctx EvalCtx) resolve_declaration(n Declaration, opts EvalOpts) !Declarat
 	}
 	if ctx.lint {
 		ctx.lint_facts.decls << LintDeclFact{
-			prop:  prop
-			value: value
-			span:  n.span
-			path:  ctx.filename
+			prop:       prop
+			value:      value
+			span:       n.span
+			path:       ctx.filename
+			module_key: ctx.module_key
 		}
 	}
 	return Declaration{
@@ -490,6 +491,9 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 					return ctx.err(n.span, .name, 'module namespace "${ns}" is already used')
 				}
 				ctx.uses[ns] = mod.key
+				if ctx.lint {
+					ctx.lint_facts.add_use(ctx.module_key, ns, mod.key)
+				}
 				if mod.key !in ctx.module_deps {
 					ctx.module_deps << mod.key
 				}

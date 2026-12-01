@@ -77,10 +77,16 @@ struct LintRuleFact {
 }
 
 struct LintDeclFact {
-	prop  string
-	value []Token
-	span  Span
-	path  string
+	prop       string
+	value      []Token
+	span       Span
+	path       string
+	module_key string
+}
+
+struct LintUse {
+	namespace string
+	source    string
 }
 
 // LintFacts is shared by the entry context and every module context.
@@ -88,6 +94,7 @@ struct LintDeclFact {
 struct LintFacts {
 mut:
 	modules map[string]&LintModule
+	uses    map[string][]LintUse
 	rules   []LintRuleFact
 	decls   []LintDeclFact
 	tokens  []DesignToken
@@ -115,6 +122,7 @@ fn resolve_lint_passes(filename string, enabled bool, names []string) ![]LintPas
 fn new_lint_facts() &LintFacts {
 	return &LintFacts{
 		modules: map[string]&LintModule{}
+		uses:    map[string][]LintUse{}
 	}
 }
 
@@ -135,6 +143,15 @@ fn (mut f LintFacts) define(key string, member LintMember) {
 
 fn (mut f LintFacts) mark_used(key string, name string) {
 	f.module(key).used[name] = true
+}
+
+fn (mut f LintFacts) add_use(key string, namespace string, source string) {
+	mut uses := f.uses[key] or { []LintUse{} }
+	uses << LintUse{
+		namespace: namespace
+		source:    source
+	}
+	f.uses[key] = uses
 }
 
 fn lint_warning(path string, span Span, pass string, message string) CompileWarning {
@@ -272,9 +289,21 @@ fn is_kebab_class_name(name string) bool {
 	return true
 }
 
+fn lint_path_key(path string) string {
+	real := os.real_path(path)
+	if real != '' {
+		return os.norm_path(real)
+	}
+	return os.norm_path(os.abs_path(path))
+}
+
 fn lint_tokens(facts &LintFacts) []CompileWarning {
 	mut out := []CompileWarning{}
 	for d in facts.decls {
+		mut visible := map[string]string{}
+		for use in facts.uses[d.module_key] or { []LintUse{} } {
+			visible[lint_path_key(use.source)] = use.namespace
+		}
 		for t in d.value {
 			mut value := ''
 			mut type_ := ''
@@ -299,16 +328,30 @@ fn lint_tokens(facts &LintFacts) []CompileWarning {
 					continue
 				}
 			}
+			mut same_ref := ''
+			mut imported_ref := ''
+			self_path := lint_path_key(d.path)
 			for token in facts.tokens {
 				if token.type_ != type_ || token.value != value {
 					continue
 				}
-				if os.norm_path(os.abs_path(token.source)) != os.norm_path(os.abs_path(d.path)) {
-					continue
+				source := lint_path_key(token.source)
+				if source == self_path {
+					same_ref = '\$${token.name}'
+					break
 				}
+				if imported_ref == '' {
+					if ns := visible[source] {
+						imported_ref = '${ns}.\$${token.name}'
+					}
+				}
+			}
+			if same_ref != '' {
 				out << lint_warning(d.path, t.span, 'tokens',
-					'literal "${value}" matches token \$${token.name}; use the token')
-				break
+					'literal "${value}" matches token ${same_ref}; use the token')
+			} else if imported_ref != '' {
+				out << lint_warning(d.path, t.span, 'tokens',
+					'literal "${value}" matches token ${imported_ref}; use the token')
 			}
 		}
 	}

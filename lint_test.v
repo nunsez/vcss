@@ -133,3 +133,22 @@ fn test_lint_tokens_ignores_unrelated_values() {
 	w := lint_warnings('$brand: red;\n.a { color: blue; }\n', ['tokens'])
 	assert w.len == 0
 }
+
+fn test_lint_tokens_imported_namespace() {
+	dir := os.join_path(os.temp_dir(), 'vcss-lint-tokens-${os.getpid()}')
+	os.rmdir_all(dir) or {}
+	os.mkdir_all(dir, os.MkdirParams{}) or { panic(err.msg()) }
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	tokens_path := os.join_path(dir, 'tokens.vcss')
+	main_path := os.join_path(dir, 'main.vcss')
+	os.write_file(tokens_path, '$brand: red;\n') or { panic(err.msg()) }
+	src := '@use "tokens.vcss" as t;\n.a { color: red; }\n'
+	res := compile_result(src, main_path, lint: true, lint_passes: ['tokens']) or {
+		panic(err.msg())
+	}
+	assert res.warnings.len == 1
+	assert res.warnings[0].message.contains('t.$brand')
+	assert res.warnings[0].pass == 'tokens'
+}
