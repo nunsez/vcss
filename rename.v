@@ -44,7 +44,29 @@ pub struct RenameOptions {
 pub:
 	roots     []string
 	overlay   map[string]string
-	max_files int = 20000
+	max_files int             = 20000
+	cache     &WorkspaceCache = unsafe { nil }
+}
+
+// WorkspaceCache caches parsed source indexes between tooling requests. It is
+// not thread-safe; use one cache per editor worker.
+@[heap]
+pub struct WorkspaceCache {
+mut:
+	indexes map[string]CachedWorkspaceIndex
+}
+
+struct CachedWorkspaceIndex {
+	sig   SourceSig
+	text  string
+	index SourceIndex
+}
+
+// new_workspace_cache creates an empty cache for workspace tooling.
+pub fn new_workspace_cache() &WorkspaceCache {
+	return &WorkspaceCache{
+		indexes: map[string]CachedWorkspaceIndex{}
+	}
 }
 
 struct Workspace {
@@ -54,6 +76,7 @@ mut:
 	paths     []string
 	texts     map[string]string
 	indexes   map[string]SourceIndex
+	cache     &WorkspaceCache = unsafe { nil }
 	truncated bool
 }
 
@@ -80,6 +103,7 @@ fn new_workspace(opts RenameOptions, current_path string, scan bool) &Workspace 
 		paths:     paths
 		texts:     map[string]string{}
 		indexes:   map[string]SourceIndex{}
+		cache:     opts.cache
 		truncated: truncated
 	}
 }
@@ -150,6 +174,16 @@ fn (mut w Workspace) load(path string) ?SourceIndex {
 	if index := w.indexes[key] {
 		return index
 	}
+	if w.cache != unsafe { nil } {
+		sig := w.overlay.sig(key)
+		if cached := w.cache.indexes[key] {
+			if cached.sig.same_content(sig) {
+				w.indexes[key] = cached.index
+				w.texts[key] = cached.text
+				return cached.index
+			}
+		}
+	}
 	text := w.texts[key] or {
 		src := w.overlay.load(key) or { return none }
 		src.text
@@ -157,6 +191,13 @@ fn (mut w Workspace) load(path string) ?SourceIndex {
 	index := source_index(text, key)
 	w.indexes[key] = index
 	w.texts[key] = text
+	if w.cache != unsafe { nil } {
+		w.cache.indexes[key] = CachedWorkspaceIndex{
+			sig:   w.overlay.sig(key)
+			text:  text
+			index: index
+		}
+	}
 	return index
 }
 
@@ -524,8 +565,9 @@ pub struct ReferenceOptions {
 pub:
 	roots               []string
 	overlay             map[string]string
-	max_files           int  = 20000
-	include_declaration bool = true
+	max_files           int             = 20000
+	include_declaration bool            = true
+	cache               &WorkspaceCache = unsafe { nil }
 }
 
 // WorkspaceSymbol is one declaration found by a workspace symbol query.
@@ -543,7 +585,8 @@ pub struct WorkspaceSymbolOptions {
 pub:
 	roots     []string
 	overlay   map[string]string
-	max_files int = 20000
+	max_files int             = 20000
+	cache     &WorkspaceCache = unsafe { nil }
 }
 
 fn finalize_locations(locations []ReferenceLocation) []ReferenceLocation {
@@ -616,6 +659,7 @@ pub fn find_references(path string, src string, line int, col int, opts Referenc
 		roots:     opts.roots
 		overlay:   opts.overlay
 		max_files: opts.max_files
+		cache:     opts.cache
 	}, path, true)
 	if w.truncated {
 		return error('workspace has more than ${opts.max_files} files; raise max_files to find references safely')
@@ -675,6 +719,7 @@ pub fn workspace_symbols(query string, opts WorkspaceSymbolOptions) ![]Workspace
 		roots:     opts.roots
 		overlay:   opts.overlay
 		max_files: opts.max_files
+		cache:     opts.cache
 	}, '', true)
 	if w.truncated {
 		return error('workspace has more than ${opts.max_files} files; raise max_files to search symbols safely')
@@ -716,7 +761,8 @@ pub struct WorkspaceTokenOptions {
 pub:
 	roots     []string
 	overlay   map[string]string
-	max_files int = 20000
+	max_files int             = 20000
+	cache     &WorkspaceCache = unsafe { nil }
 }
 
 // workspace_tokens compiles every .vcss file in the workspace and returns its
@@ -728,6 +774,7 @@ pub fn workspace_tokens(opts WorkspaceTokenOptions) ![]DesignToken {
 		roots:     opts.roots
 		overlay:   opts.overlay
 		max_files: opts.max_files
+		cache:     opts.cache
 	}, '', true)
 	if w.truncated {
 		return error('workspace has more than ${opts.max_files} files; raise max_files to scan tokens safely')

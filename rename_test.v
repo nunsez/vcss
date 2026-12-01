@@ -569,3 +569,24 @@ fn test_workspace_symbols_query() {
 	assert symbols[0].name == 'brand'
 	assert os.file_name(symbols[0].path) == 'tokens.vcss'
 }
+
+fn test_workspace_cache_invalidates_changed_file() {
+	dir := rename_temp_dir('cache')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	write_rename_files(dir, {
+		'tokens.vcss': '$brand: red;\n'
+	})
+	mut cache := new_workspace_cache()
+	first := workspace_symbols('brand', roots: [dir], cache: cache)!
+	assert first.len == 1
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$other: blue;\n') or {
+		panic(err.msg())
+	}
+	second := workspace_symbols('other', roots: [dir], cache: cache)!
+	assert second.len == 1
+	assert second[0].name == 'other'
+	old := workspace_symbols('brand', roots: [dir], cache: cache)!
+	assert old.len == 0
+}

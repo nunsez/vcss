@@ -1825,7 +1825,7 @@ fn whole_document(text string) map[string]json2.Any {
 	}
 }
 
-fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut doc_cache DocumentCache, mut roots []string, tasks chan LspTask, server_version string) bool {
+fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut doc_cache DocumentCache, mut roots []string, mut workspace_cache vcss.WorkspaceCache, tasks chan LspTask, server_version string) bool {
 	match msg.method {
 		'initialize' {
 			if id := msg.id {
@@ -2043,6 +2043,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					roots:               roots
 					overlay:             overlay_from_docs(docs)
 					include_declaration: include
+					cache:               &workspace_cache
 				) or { []vcss.ReferenceLocation{} }
 				mut out := []json2.Any{cap: refs.len}
 				for r in refs {
@@ -2083,6 +2084,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				symbols := vcss.workspace_symbols(query,
 					roots:   roots
 					overlay: overlay_from_docs(docs)
+					cache:   &workspace_cache
 				) or { []vcss.WorkspaceSymbol{} }
 				mut out := []json2.Any{cap: symbols.len}
 				for symbol in symbols {
@@ -2168,6 +2170,7 @@ pub fn run(version string) {
 	mut versions := map[string]int{}
 	mut roots := []string{}
 	mut doc_cache := new_document_cache()
+	mut workspace_cache := vcss.new_workspace_cache()
 	input := chan string{cap: 64}
 	tasks := chan LspTask{cap: 128}
 	results := chan LspResult{cap: 64}
@@ -2180,7 +2183,7 @@ pub fn run(version string) {
 				if body == '' {
 					running = false
 				} else if msg := json2.decode[RpcIn](body) {
-					if handle_lsp_message(msg, mut docs, mut versions, mut doc_cache, mut roots, tasks, version) {
+					if handle_lsp_message(msg, mut docs, mut versions, mut doc_cache, mut roots, mut workspace_cache, tasks, version) {
 						running = false
 					}
 				}

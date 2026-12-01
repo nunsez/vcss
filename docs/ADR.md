@@ -185,3 +185,6 @@ module that is actually imported.
   silent.
 - Token-aware code actions can scan the workspace on demand. The scan is
   bounded and only runs when the cursor is on a literal.
+- `WorkspaceCache` keys parsed indexes by source signature. An editor worker
+  owns one cache; a changed file invalidates its entry without a global
+  invalidation sweep.

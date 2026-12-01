@@ -457,6 +457,10 @@ for ref in refs {
 spans := vcss.document_highlights('src/app.vcss', src, line, col)!
 symbols := vcss.workspace_symbols('brand', roots: ['src'])!
 tokens := vcss.workspace_tokens(roots: ['src'])!
+
+mut cache := vcss.new_workspace_cache()
+refs = vcss.find_references('src/app.vcss', src, line, col,
+	roots: ['src'], cache: cache)!
 ```
 
 `find_references` follows the compiler's own scope and `@forward` rules, so a
@@ -466,7 +470,9 @@ not a partial list. `document_highlights` never scans the workspace.
 `workspace_symbols` returns top-level variables and mixins only.
 `workspace_tokens` compiles each workspace file independently and skips files
 that do not compile on their own; it is intended for code actions, not for a
-build.
+build. `WorkspaceCache` reuses parsed indexes between requests and invalidates
+an entry when the source signature changes; it is not thread-safe, so use one
+cache per editor worker.
 
 ## CSS declaration facts (tooling)
 
