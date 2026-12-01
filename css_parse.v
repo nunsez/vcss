@@ -133,6 +133,11 @@ fn css_consume_name(src string, i int, escapes bool) int {
 			j++
 			continue
 		}
+		if src[j] == `\\` && j + 2 < src.len && src[j + 1] == `#` && src[j + 2] == `{` {
+			// An escaped interpolation is a separate literal unit, not part of
+			// the name.
+			break
+		}
 		if src[j] == `\\` && css_valid_escape(src, j, escapes) {
 			j = css_consume_escape(src, j)
 			continue
@@ -361,6 +366,19 @@ fn css_tokenize(src string, mode CssFragmentMode) ([]CssToken, []CssParseError) 
 				end:   end
 			}
 			i = end
+			continue
+		}
+		if c == `\\` && i + 2 < src.len && src[i + 1] == `#` && src[i + 2] == `{` {
+			// An escaped interpolation is a literal unit: its braces are not
+			// CSS structure.
+			start := i
+			scan := scan_interpolation(src, i + 3)
+			i = if scan.closed { scan.end } else { src.len }
+			toks << CssToken{
+				kind:  .delim
+				start: start
+				end:   i
+			}
 			continue
 		}
 		if mode == .logical && c == `#` && i + 1 < src.len && src[i + 1] == `{` {
