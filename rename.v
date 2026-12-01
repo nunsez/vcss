@@ -288,8 +288,11 @@ fn scopes_overlap(a SourceScope, b SourceScope) bool {
 }
 
 fn is_variable_kind(kind DeclarationKind) bool {
-	return kind == .variable || kind == .parameter || kind == .loop_variable
-		|| kind == .content_parameter
+	if kind == .variable || kind == .parameter || kind == .loop_variable
+		|| kind == .content_parameter {
+		return true
+	}
+	return false
 }
 
 fn check_collision(mut w Workspace, target RenameTarget, new_name string) ?string {
@@ -339,10 +342,10 @@ fn check_collision(mut w Workspace, target RenameTarget, new_name string) ?strin
 	return none
 }
 
-fn collect_edits(mut w Workspace, target RenameTarget, new_name string) ?[]RenameEdit {
+fn collect_edits(mut w Workspace, target RenameTarget, new_name string) ![]RenameEdit {
 	mut edits := []RenameEdit{}
 	if target.kind == .namespace {
-		index := w.load(target.path) or { return none }
+		index := w.load(target.path) or { return error('cannot read ${target.path}') }
 		old := target.alias.namespace
 		edits << RenameEdit{
 			path: target.path
@@ -366,7 +369,7 @@ fn collect_edits(mut w Workspace, target RenameTarget, new_name string) ?[]Renam
 		text: new_name
 	}
 	for path in w.paths {
-		index := w.load(path) or { continue }
+		index := w.load(path) or { return error('cannot read ${path}') }
 		for r in index.references {
 			res := resolve_reference(path, index, r, mut w.comp) or { continue }
 			if !same_declaration(res, target.decl) {
@@ -456,7 +459,7 @@ pub fn rename_symbol(path string, src string, line int, col int, new_name string
 	if message := check_collision(mut w, target, new_name) {
 		return error(message)
 	}
-	edits := collect_edits(mut w, target, new_name) or { return error('no symbol at the cursor') }
+	edits := collect_edits(mut w, target, new_name)!
 	return RenameResult{
 		placeholder: old_name
 		span:        target_span(target)
