@@ -786,6 +786,28 @@ fn builtin_functions(ns string) []string {
 	return vcss.builtin_functions('vcss:${ns}')
 }
 
+fn document_symbols_payload(index vcss.SourceIndex, text string) []json2.Any {
+	mut runes := [][]rune{}
+	for line in text.split_into_lines() {
+		runes << line.runes()
+	}
+	mut out := []json2.Any{}
+	for decl in index.declarations {
+		if decl.kind != .variable && decl.kind != .mixin {
+			continue
+		}
+		kind := if decl.kind == .variable { 13 } else { 12 }
+		out << json2.Any(map[string]json2.Any{
+			'name':           decl.name
+			'kind':           kind
+			'detail':         decl.signature
+			'range':          diagnostic_range(runes, decl.span)
+			'selectionRange': diagnostic_range(runes, decl.name_span)
+		})
+	}
+	return out
+}
+
 fn whole_document(text string) map[string]json2.Any {
 	lines := text.split_into_lines()
 	last := if lines.len > 0 { lines.len - 1 } else { 0 }
@@ -816,6 +838,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 						'hoverProvider':              true
 						'definitionProvider':         true
 						'documentFormattingProvider': true
+						'documentSymbolProvider':     true
 						'completionProvider':         map[string]json2.Any{
 							'triggerCharacters': ['$', '@']
 						}
@@ -963,6 +986,16 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 						'newText': formatted
 					}),
 				])
+			}
+		}
+		'textDocument/documentSymbol' {
+			if id := msg.id {
+				params := msg.params or { return false }
+				td := any_map(any_get(params, 'textDocument'))
+				uri := any_str(any_mget(td, 'uri'))
+				text := docs[uri] or { '' }
+				index := vcss.source_index(text, uri_path(uri))
+				send_response(id, document_symbols_payload(index, text))
 			}
 		}
 		else {

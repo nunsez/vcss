@@ -609,6 +609,25 @@ fn test_lsp_diagnostics_publish_warnings() {
 	}
 }
 
+fn test_lsp_document_symbols() {
+	text := '$brand: red;\n@mixin button($size: 1px) { color: red; }\n'
+	uri := 'file:///tmp/vcss-lsp-symbols.vcss'
+	index := vcss.source_index(text, uri_path(uri))
+	payload := document_symbols_payload(index, text)
+	assert payload.len >= 2
+	mut names := []string{}
+	mut kinds := []int{}
+	for item in payload {
+		m := any_map(item)
+		names << any_str(any_mget(m, 'name'))
+		kinds << any_int(any_mget(m, 'kind'))
+	}
+	assert 'brand' in names
+	assert 'button' in names
+	assert 13 in kinds
+	assert 12 in kinds
+}
+
 fn test_lsp_publishes_lint_warnings() {
 	text := '.a { color: red !important; }\n'
 	uri := 'file:///tmp/vcss-lsp-lint.vcss'
