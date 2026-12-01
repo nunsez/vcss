@@ -140,6 +140,29 @@ fn (mut s CssFuzzState) next() u64 {
 
 // Round-trip is an unconditional invariant: any input, valid or broken, must
 // serialize back to itself.
+fn test_validate_css_fragment_physical() {
+	assert (validate_css_fragment('0 1px 2px', .physical) or { '' }) == ''
+	assert (validate_css_fragment('calc(1px)', .physical) or { '' }) == ''
+	assert (validate_css_fragment('a\\;b', .physical) or { '' }) == ''
+	assert (validate_css_fragment('a\\', .physical) or { '' }) == 'interpolated value ends with a backslash'
+	assert (validate_css_fragment('a\\\\', .physical) or { '' }) == ''
+	assert (validate_css_fragment('a;b', .physical) or { '' }) == 'interpolated value breaks the surrounding structure'
+	assert (validate_css_fragment('a{b}', .physical) or { '' }) == 'interpolated value breaks the surrounding structure'
+	assert (validate_css_fragment('a]b', .physical) or { '' }) == 'interpolated value breaks the surrounding structure'
+	assert (validate_css_fragment('a/*', .physical) or { '' }) == 'interpolated value contains an unclosed comment'
+}
+
+fn test_validate_css_fragment_logical() {
+	assert (validate_css_fragment('0 1px 2px', .logical) or { '' }) == ''
+	assert (validate_css_fragment('#{a}', .logical) or { '' }) == ''
+	assert (validate_css_fragment('#{a{b}}', .logical) or { '' }) == ''
+	assert (validate_css_fragment('a;b', .logical) or { '' }) == 'interpolated value breaks the surrounding structure'
+	// A backslash is literal in logical text, so it cannot hide a semicolon.
+	assert (validate_css_fragment('a\\;b', .logical) or { '' }) == 'interpolated value breaks the surrounding structure'
+	assert (validate_css_fragment('a{b}', .logical) or { '' }) == 'interpolated value breaks the surrounding structure'
+	assert (validate_css_fragment('a\\', .logical) or { '' }) == 'interpolated value ends with a backslash'
+}
+
 fn test_css_roundtrip_random() {
 	mut state := CssFuzzState{
 		value: u64(0x2545f4914f6cdd1d)

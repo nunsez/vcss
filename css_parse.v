@@ -20,6 +20,14 @@ pub:
 	errors []CssParseError
 }
 
+// CssFragmentMode selects how a fragment is read. `physical` is real CSS text,
+// where a backslash is a CSS escape. `logical` is already-decoded text, where
+// a backslash is literal and `#{...}` markers are opaque.
+enum CssFragmentMode {
+	physical
+	logical
+}
+
 struct CssToken {
 	kind  CssTokenKind
 	start int
@@ -48,14 +56,14 @@ fn css_is_name(b u8) bool {
 	return css_is_name_start(b) || css_is_digit(b) || b == `-`
 }
 
-fn css_valid_escape(src string, i int) bool {
-	if i + 1 >= src.len || src[i] != `\\` {
+fn css_valid_escape(src string, i int, escapes bool) bool {
+	if !escapes || i + 1 >= src.len || src[i] != `\\` {
 		return false
 	}
 	return src[i + 1] != `\n` && src[i + 1] != `\r`
 }
 
-fn css_would_start_ident(src string, i int) bool {
+fn css_would_start_ident(src string, i int, escapes bool) bool {
 	if i >= src.len {
 		return false
 	}
@@ -65,12 +73,12 @@ fn css_would_start_ident(src string, i int) bool {
 			return false
 		}
 		n := src[i + 1]
-		return css_is_name_start(n) || n == `-` || css_valid_escape(src, i + 1)
+		return css_is_name_start(n) || n == `-` || css_valid_escape(src, i + 1, escapes)
 	}
 	if css_is_name_start(c) {
 		return true
 	}
-	return css_valid_escape(src, i)
+	return css_valid_escape(src, i, escapes)
 }
 
 fn css_would_start_number(src string, i int) bool {
@@ -118,14 +126,14 @@ fn css_consume_escape(src string, i int) int {
 	return j + rune_len_at(src, j)
 }
 
-fn css_consume_name(src string, i int) int {
+fn css_consume_name(src string, i int, escapes bool) int {
 	mut j := i
 	for j < src.len {
 		if css_is_name(src[j]) {
 			j++
 			continue
 		}
-		if src[j] == `\\` && css_valid_escape(src, j) {
+		if src[j] == `\\` && css_valid_escape(src, j, escapes) {
 			j = css_consume_escape(src, j)
 			continue
 		}
@@ -164,7 +172,8 @@ fn css_consume_number(src string, i int) int {
 }
 
 // css_consume_string returns the index after the string and whether it closed
-// before a newline or end of input.
+// before a newline or end of input. Strings always honour escapes: a backslash
+// hides the following code point, even in logical mode.
 fn css_consume_string(src string, i int, quote u8) (int, bool) {
 	mut j := i + 1
 	for j < src.len {
@@ -187,7 +196,7 @@ fn css_consume_string(src string, i int, quote u8) (int, bool) {
 // css_consume_url consumes an unquoted url() body. `i` points after `(`. It
 // always stops at the matching `)`, so the input round-trips even when the
 // body is a bad-url token.
-fn css_consume_url(src string, i int) (int, bool) {
+fn css_consume_url(src string, i int, escapes bool) (int, bool) {
 	mut j := i
 	for j < src.len && css_is_ws(src[j]) {
 		j++
@@ -198,7 +207,7 @@ fn css_consume_url(src string, i int) (int, bool) {
 		if c == `)` {
 			return j + 1, bad
 		}
-		if c == `\\` && css_valid_escape(src, j) {
+		if c == `\\` && css_valid_escape(src, j, escapes) {
 			j = css_consume_escape(src, j)
 			continue
 		}
@@ -226,9 +235,9 @@ fn css_consume_url(src string, i int) (int, bool) {
 	return j, true
 }
 
-fn css_consume_ident_like(src string, i int) (CssToken, int) {
+fn css_consume_ident_like(src string, i int, escapes bool) (CssToken, int) {
 	start := i
-	end := css_consume_name(src, i)
+	end := css_consume_name(src, i, escapes)
 	if end < src.len && src[end] == `(` {
 		name := src[start..end]
 		if name.to_lower() == 'url' {
@@ -243,7 +252,7 @@ fn css_consume_ident_like(src string, i int) (CssToken, int) {
 					end:   end + 1
 				}, end + 1
 			}
-			body_end, bad := css_consume_url(src, end + 1)
+			body_end, bad := css_consume_url(src, end + 1, escapes)
 			return CssToken{
 				kind:  if bad { .bad_url } else { .url }
 				start: start
@@ -263,7 +272,7 @@ fn css_consume_ident_like(src string, i int) (CssToken, int) {
 	}, end
 }
 
-fn css_consume_numeric(src string, i int) (CssToken, int) {
+fn css_consume_numeric(src string, i int, escapes bool) (CssToken, int) {
 	start := i
 	mut j := css_consume_number(src, i)
 	if j < src.len && src[j] == `%` {
@@ -273,8 +282,8 @@ fn css_consume_numeric(src string, i int) (CssToken, int) {
 			end:   j + 1
 		}, j + 1
 	}
-	if css_would_start_ident(src, j) {
-		j = css_consume_name(src, j)
+	if css_would_start_ident(src, j, escapes) {
+		j = css_consume_name(src, j, escapes)
 		return CssToken{
 			kind:  .dimension
 			start: start
@@ -291,7 +300,8 @@ fn css_consume_numeric(src string, i int) (CssToken, int) {
 // css_tokenize splits src into syntax-preserving tokens. Every byte of src
 // belongs to exactly one token, so the component-value tree can reconstruct
 // the input exactly.
-fn css_tokenize(src string) ([]CssToken, []CssParseError) {
+fn css_tokenize(src string, mode CssFragmentMode) ([]CssToken, []CssParseError) {
+	escapes := mode == .physical
 	mut toks := []CssToken{}
 	mut errors := []CssParseError{}
 	mut i := 0
@@ -353,11 +363,25 @@ fn css_tokenize(src string) ([]CssToken, []CssParseError) {
 			i = end
 			continue
 		}
+		if mode == .logical && c == `#` && i + 1 < src.len && src[i + 1] == `{` {
+			// In logical text a remaining `#{...}` came from an escaped
+			// interpolation. It is literal, not CSS structure.
+			start := i
+			scan := scan_interpolation(src, i + 2)
+			i = if scan.closed { scan.end } else { src.len }
+			toks << CssToken{
+				kind:  .delim
+				start: start
+				end:   i
+			}
+			continue
+		}
 		if c == `#` {
 			start := i
-			if i + 1 < src.len && (css_is_name(src[i + 1]) || css_valid_escape(src, i + 1)) {
+			if i + 1 < src.len
+				&& (css_is_name(src[i + 1]) || css_valid_escape(src, i + 1, escapes)) {
 				i++
-				i = css_consume_name(src, i)
+				i = css_consume_name(src, i, escapes)
 				toks << CssToken{
 					kind:  .hash
 					start: start
@@ -424,9 +448,9 @@ fn css_tokenize(src string) ([]CssToken, []CssParseError) {
 		}
 		if c == `@` {
 			start := i
-			if css_would_start_ident(src, i + 1) {
+			if css_would_start_ident(src, i + 1, escapes) {
 				i++
-				i = css_consume_name(src, i)
+				i = css_consume_name(src, i, escapes)
 				toks << CssToken{
 					kind:  .at_keyword
 					start: start
@@ -442,20 +466,20 @@ fn css_tokenize(src string) ([]CssToken, []CssParseError) {
 			}
 			continue
 		}
-		if c == `\\` && css_valid_escape(src, i) {
-			tok, next := css_consume_ident_like(src, i)
+		if c == `\\` && css_valid_escape(src, i, escapes) {
+			tok, next := css_consume_ident_like(src, i, escapes)
 			toks << tok
 			i = next
 			continue
 		}
 		if css_would_start_number(src, i) {
-			tok, next := css_consume_numeric(src, i)
+			tok, next := css_consume_numeric(src, i, escapes)
 			toks << tok
 			i = next
 			continue
 		}
-		if css_would_start_ident(src, i) {
-			tok, next := css_consume_ident_like(src, i)
+		if css_would_start_ident(src, i, escapes) {
+			tok, next := css_consume_ident_like(src, i, escapes)
 			toks << tok
 			i = next
 			continue
@@ -584,11 +608,8 @@ fn (mut p CvParser) parse_component(depth int) i32 {
 	return p.add_preserved(t)
 }
 
-// parse_css parses CSS text into a syntax-preserving component-value tree.
-// Structural errors are reported but never stop the parse, so the tree always
-// covers the whole input.
-pub fn parse_css(src string) CssParseResult {
-	toks, mut errors := css_tokenize(src)
+fn parse_css_mode(src string, mode CssFragmentMode) CssParseResult {
+	toks, mut errors := css_tokenize(src, mode)
 	mut p := CvParser{
 		src:  src
 		toks: toks
@@ -604,4 +625,93 @@ pub fn parse_css(src string) CssParseResult {
 		tree:   p.tree
 		errors: errors
 	}
+}
+
+// parse_css parses CSS text into a syntax-preserving component-value tree.
+// Structural errors are reported but never stop the parse, so the tree always
+// covers the whole input.
+pub fn parse_css(src string) CssParseResult {
+	return parse_css_mode(src, .physical)
+}
+
+// css_fragment_breaks reports whether a parsed fragment would break out of the
+// CSS context it is substituted into: a top-level semicolon, an unmatched
+// closing delimiter, or a brace block.
+fn css_fragment_breaks(tree &CssTree) bool {
+	return css_node_list_breaks(tree, tree.root_start, tree.root_count)
+}
+
+fn css_node_list_breaks(tree &CssTree, start i32, count i32) bool {
+	if count <= 0 || start < 0 {
+		return false
+	}
+	first := int(start)
+	if first >= tree.children.len {
+		return false
+	}
+	mut last := first + int(count)
+	if last > tree.children.len {
+		last = tree.children.len
+	}
+	for i in first .. last {
+		id := tree.children[i]
+		if id < 0 || int(id) >= tree.nodes.len {
+			continue
+		}
+		n := tree.nodes[int(id)]
+		match n.kind {
+			.preserved_token {
+				if n.token_kind == .semicolon || n.token_kind == .rbrace
+					|| n.token_kind == .rbracket || n.token_kind == .rparen {
+					return true
+				}
+			}
+			.simple_block {
+				if n.text == '{' {
+					return true
+				}
+				if css_node_list_breaks(tree, n.children_start, n.children_count) {
+					return true
+				}
+			}
+			.function {
+				if css_node_list_breaks(tree, n.children_start, n.children_count) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+fn css_has_odd_trailing_backslash(text string) bool {
+	mut count := 0
+	mut i := text.len
+	for i > 0 && text[i - 1] == `\\` {
+		count++
+		i--
+	}
+	return count % 2 == 1
+}
+
+// validate_css_fragment checks that a substituted value cannot break out of
+// the surrounding CSS structure. It is the tree-based replacement for the
+// hand-written structure scanners.
+fn validate_css_fragment(text string, mode CssFragmentMode) ?string {
+	res := parse_css_mode(text, mode)
+	if res.errors.len > 0 {
+		for e in res.errors {
+			if e.msg == 'unclosed comment' {
+				return 'interpolated value contains an unclosed comment'
+			}
+		}
+		return 'interpolated value breaks the surrounding structure'
+	}
+	if css_fragment_breaks(res.tree) {
+		return 'interpolated value breaks the surrounding structure'
+	}
+	if css_has_odd_trailing_backslash(text) {
+		return 'interpolated value ends with a backslash'
+	}
+	return none
 }

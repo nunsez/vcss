@@ -196,82 +196,8 @@ fn serialize_url_unquoted(s string) string {
 // is serialized into an unquoted position. A backslash is literal text here,
 // not a CSS escape, so it must not hide a structural character.
 fn (ctx &EvalCtx) check_logical_structure(text string, span Span) ! {
-	mut paren := 0
-	mut brack := 0
-	mut in_q := u8(0)
-	mut i := 0
-	for i < text.len {
-		c := text[i]
-		if c == `\\` {
-			if i + 2 < text.len && text[i + 1] == `#` && text[i + 2] == `{` {
-				scan := scan_interpolation(text, i + 3)
-				if scan.closed {
-					i = scan.end
-				} else {
-					i = text.len
-				}
-				continue
-			}
-			if i + 1 >= text.len {
-				return ctx.err(span, .structure, 'interpolated value ends with a backslash')
-			}
-			i = scan_escape(text, i)
-			continue
-		}
-		if c == `/` && i + 1 < text.len && text[i + 1] == `*` {
-			end := scan_comment(text, i)
-			if end == text.len && !(end >= 2 && text[end - 2] == `*` && text[end - 1] == `/`) {
-				return ctx.err(span, .structure, 'interpolated value contains an unclosed comment')
-			}
-			i = end
-			continue
-		}
-		if in_q != 0 {
-			if c == in_q {
-				in_q = 0
-			}
-			i++
-			continue
-		}
-		if c == `"` || c == `'` {
-			in_q = c
-			i++
-			continue
-		}
-		if c == `#` && i + 1 < text.len && text[i + 1] == `{` {
-			// A logical value has already had interpolation evaluated. Any
-			// remaining `#{` came from an escaped `\#{` in the source and is
-			// literal text. Skip the marker (and a balanced body) without
-			// treating its braces as CSS structure.
-			scan := scan_interpolation(text, i + 2)
-			i = if scan.closed { scan.end } else { i + 2 }
-			continue
-		}
-		if c == `;` || c == `{` || c == `}` {
-			return ctx.err(span, .structure, 'interpolated value breaks the surrounding structure')
-		}
-		if c == `(` {
-			paren++
-		}
-		if c == `)` {
-			paren--
-			if paren < 0 {
-				return ctx.err(span, .structure, 'interpolated value breaks the surrounding structure')
-			}
-		}
-		if c == `[` {
-			brack++
-		}
-		if c == `]` {
-			brack--
-			if brack < 0 {
-				return ctx.err(span, .structure, 'interpolated value breaks the surrounding structure')
-			}
-		}
-		i++
-	}
-	if paren != 0 || brack != 0 || in_q != 0 {
-		return ctx.err(span, .structure, 'interpolated value breaks the surrounding structure')
+	if msg := validate_css_fragment(text, .logical) {
+		return ctx.err(span, .structure, msg)
 	}
 }
 
@@ -916,85 +842,8 @@ fn (mut ctx EvalCtx) eval_interp_token(t Token) !Value {
 }
 
 fn (ctx &EvalCtx) check_structure(text string, span Span) ! {
-	mut paren := 0
-	mut brack := 0
-	mut in_q := u8(0)
-	mut i := 0
-	for i < text.len {
-		c := text[i]
-		if c == `\\` {
-			if i + 2 < text.len && text[i + 1] == `#` && text[i + 2] == `{` {
-				mut depth := 1
-				i += 3
-				for i < text.len && depth > 0 {
-					if text[i] == `{` {
-						depth++
-					} else if text[i] == `}` {
-						depth--
-					}
-					i++
-				}
-				continue
-			}
-			if i + 1 >= text.len {
-				return ctx.err(span, .structure, 'interpolated value ends with a backslash')
-			}
-			i += 2
-			continue
-		}
-		if c == `/` && i + 1 < text.len && text[i + 1] == `*` {
-			i += 2
-			mut closed := false
-			for i + 1 < text.len {
-				if text[i] == `*` && text[i + 1] == `/` {
-					i += 2
-					closed = true
-					break
-				}
-				i++
-			}
-			if !closed {
-				return ctx.err(span, .structure, 'interpolated value contains an unclosed comment')
-			}
-			continue
-		}
-		if in_q != 0 {
-			if c == in_q {
-				in_q = 0
-			}
-			i++
-			continue
-		}
-		if c == `"` || c == `'` {
-			in_q = c
-			i++
-			continue
-		}
-		if c == `;` || c == `{` || c == `}` {
-			return ctx.err(span, .structure, 'interpolated value breaks the surrounding structure')
-		}
-		if c == `(` {
-			paren++
-		}
-		if c == `)` {
-			paren--
-			if paren < 0 {
-				return ctx.err(span, .structure, 'interpolated value breaks the surrounding structure')
-			}
-		}
-		if c == `[` {
-			brack++
-		}
-		if c == `]` {
-			brack--
-			if brack < 0 {
-				return ctx.err(span, .structure, 'interpolated value breaks the surrounding structure')
-			}
-		}
-		i++
-	}
-	if paren != 0 || brack != 0 || in_q != 0 {
-		return ctx.err(span, .structure, 'interpolated value breaks the surrounding structure')
+	if msg := validate_css_fragment(text, .physical) {
+		return ctx.err(span, .structure, msg)
 	}
 }
 
