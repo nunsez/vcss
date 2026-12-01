@@ -82,7 +82,7 @@ so an unsaved buffer opened through a symlink still wins.
 `revision() int`. `size` lets the compiler enforce the 16 MiB input limit before
 reading a file. The compiler reads `@use`/`@forward` modules, source-map
 `sourcesContent` and dependency scans through it, so an overlay is visible to
-diagnostics, hover, definition and completion.
+diagnostics, hover, definition, completion and rename.
 
 `CachedProvider` and `Overlay` keep mutable state behind pointers and synchronize
 it with a mutex; they are safe to share between readers. `Overlay` increments

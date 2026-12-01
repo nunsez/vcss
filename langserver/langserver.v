@@ -786,6 +786,72 @@ fn builtin_functions(ns string) []string {
 	return vcss.builtin_functions('vcss:${ns}')
 }
 
+fn source_lines(text string) [][]rune {
+	mut lines := [][]rune{}
+	for line in text.split_into_lines() {
+		lines << line.runes()
+	}
+	return lines
+}
+
+fn overlay_from_docs(docs map[string]string) map[string]string {
+	mut out := map[string]string{}
+	for uri, text in docs {
+		out[uri_path(uri)] = text
+	}
+	return out
+}
+
+fn lsp_prepare_rename(path string, text string, line int, character int, roots []string, docs map[string]string) ?map[string]json2.Any {
+	lines := source_lines(text)
+	rune_col := utf16_to_rune_col_at(lines, line, character) + 1
+	res := vcss.prepare_rename(path, text, line + 1, rune_col, vcss.RenameOptions{
+		roots:   roots
+		overlay: overlay_from_docs(docs)
+	}) or { return none }
+	return map[string]json2.Any{
+		'range':       diagnostic_range(lines, res.span)
+		'placeholder': res.placeholder
+	}
+}
+
+fn lsp_rename(path string, text string, line int, character int, new_name string, roots []string, docs map[string]string) !map[string]json2.Any {
+	lines := source_lines(text)
+	rune_col := utf16_to_rune_col_at(lines, line, character) + 1
+	res := vcss.rename_symbol(path, text, line + 1, rune_col, new_name, vcss.RenameOptions{
+		roots:   roots
+		overlay: overlay_from_docs(docs)
+	})!
+	return map[string]json2.Any{
+		'changes': rename_changes(res.edits, docs)
+	}
+}
+
+fn rename_changes(edits []vcss.RenameEdit, docs map[string]string) map[string]json2.Any {
+	mut grouped := map[string][]vcss.RenameEdit{}
+	for edit in edits {
+		path := os.norm_path(os.abs_path(edit.path))
+		mut list := grouped[path] or { []vcss.RenameEdit{} }
+		list << edit
+		grouped[path] = list
+	}
+	mut changes := map[string]json2.Any{}
+	for path, list in grouped {
+		uri := path_to_uri(path)
+		text := docs[uri] or { os.read_file(path) or { '' } }
+		lines := source_lines(text)
+		mut text_edits := []json2.Any{cap: list.len}
+		for edit in list {
+			text_edits << json2.Any(map[string]json2.Any{
+				'range':   diagnostic_range(lines, edit.span)
+				'newText': edit.text
+			})
+		}
+		changes[uri] = json2.Any(text_edits)
+	}
+	return changes
+}
+
 fn document_symbols_payload(index vcss.SourceIndex, text string) []json2.Any {
 	mut runes := [][]rune{}
 	for line in text.split_into_lines() {
@@ -828,10 +894,24 @@ fn whole_document(text string) map[string]json2.Any {
 	}
 }
 
-fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut doc_cache DocumentCache, tasks chan LspTask, server_version string) bool {
+fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut doc_cache DocumentCache, mut roots []string, tasks chan LspTask, server_version string) bool {
 	match msg.method {
 		'initialize' {
 			if id := msg.id {
+				params := msg.params or { json2.Any(json2.Null{}) }
+				root_uri := any_str(any_mget(any_map(params), 'rootUri'))
+				if root_uri != '' {
+					roots << uri_path(root_uri)
+				}
+				folders := any_get(params, 'workspaceFolders')
+				if folders is []json2.Any {
+					for folder in folders {
+						uri := any_str(any_mget(any_map(folder), 'uri'))
+						if uri != '' {
+							roots << uri_path(uri)
+						}
+					}
+				}
 				send_response(id, map[string]json2.Any{
 					'capabilities': map[string]json2.Any{
 						'textDocumentSync':           1
@@ -839,6 +919,9 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 						'definitionProvider':         true
 						'documentFormattingProvider': true
 						'documentSymbolProvider':     true
+						'renameProvider':             map[string]json2.Any{
+							'prepareProvider': true
+						}
 						'completionProvider':         map[string]json2.Any{
 							'triggerCharacters': ['$', '@']
 						}
@@ -998,6 +1081,41 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				send_response(id, document_symbols_payload(index, text))
 			}
 		}
+		'textDocument/prepareRename' {
+			if id := msg.id {
+				params := msg.params or { return false }
+				td := any_map(any_get(params, 'textDocument'))
+				pos := any_map(any_get(params, 'position'))
+				uri := any_str(any_mget(td, 'uri'))
+				text := docs[uri] or { '' }
+				line := any_int(any_mget(pos, 'line'))
+				character := any_int(any_mget(pos, 'character'))
+				payload := lsp_prepare_rename(uri_path(uri), text, line, character, roots, docs)
+				if p := payload {
+					send_response(id, p)
+				} else {
+					send_response(id, json2.Any(json2.Null{}))
+				}
+			}
+		}
+		'textDocument/rename' {
+			if id := msg.id {
+				params := msg.params or { return false }
+				td := any_map(any_get(params, 'textDocument'))
+				pos := any_map(any_get(params, 'position'))
+				uri := any_str(any_mget(td, 'uri'))
+				text := docs[uri] or { '' }
+				new_name := any_str(any_get(params, 'newName'))
+				line := any_int(any_mget(pos, 'line'))
+				character := any_int(any_mget(pos, 'character'))
+				payload := lsp_rename(uri_path(uri), text, line, character, new_name, roots,
+					docs) or {
+					send_error(id, -32603, err.msg())
+					return false
+				}
+				send_response(id, payload)
+			}
+		}
 		else {
 			if id := msg.id {
 				send_error(id, -32601, 'method not found: ${msg.method}')
@@ -1012,6 +1130,7 @@ pub fn run(version string) {
 	init_stdin_binary()
 	mut docs := map[string]string{}
 	mut versions := map[string]int{}
+	mut roots := []string{}
 	mut doc_cache := new_document_cache()
 	input := chan string{cap: 64}
 	tasks := chan LspTask{cap: 128}
@@ -1025,7 +1144,7 @@ pub fn run(version string) {
 				if body == '' {
 					running = false
 				} else if msg := json2.decode[RpcIn](body) {
-					if handle_lsp_message(msg, mut docs, mut versions, mut doc_cache, tasks, version) {
+					if handle_lsp_message(msg, mut docs, mut versions, mut doc_cache, mut roots, tasks, version) {
 						running = false
 					}
 				}

@@ -82,3 +82,28 @@ definitions.
 - The LSP enables the default passes and publishes lint warnings with code
   `lint`, distinct from core warnings.
 - Per-workspace LSP configuration discovery is a follow-up, not a contract yet.
+
+## ADR-003 — the CSS tree is a flat arena, built per fragment
+
+**Status:** accepted.
+
+**Context.** The component-value tree is parsed for every substituted value
+and selector, and for `--ast`. It is short-lived and often small. A pointer
+graph would allocate one object per node and make traversal cache-hostile; a
+process-wide arena would leak across compilations and complicate the API.
+
+**Decision.** One `CssTree` owns two flat arrays: `nodes []CvNode` and
+`children []i32`. `NodeId` is an `i32`, `-1` is the empty id, and a node stores
+its first child plus a child count into the shared child array. Positions are
+byte offsets (`CssPos{start, end}`); line and column are computed only when a
+diagnostic needs them. Parsing a fragment allocates one tree and drops it when
+validation finishes. Accessors are `@[direct_array_access; inline]`.
+
+**Consequences.**
+
+- Traversal is sequential memory access; no per-node allocations or cycles.
+- The tree is not shared across threads and needs no lock or global table.
+- Storing the tree in the language AST was rejected (ADR-001); the arena only
+  backs on-demand parsing.
+- `serialize()` walks the arena and reproduces the source exactly, including
+  broken input, which is what makes the round-trip safety net possible.

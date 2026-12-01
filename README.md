@@ -1,9 +1,13 @@
 # vcss
 
-A CSS preprocessor written in V: variables, conditionals, loops, mixins, and
-interpolation. One binary, zero dependencies, no Node.
+A CSS preprocessor written in V: variables, conditionals, loops, mixins,
+modules and interpolation — plus a typed, tooling-first compile layer. It
+validates its own language and CSS *structure* (balanced blocks, safe
+interpolation, selector shape), never CSS property grammar or browser support.
+One binary, zero dependencies, no Node.
 
-Language specification: [SPEC.md](SPEC.md).
+Language specification: [SPEC.md](SPEC.md). Architecture decisions:
+[docs/ADR.md](docs/ADR.md).
 
 ## Install
 
@@ -209,10 +213,14 @@ negative cases by error category, loader tests, and CLI tests.
 - `--source-map` (sidecar `<out>.map`).
 - `--root` for safe compilation; `SourceProvider`/`Overlay` for editor buffers.
 - `vcss lsp` / `vcss-lsp` — diagnostics (all syntax errors, `@warn` as
-  warnings, category codes), doc-comment hover, go-to-definition (including
-  mixin parameters, `@each` variables, `@include using` content parameters and
-  `@forward` chains), completion and formatting. Use `vcss lsp` when `vcss` is
-  built with `-d langserver`, or the standalone `vcss-lsp`.
+  warnings, category codes, opt-in lint), doc-comment hover, go-to-definition
+  (including mixin parameters, `@each` variables, `@include using` content
+  parameters and `@forward` chains), completion, formatting, document symbols
+  and workspace-wide rename. Rename follows the compiler's own scope and module
+  rules: namespaced variables (`ns.$var`), `@use`/`@forward` config keys,
+  `show`/`hide` lists, `as p-*` prefixes and namespace aliases are all updated.
+  Use `vcss lsp` when `vcss` is built with `-d langserver`, or the standalone
+  `vcss-lsp`.
 - Syntax highlighting for VS Code, Zed, and Helix in `editors/`.
 
 ```sh

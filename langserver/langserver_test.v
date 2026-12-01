@@ -894,3 +894,49 @@ fn test_lsp_module_parse_error_points_at_later_include_site() {
 		assert any_int(any_mget(start, 'line')) == 2, payload
 	}
 }
+
+fn test_lsp_prepare_rename() {
+	dir := temp_test_dir('prepare-rename')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	src := '$brand: red;\n'
+	os.write_file(main, src) or { panic(err.msg()) }
+	res := lsp_prepare_rename(main, src, 0, 1, [dir], map[string]string{}) or {
+		panic('expected a rename target')
+	}
+	assert any_str(any_mget(res, 'placeholder')) == 'brand'
+	range_ := any_map(any_mget(res, 'range'))
+	start := any_map(any_mget(range_, 'start'))
+	assert any_int(any_mget(start, 'character')) == 1
+}
+
+fn test_lsp_rename_namespaced_variable() {
+	dir := temp_test_dir('rename')
+	defer {
+		remove_test_dir(dir)
+	}
+	tokens := os.join_path(dir, 'tokens.vcss')
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(tokens, '$brand: red;\n') or { panic(err.msg()) }
+	os.write_file(main, '@use "tokens.vcss" as t;\n.a { color: t.$brand; }\n') or {
+		panic(err.msg())
+	}
+	src := os.read_file(main) or { panic(err.msg()) }
+	payload := lsp_rename(main, src, 1, 15, 'primary', [dir], map[string]string{}) or {
+		panic(err.msg())
+	}
+	changes := any_map(payload['changes'] or { json2.Any(json2.Null{}) })
+	assert changes.len == 2
+	mut total := 0
+	for _, value in changes {
+		if value is []json2.Any {
+			total += value.len
+			for item in value {
+				assert any_str(any_mget(any_map(item), 'newText')) == 'primary'
+			}
+		}
+	}
+	assert total == 2
+}

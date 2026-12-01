@@ -554,7 +554,12 @@ The compiler is a pipeline of small modules with one job each:
    nesting, `--flatten`, `@content` and source-map positions.
 6. **Tooling** layers build on the same core: the public API, the long-lived
    `Compiler` (shared module and index caches), the CLI and the LSP. The core
-   never depends on the CLI or the LSP.
+   never depends on the CLI or the LSP. The source index records declarations
+   and references with exact name spans and lexical scopes; the LSP uses it for
+   hover, definition, document symbols and workspace-wide rename. Rename
+   resolves names with the same scope and `@forward` rules as evaluation, so a
+   namespaced `ns.$var`, a `with` config key and a `show`/`hide` list all move
+   together.
 
 Memory: chunked lexing/parsing and a streaming emitter. Tokens are not
 retained; the parsed chunk ASTs are retained for the document. Modules are
