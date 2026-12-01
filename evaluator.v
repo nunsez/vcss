@@ -35,6 +35,14 @@ fn (mut ctx EvalCtx) resolve_declaration(n Declaration, opts EvalOpts) !Declarat
 	if value.len == 0 && !prop.starts_with('--') {
 		return ctx.err(n.span, .structure, 'declaration value is empty')
 	}
+	if ctx.lint {
+		ctx.lint_facts.decls << LintDeclFact{
+			prop:  prop
+			value: value
+			span:  n.span
+			path:  ctx.filename
+		}
+	}
 	return Declaration{
 		span:    n.span
 		source:  ctx.filename
@@ -63,6 +71,13 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 		} else {
 			combine_selectors(e.selectors, prelude, n.span, source)!
 		}
+		if ctx.lint {
+			ctx.lint_facts.rules << LintRuleFact{
+				selectors: selectors
+				span:      n.span
+				path:      source
+			}
+		}
 		old_selectors := e.selectors
 		rule_pad := if e.frames.len > 0 { e.frames[e.frames.len - 1].pad } else { pad }
 		e.selectors = selectors
@@ -87,6 +102,13 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 		e.pop_frame()
 		e.selectors = old_selectors
 		return
+	}
+	if ctx.lint {
+		ctx.lint_facts.rules << LintRuleFact{
+			selectors: [selector]
+			span:      n.span
+			path:      source
+		}
 	}
 	ctx.push_scope()
 	if n.layout.mode == .inline && body_is_declarations(n.body) {
@@ -360,6 +382,14 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 		}
 		match n {
 			VarDecl {
+				if ctx.lint && ctx.scopes.len == 1 {
+					ctx.lint_facts.define(ctx.module_key, LintMember{
+						name: n.name
+						kind: .var_
+						span: n.span
+						path: ctx.filename
+					})
+				}
 				if n.is_default {
 					if _ := ctx.lookup(n.name) {
 						continue
@@ -526,6 +556,14 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				}
 			}
 			MixinDir {
+				if ctx.lint && opts.container == .root && ctx.scopes.len == 1 {
+					ctx.lint_facts.define(ctx.module_key, LintMember{
+						name: n.name
+						kind: .mixin
+						span: n.span
+						path: ctx.filename
+					})
+				}
 				if opts.container != .root || ctx.scopes.len != 1 || opts.conditional_depth > 0 {
 					return ctx.err(n.span, .structure,
 						'mixin definitions are only allowed at the top level')

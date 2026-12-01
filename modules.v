@@ -304,6 +304,11 @@ fn export_module_key(exp ModuleExport) string {
 }
 
 fn (mut ctx EvalCtx) lookup_cached_module(key string, config_sig string) ?&Module {
+	if ctx.lint {
+		// Lint facts are collected while evaluating a module. A cache hit would
+		// skip that evaluation, so correctness wins over reuse when lint is on.
+		return none
+	}
 	mut cache := ctx.cache or { return none }
 	mut tried := map[string]bool{}
 	for flatten in [ctx.flatten, !ctx.flatten] {
@@ -509,6 +514,9 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		deps_seen:         map[string]bool{}
 		virtual:           ctx.virtual
 		warning_items:     pragma_warnings
+		lint:              ctx.lint
+		lint_passes:       ctx.lint_passes
+		lint_facts:        ctx.lint_facts
 	}
 	mut emitter := Emitter{
 		indent_unit: child.indent_unit

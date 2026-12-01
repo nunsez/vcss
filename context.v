@@ -267,6 +267,9 @@ mut:
 	deps              []string
 	deps_seen         map[string]bool
 	steps             int
+	lint              bool
+	lint_passes       []LintPass
+	lint_facts        &LintFacts = unsafe { nil }
 }
 
 fn (mut ctx EvalCtx) add_dep(path string) {
@@ -323,6 +326,14 @@ fn (ctx &EvalCtx) lookup(name string) ?Value {
 		}
 	}
 	return none
+}
+
+// mark_used records a variable or mixin reference for the unused lint pass.
+fn (mut ctx EvalCtx) mark_used(name string) {
+	if !ctx.lint {
+		return
+	}
+	ctx.lint_facts.mark_used(ctx.module_key, name)
 }
 
 // undefined_var_message explains a missing variable. `$` consumes the whole

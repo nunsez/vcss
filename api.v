@@ -24,6 +24,10 @@ pub mut:
 	cache ?&ModuleCache
 	// fs supplies module files. When nil, a disk provider is used.
 	fs ?SourceProvider
+	// lint enables opt-in advisory warnings. It never changes CSS.
+	lint bool
+	// lint_passes selects lint passes; empty means the default set.
+	lint_passes []string
 }
 
 fn compile_error(filename string, cat ErrCategory, msg string) IError {
@@ -104,6 +108,7 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 		})
 	}
 	resolved := parsed.pragma.apply(opts)
+	lint_passes := resolve_lint_passes(filename, resolved.lint, resolved.lint_passes)!
 	lines := parsed.lines
 	mut ctx := EvalCtx{
 		filename:          filename
@@ -126,6 +131,9 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 		consumed_config:   map[string]bool{}
 		emit_module_css:   true
 		track_source_map:  resolved.source_map
+		lint:              resolved.lint
+		lint_passes:       lint_passes
+		lint_facts:        new_lint_facts()
 		cache:             resolved.cache
 		fs:                fs
 		virtual:           fs.is_virtual()
@@ -158,7 +166,10 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 		source_map = build_source_map(emitter.entries, emitter.pos.line + 1, resolved.source_map_file,
 			resolved.source_map_base, filename, parsed.lines.join('\n'), fs) or { return err }
 	}
-	warnings := ctx.all_warnings(parsed.warnings)
+	mut warnings := ctx.all_warnings(parsed.warnings)
+	if resolved.lint {
+		warnings << run_lint(ctx.lint_facts, lint_passes)
+	}
 	return CompileResult{
 		css:        css
 		deps:       ctx.deps

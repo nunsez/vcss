@@ -11,6 +11,7 @@ pub enum ErrCategory {
 	limit
 	user
 	unsupported
+	lint
 }
 
 // str returns the diagnostic category name.
@@ -25,6 +26,22 @@ pub fn (c ErrCategory) str() string {
 		.limit { 'limit' }
 		.user { 'user' }
 		.unsupported { 'unsupported' }
+		.lint { 'lint' }
+	}
+}
+
+// DiagnosticLayer separates always-on compiler diagnostics from opt-in lint
+// advisories. Lint never blocks emit and never changes CSS.
+pub enum DiagnosticLayer {
+	core
+	lint
+}
+
+// str returns the diagnostic layer name.
+pub fn (l DiagnosticLayer) str() string {
+	return match l {
+		.core { 'core' }
+		.lint { 'lint' }
 	}
 }
 
@@ -61,12 +78,13 @@ pub fn (e CompileError) code() int {
 	return 1
 }
 
-// CompileWarning is a non-fatal diagnostic produced by @warn.
+// CompileWarning is a non-fatal diagnostic produced by @warn or a lint pass.
 pub struct CompileWarning {
 pub:
 	path               string
 	span               Span
 	category           ErrCategory
+	layer              DiagnosticLayer
 	message            string
 	includes           []IncludeFrame
 	includes_truncated bool

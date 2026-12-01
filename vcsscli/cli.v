@@ -29,6 +29,9 @@ options:
   --max-warnings <n>   exit 1 when more than <n> warnings; 0 = any warning
   --warnings-as-errors  treat warnings as errors
   --diagnostics=json   write errors and warnings as JSON to stdout (no CSS)
+  --lint               enable opt-in lint warnings (never blocks emit)
+  --config <path>      read lint config from <path> instead of discovery
+  --no-config          disable vcss.config discovery
   --deps               print a Make/Ninja depfile (no CSS is written)
   --deps=json          print the dependency graph as JSON (no CSS is written)
   --debug              print dependency paths to stderr
@@ -77,6 +80,9 @@ mut:
 	check              bool
 	max_warnings       ?int
 	warnings_as_errors bool
+	lint               bool
+	config_path        string
+	no_config          bool
 	diagnostics_json   bool
 	deps               bool
 	deps_json          bool
@@ -237,6 +243,29 @@ fn parse_args(args []string) !Options {
 				i++
 				continue
 			}
+			if a == '--lint' {
+				o.lint = true
+				i++
+				continue
+			}
+			if a == '--config' {
+				if i + 1 >= args.len {
+					fail_usage('option ${a} requires a value')!
+				}
+				o.config_path = args[i + 1]
+				i += 2
+				continue
+			}
+			if a.starts_with('--config=') {
+				o.config_path = a['--config='.len..]
+				i++
+				continue
+			}
+			if a == '--no-config' {
+				o.no_config = true
+				i++
+				continue
+			}
 			if a == '--diagnostics' {
 				if i + 1 >= args.len {
 					fail_usage('option ${a} requires a value')!
@@ -303,6 +332,9 @@ fn parse_args(args []string) !Options {
 		o.input = a
 		o.has_input = true
 		i++
+	}
+	if o.config_path != '' && o.no_config {
+		fail_usage('--config and --no-config are mutually exclusive')!
 	}
 	return o
 }
@@ -648,8 +680,31 @@ fn input_source(opts Options) !(string, string) {
 	return source, filename
 }
 
+fn lint_passes_for(opts Options, filename string) ![]string {
+	if !opts.lint || opts.no_config {
+		return []
+	}
+	mut path := opts.config_path
+	if path == '' {
+		start := if filename == '' || filename == '<stdin>' {
+			os.getwd()
+		} else {
+			os.dir(os.abs_path(filename))
+		}
+		if found := vcss.find_config(start, opts.root) {
+			path = found
+		}
+	}
+	if path == '' {
+		return []
+	}
+	cfg := vcss.load_config(path)!
+	return cfg.lint.resolve(vcss.default_lint_pass_names())
+}
+
 fn compile_input(opts Options) !vcss.CompileResult {
 	source, filename := input_source(opts)!
+	passes := lint_passes_for(opts, filename)!
 	return vcss.compile_result(source, filename,
 		root:            opts.root
 		flatten:         opts.flatten or { false }
@@ -661,6 +716,8 @@ fn compile_input(opts Options) !vcss.CompileResult {
 			''
 		}
 		cache:           opts.cache
+		lint:            opts.lint
+		lint_passes:     passes
 	)
 }
 
@@ -784,9 +841,16 @@ fn run_diagnostics(opts Options) int {
 		println(json2.encode(report, escape_unicode: true, time_as_unix: true))
 		return 1
 	}
+	passes := lint_passes_for(opts, filename) or {
+		report := diagnostics_report_io(diagnostics_input_name(opts), err.msg())
+		println(json2.encode(report, escape_unicode: true, time_as_unix: true))
+		return 1
+	}
 	result := vcss.check_source(source, filename,
-		root:    opts.root
-		flatten: opts.flatten or { false }
+		root:        opts.root
+		flatten:     opts.flatten or { false }
+		lint:        opts.lint
+		lint_passes: passes
 	)
 	report := diagnostics_report(result, opts.warnings_as_errors)
 	println(json2.encode(report, escape_unicode: true, time_as_unix: true))

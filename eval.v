@@ -311,6 +311,7 @@ fn (mut ctx EvalCtx) eval_css_text(e CssTextVal) !Value {
 					v = ctx.lookup(seg.name) or {
 						return ctx.err(seg.span, .name, ctx.undefined_var_message(seg.name))
 					}
+					ctx.mark_used(seg.name)
 				}
 				if idx > 0 {
 					b.write_string(seg.pre_ws)
@@ -424,12 +425,14 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 			return ctx.call_builtin(e.namespace, e.name, args, e.span)
 		}
 		RefExpr {
-			v := if e.namespace != '' {
-				ctx.lookup_module_var(e.namespace, e.name, e.span)!
+			mut v := Value(VText{})
+			if e.namespace != '' {
+				v = ctx.lookup_module_var(e.namespace, e.name, e.span)!
 			} else {
-				ctx.lookup(e.name) or {
+				v = ctx.lookup(e.name) or {
 					return ctx.err(e.span, .name, ctx.undefined_var_message(e.name))
 				}
+				ctx.mark_used(e.name)
 			}
 			mut cur := v
 			for idx in e.index {
@@ -816,6 +819,7 @@ fn (mut ctx EvalCtx) eval_interp_token(t Token) !Value {
 	name := simple_ref_name(t.inner)
 	if name != '' {
 		if v := ctx.lookup(name) {
+			ctx.mark_used(name)
 			return v
 		}
 	}
@@ -1168,6 +1172,7 @@ fn (mut ctx EvalCtx) resolve_tokens(tokens []Token, check_value bool) ![]Token {
 						v = ctx.lookup(name) or {
 							return ctx.err(t.span, .name, ctx.undefined_var_message(name))
 						}
+						ctx.mark_used(name)
 					}
 					tok = Token{
 						kind:   .raw

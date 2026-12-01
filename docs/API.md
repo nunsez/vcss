@@ -45,6 +45,8 @@ css := vcss.compile(src, 'app.vcss', opts)!
 | `source_map_base` | optional directory used to relativize `sources` (the CLI passes the output directory) |
 | `cache` | optional `ModuleCache` for incremental module reuse |
 | `fs` | optional `SourceProvider`; defaults to a disk provider |
+| `lint` | enable opt-in lint warnings (never changes CSS) |
+| `lint_passes` | selected lint passes; empty means `important` + `unused` |
 
 ## Long-lived compiler and source providers
 
