@@ -457,9 +457,6 @@ empty file empty. `fmt --verify` exits 1 when those rules would change the file.
 | `--max-warnings <n>` | fail after more than `<n>` warnings |
 | `--warnings-as-errors` | treat warnings as errors |
 | `--diagnostics=json` | errors and warnings as JSON; check-only |
-| `--lint` | opt-in lint warnings; never blocks emit or changes CSS |
-| `--config <path>` | read lint config from `<path>` instead of discovery |
-| `--no-config` | disable `vcss.config` discovery |
 | `--deps`, `--deps=json` | dependency graph; works on broken sources |
 | `--debug` | dependency paths to stderr |
 | `--watch` | rebuild when a dependency changes (stat fast path + content hash) |
@@ -482,22 +479,9 @@ CSS. `--max-warnings=N` and `--warnings-as-errors` gate the exit code.
 
 An error contains a path, line, column, category, and snippet. Categories:
 `lexical`, `parse`, `structure`, `name`, `type_`, `io`, `limit`, `user`,
-`unsupported`, `lint`. Tooling uses `ErrCategory.diagnostic_code()`, which
-spells `type_` as `type`; the LSP `code` field carries this value.
-
-Diagnostics have a **layer** and, for lint, a **pass**:
-
-| layer | source | effect |
-|---|---|---|
-| `core` | language, modules, evaluation, `@warn`, pragmas | always on; errors block emit |
-| `lint` | opt-in passes (`important`, `naming`, `unused`, `tokens`) | warnings only; never block emit, never change CSS |
-
-`--lint` is off by default. `vcss.config` selects passes; discovery walks
-upward from the input file to `--root` (or the filesystem root). The schema is
-strict: unknown sections, keys, duplicate keys and pass names are errors.
-Lint facts are collected during evaluation, so warnings point at authored
-source (including mixin and module definitions). The module cache is bypassed
-when lint is on, because a cache hit would skip fact collection.
+`unsupported`. Tooling uses `ErrCategory.diagnostic_code()`, which spells
+`type_` as `type`; the LSP `code` field carries this value. `@warn` and pragma
+warnings are non-fatal diagnostics; all other categories are errors.
 
 | limit | value |
 |---|---|
@@ -508,6 +492,10 @@ when lint is on, because a cache hit would skip fact collection.
 | condition depth | 32 |
 | expression/collection depth | 32 |
 | collection elements | 100,000 |
+| total collection items | 1,000,000 |
+| dependency files | 20,000 |
+| formatter depth | 256 |
+| formatter lines | 1,000,000 |
 | text/string result | 64 MiB |
 | source map size | 64 MiB |
 | parser/lexer errors | 1,000 |
@@ -563,7 +551,7 @@ The compiler is a pipeline of small modules with one job each:
    `Compiler` (shared module and index caches), the CLI and the LSP. The core
    never depends on the CLI or the LSP. The source index records declarations
    and references with exact name spans and lexical scopes; the LSP uses it for
-   hover, definition, document symbols, semantic tokens, document highlights,
+   hover, definition, document symbols, document highlights,
    workspace-wide references, workspace symbols, completion, code actions and
    workspace-wide rename. Rename
    resolves names with the same scope and `@forward` rules as evaluation, so a
@@ -605,7 +593,7 @@ text use the same fragment representation. Selector splitting and `&` detection
 also run on the fragment tree. The formatter remains line-based because it
 deliberately preserves line contents.
 
-Lint facts (`lint.v`) and design tokens (`tokens.v`) are side collectors owned
-by the evaluation context and shared with module contexts. They observe the
-same resolved values the emitter writes, so tooling never re-parses CSS to
-recover information the compiler already had.
+Design tokens (`tokens.v`) are a side collector owned by the evaluation
+context and shared with module contexts. They observe the same resolved values
+the emitter writes, so `vcss tokens` never re-parses CSS to recover information
+the compiler already had.

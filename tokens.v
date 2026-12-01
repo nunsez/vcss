@@ -6,7 +6,7 @@ module vcss
 pub struct DesignToken {
 pub:
 	name   string
-	type_  string
+	type_  string @[json: 'type']
 	value  string
 	source string
 }

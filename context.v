@@ -138,6 +138,7 @@ pub:
 	warning_items  []CompileWarning
 	dep_sigs       map[string]SourceSig
 	dep_order      []string
+	tokens         []DesignToken
 	cacheable      bool
 }
 
@@ -214,11 +215,12 @@ pub fn new_module_cache() &ModuleCache {
 
 struct ModuleRegistry {
 mut:
-	modules      map[string]&Module
-	order        []string
-	loading      []string
-	emitted      map[string]bool
-	loaded_bytes int
+	collection_items int
+	modules          map[string]&Module
+	order            []string
+	loading          []string
+	emitted          map[string]bool
+	loaded_bytes     int
 }
 
 struct ContentFrame {
@@ -267,9 +269,6 @@ mut:
 	deps              []string
 	deps_seen         map[string]bool
 	steps             int
-	lint              bool
-	lint_passes       []LintPass
-	lint_facts        &LintFacts = unsafe { nil }
 	collect_tokens    bool
 	tokens            &TokenCollector = unsafe { nil }
 }
@@ -328,14 +327,6 @@ fn (ctx &EvalCtx) lookup(name string) ?Value {
 		}
 	}
 	return none
-}
-
-// mark_used records a variable or mixin reference for the unused lint pass.
-fn (mut ctx EvalCtx) mark_used(name string) {
-	if !ctx.lint {
-		return
-	}
-	ctx.lint_facts.mark_used(ctx.module_key, name)
 }
 
 // undefined_var_message explains a missing variable. `$` consumes the whole

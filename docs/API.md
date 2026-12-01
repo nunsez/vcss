@@ -45,8 +45,6 @@ css := vcss.compile(src, 'app.vcss', opts)!
 | `source_map_base` | optional directory used to relativize `sources` (the CLI passes the output directory) |
 | `cache` | optional `ModuleCache` for incremental module reuse |
 | `fs` | optional `SourceProvider`; defaults to a disk provider |
-| `lint` | enable opt-in lint warnings (never changes CSS) |
-| `lint_passes` | selected lint passes (`important`, `naming`, `unused`, `tokens`); empty means `important` + `unused` |
 | `tokens` | collect resolved top-level variables in `CompileResult.tokens` |
 
 ## Long-lived compiler and source providers
@@ -94,8 +92,7 @@ worker. After an external disk change, call `compiler.invalidate(path)` or
 
 ## Signatures and virtual trees
 
-`SourceSig` is the change detector compared by the module cache, `SourceCache`
-and tooling. `hash` is the only field used for change detection; `mtime` and
+`SourceSig` is the change detector compared by the module cache and tooling. `hash` is the only field used for change detection; `mtime` and
 `size` are carried for tools that want cheap metadata:
 
 ```v
@@ -251,7 +248,7 @@ println(compiler.cache_hits())
 exports := compiler.inspect_module('tokens.vcss')!
 ```
 
-`Compiler` owns a `ModuleCache`, a `SourceCache` and the `SourceProvider`. It is
+`Compiler` owns a `ModuleCache`, an internal index cache and the `SourceProvider`. It is
 **not thread-safe**: use one compiler per goroutine/worker. Unsaved edits are
 visible when the provider is an `Overlay`. The caches have no automatic
 eviction; long-lived servers should call `invalidate(path)` for files they know
@@ -260,16 +257,10 @@ changed and `reset()` when the compiler grows or changes shape.
 - `compile`, `compile_file`, `compile_parsed_result` and `inspect_module` share
   the same `ModuleCache` object; inspect-only entries use separate keys so they
   cannot poison CSS output.
-- `compile_parsed` is a compatibility alias for `compile_parsed_result`.
-- `check_source` collects diagnostics for source text.
 - `check_parsed` checks an already parsed document.
-- `parse` and `source_index` parse in-memory text and build the tooling index.
-- `format_source` formats source text without touching the filesystem.
-- `source_index_file` returns cached module declarations, forwards and uses.
 - `invalidate(path)` drops cached state for one file; `reset()` drops every
   cached module and parsed index and calls `SourceProvider.clear()`. Both need
-  a mutable compiler, as does `source_index_file`; every other method accepts
-  an immutable one.
+  a mutable compiler; every other method accepts an immutable one.
 - `cache_hits()` and `cache_misses()` expose cache state.
 
 There is one long-lived configuration type: `CompileOptions`. `new_compiler`
@@ -306,20 +297,6 @@ immutable after it is cached, so the compiler enforces the invariant that a
 caller cannot mutate cached state. `bench/cache.vsh` measures the difference
 between a cold and a warm compile.
 
-## Source cache
-
-`SourceCache` caches tooling indexes by file signature:
-
-```v
-mut sources := vcss.new_source_cache()
-index := sources.load('tokens.vcss') or { panic(err.msg()) }
-sources.remove('tokens.vcss')
-sources.clear()
-```
-
-`load` returns the cached index directly; treat its slices and maps as
-read-only. Mutating them would corrupt the cache for later callers.
-
 ## File signatures
 
 `vcss.file_signature(path)` returns the change detector used by the module
@@ -355,22 +332,13 @@ whose closing delimiter is missing. `css_tree_json` is the debug JSON form used
 by `--ast`. `is_css_ident_start(r)` and `is_css_ident_char(r)` are the shared
 CSS identifier predicates.
 
-## Lint configuration
-
-`find_config(start_dir, stop_dir)` walks upward and returns the first
-`vcss.config`; `load_config(path)` parses it strictly. `default_lint_pass_names()`
-is the public spelling of the default set (`important`, `unused`), and
-`LintConfig.resolve(defaults)` applies `disable`. Unknown sections, keys and
-passes are errors, never silent fallbacks.
-
 ## Provider constructors
 
 `new_disk_provider()`, `new_cached_provider(inner)`, `cached_provider(inner)`,
-`new_overlay(inner)`, `new_sig_cache()` and `new_source_cache()` create the
-provider/cache layers described above; `SigCache.put(path, sig)` seeds a
-signature cache explicitly. `SourceCache.load_with(path, fs)` and
-`remove_with(path, fs)` are the provider-aware variants. `SourceSig.is_missing()`
-distinguishes a path the provider does not serve from an empty file.
+`new_overlay(inner)` and `new_sig_cache()` create the provider/cache layers
+described above; `SigCache.put(path, sig)` seeds a signature cache explicitly.
+`SourceSig.is_missing()` distinguishes a path the provider does not serve from
+an empty file.
 
 `inspect_module_with_provider(path, cache, fs)` is the provider-aware form of
 `inspect_module`. `default_module_namespace(path)` returns the namespace the
@@ -414,8 +382,7 @@ for u in index.uses {
 `@use` directives. `source_declarations` and `source_forwards` are thin
 wrappers for callers that only need one side. `SourceForward.show` and
 `SourceForward.hide` contain `SourceForwardName{name, is_var}`, so tooling can
-distinguish `$brand` from `brand`. `SourceCache` caches module indexes by file
-signature.
+distinguish `$brand` from `brand`.
 
 Declarations cover variables, mixins, mixin parameters, `@each` variables and
 `@include ... using (...)` content parameters, with their immediate
@@ -502,7 +469,6 @@ for ref in refs {
 
 spans := vcss.document_highlights('src/app.vcss', src, line, col)!
 symbols := vcss.workspace_symbols('brand', roots: ['src'])!
-tokens := vcss.workspace_tokens(roots: ['src'])!
 
 mut cache := vcss.new_workspace_cache()
 refs = vcss.find_references('src/app.vcss', src, line, col,
@@ -514,9 +480,7 @@ namespaced reference, a config key and a `show`/`hide` member resolve to the
 same declaration as a build. A workspace larger than `max_files` is an error,
 not a partial list. `document_highlights` never scans the workspace.
 `workspace_symbols` returns top-level variables and mixins only.
-`workspace_tokens` compiles each workspace file independently and skips files
-that do not compile on their own; it is intended for code actions, not for a
-build. `WorkspaceCache` reuses parsed indexes between requests and invalidates
+`WorkspaceCache` reuses parsed indexes between requests and invalidates
 an entry when the source signature changes; it is not thread-safe, so use one
 cache per editor worker.
 

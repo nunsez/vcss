@@ -55,7 +55,8 @@ fn test_overlay_is_used_for_use_and_source_index() {
 	mut compiler := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(overlay) })
 	out := compiler.compile_file(main)!
 	assert out.css.contains('color: blue;')
-	index := compiler.source_index_file(tokens)!
+	loaded := overlay.load(tokens) or { panic('overlay load failed') }
+	index := vcss.source_index(loaded.text, tokens)
 	assert index.declarations.len == 1
 	assert index.declarations[0].name == 'brand'
 }

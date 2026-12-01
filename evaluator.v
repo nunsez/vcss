@@ -35,15 +35,6 @@ fn (mut ctx EvalCtx) resolve_declaration(n Declaration, opts EvalOpts) !Declarat
 	if fragment_empty(value) && !prop.starts_with('--') {
 		return ctx.err(n.span, .structure, 'declaration value is empty')
 	}
-	if ctx.lint {
-		ctx.lint_facts.decls << LintDeclFact{
-			prop:       prop
-			value:      fragment_tokens(value)
-			span:       n.span
-			path:       ctx.filename
-			module_key: ctx.module_key
-		}
-	}
 	return Declaration{
 		span:    n.span
 		source:  ctx.filename
@@ -54,10 +45,9 @@ fn (mut ctx EvalCtx) resolve_declaration(n Declaration, opts EvalOpts) !Declarat
 
 fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string) ! {
 	prelude := ctx.resolve_fragment(n.prelude, false)!
-	selector := fragment_text_strip_first(prelude)
 	rendered_selector := render_fragment(prelude, true, pad, e.indent_unit, false)
-	ctx.check_selector_fragment(prelude, n.span)!
 	scan := scan_selector_fragment(prelude)
+	ctx.check_selector_scan(scan, n.span)!
 	if opts.rule_depth == 0 && scan.parent_refs.len > 0 {
 		return ctx.err(n.span, .structure, '`&` is not allowed at the root')
 	}
@@ -72,13 +62,6 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 			scan.parts
 		} else {
 			combine_selectors(e.selectors, prelude, n.span, source)!
-		}
-		if ctx.lint {
-			ctx.lint_facts.rules << LintRuleFact{
-				selectors: selectors
-				span:      n.span
-				path:      source
-			}
 		}
 		old_selectors := e.selectors
 		rule_pad := if e.frames.len > 0 { e.frames[e.frames.len - 1].pad } else { pad }
@@ -115,13 +98,6 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 		e.pop_frame()
 		e.selectors = old_selectors
 		return
-	}
-	if ctx.lint {
-		ctx.lint_facts.rules << LintRuleFact{
-			selectors: [selector]
-			span:      n.span
-			path:      source
-		}
 	}
 	ctx.push_scope()
 	if n.layout.mode == .inline && body_is_declarations(n.body) {
@@ -391,14 +367,6 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 		}
 		match n {
 			VarDecl {
-				if ctx.lint && ctx.scopes.len == 1 {
-					ctx.lint_facts.define(ctx.module_key, LintMember{
-						name: n.name
-						kind: .var_
-						span: n.span
-						path: ctx.filename
-					})
-				}
 				if n.is_default {
 					if existing := ctx.lookup(n.name) {
 						ctx.record_token(n.name, existing)
@@ -492,9 +460,6 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 					return ctx.err(n.span, .name, 'module namespace "${ns}" is already used')
 				}
 				ctx.uses[ns] = mod.key
-				if ctx.lint {
-					ctx.lint_facts.add_use(ctx.module_key, ns, mod.key)
-				}
 				if mod.key !in ctx.module_deps {
 					ctx.module_deps << mod.key
 				}
@@ -578,14 +543,6 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				}
 			}
 			MixinDir {
-				if ctx.lint && opts.container == .root && ctx.scopes.len == 1 {
-					ctx.lint_facts.define(ctx.module_key, LintMember{
-						name: n.name
-						kind: .mixin
-						span: n.span
-						path: ctx.filename
-					})
-				}
 				if opts.container != .root || ctx.scopes.len != 1 || opts.conditional_depth > 0 {
 					return ctx.err(n.span, .structure,
 						'mixin definitions are only allowed at the top level')

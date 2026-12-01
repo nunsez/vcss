@@ -520,6 +520,9 @@ pub fn (o &Overlay) revision() int {
 
 fn provider_or_disk(fs ?SourceProvider) SourceProvider {
 	if provider := fs {
+		if provider is &CachedProvider {
+			return provider
+		}
 		return cached_provider(provider)
 	}
 	// One-shot compiles still read many dependency signatures (module cache

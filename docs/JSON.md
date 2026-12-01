@@ -1,13 +1,11 @@
 # Machine-readable JSON
 
-vcss exposes two stable JSON documents. Both carry `"version": 1`; fields are
-only added, never renamed or removed.
+vcss exposes two stable JSON documents. Both carry `"version": 1`.
 
 ## Diagnostics
 
 ```sh
 vcss --check --diagnostics=json app.vcss
-vcss check --diagnostics=json app.vcss
 ```
 
 The report contains `error_count`, `warning_count` and a flat `diagnostics`
@@ -16,10 +14,8 @@ array. Every item has:
 | Field | Meaning |
 | --- | --- |
 | `severity` | `error` or `warning` |
-| `category` | `lexical`, `parse`, `structure`, `name`, `type`, `io`, `limit`, `user`, `unsupported` or `lint` |
+| `category` | `lexical`, `parse`, `structure`, `name`, `type`, `io`, `limit`, `user` or `unsupported` |
 | `code` | Diagnostic code; `type` is spelled without the trailing underscore |
-| `layer` | `core` (always runs, can block emit) or `lint` (opt-in, never blocks emit) |
-| `pass` | Lint pass name (`important`, `naming`, `unused`, `tokens`) or `""` for core |
 | `path`, `line`, `column` | Source location, 1-based |
 | `message`, `snippet` | Human-readable text |
 | `includes` | `included from` frames, each `{path, line, column}` |

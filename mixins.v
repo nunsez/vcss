@@ -89,7 +89,6 @@ fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad 
 		def = ctx.mixins[n.name] or {
 			return ctx.err(n.span, .name, 'unknown mixin "${n.name}"')
 		}
-		ctx.mark_used(n.name)
 	}
 	if n.has_content && !mixin_uses_content(def.body) {
 		return ctx.err(n.span, .structure,

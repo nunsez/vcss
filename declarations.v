@@ -426,11 +426,15 @@ fn number_literal_type(text string) string {
 
 fn span_at_offset(offsets []int, lines []string, offset int) Span {
 	mut line := 1
-	for i, start in offsets {
-		if start <= offset {
-			line = i + 1
+	mut lo := 0
+	mut hi := offsets.len - 1
+	for lo <= hi {
+		mid := lo + (hi - lo) / 2
+		if offsets[mid] <= offset {
+			line = mid + 1
+			lo = mid + 1
 		} else {
-			break
+			hi = mid - 1
 		}
 	}
 	if line < 1 || line > lines.len {
@@ -455,7 +459,13 @@ fn span_at_offset(offsets []int, lines []string, offset int) Span {
 	if end > lines[line - 1].len {
 		end = lines[line - 1].len
 	}
-	col := lines[line - 1][..end].runes().len + 1
+	mut col := 1
+	line_text := lines[line - 1]
+	for i in 0 .. end {
+		if line_text[i] & 0xC0 != 0x80 {
+			col++
+		}
+	}
 	return Span{
 		offset: offset
 		line:   line

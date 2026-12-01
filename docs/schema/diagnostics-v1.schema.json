@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://vcss.dev/schema/diagnostics-v1.schema.json",
   "title": "vcss diagnostics report",
-  "description": "The JSON emitted by `vcss --check --diagnostics=json` (and by `vcss check --diagnostics=json`). Version 1 is stable: fields are only added, never renamed or removed.",
+  "description": "The JSON emitted by `vcss --check --diagnostics=json`.",
   "type": "object",
   "required": ["version", "error_count", "warning_count", "diagnostics"],
   "additionalProperties": false,
@@ -22,8 +22,6 @@
         "severity",
         "category",
         "code",
-        "layer",
-        "pass",
         "path",
         "line",
         "column",
@@ -37,19 +35,11 @@
         "severity": { "enum": ["error", "warning"] },
         "category": {
           "type": "string",
-          "description": "Stable category: lexical, parse, structure, name, type, io, limit, user, unsupported, or lint."
+          "description": "Stable category: lexical, parse, structure, name, type, io, limit, user, or unsupported."
         },
         "code": {
           "type": "string",
           "description": "Diagnostic code. Equal to category except that `type` is spelled without the trailing underscore."
-        },
-        "layer": {
-          "enum": ["core", "lint"],
-          "description": "core diagnostics always run and can block emit; lint diagnostics are opt-in warnings and never block emit."
-        },
-        "pass": {
-          "type": "string",
-          "description": "Lint pass name (`important`, `naming`, `unused`, `tokens`) or an empty string for core diagnostics."
         },
         "path": { "type": "string" },
         "line": { "type": "integer", "minimum": 1 },

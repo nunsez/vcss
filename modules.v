@@ -151,10 +151,17 @@ fn (ctx &EvalCtx) module_export_mixin(ns string, name string, span Span) !MixinD
 fn module_cache_key(ctx &EvalCtx, key string, config_sig string, flatten bool) string {
 	mut out := strings.Builder{}
 	for part in [key, config_sig, ctx.root, '${flatten}', ctx.indent_unit, '${ctx.track_source_map}',
-		'${ctx.inspect_only}'] {
+		'${ctx.inspect_only}', '${ctx.collect_tokens}'] {
 		out.write_string(signature_part(part))
 	}
 	return out.str()
+}
+
+fn (mut ctx EvalCtx) append_module_tokens(mod &Module) {
+	if !ctx.collect_tokens || ctx.tokens == unsafe { nil } || mod.tokens.len == 0 {
+		return
+	}
+	ctx.tokens.items << mod.tokens
 }
 
 fn (mut ctx EvalCtx) module_dep_sigs(paths []string) map[string]SourceSig {
@@ -309,11 +316,6 @@ fn export_module_key(exp ModuleExport) string {
 }
 
 fn (mut ctx EvalCtx) lookup_cached_module(key string, config_sig string) ?&Module {
-	if ctx.lint {
-		// Lint facts are collected while evaluating a module. A cache hit would
-		// skip that evaluation, so correctness wins over reuse when lint is on.
-		return none
-	}
 	mut cache := ctx.cache or { return none }
 	mut tried := map[string]bool{}
 	for flatten in [ctx.flatten, !ctx.flatten] {
@@ -374,6 +376,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 			return ctx.err(span, .structure,
 				'module "${resolved}" was already loaded with a different configuration')
 		}
+		ctx.append_module_tokens(cached)
 		return cached
 	}
 	if key in ctx.registry.loading {
@@ -381,6 +384,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 	}
 	if cached := ctx.lookup_cached_module(key, config_sig) {
 		ctx.register_cached(cached)!
+		ctx.append_module_tokens(cached)
 		return cached
 	}
 	if size := ctx.fs.size(resolved) {
@@ -430,10 +434,13 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		if config.len > 0 {
 			return ctx.err(span, .structure, 'raw CSS module "${resolved}" cannot be configured')
 		}
-		for line in norm.split_into_lines() {
-			trimmed := line.trim_space()
-			if trimmed.starts_with('@charset') || trimmed.starts_with('@import')
-				|| trimmed.starts_with('@namespace') {
+		tokens, _ := css_tokenize(norm, .physical)
+		for t in tokens {
+			if t.kind != .at_keyword {
+				continue
+			}
+			keyword := norm[t.start..t.end].to_lower()
+			if keyword == '@charset' || keyword == '@import' || keyword == '@namespace' {
 				return ctx.err(span, .structure,
 					'raw CSS module "${resolved}" contains a placement-sensitive at-rule; the CSS prelude belongs to the entry file')
 			}
@@ -454,6 +461,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 				resolved: source.sig
 			}
 			dep_order:      [resolved]
+			tokens:         []DesignToken{}
 			cacheable:      true
 		}
 		ctx.registry.modules[key] = mod
@@ -461,6 +469,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		if cache := ctx.cache {
 			cache.put(cache_key, mod)
 		}
+		ctx.append_module_tokens(mod)
 		return mod
 	}
 	lines := doc.lines
@@ -519,11 +528,8 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		deps_seen:         map[string]bool{}
 		virtual:           ctx.virtual
 		warning_items:     pragma_warnings
-		lint:              ctx.lint
-		lint_passes:       ctx.lint_passes
-		lint_facts:        ctx.lint_facts
 		collect_tokens:    ctx.collect_tokens
-		tokens:            ctx.tokens
+		tokens:            if ctx.collect_tokens { &TokenCollector{} } else { unsafe { nil } }
 	}
 	mut emitter := Emitter{
 		indent_unit: child.indent_unit
@@ -648,6 +654,11 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		warning_items:  child.warning_items.clone()
 		dep_sigs:       ctx.module_dep_sigs(cache_deps)
 		dep_order:      dep_order
+		tokens:         if child.collect_tokens {
+			child.tokens.items.clone()
+		} else {
+			[]DesignToken{}
+		}
 		cacheable:      cacheable
 	}
 	ctx.registry.modules[key] = mod
@@ -658,6 +669,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		}
 	}
 	ctx.registry.loading.pop()
+	ctx.append_module_tokens(mod)
 	return mod
 }
 

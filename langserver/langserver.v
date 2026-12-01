@@ -15,11 +15,6 @@ struct RpcIn {
 	params ?json2.Any
 }
 
-struct ServerState {
-mut:
-	watch_dynamic bool
-}
-
 fn any_map(v json2.Any) map[string]json2.Any {
 	if v is map[string]json2.Any {
 		return v
@@ -334,6 +329,36 @@ struct LspResult {
 	payload string
 }
 
+enum HeavyTaskKind {
+	references
+	workspace_symbol
+	code_action
+	prepare_rename
+	rename
+}
+
+struct HeavyTask {
+	kind      HeavyTaskKind
+	id_json   string
+	path      string
+	text      string
+	docs      map[string]string
+	roots     []string
+	line      int
+	character int
+	include   bool
+	query     string
+	range     json2.Any
+	context   json2.Any
+	new_name  string
+}
+
+struct HeavyResult {
+	id_json       string
+	payload       string
+	error_message string
+}
+
 fn send_raw_notification(method string, params_json string) {
 	body := '{"jsonrpc":"2.0","method":"${method}","params":${params_json}}'
 	send_body(body)
@@ -341,6 +366,11 @@ fn send_raw_notification(method string, params_json string) {
 
 fn send_raw_response(id_json string, result_json string) {
 	body := '{"jsonrpc":"2.0","id":${id_json},"result":${result_json}}'
+	send_body(body)
+}
+
+fn send_raw_error(id_json string, code int, message string) {
+	body := '{"jsonrpc":"2.0","id":${id_json},"error":{"code":${code},"message":${json2.encode(message)}}}'
 	send_body(body)
 }
 
@@ -381,22 +411,8 @@ fn diagnostic_item(doc Document, span vcss.Span, severity int, category vcss.Err
 	return json2.Any(item)
 }
 
-fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Compiler, mut config_cache LspConfigCache, roots []string) string {
-	config := config_cache.resolve(doc.parsed.filename, roots)
-	if config.path != '' {
-		comp.options.lint = config.enabled
-		comp.options.lint_passes = config.passes
-	} else {
-		// A removed config must not leave stale pass selection behind.
-		comp.options.lint_passes = []
-	}
+fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Compiler) string {
 	mut out := []json2.Any{}
-	if config.error_message != '' {
-		out << diagnostic_item(doc, vcss.Span{
-			line: 1
-			col:  1
-		}, 1, .user, 'vcss.config: ${config.error_message}', []vcss.IncludeFrame{}, comp.fs)
-	}
 	check := comp.check_parsed(doc.parsed)
 	doc_path := doc.parsed.filename
 	for e in check.errors {
@@ -445,11 +461,6 @@ fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Comp
 	return diagnostics_json(uri, version, out)
 }
 
-fn is_variable_kind(kind vcss.DeclarationKind) bool {
-	return kind == .variable || kind == .parameter || kind == .loop_variable
-		|| kind == .content_parameter
-}
-
 fn span_in_scope(span vcss.Span, scope vcss.SourceScope) bool {
 	if scope.depth == 0 {
 		return true
@@ -474,7 +485,7 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 	mut items := []json2.Any{}
 	mut seen_vars := map[string]bool{}
 	for decl in doc.parsed.index.declarations {
-		if !is_variable_kind(decl.kind) || seen_vars[decl.name] || !span_in_scope(at, decl.scope) {
+		if !vcss.is_variable_kind(decl.kind) || seen_vars[decl.name] || !span_in_scope(at, decl.scope) {
 			continue
 		}
 		seen_vars[decl.name] = true
@@ -664,7 +675,7 @@ fn completion_config_keys(doc Document, uri string, at vcss.Span, mut comp vcss.
 	return out
 }
 
-fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, mut export_cache map[string]LspExportEntry, mut config_cache LspConfigCache, results chan LspResult) {
+fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, mut export_cache map[string]LspExportEntry, results chan LspResult) {
 	if task.closed {
 		overlay.remove(uri_path(task.uri))
 		results <- LspResult{
@@ -678,11 +689,11 @@ fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, 
 	// Every non-closed task carries the current document text, including an
 	// intentionally empty buffer. Always refresh the overlay: an empty module
 	// must not leave stale unsaved content visible to other documents.
+	comp.options.root = vcss.root_for_path(task.roots, uri_path(task.uri))
 	overlay.set(uri_path(task.uri), task.text)
 	match task.kind {
 		.diagnostics {
-			payload := diagnostics_payload(task.doc, task.uri, task.version, mut comp,
-				mut config_cache, task.roots)
+			payload := diagnostics_payload(task.doc, task.uri, task.version, mut comp)
 			results <- LspResult{
 				kind:    .diagnostics
 				uri:     task.uri
@@ -739,11 +750,9 @@ fn lsp_worker(tasks chan LspTask, results chan LspResult) {
 	// unsaved buffers must never be memoised as if they were disk content.
 	mut overlay := vcss.new_overlay(vcss.cached_provider(vcss.new_disk_provider()))
 	mut comp := vcss.new_compiler(vcss.CompileOptions{
-		fs:   vcss.SourceProvider(overlay)
-		lint: true
+		fs: vcss.SourceProvider(overlay)
 	})
 	mut export_cache := map[string]LspExportEntry{}
-	mut config_cache := new_lsp_config_cache()
 	for {
 		task := <-tasks
 		if task.kind == .diagnostics && !task.closed {
@@ -758,18 +767,16 @@ fn lsp_worker(tasks chan LspTask, results chan LspResult) {
 						if next.kind == .diagnostics && !next.closed {
 							latest = next
 						} else {
-							process_task(next, mut comp, mut overlay, mut export_cache, mut config_cache,
-								results)
+							process_task(next, mut comp, mut overlay, mut export_cache, results)
 						}
 					} else {
 						break
 					}
 				}
 			}
-			process_task(latest, mut comp, mut overlay, mut export_cache, mut config_cache,
-				results)
+			process_task(latest, mut comp, mut overlay, mut export_cache, results)
 		} else {
-			process_task(task, mut comp, mut overlay, mut export_cache, mut config_cache, results)
+			process_task(task, mut comp, mut overlay, mut export_cache, results)
 		}
 	}
 }
@@ -929,117 +936,12 @@ fn builtin_functions(ns string) []string {
 	return vcss.builtin_functions('vcss:${ns}')
 }
 
-const semantic_token_types = ['variable', 'mixin', 'parameter', 'namespace']!
-const semantic_token_modifiers = ['declaration']!
-
-struct SemToken {
-	line     int
-	col      int
-	length   int
-	type_idx int
-	mods     int
-}
-
 fn utf16_len(runes []rune) int {
 	mut n := 0
 	for r in runes {
 		n += utf16_width(r)
 	}
 	return n
-}
-
-fn sem_add(mut tokens []SemToken, lines [][]rune, span vcss.Span, name string, type_idx int, mods int) {
-	if span.line <= 0 || span.col <= 0 || name == '' {
-		return
-	}
-	line := span.line - 1
-	if line < 0 || line >= lines.len {
-		return
-	}
-	col := rune_to_utf16_col(lines[line], span.col - 1)
-	length := utf16_len(name.runes())
-	if length <= 0 {
-		return
-	}
-	tokens << SemToken{
-		line:     line
-		col:      col
-		length:   length
-		type_idx: type_idx
-		mods:     mods
-	}
-}
-
-fn semantic_tokens_payload(index vcss.SourceIndex, text string) map[string]json2.Any {
-	lines := source_lines(text)
-	mut tokens := []SemToken{}
-	for d in index.declarations {
-		type_idx := match d.kind {
-			.variable { 0 }
-			.mixin { 1 }
-			else { 2 }
-		}
-		sem_add(mut tokens, lines, d.name_span, d.name, type_idx, 1)
-	}
-	for r in index.references {
-		type_idx := match r.kind {
-			.variable { 0 }
-			.mixin { 1 }
-			.config_key { 0 }
-			.forward_member {
-				if r.is_var { 0 } else { 1 }
-			}
-		}
-		sem_add(mut tokens, lines, r.name_span, r.name, type_idx, 0)
-		if r.namespace_span.line > 0 {
-			sem_add(mut tokens, lines, r.namespace_span, r.namespace, 3, 0)
-		}
-	}
-	for use in index.uses {
-		if use.namespace_span.line > 0 {
-			sem_add(mut tokens, lines, use.namespace_span, use.namespace, 3, 0)
-		}
-	}
-	tokens.sort_with_compare(fn (a &SemToken, b &SemToken) int {
-		if a.line != b.line {
-			return a.line - b.line
-		}
-		if a.col != b.col {
-			return a.col - b.col
-		}
-		if a.length != b.length {
-			return a.length - b.length
-		}
-		if a.type_idx != b.type_idx {
-			return a.type_idx - b.type_idx
-		}
-		return a.mods - b.mods
-	})
-	mut data := []int{cap: tokens.len * 5}
-	mut prev_line := 0
-	mut prev_col := 0
-	mut prev := SemToken{}
-	mut has_prev := false
-	for t in tokens {
-		if has_prev && t.line == prev.line && t.col == prev.col && t.length == prev.length
-			&& t.type_idx == prev.type_idx && t.mods == prev.mods {
-			continue
-		}
-		delta_line := t.line - prev_line
-		delta_col := if delta_line == 0 { t.col - prev_col } else { t.col }
-		data << delta_line
-		data << delta_col
-		data << t.length
-		data << t.type_idx
-		data << t.mods
-		prev_line = t.line
-		prev_col = t.col
-		prev = t
-		has_prev = true
-	}
-	return {
-		'data': json2.Any(data)
-	}
 }
 
 struct RuneRange {
@@ -1187,18 +1089,13 @@ fn byte_index_for_rune_col(line string, col int) int {
 	return line.len
 }
 
-fn same_scope(a vcss.SourceScope, b vcss.SourceScope) bool {
-	return a.depth == b.depth && a.start.offset == b.start.offset
-		&& a.end.offset == b.end.offset
-}
-
 fn unique_extract_name(index vcss.SourceIndex, d vcss.SourceCssDeclaration) string {
 	mut n := 1
 	for {
 		candidate := if n == 1 { 'extracted' } else { 'extracted-${n}' }
 		mut conflict := false
 		for decl in index.declarations {
-			if decl.name == candidate && same_scope(decl.scope, d.scope) {
+			if decl.name == candidate && vcss.same_scope(decl.scope, d.scope) {
 				conflict = true
 				break
 			}
@@ -1280,28 +1177,22 @@ fn token_visible(index vcss.SourceIndex, name string, at vcss.Span) bool {
 	return true
 }
 
-fn collect_design_tokens(path string, text string, docs map[string]string) []vcss.DesignToken {
+fn collect_design_tokens(path string, text string, docs map[string]string, roots []string) []vcss.DesignToken {
 	mut overlay := vcss.new_overlay(vcss.new_disk_provider())
 	for uri, t in docs {
 		overlay.set(uri_path(uri), t)
 	}
 	overlay.set(path, text)
 	mut out := []vcss.DesignToken{}
-	if res := vcss.compile_result(text, path, tokens: true, fs: vcss.SourceProvider(overlay)) {
+	root := vcss.root_for_path(roots, path)
+	if res := vcss.compile_result(text, path,
+		root:   root
+		tokens: true
+		fs:     vcss.SourceProvider(overlay)
+	) {
 		for token in res.tokens {
 			out << token
 		}
-	}
-	// A token from a module that is not imported yet is still a useful code
-	// action, so include tokens from the rest of the workspace. The scan is
-	// bounded; if it is too large, current-file tokens remain available.
-	workspace := vcss.workspace_tokens(
-		roots:     [os.dir(os.abs_path(path))]
-		overlay:   overlay_from_docs(docs)
-		max_files: 2000
-	) or { []vcss.DesignToken{} }
-	for token in workspace {
-		out << token
 	}
 	return out
 }
@@ -1476,7 +1367,7 @@ fn has_flatten_directive(text string, path string) bool {
 	return false
 }
 
-fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.SourceIndex, docs map[string]string, context json2.Any) []json2.Any {
+fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.SourceIndex, docs map[string]string, context json2.Any, roots []string) []json2.Any {
 	lines := source_lines(text)
 	rr := lsp_rune_range(range_, lines)
 	mut actions := []json2.Any{}
@@ -1570,6 +1461,41 @@ fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.S
 		actions << code_action_json('Extract value to \$${name}', 'refactor.extract', false,
 			edits)
 	}
+	// Remove !important from a declaration under the cursor. This is a
+	// standalone refactor: it does not depend on a diagnostic.
+	for d in index.css_decls {
+		if d.value_text.trim_space() == '' || d.value_span.line <= 0 || d.value_end.line <= 0 {
+			continue
+		}
+		start_line := d.value_span.line - 1
+		end_line := d.value_end.line - 1
+		if start_line < 0 || start_line >= lines.len || end_line < 0 || end_line >= lines.len {
+			continue
+		}
+		value_range := RuneRange{
+			start_line: start_line
+			start_col:  rune_to_utf16_col(lines[start_line], d.value_span.col - 1)
+			end_line:   end_line
+			end_col:    rune_to_utf16_col(lines[end_line], d.value_end.col - 1)
+		}
+		if !range_intersects(rr, value_range) {
+			continue
+		}
+		new_value := strip_important(d.value_text)
+		if new_value == d.value_text || new_value.trim_space() == '' {
+			continue
+		}
+		actions << code_action_json('Remove !important', 'quickfix', true, [
+			CodeEdit{
+				path:       path
+				start_line: value_range.start_line
+				start_col:  value_range.start_col
+				end_line:   value_range.end_line
+				end_col:    value_range.end_col
+				text:       new_value
+			},
+		])
+	}
 	// Replace a literal with an existing design token. Tokens from the current
 	// file are preferred; a token from an imported module is offered as
 	// ns.$token. When the module is not imported yet, the action also inserts a
@@ -1584,7 +1510,7 @@ fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.S
 				continue
 			}
 			if !tokens_loaded {
-				tokens = collect_design_tokens(path, text, docs)
+				tokens = collect_design_tokens(path, text, docs, roots)
 				tokens_loaded = true
 			}
 			mut matched := false
@@ -1656,8 +1582,7 @@ fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.S
 			}
 		}
 	}
-	// Remove a private variable flagged by the unused lint pass. Only a
-	// single-line declaration at the start of its line is safe to delete.
+	// Quick fixes for compiler diagnostics.
 	diagnostics := any_get(context, 'diagnostics')
 	if diagnostics is []json2.Any {
 		for diagnostic in diagnostics {
@@ -1680,92 +1605,6 @@ fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.S
 				}
 				continue
 			}
-			if any_str(any_mget(item, 'code')) != 'lint' {
-				continue
-			}
-			dr := any_map(any_mget(item, 'range'))
-			start := any_map(any_mget(dr, 'start'))
-			line := any_int(any_mget(start, 'line'))
-			character := any_int(any_mget(start, 'character'))
-			if line < 0 || line >= lines.len {
-				continue
-			}
-			rune_col := utf16_to_rune_col_at(lines, line, character) + 1
-			if message.contains('!important') {
-				mut decl_fact := vcss.SourceCssDeclaration{}
-				mut found_decl := false
-				for d in index.css_decls {
-					if d.span.line == line + 1 && d.span.col == rune_col {
-						decl_fact = d
-						found_decl = true
-						break
-					}
-				}
-				if !found_decl {
-					continue
-				}
-				new_value := strip_important(decl_fact.value_text)
-				if new_value == decl_fact.value_text || new_value.trim_space() == '' {
-					continue
-				}
-				start_line := decl_fact.value_span.line - 1
-				end_line := decl_fact.value_end.line - 1
-				if start_line < 0 || start_line >= lines.len || end_line < 0
-					|| end_line >= lines.len {
-					continue
-				}
-				actions << code_action_json('Remove !important', 'quickfix', true, [
-					CodeEdit{
-						path:       path
-						start_line: start_line
-						start_col:  rune_to_utf16_col(lines[start_line],
-							decl_fact.value_span.col - 1)
-						end_line:   end_line
-						end_col:    rune_to_utf16_col(lines[end_line],
-							decl_fact.value_end.col - 1)
-						text:       new_value
-					},
-				])
-				continue
-			}
-			if !message.starts_with('unused variable "') {
-				continue
-			}
-			mut target := vcss.SourceDeclaration{}
-			mut found := false
-			for decl in index.declarations {
-				if decl.kind == .variable && decl.span.line == line + 1
-					&& decl.span.col == rune_col {
-					target = decl
-					found = true
-					break
-				}
-			}
-			if !found {
-				continue
-			}
-			line_text := text.split_into_lines()[line]
-			prefix := line_text[..byte_index_for_rune_col(line_text, target.span.col - 1)]
-			if prefix.trim_space() != '' || !line_text.trim_space().ends_with(';') {
-				continue
-			}
-			mut end_line := line + 1
-			mut end_col := 0
-			if end_line >= lines.len {
-				end_line = line
-				end_col = utf16_len(lines[line])
-			}
-			actions << code_action_json('Remove unused variable "${target.name}"', 'quickfix',
-				true, [
-					CodeEdit{
-						path:       path
-						start_line: line
-						start_col:  0
-						end_line:   end_line
-						end_col:    end_col
-						text:       ''
-					},
-				])
 		}
 	}
 	return actions
@@ -1879,25 +1718,11 @@ fn whole_document(text string) map[string]json2.Any {
 	}
 }
 
-fn config_changed(changes []json2.Any) bool {
-	for change in changes {
-		path := uri_path(any_str(any_mget(any_map(change), 'uri')))
-		if path != '' && os.base(path) == 'vcss.config' {
-			return true
-		}
-	}
-	return false
-}
-
-fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut doc_cache DocumentCache, mut roots []string, mut workspace_cache vcss.WorkspaceCache, tasks chan LspTask, server_version string, mut state ServerState) bool {
+fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut doc_cache DocumentCache, mut roots []string, tasks chan LspTask, heavy chan HeavyTask, server_version string) bool {
 	match msg.method or { '' } {
 		'initialize' {
 			if id := msg.id {
 				params := msg.params or { json2.Any(json2.Null{}) }
-				caps := any_map(any_get(params, 'capabilities'))
-				workspace_caps := any_map(any_get(caps, 'workspace'))
-				watch_caps := any_map(any_get(workspace_caps, 'didChangeWatchedFiles'))
-				state.watch_dynamic = any_bool(any_mget(watch_caps, 'dynamicRegistration'))
 				root_uri := any_str(any_mget(any_map(params), 'rootUri'))
 				if root_uri != '' {
 					roots << uri_path(root_uri)
@@ -1927,15 +1752,8 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 						'codeActionProvider':         map[string]json2.Any{
 							'codeActionKinds': ['quickfix', 'refactor.extract', 'refactor.rewrite']
 						}
-						'semanticTokensProvider':     map[string]json2.Any{
-							'legend': map[string]json2.Any{
-								'tokenTypes':     semantic_token_types[..]
-								'tokenModifiers': semantic_token_modifiers[..]
-							}
-							'full':   true
-						}
 						'completionProvider':         map[string]json2.Any{
-							'triggerCharacters': ['$', '@']
+							'triggerCharacters': ['$', '@', '.']
 						}
 					}
 					'serverInfo':   map[string]json2.Any{
@@ -1943,12 +1761,6 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 						'version': server_version
 					}
 				})
-			}
-		}
-		'initialized' {
-			if state.watch_dynamic {
-				send_raw_request('"vcss-config-watch"', 'client/registerCapability',
-					'{"registrations":[{"id":"vcss-config-watch","method":"workspace/didChangeWatchedFiles","registerOptions":{"watchers":[{"globPattern":"**/vcss.config"}]}}]}')
 			}
 		}
 		'$/cancelRequest' {}
@@ -1960,21 +1772,59 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 		'exit' {
 			return true
 		}
-		'workspace/didChangeWatchedFiles' {
+		'initialized' {
+			send_raw_request('"vcss-file-watch"', 'client/registerCapability',
+				'{"registrations":[{"id":"vcss-file-watch","method":"workspace/didChangeWatchedFiles","registerOptions":{"watchers":[{"globPattern":"**/*.vcss"},{"globPattern":"**/*.css"}]}}]}')
+		}
+		'workspace/didChangeWorkspaceFolders' {
 			params := msg.params or { return false }
-			changes := any_get(params, 'changes')
-			if changes is []json2.Any && config_changed(changes) {
-				for uri, text in docs {
-					version := versions[uri] or { 0 }
-					doc := doc_cache.document(uri, text, version)
-					tasks <- LspTask{
-						kind:    .diagnostics
-						uri:     uri
-						doc:     doc
-						version: version
-						text:    text
-						roots:   roots
+			event := any_map(any_get(params, 'event'))
+			added := any_get(event, 'added')
+			if added is []json2.Any {
+				for folder in added {
+					uri := any_str(any_mget(any_map(folder), 'uri'))
+					if uri != '' {
+						path := uri_path(uri)
+						if path !in roots {
+							roots << path
+						}
 					}
+				}
+			}
+			removed := any_get(event, 'removed')
+			if removed is []json2.Any {
+				for folder in removed {
+					uri := any_str(any_mget(any_map(folder), 'uri'))
+					if uri != '' {
+						path := uri_path(uri)
+						roots = roots.filter(it != path)
+					}
+				}
+			}
+			for uri, text in docs {
+				version := versions[uri] or { 0 }
+				doc := doc_cache.document(uri, text, version)
+				tasks <- LspTask{
+					kind:    .diagnostics
+					uri:     uri
+					doc:     doc
+					version: version
+					text:    text
+					roots:   roots
+				}
+			}
+		}
+		'workspace/didChangeWatchedFiles' {
+			for uri, text in docs {
+				version := versions[uri] or { 0 }
+				doc := doc_cache.document(uri, text, version)
+				tasks <- LspTask{
+					kind:    .diagnostics
+					uri:     uri
+					doc:     doc
+					version: version
+					text:    text
+					roots:   roots
 				}
 			}
 		}
@@ -2050,6 +1900,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					line:      any_int(any_mget(pos, 'line'))
 					character: any_int(any_mget(pos, 'character'))
 					text:      docs[uri] or { '' }
+					roots:     roots
 				}
 			}
 		}
@@ -2069,6 +1920,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					line:      any_int(any_mget(pos, 'line'))
 					character: any_int(any_mget(pos, 'character'))
 					text:      docs[uri] or { '' }
+					roots:     roots
 				}
 			}
 		}
@@ -2088,6 +1940,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					line:      any_int(any_mget(pos, 'line'))
 					character: any_int(any_mget(pos, 'character'))
 					text:      docs[uri] or { '' }
+					roots:     roots
 				}
 			}
 		}
@@ -2125,25 +1978,19 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				td := any_map(any_get(params, 'textDocument'))
 				uri := any_str(any_mget(td, 'uri'))
 				text := docs[uri] or { '' }
-				path := uri_path(uri)
 				pos := any_map(any_get(params, 'position'))
-				line := any_int(any_mget(pos, 'line'))
-				character := any_int(any_mget(pos, 'character'))
-				lines := source_lines(text)
-				rune_col := utf16_to_rune_col_at(lines, line, character) + 1
 				context := any_map(any_get(params, 'context'))
-				include := any_bool(any_mget(context, 'includeDeclaration'))
-				refs := vcss.find_references(path, text, line + 1, rune_col,
-					roots:               roots
-					overlay:             overlay_from_docs(docs)
-					include_declaration: include
-					cache:               &workspace_cache
-				) or { []vcss.ReferenceLocation{} }
-				mut out := []json2.Any{cap: refs.len}
-				for r in refs {
-					out << location_json(r.path, r.span, docs)
+				heavy <- HeavyTask{
+					kind:      .references
+					id_json:   json2.encode(id)
+					path:      uri_path(uri)
+					text:      text
+					docs:      docs.clone()
+					roots:     roots.clone()
+					line:      any_int(any_mget(pos, 'line'))
+					character: any_int(any_mget(pos, 'character'))
+					include:   any_bool(any_mget(context, 'includeDeclaration'))
 				}
-				send_response(id, json2.Any(out))
 			}
 		}
 		'textDocument/documentHighlight' {
@@ -2174,21 +2021,13 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 		'workspace/symbol' {
 			if id := msg.id {
 				params := msg.params or { return false }
-				query := any_str(any_mget(any_map(params), 'query'))
-				symbols := vcss.workspace_symbols(query,
-					roots:   roots
-					overlay: overlay_from_docs(docs)
-					cache:   &workspace_cache
-				) or { []vcss.WorkspaceSymbol{} }
-				mut out := []json2.Any{cap: symbols.len}
-				for symbol in symbols {
-					out << json2.Any(map[string]json2.Any{
-						'name':     symbol.name
-						'kind':     workspace_symbol_kind(symbol.kind)
-						'location': location_json(symbol.path, symbol.span, docs)
-					})
+				heavy <- HeavyTask{
+					kind:    .workspace_symbol
+					id_json: json2.encode(id)
+					query:   any_str(any_mget(any_map(params), 'query'))
+					docs:    docs.clone()
+					roots:   roots.clone()
 				}
-				send_response(id, json2.Any(out))
 			}
 		}
 		'textDocument/codeAction' {
@@ -2196,21 +2035,16 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				params := msg.params or { return false }
 				td := any_map(any_get(params, 'textDocument'))
 				uri := any_str(any_mget(td, 'uri'))
-				text := docs[uri] or { '' }
-				index := vcss.source_index(text, uri_path(uri))
-				actions := code_actions_payload(uri_path(uri), text, any_get(params, 'range'),
-					index, docs, any_get(params, 'context'))
-				send_response(id, json2.Any(actions))
-			}
-		}
-		'textDocument/semanticTokens/full' {
-			if id := msg.id {
-				params := msg.params or { return false }
-				td := any_map(any_get(params, 'textDocument'))
-				uri := any_str(any_mget(td, 'uri'))
-				text := docs[uri] or { '' }
-				index := vcss.source_index(text, uri_path(uri))
-				send_response(id, semantic_tokens_payload(index, text))
+				heavy <- HeavyTask{
+					kind:    .code_action
+					id_json: json2.encode(id)
+					path:    uri_path(uri)
+					text:    docs[uri] or { '' }
+					docs:    docs.clone()
+					roots:   roots.clone()
+					range:   any_get(params, 'range')
+					context: any_get(params, 'context')
+				}
 			}
 		}
 		'textDocument/prepareRename' {
@@ -2219,14 +2053,15 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				td := any_map(any_get(params, 'textDocument'))
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
-				text := docs[uri] or { '' }
-				line := any_int(any_mget(pos, 'line'))
-				character := any_int(any_mget(pos, 'character'))
-				payload := lsp_prepare_rename(uri_path(uri), text, line, character, roots, docs)
-				if p := payload {
-					send_response(id, p)
-				} else {
-					send_response(id, json2.Any(json2.Null{}))
+				heavy <- HeavyTask{
+					kind:      .prepare_rename
+					id_json:   json2.encode(id)
+					path:      uri_path(uri)
+					text:      docs[uri] or { '' }
+					docs:      docs.clone()
+					roots:     roots.clone()
+					line:      any_int(any_mget(pos, 'line'))
+					character: any_int(any_mget(pos, 'character'))
 				}
 			}
 		}
@@ -2236,16 +2071,17 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				td := any_map(any_get(params, 'textDocument'))
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
-				text := docs[uri] or { '' }
-				new_name := any_str(any_get(params, 'newName'))
-				line := any_int(any_mget(pos, 'line'))
-				character := any_int(any_mget(pos, 'character'))
-				payload := lsp_rename(uri_path(uri), text, line, character, new_name, roots,
-					docs) or {
-					send_error(id, -32603, err.msg())
-					return false
+				heavy <- HeavyTask{
+					kind:      .rename
+					id_json:   json2.encode(id)
+					path:      uri_path(uri)
+					text:      docs[uri] or { '' }
+					docs:      docs.clone()
+					roots:     roots.clone()
+					line:      any_int(any_mget(pos, 'line'))
+					character: any_int(any_mget(pos, 'character'))
+					new_name:  any_str(any_get(params, 'newName'))
 				}
-				send_response(id, payload)
 			}
 		}
 		else {
@@ -2260,6 +2096,83 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 	return false
 }
 
+fn heavy_worker(tasks chan HeavyTask, results chan HeavyResult) {
+	mut cache := vcss.new_workspace_cache()
+	for {
+		task := <-tasks
+		match task.kind {
+			.references {
+				lines := source_lines(task.text)
+				rune_col := utf16_to_rune_col_at(lines, task.line, task.character) + 1
+				refs := vcss.find_references(task.path, task.text, task.line + 1, rune_col,
+					roots:               task.roots
+					overlay:             overlay_from_docs(task.docs)
+					include_declaration: task.include
+					cache:               &cache
+				) or { []vcss.ReferenceLocation{} }
+				mut out := []json2.Any{cap: refs.len}
+				for r in refs {
+					out << location_json(r.path, r.span, task.docs)
+				}
+				results <- HeavyResult{
+					id_json: task.id_json
+					payload: json2.encode(json2.Any(out))
+				}
+			}
+			.workspace_symbol {
+				symbols := vcss.workspace_symbols(task.query,
+					roots:   task.roots
+					overlay: overlay_from_docs(task.docs)
+					cache:   &cache
+				) or { []vcss.WorkspaceSymbol{} }
+				mut out := []json2.Any{cap: symbols.len}
+				for symbol in symbols {
+					out << json2.Any(map[string]json2.Any{
+						'name':     symbol.name
+						'kind':     workspace_symbol_kind(symbol.kind)
+						'location': location_json(symbol.path, symbol.span, task.docs)
+					})
+				}
+				results <- HeavyResult{
+					id_json: task.id_json
+					payload: json2.encode(json2.Any(out))
+				}
+			}
+			.code_action {
+				index := vcss.source_index(task.text, task.path)
+				actions := code_actions_payload(task.path, task.text, task.range, index,
+					task.docs, task.context, task.roots)
+				results <- HeavyResult{
+					id_json: task.id_json
+					payload: json2.encode(json2.Any(actions))
+				}
+			}
+			.prepare_rename {
+				payload := lsp_prepare_rename(task.path, task.text, task.line, task.character,
+					task.roots, task.docs)
+				results <- HeavyResult{
+					id_json: task.id_json
+					payload: if p := payload { json2.encode(p) } else { 'null' }
+				}
+			}
+			.rename {
+				if payload := lsp_rename(task.path, task.text, task.line, task.character,
+					task.new_name, task.roots, task.docs) {
+					results <- HeavyResult{
+						id_json: task.id_json
+						payload: json2.encode(payload)
+					}
+				} else {
+					results <- HeavyResult{
+						id_json:       task.id_json
+						error_message: err.msg()
+					}
+				}
+			}
+		}
+	}
+}
+
 // run serves LSP over stdin/stdout until shutdown or EOF.
 pub fn run(version string) {
 	init_stdin_binary()
@@ -2267,13 +2180,14 @@ pub fn run(version string) {
 	mut versions := map[string]int{}
 	mut roots := []string{}
 	mut doc_cache := new_document_cache()
-	mut workspace_cache := vcss.new_workspace_cache()
-	mut state := ServerState{}
 	input := chan string{cap: 64}
 	tasks := chan LspTask{cap: 128}
 	results := chan LspResult{cap: 64}
+	heavy := chan HeavyTask{cap: 64}
+	heavy_results := chan HeavyResult{cap: 64}
 	spawn lsp_reader(input)
 	spawn lsp_worker(tasks, results)
+	spawn heavy_worker(heavy, heavy_results)
 	mut running := true
 	for running {
 		select {
@@ -2281,8 +2195,7 @@ pub fn run(version string) {
 				if body == '' {
 					running = false
 				} else if msg := json2.decode[RpcIn](body) {
-					if handle_lsp_message(msg, mut docs, mut versions, mut doc_cache, mut roots, mut workspace_cache, tasks, version,
-						mut state) {
+					if handle_lsp_message(msg, mut docs, mut versions, mut doc_cache, mut roots, tasks, heavy, version) {
 						running = false
 					}
 				}
@@ -2297,6 +2210,13 @@ pub fn run(version string) {
 					.completion, .hover, .definition {
 						send_raw_response(res.id_json, res.payload)
 					}
+				}
+			}
+			heavy_res := <-heavy_results {
+				if heavy_res.error_message != '' {
+					send_raw_error(heavy_res.id_json, -32603, heavy_res.error_message)
+				} else {
+					send_raw_response(heavy_res.id_json, heavy_res.payload)
 				}
 			}
 		}

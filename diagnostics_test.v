@@ -1,7 +1,5 @@
 module vcss
 
-import os
-
 fn test_check_source_collects_all_syntax_errors() {
 	src := '$x: ;\n$y: ;\n'
 	res := check_source(src, 'test.vcss')
@@ -50,24 +48,6 @@ fn test_check_parsed_keeps_warnings_before_eval_error() {
 	assert res.errors.len == 1
 	assert res.warnings.len == 1
 	assert res.warnings[0].message == 'deprecated'
-}
-
-fn test_source_cache_reloads_changed_file() {
-	dir := os.join_path(os.temp_dir(), 'vcss-source-cache-${os.getpid()}')
-	os.rmdir_all(dir) or {}
-	os.mkdir_all(dir, os.MkdirParams{}) or { panic(err.msg()) }
-	defer {
-		os.rmdir_all(dir) or {}
-	}
-	path := os.join_path(dir, 'module.vcss')
-	os.write_file(path, '$a: 1;\n') or { panic(err.msg()) }
-	mut cache := new_source_cache()
-	first := cache.load(path) or { panic('first load failed') }
-	assert first.declarations.len == 1
-	os.rm(path) or { panic(err.msg()) }
-	os.write_file(path, '$b: 1;\n$c: 2;\n') or { panic(err.msg()) }
-	second := cache.load(path) or { panic('second load failed') }
-	assert second.declarations.len == 2
 }
 
 fn test_diagnostic_code_is_stable_for_tooling() {

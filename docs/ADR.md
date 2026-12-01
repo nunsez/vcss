@@ -35,7 +35,7 @@ and the CSS tree.
 **Consequences.**
 
 - Unknown CSS passes through untouched; the golden corpus pins byte identity.
-- Structural errors are reported before emit; lint is a separate layer.
+- Structural errors are reported before emit; CSS semantics stay out of core.
 - The same lexical rules serve the lexer, selector scanner, pragma parser and
   component-value parser, so quote/escape/interpolation behavior cannot drift.
 - A full CSS-semantic validator is explicitly out of scope.
@@ -49,45 +49,28 @@ and the CSS tree.
   adopted for preludes and values in ADR-007 after the tooling layer made the
   bridge payloads worth owning.
 
-## ADR-002 — Lint is an opt-in advisory layer with a strict config
+## ADR-002 — Lint and `vcss.config` were removed
 
-**Status:** accepted.
+**Status:** superseded by the post-audit simplification.
 
-**Context.** Naming conventions, `!important` policy and unused members are
-opinionated. Making them errors would break builds for teams that disagree;
-silently ignoring typos in their configuration would make the feature
-untrustworthy.
+**Context.** Lint collected facts for every declaration and rule, disabled the
+module cache whenever it was enabled, and required a separate config-discovery
+layer in the CLI and LSP. The `tokens` pass duplicated `vcss tokens` and code
+actions, while `naming` was opinionated and easy to replace with an external
+linter. The maintenance and performance cost outweighed the value for the
+core product.
 
-**Decision.** Diagnostics have a layer. `core` diagnostics are always on and
-errors block emit. `lint` diagnostics are warnings only, never block emit and
-never change CSS. Lint is off by default (`--lint` enables it) and is selected
-by a small, strict `vcss.config` file:
-
-```ini
-[lint]
-passes = important, naming
-disable = naming
-```
-
-Discovery walks upward from the input file to `--root` (or the filesystem
-root). `--config` and `--no-config` override discovery. Unknown sections, keys,
-duplicate keys and pass names are errors. Facts are collected during
-evaluation, so a warning points at authored source, including mixin and module
-definitions.
+**Decision.** Remove the lint subsystem, `LintPass`, lint facts, the
+`DiagnosticLayer`/`pass` fields and `vcss.config`. `@warn` and pragma warnings
+remain ordinary non-fatal diagnostics. `vcss tokens` and token-aware code
+actions remain, but only use the current module graph.
 
 **Consequences.**
 
-- Lint can be added to CI without changing the generated CSS.
-- The module cache is bypassed when lint is on, because a cache hit would skip
-  fact collection. Correctness wins over reuse.
-- The LSP enables the default passes and publishes lint warnings with code
-  `lint`, distinct from core warnings.
-- The LSP discovers `vcss.config` from the open document to the workspace root
-  and uses the same resolved pass set as the CLI; malformed configs are
-  diagnostics, never silent fallbacks. It registers a
-  `workspace/didChangeWatchedFiles` watcher for `**/vcss.config` and republishes
-  diagnostics for open documents when the config changes, so an editor does not
-  need a source edit to pick up the new pass set.
+- The module cache is always usable; a cache hit no longer skips diagnostics.
+- The LSP no longer discovers or watches config files.
+- External linters can enforce naming, `!important` and unused-member policy
+  without affecting compilation.
 
 ## ADR-003 — the CSS tree is a flat arena, built per fragment
 
@@ -118,7 +101,7 @@ validation finishes. Accessors are `@[direct_array_access; inline]`.
 
 **Status:** accepted.
 
-**Context.** Hover, definition, rename, semantic tokens and code actions all
+**Context.** Hover, definition, rename and code actions all
 need the same facts: declarations, exact identifier spans, lexical scopes,
 references, `@use`/`@forward` edges and the directive spans. Re-parsing or
 re-resolving names in the LSP would drift from the compiler, and a second
@@ -182,10 +165,8 @@ an error because it looks authoritative.
 resolver. Scans are bounded by `max_files`; exceeding the bound is an error,
 not a partial result. Open buffers are supplied through an `Overlay`, closed
 files are read from disk. `document_highlights` is intentionally local and
-never scans. `workspace_tokens` compiles files independently and skips files
-that do not compile on their own, because offering a token from a broken module
-would be a guess. Cross-file lint `tokens` only suggests `ns.$token` for a
-module that is actually imported.
+never scans. Token-aware code actions only use the current file and its
+imported module graph; they do not scan the rest of the workspace.
 
 **Consequences.**
 

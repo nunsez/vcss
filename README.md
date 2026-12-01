@@ -207,11 +207,6 @@ negative cases by error category, loader tests, and CLI tests.
   It checks syntax/formatting only; use `--check` or a compile for semantics.
 - `--deps`, `--deps=json`, `--debug`, `--watch`, `--check`.
 - `--max-warnings=N`, `--warnings-as-errors`, `--diagnostics=json` for CI.
-  Diagnostics JSON carries `layer` (`core`/`lint`) and the lint `pass` name.
-- `--lint` with a strict `vcss.config` (`[lint] passes/disable`): `important`,
-  `naming` and `unused` warnings, plus an opt-in `tokens` pass that flags a
-  literal which already has a design token, including tokens imported through
-  `@use`. Lint never blocks emit or changes CSS.
 - `vcss tokens` — deterministic JSON of resolved design tokens (module values
   and `@use ... with` overrides included) for JS/TS and design tooling. The
   wire format is documented in [docs/JSON.md](docs/JSON.md).
@@ -220,15 +215,14 @@ negative cases by error category, loader tests, and CLI tests.
   values.
 - `--root` for safe compilation; `SourceProvider`/`Overlay` for editor buffers.
 - `vcss lsp` / `vcss-lsp` — diagnostics (all syntax errors, `@warn` as
-  warnings, category codes, opt-in lint), doc-comment hover, go-to-definition
+  warnings, category codes), doc-comment hover, go-to-definition
   (including mixin parameters, `@each` variables, `@include using` content
   parameters and `@forward` chains), completion, formatting, document symbols,
-  semantic tokens (variables, mixins, parameters, namespaces), document
-  highlights, workspace-wide references, workspace symbols, completion for
-  `ns.` members, `@use` paths and `with (...)` keys, live refresh when
-  `vcss.config` changes, code actions (add an
-  explicit namespace, extract a value, use or create a design token, remove an
-  unused private variable, remove `!important`, enable flatten for the file)
+  document highlights, workspace-wide references, workspace symbols, completion
+  for `ns.` members, `@use` paths and `with (...)` keys, live refresh when
+  watched `.vcss`/`.css` files change, code actions (add an explicit namespace,
+  extract a value, use or create a design token, remove `!important`, enable
+  flatten for the file)
   and workspace-wide rename. Rename follows the compiler's own scope and module
   rules: namespaced variables (`ns.$var`), `@use`/`@forward` config keys,
   `show`/`hide` lists, `as p-*` prefixes and namespace aliases are all updated.
@@ -241,9 +235,22 @@ vcss --flatten app.vcss -o app.css
 vcss --no-flatten app.vcss -o app.css
 vcss --deps=json app.vcss
 vcss --check app.vcss
-vcss --lint app.vcss
 vcss tokens app.vcss > tokens.json
 vcss fmt --verify app.vcss
 ```
+
+## What vcss deliberately does not do
+
+- No built-in lint or `vcss.config`. Use an external linter for naming,
+  `!important` and unused-member policy.
+- No CSS semantic validation. Core checks structure only; unknown CSS
+  round-trips untouched.
+- No `@function`, `@for`, `@while`, `@extend`, `@at-root` or `@debug`. These
+  emit explicit unsupported errors with suggestions instead of silently
+  miscompiling.
+- No dynamic plugin ABI. The LSP and the public V API are the integration
+  surfaces; built-in modules are compile-time.
+- No workspace-wide design-token scan. Token-aware code actions use the current
+  file and its imported module graph.
 
 More: [docs/](docs/), [examples](examples/), [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -188,7 +188,7 @@ fn is_pragma_comment(text string) bool {
 	if text.len < 4 || !text.starts_with('/*') || !text.ends_with('*/') {
 		return false
 	}
-	return text[2..text.len - 2].trim_space().starts_with(pragma_prefix)
+	return normalize_pragma_comment(text[2..text.len - 2]).starts_with(pragma_prefix)
 }
 
 fn is_pragma_name_start(b u8) bool {

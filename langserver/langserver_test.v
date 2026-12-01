@@ -26,8 +26,7 @@ fn doc_for(text string, uri string) Document {
 }
 
 fn diagnostics_for(doc Document, uri string, version int, mut comp vcss.Compiler) string {
-	mut cache := new_lsp_config_cache()
-	return diagnostics_payload(doc, uri, version, mut comp, mut cache, [])
+	return diagnostics_payload(doc, uri, version, mut comp)
 }
 
 fn hover_at(text string, uri string, line int, character int, mut comp vcss.Compiler) string {
@@ -425,21 +424,6 @@ fn test_lsp_forward_cycle_returns_none() {
 	assert vcss.resolve_module_member(a, 'missing', .variable, mut comp) == none
 }
 
-fn test_module_decl_cache_invalidates_by_signature() {
-	dir := temp_test_dir('decl-cache')
-	defer { remove_test_dir(dir) }
-	file := os.join_path(dir, 'mod.vcss')
-	os.write_file(file, '/* A */\n$a: 1;\n') or { panic(err.msg()) }
-	mut cache := vcss.new_source_cache()
-	first := cache.load(file) or { panic('first load failed') }
-	assert first.declarations[0].name == 'a'
-	second := cache.load(file) or { panic('second load failed') }
-	assert second.declarations[0].name == 'a'
-	os.write_file(file, '/* B */\n$b: 2;\n') or { panic(err.msg()) }
-	third := cache.load(file) or { panic('third load failed') }
-	assert third.declarations[0].name == 'b'
-}
-
 fn test_lsp_hover_and_definition_for_mixin_parameters() {
 	text := '@mixin m($bg: #333, $fg: white) {\n  color: $bg;\n  .x { background: $fg; }\n}\n$bg: red;\n.a { color: $bg; }\n'
 	uri := 'file:///tmp/vcss-lsp-params.vcss'
@@ -631,26 +615,6 @@ fn test_lsp_document_symbols() {
 	assert 'button' in names
 	assert 13 in kinds
 	assert 12 in kinds
-}
-
-fn test_lsp_publishes_lint_warnings() {
-	text := '.a { color: red !important; }\n'
-	uri := 'file:///tmp/vcss-lsp-lint.vcss'
-	mut prov := vcss.new_disk_provider()
-	mut comp := vcss.new_compiler(vcss.CompileOptions{
-		fs:   vcss.SourceProvider(prov)
-		lint: true
-	})
-	payload := diagnostics_for(doc_for(text, uri), uri, 1, mut comp)
-	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
-	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
-	assert diags is []json2.Any
-	if diags is []json2.Any {
-		assert diags.len == 1
-		d := any_map(diags[0])
-		assert any_int(any_mget(d, 'severity')) == 2
-		assert any_str(any_mget(d, 'code')) == 'lint'
-	}
 }
 
 fn test_lsp_module_warning_points_at_include_site() {
@@ -856,7 +820,6 @@ fn test_lsp_empty_overlay_replaces_previous_buffer() {
 	mut overlay := vcss.new_overlay(vcss.new_disk_provider())
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(overlay) })
 	mut cache := map[string]LspExportEntry{}
-	mut config_cache := new_lsp_config_cache()
 	mut results := chan LspResult{cap: 1}
 	process_task(LspTask{
 		kind:    .diagnostics
@@ -864,7 +827,7 @@ fn test_lsp_empty_overlay_replaces_previous_buffer() {
 		doc:     doc_for('$brand: blue;\n', tokens_uri)
 		version: 1
 		text:    '$brand: blue;\n'
-	}, mut comp, mut overlay, mut cache, mut config_cache, results)
+	}, mut comp, mut overlay, mut cache, results)
 	_ := <-results
 	process_task(LspTask{
 		kind:    .diagnostics
@@ -872,10 +835,9 @@ fn test_lsp_empty_overlay_replaces_previous_buffer() {
 		doc:     doc_for('', tokens_uri)
 		version: 2
 		text:    ''
-	}, mut comp, mut overlay, mut cache, mut config_cache, results)
+	}, mut comp, mut overlay, mut cache, results)
 	_ := <-results
-	payload := diagnostics_payload(doc_for(main_text, main_uri), main_uri, 1, mut comp,
-		mut config_cache, [])
+	payload := diagnostics_payload(doc_for(main_text, main_uri), main_uri, 1, mut comp)
 	assert payload.contains('not exported') || payload.contains('brand'), payload
 }
 
@@ -889,8 +851,7 @@ fn test_lsp_module_parse_error_points_at_later_include_site() {
 	os.write_file(main, text) or { panic(err.msg()) }
 	uri := path_to_uri(main)
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(vcss.new_disk_provider()) })
-	mut config_cache := new_lsp_config_cache()
-	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp, mut config_cache, [])
+	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp)
 	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
 	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
 	assert diags is []json2.Any
@@ -969,52 +930,6 @@ fn test_lsp_prepare_rename_on_namespaced_reference() {
 	assert any_int(any_mget(start, 'character')) == 15
 }
 
-struct SemanticPayload {
-	data []int
-}
-
-fn test_lsp_semantic_tokens_variable() {
-	src := '$brand: red;\n.a { color: $brand; }\n'
-	index := vcss.source_index(src, 'main.vcss')
-	payload := semantic_tokens_payload(index, src)
-	raw := json2.encode(payload)
-	decoded := json2.decode[SemanticPayload](raw) or { panic(err.msg()) }
-	assert decoded.data.len == 10
-	// declaration: line 0, col 1, length 5, type variable, modifier declaration
-	assert decoded.data[0] == 0
-	assert decoded.data[1] == 1
-	assert decoded.data[2] == 5
-	assert decoded.data[3] == 0
-	assert decoded.data[4] == 1
-	// reference: line 1, delta col 15, length 5, type variable
-	assert decoded.data[5] == 1
-	assert decoded.data[6] == 13
-	assert decoded.data[7] == 5
-	assert decoded.data[8] == 0
-	assert decoded.data[9] == 0
-}
-
-fn test_lsp_semantic_tokens_namespace() {
-	src := '@use "tokens.vcss" as t;\n.a { color: t.$brand; }\n'
-	index := vcss.source_index(src, 'main.vcss')
-	payload := semantic_tokens_payload(index, src)
-	raw := json2.encode(payload)
-	decoded := json2.decode[SemanticPayload](raw) or { panic(err.msg()) }
-	assert decoded.data.len % 5 == 0
-	mut namespaces := 0
-	mut variables := 0
-	for i := 0; i < decoded.data.len; i += 5 {
-		if decoded.data[i + 3] == 3 {
-			namespaces++
-		}
-		if decoded.data[i + 3] == 0 {
-			variables++
-		}
-	}
-	assert namespaces == 2
-	assert variables == 1
-}
-
 fn action_titles(actions []json2.Any) []string {
 	mut out := []string{}
 	for action in actions {
@@ -1043,7 +958,7 @@ fn test_lsp_code_action_add_namespace_alias() {
 	src := '@use "tokens.vcss";\n.a { color: tokens.$brand; }\n'
 	index := vcss.source_index(src, main)
 	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 0, 0, 5)),
-		index, map[string]string{}, json2.Any(map[string]json2.Any{}))
+		index, map[string]string{}, json2.Any(map[string]json2.Any{}), []string{})
 	titles := action_titles(actions)
 	assert titles.any(it.contains('as tokens'))
 	edits := action_edits(actions, 0, path_to_uri(main))
@@ -1061,7 +976,7 @@ fn test_lsp_code_action_extract_value() {
 	src := '.a { color: red; }\n'
 	index := vcss.source_index(src, main)
 	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 12, 0, 15)),
-		index, map[string]string{}, json2.Any(map[string]json2.Any{}))
+		index, map[string]string{}, json2.Any(map[string]json2.Any{}), []string{})
 	titles := action_titles(actions)
 	assert titles.any(it.contains('Extract value to $extracted'))
 	mut extract_index := -1
@@ -1098,32 +1013,9 @@ fn test_lsp_code_action_use_token() {
 	src := '$brand: red;\n.a { color: red; }\n'
 	index := vcss.source_index(src, main)
 	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(1, 12, 1, 15)),
-		index, map[string]string{}, json2.Any(map[string]json2.Any{}))
+		index, map[string]string{}, json2.Any(map[string]json2.Any{}), []string{})
 	titles := action_titles(actions)
 	assert titles.any(it.contains('Use token $brand'))
-}
-
-fn test_lsp_code_action_remove_unused_variable() {
-	dir := temp_test_dir('action-unused')
-	defer {
-		remove_test_dir(dir)
-	}
-	main := os.join_path(dir, 'main.vcss')
-	src := '$_unused: 1;\n.a { color: red; }\n'
-	index := vcss.source_index(src, main)
-	mut diagnostics := []json2.Any{}
-	diagnostics << json2.Any(map[string]json2.Any{
-		'code':    'lint'
-		'message': 'unused variable "_unused"'
-		'range':   lsp_range_map(0, 0, 0, 8)
-	})
-	context := json2.Any(map[string]json2.Any{
-		'diagnostics': json2.Any(diagnostics)
-	})
-	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 0, 0, 8)),
-		index, map[string]string{}, context)
-	titles := action_titles(actions)
-	assert titles.any(it.contains('Remove unused variable "_unused"'))
 }
 
 fn test_lsp_code_action_use_token_rejects_later_declaration() {
@@ -1135,49 +1027,9 @@ fn test_lsp_code_action_use_token_rejects_later_declaration() {
 	src := '.a { color: red; }\n$brand: red;\n'
 	index := vcss.source_index(src, main)
 	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 12, 0, 15)),
-		index, map[string]string{}, json2.Any(map[string]json2.Any{}))
+		index, map[string]string{}, json2.Any(map[string]json2.Any{}), []string{})
 	titles := action_titles(actions)
 	assert !titles.any(it.contains('Use token $brand'))
-}
-
-fn test_lsp_code_action_add_use_for_unimported_token() {
-	dir := temp_test_dir('action-add-use')
-	defer {
-		remove_test_dir(dir)
-	}
-	main := os.join_path(dir, 'main.vcss')
-	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or {
-		panic(err.msg())
-	}
-	src := '.a { color: red; }\n'
-	index := vcss.source_index(src, main)
-	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 12, 0, 15)),
-		index, map[string]string{}, json2.Any(map[string]json2.Any{}))
-	titles := action_titles(actions)
-	assert titles.any(it.contains('Add @use and use token tokens.$brand'))
-	mut action_index := -1
-	for i, title in titles {
-		if title.contains('Add @use and use token') {
-			action_index = i
-			break
-		}
-	}
-	assert action_index >= 0
-	edits := action_edits(actions, action_index, path_to_uri(main))
-	assert edits.len == 2
-	mut saw_use := false
-	mut saw_ref := false
-	for edit in edits {
-		text := any_str(any_mget(any_map(edit), 'newText'))
-		if text.contains('@use "tokens.vcss" as tokens;') {
-			saw_use = true
-		}
-		if text == 'tokens.$brand' {
-			saw_ref = true
-		}
-	}
-	assert saw_use
-	assert saw_ref
 }
 
 fn test_lsp_code_action_create_token() {
@@ -1189,7 +1041,7 @@ fn test_lsp_code_action_create_token() {
 	src := '$brand: red;\n.a { color: blue; }\n'
 	index := vcss.source_index(src, main)
 	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(1, 12, 1, 16)),
-		index, map[string]string{}, json2.Any(map[string]json2.Any{}))
+		index, map[string]string{}, json2.Any(map[string]json2.Any{}), []string{})
 	titles := action_titles(actions)
 	assert titles.any(it.contains('Create token $color-blue'))
 	mut action_index := -1
@@ -1225,17 +1077,8 @@ fn test_lsp_code_action_remove_important() {
 	main := os.join_path(dir, 'main.vcss')
 	src := '.a { color: red !important; }\n'
 	index := vcss.source_index(src, main)
-	mut diagnostics := []json2.Any{}
-	diagnostics << json2.Any(map[string]json2.Any{
-		'code':    'lint'
-		'message': 'declaration uses !important; prefer a more specific selector'
-		'range':   lsp_range_map(0, 5, 0, 10)
-	})
-	context := json2.Any(map[string]json2.Any{
-		'diagnostics': json2.Any(diagnostics)
-	})
 	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 12, 0, 23)),
-		index, map[string]string{}, context)
+		index, map[string]string{}, json2.Any(map[string]json2.Any{}), []string{})
 	titles := action_titles(actions)
 	assert titles.any(it.contains('Remove !important'))
 	mut action_index := -1
@@ -1275,71 +1118,6 @@ fn test_lsp_completion_use_paths() {
 	assert any_str(any_mget(any_map(items[0]), 'label')) == 'tokens.vcss'
 }
 
-fn test_lsp_config_cache_discovers_and_invalidates() {
-	dir := temp_test_dir('config-cache')
-	defer { remove_test_dir(dir) }
-	main := os.join_path(dir, 'main.vcss')
-	os.write_file(main, '.a { color: red; }\n') or { panic(err.msg()) }
-	cfg := os.join_path(dir, 'vcss.config')
-	os.write_file(cfg, '[lint]\npasses = naming\n') or { panic(err.msg()) }
-	mut cache := new_lsp_config_cache()
-	first := cache.resolve(main, [dir])
-	assert first.path == cfg
-	assert first.enabled
-	assert first.passes == ['naming']
-	assert first.error_message == ''
-
-	os.write_file(cfg, '[lint]\npasses = tokens\n') or { panic(err.msg()) }
-	second := cache.resolve(main, [dir])
-	assert second.passes == ['tokens']
-
-	os.write_file(cfg, '[lint]\npasses = nope\n') or { panic(err.msg()) }
-	third := cache.resolve(main, [dir])
-	assert third.error_message != ''
-	assert third.passes == vcss.default_lint_pass_names()
-}
-
-fn test_lsp_diagnostics_use_project_config() {
-	dir := temp_test_dir('config-diag')
-	defer { remove_test_dir(dir) }
-	main := os.join_path(dir, 'main.vcss')
-	text := '.BadClass { color: red; }\n'
-	os.write_file(main, text) or { panic(err.msg()) }
-	cfg := os.join_path(dir, 'vcss.config')
-	os.write_file(cfg, '[lint]\npasses = naming\n') or { panic(err.msg()) }
-	uri := path_to_uri(main)
-	doc := new_document(uri, text, 1, text.hash())
-	mut cache := new_lsp_config_cache()
-	mut comp := vcss.new_compiler(vcss.CompileOptions{
-		lint: true
-	})
-	with_naming := diagnostics_payload(doc, uri, 1, mut comp, mut cache, [dir])
-	assert with_naming.contains('kebab-case')
-
-	os.write_file(cfg, '[lint]\ndisable = naming\n') or { panic(err.msg()) }
-	without_naming := diagnostics_payload(doc, uri, 1, mut comp, mut cache, [dir])
-	assert !without_naming.contains('kebab-case')
-}
-
-fn test_lsp_diagnostics_report_config_errors() {
-	dir := temp_test_dir('config-error')
-	defer { remove_test_dir(dir) }
-	main := os.join_path(dir, 'main.vcss')
-	text := '.a { color: red; }\n'
-	os.write_file(main, text) or { panic(err.msg()) }
-	os.write_file(os.join_path(dir, 'vcss.config'), '[lint]\npasses = nope\n') or {
-		panic(err.msg())
-	}
-	uri := path_to_uri(main)
-	doc := new_document(uri, text, 1, text.hash())
-	mut cache := new_lsp_config_cache()
-	mut comp := vcss.new_compiler(vcss.CompileOptions{
-		lint: true
-	})
-	payload := diagnostics_payload(doc, uri, 1, mut comp, mut cache, [dir])
-	assert payload.contains('vcss.config:')
-}
-
 fn test_lsp_code_action_enable_flatten() {
 	dir := temp_test_dir('action-flatten')
 	defer {
@@ -1358,7 +1136,7 @@ fn test_lsp_code_action_enable_flatten() {
 		'diagnostics': json2.Any(diagnostics)
 	})
 	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(1, 2, 1, 10)),
-		index, map[string]string{}, context)
+		index, map[string]string{}, context, []string{})
 	titles := action_titles(actions)
 	assert titles.any(it.contains('Enable flatten'))
 	mut action_index := -1
@@ -1394,60 +1172,6 @@ fn test_lsp_code_action_enable_flatten_is_idempotent() {
 		'diagnostics': json2.Any(diagnostics)
 	})
 	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(2, 2, 2, 10)),
-		index, map[string]string{}, context)
+		index, map[string]string{}, context, []string{})
 	assert !action_titles(actions).any(it.contains('Enable flatten'))
-}
-
-fn test_lsp_config_watch_republishes_open_documents() {
-	dir := temp_test_dir('config-watch')
-	defer { remove_test_dir(dir) }
-	main := os.join_path(dir, 'main.vcss')
-	text := '.a { color: red; }\n'
-	os.write_file(main, text) or { panic(err.msg()) }
-	uri := path_to_uri(main)
-	mut docs := map[string]string{}
-	docs[uri] = text
-	mut versions := map[string]int{}
-	versions[uri] = 3
-	mut doc_cache := new_document_cache()
-	mut roots := [dir]
-	mut workspace_cache := vcss.new_workspace_cache()
-	tasks := chan LspTask{cap: 4}
-	mut state := ServerState{}
-	params := json2.Any(map[string]json2.Any{
-		'changes': json2.Any([
-			json2.Any(map[string]json2.Any{
-				'uri':  path_to_uri(os.join_path(dir, 'vcss.config'))
-				'type': 2
-			}),
-		])
-	})
-	handle_lsp_message(RpcIn{
-		method: 'workspace/didChangeWatchedFiles'
-		params: params
-	}, mut docs, mut versions, mut doc_cache, mut roots, mut workspace_cache, tasks, '0.1.0',
-		mut state)
-	task := <-tasks
-	assert task.kind == .diagnostics
-	assert task.uri == uri
-	assert task.version == 3
-	assert task.text == text
-	assert task.roots == roots
-
-	// A change to an unrelated file must not enqueue diagnostics.
-	other := json2.Any(map[string]json2.Any{
-		'changes': json2.Any([
-			json2.Any(map[string]json2.Any{
-				'uri':  path_to_uri(os.join_path(dir, 'other.vcss'))
-				'type': 2
-			}),
-		])
-	})
-	handle_lsp_message(RpcIn{
-		method: 'workspace/didChangeWatchedFiles'
-		params: other
-	}, mut docs, mut versions, mut doc_cache, mut roots, mut workspace_cache, tasks, '0.1.0',
-		mut state)
-	mut pending := LspTask{}
-	assert tasks.try_pop(mut pending) == .not_ready
 }

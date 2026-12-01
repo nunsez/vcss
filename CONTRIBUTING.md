@@ -25,7 +25,7 @@ v ci.vsh all        # full gate: fast gate + both binaries
   that starts with its name. The comments are the input of `v doc`.
 - Errors: return `!`/`?` and a structured `CompileError`. A library call never
   panics on user input; hard limits become diagnostics, not crashes.
-- No global mutable state. `ModuleCache`, `SourceCache` and `Compiler` are
+- No global mutable state. `ModuleCache`, the compiler index cache and `Compiler` are
   explicit objects; a `Compiler` (and a mutable `CachedProvider`/`Overlay`) is
   not thread-safe, so use one per goroutine/worker.
 - Keep the public API stable within a minor version. Renames and signature

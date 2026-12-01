@@ -303,22 +303,6 @@ fn (e &Emitter) flat_entry_pad(fallback string) string {
 	return fallback
 }
 
-fn prelude_has_newline(prelude CssFragment) bool {
-	return fragment_has_newline(prelude)
-}
-
-fn unused_prelude_has_newline(prelude []Token) bool {
-	for i, t in prelude {
-		if i == 0 {
-			continue
-		}
-		if t.pre_ws.contains('\n') {
-			return true
-		}
-	}
-	return false
-}
-
 fn (e &Emitter) flat_selectors_text(frame FlatFrame) string {
 	if frame.display != '' {
 		return frame.display

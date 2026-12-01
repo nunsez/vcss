@@ -24,10 +24,6 @@ pub mut:
 	cache ?&ModuleCache
 	// fs supplies module files. When nil, a disk provider is used.
 	fs ?SourceProvider
-	// lint enables opt-in advisory warnings. It never changes CSS.
-	lint bool
-	// lint_passes selects lint passes; empty means the default set.
-	lint_passes []string
 	// tokens collects resolved top-level variables for `vcss tokens`.
 	tokens bool
 }
@@ -111,7 +107,6 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 		})
 	}
 	resolved := parsed.pragma.apply(opts)
-	lint_passes := resolve_lint_passes(filename, resolved.lint, resolved.lint_passes)!
 	lines := parsed.lines
 	mut ctx := EvalCtx{
 		filename:          filename
@@ -134,10 +129,7 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 		consumed_config:   map[string]bool{}
 		emit_module_css:   true
 		track_source_map:  resolved.source_map
-		lint:              resolved.lint
-		lint_passes:       lint_passes
-		lint_facts:        new_lint_facts()
-		collect_tokens:    resolved.tokens || (LintPass.tokens in lint_passes)
+		collect_tokens:    resolved.tokens
 		tokens:            &TokenCollector{}
 		cache:             resolved.cache
 		fs:                fs
@@ -172,14 +164,6 @@ fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root strin
 			resolved.source_map_base, filename, parsed.lines.join('\n'), fs) or { return err }
 	}
 	mut warnings := ctx.all_warnings(parsed.warnings)
-	if resolved.lint {
-		if LintPass.tokens in lint_passes {
-			mut token_facts := dedupe_design_tokens(ctx.tokens.items)
-			sort_design_tokens(mut token_facts)
-			ctx.lint_facts.tokens = token_facts
-		}
-		warnings << run_lint(ctx.lint_facts, lint_passes)
-	}
 	mut tokens := []DesignToken{}
 	if resolved.tokens {
 		tokens = dedupe_design_tokens(ctx.tokens.items)

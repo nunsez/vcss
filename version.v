@@ -1,12 +1,9 @@
 module vcss
 
-import v.vmod
+// version is kept in sync with v.mod by scripts/check_versions.vsh.
+const project_version = '0.1.0'
 
-// version returns the project version from v.mod.
+// version returns the project version.
 pub fn version() string {
-	m := vmod.decode(@VMOD_FILE) or { vmod.Manifest{} }
-	if m.version == '' {
-		return '0.1.0'
-	}
-	return m.version
+	return project_version
 }

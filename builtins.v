@@ -175,10 +175,15 @@ fn (ctx &EvalCtx) check_arity(name string, args []Value, want int, span Span) ! 
 	}
 }
 
-fn (ctx &EvalCtx) check_collection_size(n int, span Span, what string) ! {
+fn (mut ctx EvalCtx) check_collection_size(n int, span Span, what string) ! {
 	if n > max_collection_items {
 		return ctx.err(span, .limit, '${what} has too many items (max ${max_collection_items})')
 	}
+	if ctx.registry.collection_items + n > max_total_collection_items {
+		return ctx.err(span, .limit,
+			'${what} exceeds the total collection limit (max ${max_total_collection_items} items)')
+	}
+	ctx.registry.collection_items += n
 }
 
 fn (ctx &EvalCtx) check_text_size(n int, span Span, what string) ! {
@@ -297,12 +302,6 @@ fn (mut ctx EvalCtx) call_list(name string, args []Value, span Span) !Value {
 					return ctx.err(span, .type_, 'list.append expects a list')
 				}
 			}
-			match args[1] {
-				VNumber, VText {}
-				else {
-					return ctx.err(span, .type_, 'list.append value must be a scalar')
-				}
-			}
 			ctx.check_collection_size(list.items.len + 1, span, 'list.append result')!
 			mut items := []Value{cap: list.items.len + 1}
 			items << list.items
@@ -411,11 +410,15 @@ fn (mut ctx EvalCtx) call_map(name string, args []Value, span Span) !Value {
 				}, ent.key) {
 					map_replace_at(mut entries, mut index, idx, ent)
 				} else {
-					ctx.check_collection_size(entries.len + 1, span, 'map.merge result')!
+					if entries.len >= max_collection_items {
+						return ctx.err(span, .limit,
+							'map.merge result has too many items (max ${max_collection_items})')
+					}
 					index[map_key(ent.key)] = entries.len
 					entries << ent
 				}
 			}
+			ctx.check_collection_size(entries.len, span, 'map.merge result')!
 			return Value(VMap{
 				entries: entries
 				index:   index

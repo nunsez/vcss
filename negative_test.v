@@ -429,7 +429,9 @@ fn test_builtin_string_slice_bad_bound() {
 }
 
 fn test_builtin_append_nested_list() {
-	expect_err('@use "vcss:list";\n.a { x: #{list.length(list.append([a], [b]))}; }\n', 'must be a scalar')
+	out := compile('@use "vcss:list";\n.a { x: #{list.length(list.append([a], [b]))}; }\n',
+		'<stdin>')!
+	assert out.contains('x: 2;')
 }
 
 fn test_builtin_join_requires_lists() {

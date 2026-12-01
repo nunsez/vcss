@@ -14,9 +14,6 @@ vcss [options] <input>
 | `--max-warnings <n>` | exit 1 when there are more than `<n>` warnings; `0` means any warning fails |
 | `--warnings-as-errors` | print warnings with `error:` severity and exit 1 if any warning exists |
 | `--diagnostics=json` | write errors and warnings as JSON to stdout; implies check-only and writes no CSS |
-| `--lint` | enable opt-in lint warnings (never blocks emit and never changes CSS) |
-| `--config <path>` | read lint config from `<path>` instead of discovering `vcss.config` |
-| `--no-config` | disable `vcss.config` discovery; `--lint` then uses the default passes |
 | `--deps` | print a Make/Ninja depfile (no CSS is written; works on broken sources) |
 | `--deps=json` | print dependencies as JSON (no CSS is written; works on broken sources) |
 | `--debug` | print dependency paths to stderr |
@@ -98,8 +95,6 @@ vcss --diagnostics=json src/app.vcss > diagnostics.json
       "severity": "warning",
       "category": "user",
       "code": "user",
-      "layer": "core",
-      "pass": "",
       "path": "src/app.vcss",
       "line": 1,
       "column": 1,
@@ -113,11 +108,9 @@ vcss --diagnostics=json src/app.vcss > diagnostics.json
 ```
 
 `category` keeps the internal spelling (`type_`), while `code` is the stable
-wire spelling (`type`) used by tooling. `layer` is `core` for compiler
-warnings and `lint` for opt-in lint advisories; `pass` names the lint pass
-(empty for core warnings). Errors carry `snippet` and `includes`; warnings have
-an empty `snippet` and may carry `includes` when they cross a module or mixin
-boundary.
+wire spelling (`type`) used by tooling. Errors carry `snippet` and `includes`;
+warnings have an empty `snippet` and may carry `includes` when they cross a
+module or mixin boundary.
 
 `--diagnostics=json` is mutually exclusive with `-o`, `--deps`, `--deps=json`,
 `--watch` and `--source-map`. `--max-warnings` and `--warnings-as-errors` still
@@ -126,40 +119,6 @@ control the exit code. With `--warnings-as-errors`, warnings are reported with
 
 This JSON is an internal stable format, not a GitHub/GitLab native annotation
 format. SARIF and GitLab Code Quality adapters can be added on top of it later.
-
-## Lint
-
-Lint is opt-in and advisory. `--lint` enables it; a lint warning never blocks
-emit and never changes the generated CSS. The default passes are `important`
-(`!important` in a declaration) and `unused` (a top-level variable or mixin
-that is never referenced; in a module only private `_` members are provable).
-The opt-in `tokens` pass warns when a declaration literal already has a design
-token with the same structural type and value. A token from a module imported
-with `@use` is suggested as `ns.$token`; tokens from a module that is not
-imported are not guessed.
-
-Passes can be selected with a `vcss.config` file. Discovery walks upward from
-the input file to `--root` (or the filesystem root) and uses the first file
-found. `--config` reads an explicit file; `--no-config` disables discovery.
-
-```ini
-# vcss.config
-[lint]
-passes = important, naming
-# `disable` removes a pass from the default or selected set.
-disable = naming
-```
-
-The LSP discovers the same file from the open document up to the workspace
-root, so editor diagnostics and `vcss --lint` agree. It watches `vcss.config`
-through `workspace/didChangeWatchedFiles` and republishes diagnostics for open
-documents when the file changes. A malformed config is reported as a diagnostic
-on the open document instead of being ignored.
-
-The format is strict: unknown sections, keys, duplicate keys and unknown pass
-names are errors. `naming` checks class selectors for lowercase kebab-case
-(BEM `__`/`--` suffixes are allowed) and is not in the default set because it
-is opinionated.
 
 ## Design tokens
 

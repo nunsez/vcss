@@ -110,10 +110,6 @@ fn scan_selector_list(s string) SelectorScan {
 	}
 }
 
-fn split_selector_list(s string) []string {
-	return scan_selector_list(s).parts
-}
-
 fn first_parent_ref_index(s string) int {
 	refs := scan_selector_list(s).parent_refs
 	if refs.len == 0 {

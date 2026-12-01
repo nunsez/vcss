@@ -32,21 +32,21 @@ flat rules, nested BEM rules (vcss runs with `--flatten`), mixin includes,
 two runs and reports the median of five measured runs. It compares end-to-end
 process time, including startup and CSS generation.
 
-Reference run on Apple Silicon macOS, V 0.5.2, Dart Sass 1.108.2 (`sass/vcss`
-above 1 means vcss is faster):
+Reference run on Apple Silicon macOS, V 0.5.2, Dart Sass 1.108.2, `-prod`
+(`sass/vcss` above 1 means vcss is faster):
 
 | workload | vcss ms | sass ms | sass/vcss |
 |---|---:|---:|---:|
-| flat 2000 | 23.8 | 82.4 | 3.45 |
-| flat 10000 | 75.4 | 179.4 | 2.38 |
-| nested 2000 | 54.5 | 123.1 | 2.26 |
-| nested 10000 | 273.3 | 346.8 | 1.27 |
-| mixins 2000 | 16.3 | 57.2 | 3.50 |
-| mixins 10000 | 63.9 | 132.4 | 2.07 |
-| loops 2000 | 48.7 | 155.3 | 3.19 |
-| loops 10000 | 184.3 | 528.8 | 2.87 |
-| decls 2000 | 64.9 | 135.3 | 2.08 |
-| decls 10000 | 469.1 | 401.4 | 0.86 |
+| flat 2000 | 21.1 | 81.0 | 3.84 |
+| flat 10000 | 66.7 | 179.6 | 2.69 |
+| nested 2000 | 49.5 | 125.9 | 2.54 |
+| nested 10000 | 245.2 | 347.0 | 1.42 |
+| mixins 2000 | 20.0 | 77.3 | 3.86 |
+| mixins 10000 | 60.3 | 135.2 | 2.24 |
+| loops 2000 | 40.4 | 151.6 | 3.75 |
+| loops 10000 | 175.2 | 490.2 | 2.80 |
+| decls 2000 | 59.8 | 140.0 | 2.34 |
+| decls 10000 | 427.8 | 397.3 | 0.93 |
 
 vcss wins on flat, nested and evaluation-heavy workloads. Declaration-heavy
 files still pay for one property fragment plus one value fragment per

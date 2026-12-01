@@ -349,6 +349,7 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 					items << ctx.eval_expr(it)!
 				}
 			}
+			ctx.check_collection_size(items.len, e.span, 'list')!
 			return Value(VList{
 				items: items
 			})
@@ -378,6 +379,7 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 					value: v
 				}
 			}
+			ctx.check_collection_size(entries.len, e.span, 'map')!
 			return Value(VMap{
 				entries: entries
 				index:   index
@@ -398,7 +400,6 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 				v = ctx.lookup(e.name) or {
 					return ctx.err(e.span, .name, ctx.undefined_var_message(e.name))
 				}
-				ctx.mark_used(e.name)
 			}
 			mut cur := v
 			for idx in e.index {
@@ -427,9 +428,11 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 			if si > ei {
 				return ctx.err(e.span, .structure, 'range start must not be greater than its end')
 			}
-			if ei - si + 1 > max_range_items {
+			n := ei - si + 1
+			if n > max_range_items {
 				return ctx.err(e.span, .structure, 'range is too long (max ${max_range_items} elements)')
 			}
+			ctx.check_collection_size(n, e.span, 'range')!
 			mut items := []Value{}
 			for k := si; k <= ei; k++ {
 				items << Value(VNumber{
@@ -785,7 +788,6 @@ fn (mut ctx EvalCtx) eval_interp_token(t Token) !Value {
 	name := simple_ref_name(t.inner)
 	if name != '' {
 		if v := ctx.lookup(name) {
-			ctx.mark_used(name)
 			return v
 		}
 	}
@@ -1150,7 +1152,6 @@ fn (mut ctx EvalCtx) resolve_fragment_node(src &CssTree, id i32, next_id i32, ch
 				v = ctx.lookup(b.name) or {
 					return ctx.err(b.span, .name, ctx.undefined_var_message(b.name))
 				}
-				ctx.mark_used(b.name)
 			}
 			text := ctx.substitution_text(v, b.span, check_value)!
 			return ctx.append_substituted(text, n.pre_ws, b.span, n.source, mut out)!
@@ -1255,8 +1256,7 @@ fn is_valid_ident(s string) bool {
 	return true
 }
 
-fn (ctx &EvalCtx) check_selector_fragment(f CssFragment, span Span) ! {
-	scan := scan_selector_fragment(f)
+fn (ctx &EvalCtx) check_selector_scan(scan SelectorScan, span Span) ! {
 	if !scan.valid {
 		return ctx.err(span, .structure, scan.error)
 	}

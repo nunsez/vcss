@@ -161,9 +161,9 @@ fn declaration_location(path string, decl vcss.SourceDeclaration, lines []string
 	}
 }
 
-fn declaration_location_file(path string, decl vcss.SourceDeclaration) map[string]json2.Any {
-	lines := os.read_file(path) or { '' }.split_into_lines()
-	return declaration_location(path, decl, lines)
+fn declaration_location_file(path string, decl vcss.SourceDeclaration, fs vcss.SourceProvider) map[string]json2.Any {
+	text := fs.load(path) or { vcss.Source{} }.text
+	return declaration_location(path, decl, text.split_into_lines())
 }
 
 fn path_to_uri(path string) string {
@@ -271,7 +271,7 @@ fn definition_result(doc Document, uri string, line int, character int, mut comp
 		path := module_path_for_namespace(doc.parsed.index, uri, q.ns) or { return none }
 		kind := if q.is_var { vcss.DeclarationKind.variable } else { vcss.DeclarationKind.mixin }
 		if res := vcss.resolve_module_member(path, q.member, kind, mut comp) {
-			return declaration_location_file(res.path, res.decl)
+			return declaration_location_file(res.path, res.decl, comp.fs)
 		}
 		return none
 	}
@@ -279,7 +279,7 @@ fn definition_result(doc Document, uri string, line int, character int, mut comp
 		if r.namespace != '' {
 			path := module_path_for_namespace(doc.parsed.index, uri, r.namespace) or { return none }
 			if res := vcss.resolve_module_member(path, r.name, .mixin, mut comp) {
-				return declaration_location_file(res.path, res.decl)
+				return declaration_location_file(res.path, res.decl, comp.fs)
 			}
 			return none
 		}

@@ -80,13 +80,37 @@ mut:
 	truncated bool
 }
 
+// root_for_path picks the deepest configured root that contains path. An
+// empty path means a workspace-wide request, so the first root is used.
+pub fn root_for_path(roots []string, path string) string {
+	if roots.len == 0 {
+		return ''
+	}
+	if path == '' || path == '<stdin>' {
+		return canonical_path(roots[0], false)
+	}
+	norm := os.norm_path(os.abs_path(path))
+	mut best := ''
+	for root in roots {
+		resolved := canonical_path(root, false)
+		if norm == resolved || norm.starts_with(resolved + os.path_separator) {
+			if resolved.len > best.len {
+				best = resolved
+			}
+		}
+	}
+	return best
+}
+
 fn new_workspace(opts RenameOptions, current_path string, scan bool) &Workspace {
 	mut overlay := new_overlay(new_disk_provider())
 	for path, text in opts.overlay {
 		overlay.set(os.norm_path(os.abs_path(path)), text)
 	}
+	root := root_for_path(opts.roots, current_path)
 	comp := new_compiler(CompileOptions{
-		fs: SourceProvider(overlay)
+		fs:   SourceProvider(overlay)
+		root: root
 	})
 	mut paths := []string{}
 	mut truncated := false
@@ -120,12 +144,11 @@ fn collect_workspace_files(roots []string, overlay map[string]string, max_files 
 			out << key
 		}
 	}
-	mut truncated := false
+	mut truncated := out.len > max_files
+	if truncated {
+		return out[..max_files], true
+	}
 	for queue.len > 0 {
-		if out.len >= max_files {
-			truncated = true
-			break
-		}
 		dir := os.norm_path(os.abs_path(queue.pop()))
 		if !os.is_dir(dir) {
 			continue
@@ -137,6 +160,9 @@ fn collect_workspace_files(roots []string, overlay map[string]string, max_files 
 		seen_dirs[real] = true
 		for name in os.ls(dir) or { continue } {
 			full := os.join_path(dir, name)
+			if os.is_link(full) {
+				continue
+			}
 			if os.is_dir(full) {
 				if name in ['.git', '.hg', '.svn', 'node_modules'] {
 					continue
@@ -148,10 +174,18 @@ fn collect_workspace_files(roots []string, overlay map[string]string, max_files 
 				continue
 			}
 			key := os.norm_path(os.abs_path(full))
-			if key !in seen {
-				seen[key] = true
-				out << key
+			if key in seen {
+				continue
 			}
+			if out.len >= max_files {
+				truncated = true
+				break
+			}
+			seen[key] = true
+			out << key
+		}
+		if truncated {
+			break
 		}
 	}
 	out.sort()
@@ -336,7 +370,8 @@ fn renamed_exposed_name(exposed string, old_name string, new_name string) string
 	return new_name
 }
 
-fn same_scope(a SourceScope, b SourceScope) bool {
+// same_scope reports whether two declarations share the same lexical scope.
+pub fn same_scope(a SourceScope, b SourceScope) bool {
 	return a.depth == b.depth && a.start.offset == b.start.offset
 		&& a.end.offset == b.end.offset
 }
@@ -350,7 +385,9 @@ fn same_source_declaration(a SourceDeclaration, b SourceDeclaration) bool {
 	return a.name == b.name && same_declaration_identity(a, b)
 }
 
-fn is_variable_kind(kind DeclarationKind) bool {
+// is_variable_kind reports whether a declaration introduces a variable-like
+// name that completion and rename treat as `$name`.
+pub fn is_variable_kind(kind DeclarationKind) bool {
 	return kind == .variable || kind == .parameter || kind == .loop_variable
 		|| kind == .content_parameter
 }
@@ -753,43 +790,4 @@ pub fn workspace_symbols(query string, opts WorkspaceSymbolOptions) ![]Workspace
 		return a.span.offset - b.span.offset
 	})
 	return out
-}
-
-// WorkspaceTokenOptions controls a workspace-wide design-token scan.
-@[params]
-pub struct WorkspaceTokenOptions {
-pub:
-	roots     []string
-	overlay   map[string]string
-	max_files int             = 20000
-	cache     &WorkspaceCache = unsafe { nil }
-}
-
-// workspace_tokens compiles every .vcss file in the workspace and returns its
-// design tokens. It is a tooling helper for code actions that need to know
-// whether an unimported module already defines a token. A file that does not
-// compile on its own is skipped: its tokens cannot be offered safely.
-pub fn workspace_tokens(opts WorkspaceTokenOptions) ![]DesignToken {
-	mut w := new_workspace(RenameOptions{
-		roots:     opts.roots
-		overlay:   opts.overlay
-		max_files: opts.max_files
-		cache:     opts.cache
-	}, '', true)
-	if w.truncated {
-		return error('workspace has more than ${opts.max_files} files; raise max_files to scan tokens safely')
-	}
-	mut out := []DesignToken{}
-	for path in w.paths {
-		source := w.overlay.load(path) or { continue }
-		res := compile_result(source.text, path, tokens: true, fs: SourceProvider(w.overlay)) or {
-			continue
-		}
-		for token in res.tokens {
-			out << token
-		}
-	}
-	mut deduped := dedupe_design_tokens(out)
-	sort_design_tokens(mut deduped)
-	return deduped
 }

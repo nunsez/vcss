@@ -10,6 +10,17 @@ fn leading_whitespace(line string) string {
 	return line[..i]
 }
 
+fn format_limit_error(filename string, message string) IError {
+	return IError(CompileErrors{
+		errors: [CompileError{
+			path:     filename
+			span:     Span{ line: 1, col: 1 }
+			category: .limit
+			message:  message
+		}]
+	})
+}
+
 // format_source re-indents structural blocks while preserving line contents.
 // It only changes leading whitespace, so comments, selectors and values keep
 // their internal spacing. Braces, brackets and parentheses all open a
@@ -39,7 +50,15 @@ pub fn format_source(src string, filename string, indent string) !string {
 			}]
 		})
 	}
+	if indent.len > max_fmt_indent_bytes {
+		return format_limit_error(filename,
+			'indent is too long (max ${max_fmt_indent_bytes} bytes)')
+	}
 	lines := norm.split_into_lines()
+	if lines.len > max_fmt_lines {
+		return format_limit_error(filename,
+			'input has too many lines (max ${max_fmt_lines})')
+	}
 	mut lx := new_lexer(norm, filename, 0, 1, 1, lines)
 	toks := lx.tokenize()
 	if lx.errors.len > 0 {
@@ -129,14 +148,24 @@ pub fn format_source(src string, filename string, indent string) !string {
 		next_sig[ln] = if line_has_sig[ln] { ln } else { next_sig[ln + 1] }
 	}
 	mut out := []string{}
+	mut out_bytes := 0
 	mut depth := 0
 	for ln := 1; ln <= n; ln++ {
 		raw := lines[ln - 1]
 		if in_raw[ln] || in_string[ln] || in_url[ln] {
+			out_bytes += raw.len + 1
+			if out_bytes > max_output_bytes {
+				return format_limit_error(filename,
+					'formatted output is too large (max ${max_output_bytes} bytes)')
+			}
 			out << raw
 			depth += opens[ln] - closes[ln]
 			if depth < 0 {
 				depth = 0
+			}
+			if depth > max_fmt_depth {
+				return format_limit_error(filename,
+					'nesting is too deep (max ${max_fmt_depth})')
 			}
 			continue
 		}
@@ -149,6 +178,11 @@ pub fn format_source(src string, filename string, indent string) !string {
 				trimmed.trim_space()
 			}
 			if content == '' {
+				out_bytes++
+				if out_bytes > max_output_bytes {
+					return format_limit_error(filename,
+						'formatted output is too large (max ${max_output_bytes} bytes)')
+				}
 				out << ''
 			} else {
 				// A comment between two parts of a continued text value stays
@@ -159,16 +193,31 @@ pub fn format_source(src string, filename string, indent string) !string {
 				if prev > 0 && next > 0 && line_last_str[prev] && line_first_str[next] {
 					level++
 				}
-				out << indent.repeat(level) + content
+				line := indent.repeat(level) + content
+				out_bytes += line.len + 1
+				if out_bytes > max_output_bytes {
+					return format_limit_error(filename,
+						'formatted output is too large (max ${max_output_bytes} bytes)')
+				}
+				out << line
 			}
 			depth += opens[ln] - closes[ln]
 			if depth < 0 {
 				depth = 0
 			}
+			if depth > max_fmt_depth {
+				return format_limit_error(filename,
+					'nesting is too deep (max ${max_fmt_depth})')
+			}
 			continue
 		}
 		content := raw.trim_space()
 		if content == '' {
+			out_bytes++
+			if out_bytes > max_output_bytes {
+				return format_limit_error(filename,
+					'formatted output is too large (max ${max_output_bytes} bytes)')
+			}
 			out << ''
 			continue
 		}
@@ -190,10 +239,20 @@ pub fn format_source(src string, filename string, indent string) !string {
 				}
 			}
 		}
-		out << indent.repeat(line_depth) + content
+		line := indent.repeat(line_depth) + content
+		out_bytes += line.len + 1
+		if out_bytes > max_output_bytes {
+			return format_limit_error(filename,
+				'formatted output is too large (max ${max_output_bytes} bytes)')
+		}
+		out << line
 		depth += opens[ln] - closes[ln]
 		if depth < 0 {
 			depth = 0
+		}
+		if depth > max_fmt_depth {
+			return format_limit_error(filename,
+				'nesting is too deep (max ${max_fmt_depth})')
 		}
 	}
 	return out.join('\n') + '\n'

@@ -59,41 +59,6 @@ fn test_cli() {
 	assert r3_fmt_limit.exit_code == 1
 	assert r3_fmt_limit.output.contains('input is too large')
 
-	// --lint adds advisory warnings and never changes CSS.
-	lint_in := os.join_path(dir, 'lint.vcss')
-	os.write_file(lint_in, '$dead: 1;\n.a { color: red !important; }\n') or {
-		panic(err.msg())
-	}
-	lint_out := os.join_path(dir, 'lint.css')
-	lint_off_out := os.join_path(dir, 'lint-off.css')
-	r_lint := sh('"${bin}" --lint --no-config "${lint_in}" -o "${lint_out}"')
-	assert r_lint.exit_code == 0, r_lint.output
-	assert r_lint.output.contains('unused variable "dead"')
-	assert r_lint.output.contains('!important')
-	r_lint_off := sh('"${bin}" "${lint_in}" -o "${lint_off_out}"')
-	assert r_lint_off.exit_code == 0
-	assert !r_lint_off.output.contains('unused variable')
-	assert (os.read_file(lint_out) or { '' }) == (os.read_file(lint_off_out) or { '' })
-
-	// vcss.config is discovered upward; --no-config bypasses it.
-	cfg_root := os.join_path(dir, 'cfg')
-	cfg_sub := os.join_path(cfg_root, 'sub')
-	os.mkdir_all(cfg_sub, os.MkdirParams{}) or { panic(err.msg()) }
-	os.write_file(os.join_path(cfg_root, 'vcss.config'), '[lint]\npasses = naming\n') or {
-		panic(err.msg())
-	}
-	os.write_file(os.join_path(cfg_sub, 'n.vcss'), '.Foo { color: red; }\n') or {
-		panic(err.msg())
-	}
-	r_cfg := sh('"${bin}" --lint "${cfg_sub}/n.vcss" -o "${dir}/n.css"')
-	assert r_cfg.exit_code == 0, r_cfg.output
-	assert r_cfg.output.contains('kebab-case')
-	r_cfg_off := sh('"${bin}" --lint --no-config "${cfg_sub}/n.vcss" -o "${dir}/n-off.css"')
-	assert r_cfg_off.exit_code == 0
-	assert !r_cfg_off.output.contains('kebab-case')
-	r_cfg_missing := sh('"${bin}" --lint --config "${dir}/missing.config" "${cfg_sub}/n.vcss" -o "${dir}/n-missing.css"')
-	assert r_cfg_missing.exit_code == 1
-
 	// tokens subcommand prints a deterministic resolved-token report.
 	tok_in := os.join_path(dir, 'tok.vcss')
 	os.write_file(tok_in, '$b: 2px;\n$a: #06c;\n') or { panic(err.msg()) }
