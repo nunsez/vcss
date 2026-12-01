@@ -115,3 +115,10 @@ control the exit code. With `--warnings-as-errors`, warnings are reported with
 
 This JSON is an internal stable format, not a GitHub/GitLab native annotation
 format. SARIF and GitLab Code Quality adapters can be added on top of it later.
+
+## Security
+
+`@use`/`@forward` read files relative to the importing file. Pass `--root <dir>`
+when compiling untrusted sources so a module cannot escape the project
+directory. `--source-map` embeds the source text of every dependency in
+`sourcesContent`; treat the map as source code.

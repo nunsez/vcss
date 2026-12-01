@@ -17,11 +17,23 @@ fn module_default_namespace(path string) string {
 
 fn default_namespace(path string) string {
 	base := os.file_name(path)
-	stem := base.all_before_last('.')
+	mut stem := base.all_before_last('.')
 	if stem == '' {
-		return base
+		stem = base
 	}
-	return stem
+	mut out := strings.Builder{}
+	for i, r in stem.runes() {
+		if i == 0 {
+			out.write_rune(if is_css_ident_start(r) { r } else { `_` })
+		} else {
+			out.write_rune(if is_css_ident_char(r) { r } else { `-` })
+		}
+	}
+	text := out.str()
+	if text == '' || text == '-' || text == '--' {
+		return 'module'
+	}
+	return text
 }
 
 fn with_trailing_newline(s string) string {

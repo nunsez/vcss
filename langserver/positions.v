@@ -179,6 +179,7 @@ enum LspTaskKind {
 	completion
 	hover
 	definition
+	signature_help
 	document_symbol
 	invalidate
 }
@@ -187,18 +188,22 @@ enum LspTaskKind {
 // comment, quoted string, raw literal or url literal. Interpolation inside a
 // quoted string (`#{...}`) is code and remains enabled.
 fn position_is_code(doc Document, line int, character int) bool {
+	offset := doc_offset(doc, line, character)
+	if offset < 0 || offset >= doc.code_mask.len {
+		return true
+	}
+	return doc.code_mask[offset]
+}
+
+fn doc_offset(doc Document, line int, character int) int {
 	if line < 0 || line >= doc.lines.len {
-		return false
+		return -1
 	}
 	mut offset := 0
 	for i in 0 .. line {
 		offset += doc.lines[i].len + 1
 	}
-	offset += byte_index_for_rune_col(doc.lines[line], character)
-	if offset < 0 || offset >= doc.code_mask.len {
-		return true
-	}
-	return doc.code_mask[offset]
+	return offset + byte_index_for_rune_col(doc.lines[line], character)
 }
 
 fn source_lines(text string) [][]rune {

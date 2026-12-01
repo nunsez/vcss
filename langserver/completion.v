@@ -21,12 +21,12 @@ fn span_in_scope(span vcss.Span, scope vcss.SourceScope) bool {
 	return true
 }
 
-fn completion_payload(doc Document, uri string, line int, character int, mut comp vcss.Compiler, mut export_cache map[string]LspExportEntry) string {
+fn completion_payload(doc Document, uri string, line int, character int, mut comp vcss.Compiler, mut export_cache map[string]LspExportEntry, roots []string) string {
 	line_text := if line >= 0 && line < doc.lines.len { doc.lines[line] } else { '' }
 	prefix := line_text[..byte_index_for_rune_col(line_text, character)]
 	use_path := use_path_context(prefix)
 	if use_path.found {
-		return json2.encode(completion_use_path_items(doc, uri, line, character, use_path))
+		return json2.encode(completion_use_path_items(doc, uri, line, character, use_path, roots))
 	}
 	if !position_is_code(doc, line, character) {
 		return '[]'
@@ -187,32 +187,62 @@ fn in_use_with(prefix string) bool {
 	return !rest.contains(')')
 }
 
-fn completion_use_paths(uri string) []string {
-	dir := os.dir(uri_path(uri))
+fn completion_use_path_names(dir string, dir_part string, exclude string) []string {
 	mut out := []string{}
 	for name in os.ls(dir) or { []string{} } {
 		if !name.ends_with('.vcss') {
 			continue
 		}
-		if os.join_path(dir, name) == uri_path(uri) {
+		if os.join_path(dir, name) == exclude {
 			continue
 		}
-		out << name
+		out << dir_part + name
 	}
+	return out
+}
+
+fn completion_use_paths(uri string) []string {
+	mut out := completion_use_path_names(os.dir(uri_path(uri)), '', uri_path(uri))
 	out.sort()
 	return out
 }
 
-fn completion_use_path_items(doc Document, uri string, line int, character int, ctx UsePathContext) []json2.Any {
+fn completion_use_path_items(doc Document, uri string, line int, character int, ctx UsePathContext, roots []string) []json2.Any {
 	line_text := if line >= 0 && line < doc.lines.len { doc.lines[line] } else { '' }
+	cursor_byte := byte_index_for_rune_col(line_text, character)
+	typed := if ctx.quote_byte >= 0 && ctx.quote_byte + 1 <= cursor_byte {
+		line_text[ctx.quote_byte + 1..cursor_byte]
+	} else {
+		''
+	}
+	slash := typed.last_index('/') or { -1 }
+	dir_part := if slash >= 0 { typed[..slash + 1] } else { '' }
+	mut dirs := [os.join_path(os.dir(uri_path(uri)), dir_part)]
+	for root in roots {
+		dirs << os.join_path(root, dir_part)
+	}
+	mut seen := map[string]bool{}
+	mut names := []string{}
+	for dir in dirs {
+		for name in completion_use_path_names(dir, dir_part, uri_path(uri)) {
+			if name in seen {
+				continue
+			}
+			seen[name] = true
+			names << name
+		}
+	}
+	names.sort()
 	mut items := []json2.Any{}
-	for name in completion_use_paths(uri) {
+	for name in names {
 		q := ctx.quote.ascii_str()
 		quoted := '${q}${name}${q}'
+		basename := name.all_after_last('/')
 		mut item := map[string]json2.Any{
-			'label':  name
-			'kind':   9
-			'detail': 'vcss module'
+			'label':      name
+			'kind':       9
+			'detail':     'vcss module'
+			'filterText': basename
 		}
 		if ctx.quote_byte >= 0 {
 			start_rune := rune_col_for_byte_index(line_text, ctx.quote_byte)

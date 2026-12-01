@@ -210,7 +210,7 @@ fn test_use_namespace_matches_compiler() {
 	assert use_namespace('vcss:list', '') == 'list'
 	assert use_namespace('dir/tokens.vcss', '') == 'tokens'
 	assert use_namespace('dir\\tokens.vcss', '') == default_namespace('dir\\tokens.vcss')
-	assert use_namespace('.hidden', '') == '.hidden'
+	assert use_namespace('.hidden', '') == '_hidden'
 	assert use_namespace('tokens.vcss', 'custom') == 'custom'
 }
 

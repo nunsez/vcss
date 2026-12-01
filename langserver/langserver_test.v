@@ -754,7 +754,7 @@ fn test_lsp_completion_uses_parsed_declarations() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 2, 0, mut comp, mut exports)
+	payload := completion_payload(doc, uri, 2, 0, mut comp, mut exports, []string{})
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	mut labels := []string{}
 	for item in items {
@@ -1017,7 +1017,7 @@ fn test_lsp_code_action_add_namespace_alias() {
 	src := '@use "tokens.vcss";\n.a { color: tokens.$brand; }\n'
 	index := vcss.source_index(src, main)
 	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 0, 0, 5)),
-		index, json2.Any(map[string]json2.Any{}))
+		index, json2.Any(map[string]json2.Any{}), []string{}, map[string]string{})
 	titles := action_titles(actions)
 	assert titles.any(it.contains('as tokens'))
 	edits := action_edits(actions, 0, path_to_uri(main))
@@ -1035,7 +1035,7 @@ fn test_lsp_code_action_extract_value() {
 	src := '.a { color: red; }\n'
 	index := vcss.source_index(src, main)
 	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 12, 0, 15)),
-		index, json2.Any(map[string]json2.Any{}))
+		index, json2.Any(map[string]json2.Any{}), []string{}, map[string]string{})
 	titles := action_titles(actions)
 	assert titles.any(it.contains('Extract value to $extracted'))
 	mut extract_index := -1
@@ -1072,7 +1072,7 @@ fn test_lsp_code_action_remove_important() {
 	src := '.a { color: red !important; }\n'
 	index := vcss.source_index(src, main)
 	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 12, 0, 23)),
-		index, json2.Any(map[string]json2.Any{}))
+		index, json2.Any(map[string]json2.Any{}), []string{}, map[string]string{})
 	titles := action_titles(actions)
 	assert titles.any(it.contains('Remove !important'))
 	mut action_index := -1
@@ -1126,7 +1126,7 @@ fn test_lsp_completion_use_path_edits_the_quoted_path() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 8, mut comp, mut exports)
+	payload := completion_payload(doc, uri, 0, 8, mut comp, mut exports, []string{})
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	assert items.len == 1
 	item := any_map(items[0])
@@ -1152,7 +1152,7 @@ fn test_lsp_completion_use_path_without_quote_inserts_quoted_path() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 5, mut comp, mut exports)
+	payload := completion_payload(doc, uri, 0, 5, mut comp, mut exports, []string{})
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	assert items.len == 1
 	item := any_map(items[0])
@@ -1177,7 +1177,7 @@ fn test_lsp_code_action_enable_flatten() {
 		'diagnostics': json2.Any(diagnostics)
 	})
 	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(1, 2, 1, 10)),
-		index, context)
+		index, context, []string{}, map[string]string{})
 	titles := action_titles(actions)
 	assert titles.any(it.contains('Enable flatten'))
 	mut action_index := -1
@@ -1213,7 +1213,7 @@ fn test_lsp_code_action_enable_flatten_is_idempotent() {
 		'diagnostics': json2.Any(diagnostics)
 	})
 	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(2, 2, 2, 10)),
-		index, context)
+		index, context, []string{}, map[string]string{})
 	assert !action_titles(actions).any(it.contains('Enable flatten'))
 }
 
@@ -1286,4 +1286,76 @@ fn test_lsp_position_is_code_uses_mask() {
 	doc2 := doc_for('.a { content: "x"; }\n', 'file:///x.vcss')
 	assert !position_is_code(doc2, 0, 15)
 	assert position_is_code(doc2, 0, 4)
+}
+
+fn test_lsp_completion_use_path_supports_parent_dir() {
+	dir := temp_test_dir('completion-path-parent')
+	defer {
+		remove_test_dir(dir)
+	}
+	sub := os.join_path(dir, 'sub')
+	os.mkdir_all(sub, os.MkdirParams{}) or { panic(err.msg()) }
+	main := os.join_path(sub, 'main.vcss')
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or { panic(err.msg()) }
+	uri := path_to_uri(main)
+	doc := doc_for('@use "../to\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 0, 11, mut comp, mut exports, []string{})
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	assert items.len == 1
+	item := any_map(items[0])
+	assert any_str(any_mget(item, 'label')) == '../tokens.vcss'
+	assert any_str(any_mget(item, 'filterText')) == 'tokens.vcss'
+	edit := any_map(any_mget(item, 'textEdit'))
+	assert any_str(any_mget(edit, 'newText')) == '"../tokens.vcss"'
+}
+
+fn test_lsp_signature_help_include() {
+	uri := 'file:///tmp/vcss-sig.vcss'
+	text := '@mixin m($a, $b: 1px) { x: $a; }\n.a { @include m(1, 2); }\n'
+	doc := doc_for(text, uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	payload := signature_help_payload(doc, uri, 1, 19, mut comp)
+	assert payload != 'null'
+	root := any_map(json2.decode[json2.Any](payload) or { panic('invalid signature JSON') })
+	assert any_int(any_mget(root, 'activeParameter')) == 1
+	sigs := any_mget(root, 'signatures')
+	assert sigs is []json2.Any
+	if sigs is []json2.Any {
+		assert sigs.len == 1
+		sig := any_map(sigs[0])
+		assert any_str(any_mget(sig, 'label')) == '@mixin m($a, $b: 1px)'
+		params := any_mget(sig, 'parameters')
+		assert params is []json2.Any
+		if params is []json2.Any {
+			assert params.len == 2
+			assert any_str(any_mget(any_map(params[0]), 'label')) == '$a'
+			assert any_str(any_mget(any_map(params[1]), 'label')) == '$b: 1px'
+		}
+	}
+}
+
+fn test_lsp_code_action_adds_use_for_unknown_namespace() {
+	dir := temp_test_dir('code-action-use')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or { panic(err.msg()) }
+	src := '.a { color: tokens.$brand; }\n'
+	index := vcss.source_index(src, main)
+	diagnostics := [json2.Any(map[string]json2.Any{
+		'message': 'unknown module namespace "tokens"'
+		'code':    'name'
+	})]
+	context := json2.Any(map[string]json2.Any{
+		'diagnostics': json2.Any(diagnostics)
+	})
+	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 12, 0, 18)),
+		index, context, [dir], map[string]string{})
+	titles := action_titles(actions)
+	assert titles.any(it.contains('Add @use "tokens.vcss"'))
 }

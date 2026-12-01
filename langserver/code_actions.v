@@ -313,7 +313,116 @@ fn has_flatten_directive(text string, path string) bool {
 	return vcss.file_pragma(text, path).flatten or { false }
 }
 
-fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.SourceIndex, context json2.Any) []json2.Any {
+fn namespace_from_message(message string) string {
+	marker := 'unknown module namespace "'
+	idx := message.index(marker) or { return '' }
+	rest := message[idx + marker.len..]
+	end := rest.index('"') or { return '' }
+	return rest[..end]
+}
+
+fn add_use_actions(path string, text string, index vcss.SourceIndex, roots []string, docs map[string]string, ns string) []json2.Any {
+	mut actions := []json2.Any{}
+	line := directive_insert_line(index, text)
+	mut count := 0
+	for cand in find_module_candidates(roots, path, ns, docs) {
+		if count >= 5 {
+			break
+		}
+		rel := relative_path_from(os.dir(path), cand)
+		if rel == '' {
+			continue
+		}
+		insert := if vcss.default_module_namespace(cand) == ns {
+			'@use "${rel}";\n'
+		} else {
+			'@use "${rel}" as ${ns};\n'
+		}
+		actions << code_action_json('Add @use "${rel}"', 'quickfix', true, [
+			CodeEdit{
+				path:       path
+				start_line: line
+				start_col:  0
+				end_line:   line
+				end_col:    0
+				text:       insert
+			},
+		])
+		count++
+	}
+	return actions
+}
+
+fn find_module_candidates(roots []string, path string, ns string, docs map[string]string) []string {
+	mut dirs := [os.dir(path)]
+	for root in roots {
+		dirs << root
+	}
+	mut files := []string{}
+	mut seen := map[string]bool{}
+	for dir in dirs {
+		collect_vcss_files(dir, 0, mut files, mut seen)
+	}
+	for uri in docs.keys() {
+		p := uri_path(uri)
+		if p.ends_with('.vcss') && p !in seen {
+			seen[p] = true
+			files << p
+		}
+	}
+	mut out := []string{}
+	for f in files {
+		if f == path {
+			continue
+		}
+		if vcss.default_module_namespace(f) == ns {
+			out << f
+		}
+	}
+	return out
+}
+
+fn collect_vcss_files(dir string, depth int, mut out []string, mut seen map[string]bool) {
+	if depth > 16 || out.len >= 2000 {
+		return
+	}
+	for name in os.ls(dir) or { []string{} } {
+		if name.starts_with('.') {
+			continue
+		}
+		full := os.join_path(dir, name)
+		if os.is_dir(full) {
+			collect_vcss_files(full, depth + 1, mut out, mut seen)
+			continue
+		}
+		if !name.ends_with('.vcss') || full in seen {
+			continue
+		}
+		seen[full] = true
+		out << full
+	}
+}
+
+fn relative_path_from(from_dir string, to string) string {
+	from := os.norm_path(from_dir).replace('\\', '/')
+	target := os.norm_path(to).replace('\\', '/')
+	from_parts := from.split('/')
+	to_parts := target.split('/')
+	mut i := 0
+	for i < from_parts.len && i < to_parts.len && from_parts[i] == to_parts[i] {
+		i++
+	}
+	mut parts := []string{}
+	for _ in i .. from_parts.len {
+		parts << '..'
+	}
+	for j in i .. to_parts.len {
+		parts << to_parts[j]
+	}
+	return parts.join('/')
+}
+
+fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.SourceIndex, context json2.Any, roots []string, docs map[string]string) []json2.Any {
 	lines := source_lines(text)
 	text_lines := text.split_into_lines()
 	rr := lsp_rune_range(range_, lines)
@@ -445,10 +554,19 @@ fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.S
 	}
 	// Quick fixes for compiler diagnostics.
 	diagnostics := any_get(context, 'diagnostics')
+	mut handled_namespaces := map[string]bool{}
 	if diagnostics is []json2.Any {
 		for diagnostic in diagnostics {
 			item := any_map(diagnostic)
 			message := any_str(any_mget(item, 'message'))
+			if message.contains('unknown module namespace "') {
+				ns := namespace_from_message(message)
+				if ns != '' && ns !in handled_namespaces {
+					handled_namespaces[ns] = true
+					actions << add_use_actions(path, text, index, roots, docs, ns)
+				}
+				continue
+			}
 			if any_str(any_mget(item, 'code')) == 'unsupported'
 				&& message.contains('`&` concatenation') {
 				if !has_flatten_directive(text, path) {

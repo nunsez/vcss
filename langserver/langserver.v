@@ -484,9 +484,20 @@ fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, 
 		}
 		.completion {
 			character := utf16_to_rune_col_at(doc.runes, task.line, task.character)
-			payload := completion_payload(doc, task.uri, task.line, character, mut comp, mut export_cache)
+			payload := completion_payload(doc, task.uri, task.line, character, mut comp, mut export_cache, task.roots)
 			results <- LspResult{
 				kind:    .completion
+				id_json: task.id_json
+				uri:     task.uri
+				version: task.version
+				payload: payload
+			}
+		}
+		.signature_help {
+			character := utf16_to_rune_col_at(doc.runes, task.line, task.character)
+			payload := signature_help_payload(doc, task.uri, task.line, character, mut comp)
+			results <- LspResult{
+				kind:    .signature_help
 				id_json: task.id_json
 				uri:     task.uri
 				version: task.version
@@ -625,6 +636,9 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 						}
 						'completionProvider':         map[string]json2.Any{
 							'triggerCharacters': ['$', '@', '.']
+						}
+						'signatureHelpProvider':      map[string]json2.Any{
+							'triggerCharacters': ['(', ',']
 						}
 					}
 					'serverInfo':   map[string]json2.Any{
@@ -829,6 +843,25 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				})
 			}
 		}
+		'textDocument/signatureHelp' {
+			if id := msg.id {
+				params := msg.params or { return false }
+				td := any_map(any_get(params, 'textDocument'))
+				pos := any_map(any_get(params, 'position'))
+				uri := any_str(any_mget(td, 'uri'))
+				version := versions[uri] or { 0 }
+				enqueue_lsp(tasks, LspTask{
+					kind:      .signature_help
+					id_json:   json2.encode(id)
+					uri:       uri
+					version:   version
+					line:      any_int(any_mget(pos, 'line'))
+					character: any_int(any_mget(pos, 'character'))
+					text:      docs[uri] or { '' }
+					roots:     roots
+				})
+			}
+		}
 		'textDocument/formatting' {
 			if id := msg.id {
 				params := msg.params or { return false }
@@ -937,6 +970,8 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					version: versions[uri] or { 0 }
 					range:   any_get(params, 'range')
 					context: any_get(params, 'context')
+					roots:   roots.clone()
+					docs:    docs.clone()
 				})
 			}
 		}
@@ -1032,7 +1067,7 @@ fn heavy_worker(tasks chan HeavyTask, results chan HeavyResult) {
 			.code_action {
 				index := vcss.source_index(task.text, task.path)
 				actions := code_actions_payload(task.path, task.text, task.range, index,
-					task.context)
+					task.context, task.roots, task.docs)
 				results <- heavy_ok(task, json2.encode(json2.Any(actions)))
 			}
 			.prepare_rename {
@@ -1089,7 +1124,7 @@ pub fn run(version string) {
 							send_raw_notification('textDocument/publishDiagnostics', res.payload)
 						}
 					}
-					.completion, .hover, .definition, .document_symbol {
+					.completion, .hover, .definition, .signature_help, .document_symbol {
 						if cancelled[res.id_json] {
 							cancelled.delete(res.id_json)
 							send_raw_cancelled(res.id_json)

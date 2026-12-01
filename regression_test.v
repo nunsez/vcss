@@ -162,3 +162,11 @@ fn test_build_code_mask_marks_comments_and_literals() {
 	assert raw > 0
 	assert !mask[raw]
 }
+
+fn test_default_namespace_sanitizes_dotted_name() {
+	assert default_module_namespace('foo.bar.vcss') == 'foo-bar'
+	assert default_module_namespace('foo bar.vcss') == 'foo-bar'
+	assert default_module_namespace('123.vcss') == '_23'
+	assert default_module_namespace('--.vcss') == 'module'
+	assert default_module_namespace('vcss:list') == 'list'
+}
