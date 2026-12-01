@@ -61,10 +61,6 @@ fn advance_pos(text string, mut pos MapPos) {
 	}
 }
 
-fn utf16_col(line string, rune_col int) int {
-	return utf16_col_from_prefix(utf16_prefix(line), rune_col)
-}
-
 // utf16_prefix returns the UTF-16 column for every rune boundary in line.
 // Source maps ask for many columns on the same line; building this once turns
 // repeated rescans into O(1) lookups.

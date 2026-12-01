@@ -44,6 +44,13 @@ fn test_source_map_in_memory_compile_has_sources_content() {
 	assert decoded.sources_content[0].contains('.a { w:')
 }
 
+// utf16_col mirrors what the source map does per line: build the prefix table
+// once, then look up a rune column. It lives here because only the tests need
+// the single-line wrapper; production code always reuses one prefix per line.
+fn utf16_col(line string, rune_col int) int {
+	return utf16_col_from_prefix(utf16_prefix(line), rune_col)
+}
+
 fn test_source_map_utf16_columns() {
 	assert utf16_col('a😀b', 0) == 0
 	assert utf16_col('a😀b', 1) == 1
