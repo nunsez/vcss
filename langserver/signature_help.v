@@ -144,7 +144,8 @@ fn skip_signature_opaque(s string, i int) ?int {
 		}
 		return s.len
 	}
-	if c == `/` && i + 1 < s.len && s[i + 1] == `/` {
+	if c == `/` && i + 1 < s.len && s[i + 1] == `/`
+		&& (i == 0 || signature_comment_boundary(s[i - 1])) {
 		mut j := i + 2
 		for j < s.len && s[j] != `\n` {
 			j++
@@ -152,6 +153,11 @@ fn skip_signature_opaque(s string, i int) ?int {
 		return j
 	}
 	return none
+}
+
+fn signature_comment_boundary(b u8) bool {
+	return b == ` ` || b == `\t` || b == `\n` || b == `\r` || b == `;` || b == `{`
+		|| b == `}` || b == `)` || b == `,`
 }
 
 fn skip_signature_quoted(s string, i int, quote u8) int {
