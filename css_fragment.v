@@ -260,22 +260,42 @@ fn (mut b FragmentBuilder) build_until(tokens []Token, close string) (i32, i32, 
 	return start, i32(ids.len), closed, close_pre_ws
 }
 
-// single_token_fragment returns a one-node tree for tokens that need no
-// recursion or language bridge. Most declaration values (`red`, `4px`, `auto`)
-// take this path and avoid allocating a child-id slice and a growing arena.
-fn single_token_fragment(t Token) ?CssFragment {
-	if t.kind == .interp {
-		return none
+// flat_token_fragment handles token sequences that contain no nesting and no
+// language bridge. Most declaration values (`red`, `4px`, `1px solid #ccc`) and
+// many selectors take this path, so they avoid FragmentBuilder's temporary id
+// slice and recursive walk.
+fn flat_token_fragment(tokens []Token) ?CssFragment {
+	for i, t in tokens {
+		if t.kind == .interp {
+			return none
+		}
+		if t.kind == .punct {
+			match t.text {
+				'(', '[', '{' {
+					return none
+				}
+				'$' {
+					if i + 1 < tokens.len && tokens[i + 1].kind == .ident
+						&& tokens[i + 1].pre_ws == '' {
+						return none
+					}
+				}
+				else {}
+			}
+		}
 	}
-	if t.kind == .punct && (t.text == '(' || t.text == '[' || t.text == '{') {
-		return none
+	mut nodes := []CvNode{cap: tokens.len}
+	mut children := []i32{cap: tokens.len}
+	for i, t in tokens {
+		nodes << preserved_cv_node(t)
+		children << i32(i)
 	}
 	return CssFragment{
 		tree: CssTree{
-			nodes:      [preserved_cv_node(t)]
-			children:   [i32(0)]
+			nodes:      nodes
+			children:   children
 			root_start: 0
-			root_count: 1
+			root_count: i32(tokens.len)
 		}
 	}
 }
@@ -283,10 +303,8 @@ fn single_token_fragment(t Token) ?CssFragment {
 // fragment_from_tokens converts a language token slice into a component-value
 // tree. Whitespace stays in `pre_ws`, so serialization is byte-exact.
 fn fragment_from_tokens(tokens []Token) CssFragment {
-	if tokens.len == 1 {
-		if f := single_token_fragment(tokens[0]) {
-			return f
-		}
+	if f := flat_token_fragment(tokens) {
+		return f
 	}
 	// Most fragments are short declaration values. Reserving the token count
 	// avoids repeated growth of the arena arrays without retaining extra
