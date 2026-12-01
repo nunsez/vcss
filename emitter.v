@@ -2,26 +2,6 @@ module vcss
 
 import strings
 
-fn tokens_text(tokens []Token) string {
-	mut b := strings.Builder{}
-	for t in tokens {
-		b.write_string(t.pre_ws)
-		b.write_string(t.text)
-	}
-	return b.str()
-}
-
-fn tokens_text_strip_first(tokens []Token) string {
-	mut b := strings.Builder{}
-	for i, t in tokens {
-		if i > 0 {
-			b.write_string(t.pre_ws)
-		}
-		b.write_string(t.text)
-	}
-	return b.str()
-}
-
 fn segments_text(mut ctx EvalCtx, segments []StringSeg) !string {
 	mut b := strings.Builder{}
 	for seg in segments {
@@ -93,41 +73,6 @@ fn reindent_ws(pre_ws string, base_pad string, indent_unit string, value_mode bo
 	}
 	out.write_string(indent)
 	return out.str()
-}
-
-// render_tokens serializes tokens with emitter-controlled continuation
-// indentation. `strip_first` drops the leading whitespace of the first token.
-fn render_tokens(tokens []Token, strip_first bool, base_pad string, indent_unit string, value_mode bool) string {
-	mut b := strings.Builder{}
-	mut depth := 0
-	for i, t in tokens {
-		mut line_depth := depth
-		if value_mode && t.kind == .punct {
-			if t.text == ')' || t.text == ']' || t.text == '}' {
-				if line_depth > 0 {
-					line_depth--
-				}
-			}
-		}
-		if !(strip_first && i == 0) {
-			b.write_string(reindent_ws(t.pre_ws, base_pad, indent_unit, value_mode, line_depth))
-		}
-		b.write_string(t.text)
-		if value_mode && t.kind == .punct {
-			match t.text {
-				'(', '[', '{' {
-					depth++
-				}
-				')', ']', '}' {
-					if depth > 0 {
-						depth--
-					}
-				}
-				else {}
-			}
-		}
-	}
-	return b.str()
 }
 
 struct FlatEntry {
@@ -207,53 +152,8 @@ fn (mut e Emitter) write(text string) {
 	}
 }
 
-fn (mut e Emitter) write_tokens(tokens []Token, strip_first bool, base_pad string, value_mode bool) {
-	e.write(render_tokens(tokens, strip_first, base_pad, e.indent_unit, value_mode))
-}
-
-// write_tokens_mapped writes tokens with the same layout as render_tokens and
-// records a source-map entry before every token that carries a source span.
-// This is what makes value and property mappings point at the authored token
-// instead of only at the declaration start.
-fn (mut e Emitter) write_tokens_mapped(tokens []Token, strip_first bool, base_pad string, value_mode bool) {
-	if e.silent || tokens.len == 0 {
-		return
-	}
-	mut depth := 0
-	for i, t in tokens {
-		mut line_depth := depth
-		if value_mode && t.kind == .punct {
-			if t.text == ')' || t.text == ']' || t.text == '}' {
-				if line_depth > 0 {
-					line_depth--
-				}
-			}
-		}
-		if !(strip_first && i == 0) {
-			e.write(reindent_ws(t.pre_ws, base_pad, e.indent_unit, value_mode, line_depth))
-		}
-		if t.source != '' && t.span.line > 0 {
-			e.mark(t.span, t.source)
-		}
-		e.write(t.text)
-		if value_mode && t.kind == .punct {
-			match t.text {
-				'(', '[', '{' {
-					depth++
-				}
-				')', ']', '}' {
-					if depth > 0 {
-						depth--
-					}
-				}
-				else {}
-			}
-		}
-	}
-}
-
-// render_fragment serializes a component-value fragment with the same
-// continuation indentation as render_tokens.
+// render_fragment serializes a component-value fragment with emitter-controlled
+// continuation indentation.
 fn render_fragment(f CssFragment, strip_first bool, base_pad string, indent_unit string, value_mode bool) string {
 	mut temp := Emitter{
 		indent_unit: indent_unit

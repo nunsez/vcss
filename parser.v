@@ -1622,91 +1622,16 @@ fn (mut p Parser) scan_value_end(delims []string, comma_is_delim bool) int {
 	return i
 }
 
-fn flush_css_tokens(mut segs []CssSeg, mut lit []Token) {
-	if lit.len == 0 {
-		return
-	}
-	segs << CssTokens{
-		tokens: lit
-		span:   lit[0].span
-	}
-	lit = []Token{}
-}
-
 fn (mut p Parser) parse_css_value(delims []string, comma_is_delim bool) Expr {
 	p.skip_comments()
 	start := p.i
 	end := p.scan_value_end(delims, comma_is_delim)
-	mut segs := []CssSeg{}
-	mut lit := []Token{}
 	mut last_literal := false
 	mut i := start
 	for i < end {
 		t := p.tokens[i]
 		if t.kind == .comment {
-			lit << t
 			i++
-			continue
-		}
-		// ns.$name, ns.$name[...]
-		if t.kind == .ident && i + 2 < end && p.tokens[i + 1].kind == .punct
-			&& p.tokens[i + 1].text == '.' && p.tokens[i + 2].kind == .punct
-			&& p.tokens[i + 2].text == '$' {
-			flush_css_tokens(mut segs, mut lit)
-			p.i = i
-			ns_tok := p.advance()
-			p.advance() // '.'
-			ref := p.parse_ref_ns(ns_tok.text, ns_tok.span, false)
-			match ref {
-				RefExpr {
-					p.check_css_ref_index(ns_tok.text, ref.name)
-					segs << CssRef{
-						namespace:      ns_tok.text
-						name:           ref.name
-						pre_ws:         t.pre_ws
-						span:           t.span
-						name_span:      ref.name_span
-						namespace_span: ref.namespace_span
-					}
-				}
-				else {}
-			}
-			i = p.i
-			last_literal = false
-			continue
-		}
-		// $name, $name[...]
-		if t.kind == .punct && t.text == '$' && i + 1 < end && p.tokens[i + 1].kind == .ident {
-			flush_css_tokens(mut segs, mut lit)
-			p.i = i
-			ref := p.parse_ref_ns('', Span{}, false)
-			match ref {
-				RefExpr {
-					p.check_css_ref_index('', ref.name)
-					segs << CssRef{
-						name:      ref.name
-						pre_ws:    t.pre_ws
-						span:      t.span
-						name_span: ref.name_span
-					}
-				}
-				else {}
-			}
-			i = p.i
-			last_literal = false
-			continue
-		}
-		if t.kind == .interp {
-			flush_css_tokens(mut segs, mut lit)
-			expr, errs := parse_expr_source(t.inner, t.inner_span, p.filename, p.lines)
-			p.errors << errs
-			segs << CssInterp{
-				expr:   expr
-				pre_ws: t.pre_ws
-				span:   t.span
-			}
-			i++
-			last_literal = false
 			continue
 		}
 		if t.kind == .str_lit || t.kind == .raw_lit {
@@ -1715,26 +1640,45 @@ fn (mut p Parser) parse_css_value(delims []string, comma_is_delim bool) Expr {
 					'string literals cannot be concatenated; use a single raw literal with a newline')
 			}
 			last_literal = true
-			lit << t
 			i++
 			continue
 		}
 		last_literal = false
-		lit << t
+		if t.kind == .punct && t.text == '$' && i + 1 < end && p.tokens[i + 1].kind == .ident
+			&& p.tokens[i + 1].pre_ws == '' {
+			name := p.tokens[i + 1].text
+			mut ns := ''
+			if i >= 2 && t.pre_ws == '' && p.tokens[i - 1].kind == .punct
+				&& p.tokens[i - 1].text == '.' && p.tokens[i - 1].pre_ws == ''
+				&& p.tokens[i - 2].kind == .ident {
+				ns = p.tokens[i - 2].text
+			}
+			if i + 2 < end && p.tokens[i + 2].kind == .punct && p.tokens[i + 2].text == '['
+				&& p.tokens[i + 2].pre_ws == '' {
+				p.error(p.tokens[i + 2].span,
+					'indexing in CSS text requires #{}; write ${p.css_index_hint(ns, name)}')
+			}
+			i += 2
+			continue
+		}
+		if t.kind == .interp {
+			_, errs := parse_expr_source(t.inner, t.inner_span, p.filename, p.lines)
+			p.errors << errs
+		}
 		i++
 	}
-	flush_css_tokens(mut segs, mut lit)
 	p.i = end
-	if segs.len == 0 {
-		p.error(p.tokens[start].span, 'expected value')
+	if start >= end || start >= p.tokens.len {
+		span := if start < p.tokens.len { p.tokens[start].span } else { Span{} }
+		p.error(span, 'expected value')
 		return InvalidExpr{
-			span: p.tokens[start].span
+			span: span
 		}
 	}
-	first_span := if start < p.tokens.len { p.tokens[start].span } else { Span{} }
+	first_span := p.tokens[start].span
 	return CssTextVal{
-		segs: segs
-		span: first_span
+		fragment: fragment_from_tokens(p.tokens[start..end].clone())
+		span:     first_span
 	}
 }
 

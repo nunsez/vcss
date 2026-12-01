@@ -893,37 +893,9 @@ fn collect_expr_refs(e Expr, scope SourceScope, mut out SourceIndex) {
 			}
 		}
 		CssTextVal {
-			for seg in e.segs {
-				match seg {
-					CssRef {
-						add_reference(mut out, .variable, seg.name, seg.name_span, seg.namespace,
-							seg.namespace_span, scope)
-					}
-					CssInterp {
-						collect_expr_refs(seg.expr, scope, mut out)
-					}
-					CssTokens {
-						collect_css_token_refs(seg.tokens, scope, mut out)
-					}
-				}
-			}
+			collect_fragment_refs(e.fragment, scope, '', []string{}, mut out)
 		}
 		else {}
-	}
-}
-
-fn collect_css_token_refs(tokens []Token, scope SourceScope, mut out SourceIndex) {
-	for t in tokens {
-		if t.kind == .interp {
-			e, _ := parse_expr_source(t.inner, t.inner_span, '', []string{})
-			collect_expr_refs(e, scope, mut out)
-		}
-		if t.kind == .url || t.kind == .str_lit || t.kind == .raw_lit {
-			if has_unescaped_interp(t.inner) {
-				segs, _ := split_segments_source(t.inner, t.inner_span, '', []string{})
-				collect_seg_refs(segs, scope, mut out)
-			}
-		}
 	}
 }
 

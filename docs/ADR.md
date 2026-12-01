@@ -206,8 +206,9 @@ lives in `CssTree.bridges`. `pre_ws` is stored on every node, so a fragment
 serializes byte-exactly and the emitter can re-indent continuations without
 re-tokenizing. The parser builds fragments from its token slice; the evaluator
 resolves bridges into preserved raw nodes; the emitter walks the resolved tree
-and records source maps per node. Expression values that are CSS text still use
-the on-demand path until their indexing/concatenation rules are migrated.
+and records source maps per node. Expression values that are CSS text also store a
+`CssFragment`; the parser keeps its indexing and string-concatenation checks
+before building it.
 
 **Consequences.**
 
