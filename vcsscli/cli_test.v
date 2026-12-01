@@ -45,6 +45,13 @@ fn test_cli() {
 	r3 := sh('cat "${inp}" | "${bin}" -')
 	assert r3.exit_code == 0
 	assert r3.output.contains('color: #06c;')
+	r3_ast := sh('"${bin}" "${inp}" --ast')
+	assert r3_ast.exit_code == 0
+	assert r3_ast.output.contains('"kind":"root"')
+	assert r3_ast.output.contains('"kind":"simple_block"')
+	r3_ast_out := sh('"${bin}" "${inp}" --ast -o "${dir}/ast.css"')
+	assert r3_ast_out.exit_code == 2
+	assert r3_ast_out.output.contains('-o is not supported')
 	r3_limit := sh('head -c 16777217 /dev/zero | "${bin}" -')
 	assert r3_limit.exit_code == 1
 	assert r3_limit.output.contains('input is too large')

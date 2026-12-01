@@ -32,6 +32,7 @@ options:
   --deps               print a Make/Ninja depfile (no CSS is written)
   --deps=json          print the dependency graph as JSON (no CSS is written)
   --debug              print dependency paths to stderr
+  --ast                print the emitted CSS component-value tree as JSON
   --watch              recompile when a dependency changes (file input only)
   --source-map         write <out>.map (requires -o <path>)
   --filename <path>    virtual filename for stdin diagnostics/@use base
@@ -80,6 +81,7 @@ mut:
 	deps               bool
 	deps_json          bool
 	debug              bool
+	ast                bool
 	watch              bool
 	source_map         bool
 	cache              ?&vcss.ModuleCache
@@ -260,6 +262,11 @@ fn parse_args(args []string) !Options {
 			}
 			if a == '--debug' {
 				o.debug = true
+				i++
+				continue
+			}
+			if a == '--ast' {
+				o.ast = true
 				i++
 				continue
 			}
@@ -571,6 +578,24 @@ fn run_inner(args []string) !int {
 	if opts.diagnostics_json {
 		return run_diagnostics(opts)
 	}
+	if opts.ast {
+		if opts.has_out {
+			fail_usage('--ast writes to stdout; -o is not supported')!
+		}
+		if opts.source_map {
+			fail_usage('--ast cannot be combined with --source-map')!
+		}
+		if opts.watch {
+			fail_usage('--ast cannot be combined with --watch')!
+		}
+		if opts.check {
+			fail_usage('--ast cannot be combined with --check')!
+		}
+		if opts.deps || opts.deps_json {
+			fail_usage('--ast cannot be combined with --deps')!
+		}
+		return run_ast(opts)
+	}
 	if opts.watch {
 		mut watch_opts := opts
 		watch_opts.cache = vcss.new_module_cache()
@@ -782,6 +807,21 @@ fn run_diagnostics(opts Options) int {
 fn run_once(opts Options) ! {
 	result := compile_input(opts)!
 	emit_result(opts, result)!
+}
+
+// run_ast parses the emitted CSS into the component-value tree and prints the
+// tree as JSON. It is a debugging aid for the CSS layer.
+fn run_ast(opts Options) !int {
+	result := compile_input(opts)!
+	for warning in result.warnings {
+		eprintln(warning.msg())
+	}
+	parsed := vcss.parse_css(result.css)
+	for e in parsed.errors {
+		eprintln('vcss: CSS parse error at byte ${e.start}: ${e.msg}')
+	}
+	println(vcss.css_tree_json(parsed.tree))
+	return if parsed.errors.len > 0 { 1 } else { 0 }
 }
 
 fn source_metadata_changed(path string, sig vcss.SourceSig) bool {
