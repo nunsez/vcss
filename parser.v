@@ -1359,7 +1359,9 @@ fn (mut p Parser) scan_prelude(custom_props bool, eof_msg string) PreludeScan {
 fn (mut p Parser) parse_generic_at(at Token, name string) Node {
 	start_idx := p.i
 	scan := p.scan_prelude(false, 'unexpected end of file in at-rule')
-	prelude_tokens := p.tokens[start_idx..scan.end_idx].clone()
+	// p.tokens is immutable while parsing and fragment_from_tokens copies the
+	// text it needs, so the slice does not need an implicit defensive clone.
+	prelude_tokens := unsafe { p.tokens[start_idx..scan.end_idx] }
 	prelude := fragment_from_tokens(prelude_tokens)
 	if scan.ended == 'block' {
 		body_start := p.tokens[p.i - 1].span
@@ -1387,9 +1389,9 @@ fn (mut p Parser) parse_prelude_item() Node {
 	first := p.peek()
 	start_idx := p.i
 	scan := p.scan_prelude(true, '')
-	prelude_tokens := p.tokens[start_idx..scan.end_idx].clone()
-	prelude := fragment_from_tokens(prelude_tokens)
+	prelude_tokens := unsafe { p.tokens[start_idx..scan.end_idx] }
 	if scan.ended == 'block' {
+		prelude := fragment_from_tokens(prelude_tokens)
 		if prelude_tokens.len == 0 {
 			p.error(first.span, 'expected selector before "{"')
 		}
@@ -1412,7 +1414,7 @@ fn (mut p Parser) parse_prelude_item() Node {
 		p.error(first.span, 'rule without body')
 		return Rule{
 			span:    first.span
-			prelude: prelude
+			prelude: fragment_from_tokens(prelude_tokens)
 			body:    []Node{}
 		}
 	}
@@ -1461,14 +1463,14 @@ fn (mut p Parser) parse_prelude_item() Node {
 		p.error(first.span, 'expected ":" in declaration')
 		return Declaration{
 			span:    first.span
-			prelude: prelude
+			prelude: fragment_from_tokens(prelude_tokens)
 			value:   fragment_from_tokens([]Token{})
 		}
 	}
 	return Declaration{
 		span:    first.span
-		prelude: fragment_from_tokens(prelude_tokens[..colon_idx].clone())
-		value:   fragment_from_tokens(prelude_tokens[colon_idx + 1..].clone())
+		prelude: fragment_from_tokens(prelude_tokens[..colon_idx])
+		value:   fragment_from_tokens(prelude_tokens[colon_idx + 1..])
 	}
 }
 
@@ -1677,7 +1679,7 @@ fn (mut p Parser) parse_css_value(delims []string, comma_is_delim bool) Expr {
 	}
 	first_span := p.tokens[start].span
 	return CssTextVal{
-		fragment: fragment_from_tokens(p.tokens[start..end].clone())
+		fragment: fragment_from_tokens(unsafe { p.tokens[start..end] })
 		span:     first_span
 	}
 }

@@ -37,16 +37,16 @@ above 1 means vcss is faster):
 
 | workload | vcss ms | sass ms | sass/vcss |
 |---|---:|---:|---:|
-| flat 2000 | 33.6 | 75.6 | 2.25 |
-| flat 10000 | 249.3 | 163.2 | 0.65 |
-| nested 2000 | 69.5 | 98.7 | 1.42 |
-| nested 10000 | 683.5 | 331.4 | 0.48 |
-| mixins 2000 | 16.0 | 56.3 | 3.52 |
-| mixins 10000 | 62.1 | 110.6 | 1.78 |
-| loops 2000 | 51.2 | 130.1 | 2.54 |
-| loops 10000 | 187.9 | 499.5 | 2.66 |
-| decls 2000 | 108.4 | 106.9 | 0.99 |
-| decls 10000 | 1270.6 | 394.0 | 0.31 |
+| flat 2000 | 32.6 | 85.5 | 2.62 |
+| flat 10000 | 233.8 | 174.1 | 0.74 |
+| nested 2000 | 64.2 | 114.4 | 1.78 |
+| nested 10000 | 651.9 | 346.3 | 0.53 |
+| mixins 2000 | 22.0 | 75.2 | 3.41 |
+| mixins 10000 | 64.8 | 134.0 | 2.07 |
+| loops 2000 | 51.0 | 160.6 | 3.15 |
+| loops 10000 | 188.7 | 506.7 | 2.69 |
+| decls 2000 | 97.1 | 134.2 | 1.38 |
+| decls 10000 | 1177.4 | 400.3 | 0.34 |
 
 vcss wins on evaluation-heavy workloads (mixins, loops) and on small inputs.
 Large literal files are dominated by per-declaration fragment allocation and
