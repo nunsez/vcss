@@ -9,11 +9,17 @@ fn regression_temp_dir(name string) string {
 	return dir
 }
 
-fn test_jsdoc_pragma_comment_is_removed_from_css() {
-	src := '/*\n * @vcss: flatten\n */\n.a { &__b { x: y; } }\n'
+fn test_line_comment_pragma_is_not_emitted_from_css() {
+	src := '// @vcss: flatten\n.a { &__b { x: y; } }\n'
 	out := compile(src, '<stdin>')!
 	assert !out.contains('@vcss')
 	assert out.contains('.a__b')
+}
+
+fn test_block_comment_is_preserved_in_css() {
+	src := '/* keep me */\n.a { color: red; }\n'
+	out := compile(src, '<stdin>')!
+	assert out.contains('/* keep me */')
 }
 
 fn test_raw_css_comment_does_not_trigger_placement_check() {

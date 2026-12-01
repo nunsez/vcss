@@ -184,7 +184,7 @@ fn test_use_css_once() {
 fn test_module_mode_is_fixed_by_first_use() {
 	dir := temp_root('module-mode')
 	write(os.join_path(dir, 'm.vcss'), '.m { .n { color: red; } }\n')
-	write(os.join_path(dir, 'a.vcss'), '/* @vcss: flatten */\n@use "m.vcss";\n.a { x: y; }\n')
+	write(os.join_path(dir, 'a.vcss'), '// @vcss: flatten\n@use "m.vcss";\n.a { x: y; }\n')
 	write(os.join_path(dir, 'b.vcss'), '@use "m.vcss";\n.b { x: y; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "a.vcss";\n@use "b.vcss";\n')
@@ -197,7 +197,7 @@ fn test_module_mode_is_fixed_by_first_use() {
 
 fn test_module_no_flatten_pragma_avoids_flatten_cache_miss() {
 	dir := temp_root('module-no-flatten-cache')
-	write(os.join_path(dir, 'm.vcss'), '/* @vcss: no-flatten */\n.m { .n { color: red; } }\n')
+	write(os.join_path(dir, 'm.vcss'), '// @vcss: no-flatten\n.m { .n { color: red; } }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "m.vcss";\n')
 	mut cache := new_module_cache()
@@ -210,7 +210,7 @@ fn test_module_no_flatten_pragma_avoids_flatten_cache_miss() {
 
 fn test_module_pragma_avoids_flatten_cache_miss() {
 	dir := temp_root('module-pragma-cache')
-	write(os.join_path(dir, 'm.vcss'), '/* @vcss: flatten */\n.m { .n { color: red; } }\n')
+	write(os.join_path(dir, 'm.vcss'), '// @vcss: flatten\n.m { .n { color: red; } }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "m.vcss";\n')
 	mut cache := new_module_cache()

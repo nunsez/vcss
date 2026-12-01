@@ -470,9 +470,6 @@ fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope,
 	for node in nodes {
 		match node {
 			CommentNode {
-				if is_pragma_comment(node.text) {
-					continue
-				}
 				if pending.len > 0 {
 					last := pending[pending.len - 1]
 					last_end := last.span.line + last.text.count('\n')

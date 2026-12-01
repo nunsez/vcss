@@ -9,7 +9,7 @@ vcss [options] <input>
 | `-o, --out <path>` | write output; `-` means stdout |
 | `--root <dir>` | restrict file modules to `<dir>` |
 | `--flatten` | emit flat CSS and resolve `&` |
-| `--no-flatten` | keep nested CSS (the default); a `@vcss:` header directive in a file still wins for that file |
+| `--no-flatten` | keep nested CSS (the default); a `// @vcss:` header directive in a file still wins for that file |
 | `--check` | validate only (no CSS or source map); exit 1 on error |
 | `--max-warnings <n>` | exit 1 when there are more than `<n>` warnings; `0` means any warning fails |
 | `--warnings-as-errors` | print warnings with `error:` severity and exit 1 if any warning exists |

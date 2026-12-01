@@ -31,7 +31,7 @@ syntax pass through untouched. That boundary is deliberate and is recorded in
 - The language is `.vcss` and stdin. A file with any other extension is **not
   parsed**: on `@use`/`@forward` it is inserted into the output as raw CSS once.
 - The default output preserves nesting (native CSS Nesting). `--flatten`
-  flattens selectors and resolves `&`. A `/* @vcss: ... */` header directive
+  flattens selectors and resolves `&`. A `// @vcss: ...` header directive
   overrides the default for its own file.
 - Encoding is UTF-8. BOM is stripped; `\r\n`/`\r` are normalized to `\n`.
 - Identifiers are ASCII: letters, digits, `_` and `-`, with a letter, `_` or
@@ -426,9 +426,9 @@ CLI to stderr. `@error` stops compilation with a source position.
 
 ### Header directives
 
-- A file may declare directives in header comments, before the first
-  non-comment content: `/* @vcss: name */` or `/* @vcss: name = value */`.
-  A JSDoc-style block (`/*`, then ` * @vcss: name`, then ` */`) is accepted too.
+- A file may declare directives in `//` line comments, before the first
+  non-comment content: `// @vcss: name` or `// @vcss: name = value`. Block
+  comments are ordinary CSS comments and are never directives.
 - Directives apply to the file they are written in, including when it is
   pulled in with `@use`, so one output can mix flat and nested files. A module
   without a directive inherits the mode of the file that includes it. A mixin

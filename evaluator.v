@@ -427,10 +427,6 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				if e.silent {
 					continue
 				}
-				if is_pragma_comment(n.text) {
-					// Directives are compile-time metadata, never CSS.
-					continue
-				}
 				e.ensure_block()
 				if e.flatten && e.frames.len > 0 {
 					e.mark_flat_non_decl()

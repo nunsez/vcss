@@ -133,7 +133,7 @@ the layer they serve.
 
 ## Header directives
 
-`/* @vcss: ... */` directives from a document header are parsed into
+`// @vcss: ...` directives from a document header are parsed into
 `ParsedSource.pragma` and applied on top of `CompileOptions` by `compile_result`
 and `check_parsed`, so they also affect LSP diagnostics. `Pragma` holds typed
 option values and is not tied to `CompileOptions`. The current directive is
@@ -143,7 +143,7 @@ option values and is not tied to `CompileOptions`. The current directive is
 directive. Directive diagnostics are returned in `ParsedSource.warnings`.
 
 ```v
-parsed := vcss.parse_source('/* @vcss: flatten */\n.card { &__el { x: y; } }\n', 'app.vcss')
+parsed := vcss.parse_source('// @vcss: flatten\n.card { &__el { x: y; } }\n', 'app.vcss')
 assert !parsed.pragma.is_empty()
 css := vcss.compile_parsed_result(parsed)!
 ```
@@ -286,7 +286,7 @@ invalidated by the `SourceSig` of the module and all of its dependencies, by
 configuration (`with`), and
 by emitter options (`flatten`, `source_map`, `root`). The flatten
 part of the key is the module's effective mode after its header directive, so
-a module with `/* @vcss: flatten */` is reused from nested and flat callers.
+a module with `// @vcss: flatten` is reused from nested and flat callers.
 Raw CSS is mode-independent and is reused across flatten modes. Modules that
 use `!global`, and modules that produced warnings, are not cached, because their
 state or diagnostic include site is caller-dependent. `clear()` drops all

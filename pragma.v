@@ -5,7 +5,7 @@ const pragma_prefix = '@vcss:'
 
 const pragma_malformed_message = 'malformed @vcss directive; expected `@vcss: name` or `@vcss: name = value`'
 
-// PragmaDirective is one parsed `/* @vcss: name [= value] */` comment.
+// PragmaDirective is one parsed `// @vcss: name [= value]` line comment.
 struct PragmaDirective {
 	name      string
 	value     string
@@ -14,9 +14,13 @@ struct PragmaDirective {
 }
 
 // parse_pragma reads per-file directives from the header of src. A directive is
-// a comment of the form `/* @vcss: name */` or `/* @vcss: name = value */` that
+// a line comment of the form `// @vcss: name` or `// @vcss: name = value` that
 // appears before the first non-comment content. A directive found later is
 // ignored with a warning, so a misplaced pragma is never silently active.
+//
+// Block comments are ordinary CSS comments: they are emitted and never act as
+// directives. A block comment that looks like an old `/* @vcss: ... */` pragma
+// gets a migration warning.
 fn parse_pragma(src string, filename string) (Pragma, []CompileWarning) {
 	mut p := Pragma{}
 	mut warnings := []CompileWarning{}
@@ -30,22 +34,27 @@ fn parse_pragma(src string, filename string) (Pragma, []CompileWarning) {
 			continue
 		}
 		if c == `"` || c == `'` {
-			// Skip string contents: `"/* @vcss: x */"` is not a directive.
+			// Skip string contents: `"// @vcss: x"` is not a directive.
 			in_header = false
 			i = skip_pragma_string(src, i)
 			continue
 		}
 		if c == `\`` {
-			// Raw CSS text is opaque: `/* @vcss: x */` inside backticks is not
-			// a directive and must not produce a misplaced-directive warning.
+			// Raw CSS text is opaque: `// @vcss: x` inside backticks is not a
+			// directive and must not produce a misplaced-directive warning.
 			in_header = false
 			i = skip_pragma_raw(src, i)
 			continue
 		}
-		if c == `/` && i + 1 < src.len && src[i + 1] == `/` {
-			// A `//` comment is still a comment: it does not end the header and
-			// a directive written in it is ignored.
-			i = scan_line_comment(src, i)
+		if c == `/` && i + 1 < src.len && src[i + 1] == `/`
+			&& (i == 0 || is_code_comment_boundary(src[i - 1])) {
+			end := scan_line_comment(src, i)
+			apply_pragma_line(src[i + 2..end], i, in_header, src, filename, mut p, mut seen,
+				mut warnings)
+			i = end
+			if warnings.len >= max_errors {
+				break
+			}
 			continue
 		}
 		if c == `/` && i + 1 < src.len && src[i + 1] == `*` {
@@ -54,34 +63,10 @@ fn parse_pragma(src string, filename string) (Pragma, []CompileWarning) {
 				// Unclosed comment: reported by the parser, nothing to read.
 				break
 			}
-			body := src[i + 2..end]
-			next := end + 2
-			if !body.contains('@vcss') {
-				i = next
-				continue
+			if in_header && normalize_pragma_comment(src[i + 2..end]).starts_with('@vcss') {
+				warnings << pragma_warning(src, filename, i, '@vcss directives use // comments; this block comment is emitted as CSS')
 			}
-			trimmed := normalize_pragma_comment(body)
-			if !trimmed.starts_with(pragma_prefix) && trimmed.starts_with('@vcss') {
-				warnings << pragma_warning(src, filename, i, pragma_malformed_message)
-			} else if trimmed.starts_with(pragma_prefix) {
-				if d := parse_pragma_directive(body, i) {
-					if !in_header {
-						warnings << pragma_warning(src, filename, i, '@vcss directive must be at the top of the file; directive ignored')
-					} else {
-						key := if d.name.starts_with('no-') { d.name[3..] } else { d.name }
-						if seen[key] {
-							warnings << pragma_warning(src, filename, i, 'duplicate @vcss directive "${key}"; the last one wins')
-						}
-						seen[key] = true
-						if !p.set_from_directive(d, src, filename, mut warnings) {
-							warnings << pragma_warning(src, filename, i, 'unknown @vcss directive "${d.name}"; directive ignored')
-						}
-					}
-				} else {
-					warnings << pragma_warning(src, filename, i, pragma_malformed_message)
-				}
-			}
-			i = next
+			i = end + 2
 			if warnings.len >= max_errors {
 				break
 			}
@@ -91,6 +76,35 @@ fn parse_pragma(src string, filename string) (Pragma, []CompileWarning) {
 		i++
 	}
 	return p, warnings
+}
+
+// apply_pragma_line parses one `//` comment body. Non-directive comments are
+// ignored; a directive after the header is reported instead of applied.
+fn apply_pragma_line(body string, offset int, in_header bool, src string, filename string, mut p Pragma, mut seen map[string]bool, mut warnings []CompileWarning) {
+	trimmed := body.trim_space()
+	if !trimmed.starts_with('@vcss') {
+		return
+	}
+	if !in_header {
+		warnings << pragma_warning(src, filename, offset, '@vcss directive must be at the top of the file; directive ignored')
+		return
+	}
+	if !trimmed.starts_with(pragma_prefix) {
+		warnings << pragma_warning(src, filename, offset, pragma_malformed_message)
+		return
+	}
+	d := parse_pragma_directive(trimmed, offset) or {
+		warnings << pragma_warning(src, filename, offset, pragma_malformed_message)
+		return
+	}
+	key := if d.name.starts_with('no-') { d.name[3..] } else { d.name }
+	if seen[key] {
+		warnings << pragma_warning(src, filename, offset, 'duplicate @vcss directive "${key}"; the last one wins')
+	}
+	seen[key] = true
+	if !p.set_from_directive(d, src, filename, mut warnings) {
+		warnings << pragma_warning(src, filename, offset, 'unknown @vcss directive "${d.name}"; directive ignored')
+	}
 }
 
 // pragma_comment_end returns the offset of the closing `*/` for a comment whose
@@ -207,15 +221,6 @@ fn pragma_unquote(value string) string {
 		}
 	}
 	return value
-}
-
-// is_pragma_comment reports whether a comment token is a `@vcss:` directive.
-// Directives are compile-time metadata and never reach the CSS output.
-fn is_pragma_comment(text string) bool {
-	if text.len < 4 || !text.starts_with('/*') || !text.ends_with('*/') {
-		return false
-	}
-	return normalize_pragma_comment(text[2..text.len - 2]).starts_with(pragma_prefix)
 }
 
 fn is_pragma_name_start(b u8) bool {
