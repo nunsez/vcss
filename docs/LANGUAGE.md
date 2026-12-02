@@ -137,7 +137,9 @@ map cannot be substituted as a scalar; select a member or use `#{...}`.
 `!important` is part of the value. `!default` and `!global` are flags, not
 value text: the value parser stops at any top-level `!ident` except
 `!important`, and the flag parser accepts only `!default` / `!global` in a
-variable declaration (and only `!default` in `@forward ... with`):
+variable declaration (and only `!default` in `@forward ... with`). Outside
+those positions `!ident` is ordinary CSS text, so `x: red !default;` is
+passthrough:
 
 ```vcss
 $shadow: 0 1px 2px rgb(0 0 0 / 20%) !important;   /* CSS text */
@@ -187,12 +189,14 @@ interpolation.
 
 A map needs two loop variables (`$key, $value`); iterating a map with one
 variable is an error. A list accepts one variable (the value) or two (1-based
-index and value).
+index and value). Two loop variables with the same name are an error.
 
 ## Arithmetic
 
 Arithmetic is allowed only in expression positions: conditions, indexes,
-range bounds, map keys, builtin function arguments and inside `#{}`.
+range bounds, map keys, builtin function arguments and inside `#{}`. Computed
+numbers are rounded to 10 decimal places before serialization; number literals
+are emitted as written.
 
 ```vcss
 $base: 4px;
@@ -289,7 +293,9 @@ mode together with its helpers. A mixin body follows the mode of the file that
 includes it, not of the file that defines it. Directives are read only from the
 file header
 and never reach the output. Available directives: `flatten`, `no-flatten` (also
-`flatten = true` / `flatten = false`).
+`flatten = true` / `flatten = false`). A block comment that looks like a
+directive is emitted as CSS and warns to use `//`; a duplicate directive warns
+and the last one wins; single-quoted string values are accepted.
 
 ## Modules
 
@@ -301,7 +307,8 @@ and never reach the output. Available directives: `flatten`, `no-flatten` (also
 @use "tokens.vcss" with ($brand: #06c);
 ```
 
-Paths are exact: no extension guessing, partials or index files. `@use` and
+Paths are exact: no extension guessing, partials or index files; extension
+matching is case-insensitive (`.VCSS` is a module too). `@use` and
 `@forward` must be at the top level before other rules, except the CSS prelude
 (`@charset`/`@import`/`@namespace`) in the entry file. Private members start
 with `_` or `-` and are not exported.
@@ -312,9 +319,10 @@ Unqualified access is an error: `@use` imports no names into the caller's scope,
 and there is no `as *`. Members re-exported with `@forward` are used through
 the forwarding module's namespace.
 
-`with (...)` accepts numbers, text, lists, and maps. Each `as`/`with`/`show`/
-`hide` clause may appear at most once. A `show`/`hide` name that does not exist
-is an error.
+`with (...)` accepts numbers, text, lists, and maps. Quoted and unquoted text
+are different configuration values: direct substitution preserves the quote,
+so `"x"` and `x` can emit different CSS. Each `as`/`with`/`show`/`hide` clause
+may appear at most once. A `show`/`hide` name that does not exist is an error.
 
 ```vcss
 /* index.vcss */

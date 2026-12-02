@@ -33,7 +33,8 @@ syntax pass through untouched. That boundary is deliberate and is recorded in
 - The default output preserves nesting (native CSS Nesting). `--flatten`
   flattens selectors and resolves `&`. A `// @vcss ...` header directive
   overrides the default for its own file.
-- Encoding is UTF-8. BOM is stripped; `\r\n`/`\r` are normalized to `\n`.
+- Encoding is UTF-8. BOM is stripped; `\r\n`/`\r` are normalized to `\n`
+  everywhere, including raw literals and comments.
 - Identifiers are ASCII: letters, digits, `_` and `-`, with a letter, `_` or
   `-` first. Unicode is preserved in selectors, strings, comments and CSS text,
   but not in `$variable`, mixin or namespace names. `_` and `-` are distinct
@@ -136,7 +137,9 @@ so `$name-suffix` is one variable; write `#{$name}-suffix` for a boundary.
 Arithmetic (`+ - * / %`) is allowed in expression positions, not in CSS text;
 write `#{...}` to compute a value.
 `+`/`-` require matching units; `*` requires at least one unitless operand;
-division by zero is an error; `%` works on unitless integers.
+division by zero is an error; `%` works on unitless integers. Computed numbers
+are rounded to 10 decimal places before serialization; number literals are
+emitted as written.
 
 ### CSS text as a value
 
@@ -176,7 +179,9 @@ expression.
 `!ident` except `!important`; the flag parser then accepts only `!default` /
 `!global` in a variable declaration, and only `!default` in
 `@forward ... with`.
-Flags must come last and are mutually exclusive:
+Outside a variable declaration and `@forward ... with`, `!ident` is ordinary
+CSS text: declarations such as `x: red !default;` are passthrough. Flags must
+come last and are mutually exclusive:
 
 ```vcss
 $shadow: 0 1px 2px rgb(0 0 0 / 20%) !important;   /* CSS text */
@@ -249,8 +254,9 @@ $acc: [] !global;       /* write to the current module root */
   at-rule), and before other rules except the CSS prelude
   (`@charset`/`@import`/`@namespace`) in the entry file.
 - The path is exact: no automatic extension, `_partial`, `index`, or globs.
-- `.vcss` is parsed as a module; any other extension or no extension is raw
-  CSS, inserted once.
+- `.vcss` is parsed as a module; extension matching is case-insensitive
+  (`.VCSS` is also a module). Any other extension or no extension is raw CSS,
+  inserted once.
 - The default namespace is the file name without the extension, with dots and
   other non-identifier characters replaced by `-` (`foo.bar.vcss` → `foo-bar`).
   `as` sets an explicit namespace. `as *` is not supported.
@@ -260,7 +266,9 @@ $acc: [] !global;       /* write to the current module root */
   into the caller's scope.
 - `with` configures only top-level `!default` variables; an unknown name or a
   non-default variable is an error. Configuration values may be numbers, text,
-  lists, or maps.
+  lists, or maps. Quoted and unquoted text are different configuration values:
+  direct substitution preserves the quote, so `"x"` and `x` can emit
+  different CSS and are not merged into one module load.
 - Each optional clause (`as`, `with`) may appear at most once.
 - A module is loaded once per compilation. Its CSS is emitted once, before the
   current module's CSS. Members re-exported by `@forward` are used through the
@@ -352,6 +360,7 @@ is not allowed. `@if` does not create a scope.
 - Map: `$k` is the key, `$v` is the value. A map requires both variables;
   iterating a map with one variable is an error.
 - Loop variables are fresh on each iteration and are not visible after the loop.
+  Two loop variables with the same name are an error.
 
 ### 7.6 `@warn` / `@error`
 
@@ -449,9 +458,12 @@ the CLI to stderr. `@error` stops compilation with a source position.
 - `--flatten` / `--no-flatten` set the default for files without a directive;
   a directive overrides that default for its own file.
 - Directives are never emitted to CSS. Unknown, malformed or misplaced
-  directives produce a warning and are ignored.
+  directives produce a warning and are ignored. A block comment that looks
+  like a directive is emitted as CSS and warns to use `//`.
+- A duplicate directive warns; the last one wins.
 - `flatten` / `no-flatten` (also `flatten = true` / `flatten = false`) are the
-  only directives. Directive values use `name = word|number|"string"`.
+  only directives. Directive values use `name = word|number|"string"`;
+  single-quoted strings are also accepted.
 - If a module without a directive is used from both flat and nested contexts in
   one compilation, the first use fixes its effective mode; the module is loaded
   and emitted once.

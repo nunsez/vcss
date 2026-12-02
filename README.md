@@ -6,7 +6,7 @@ validates its own language and CSS *structure* (balanced blocks, safe
 interpolation, selector shape), never CSS property grammar or browser support.
 One binary, zero dependencies, no Node.
 
-Language specification: [SPEC.md](SPEC.md). Architecture decisions:
+Language specification: [SPECIFICATION.md](SPECIFICATION.md). Architecture decisions:
 [docs/ADR.md](docs/ADR.md). Source layout:
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -174,7 +174,8 @@ Check exact versions on caniuse for your project.
 - `@charset`, `@import` and `@namespace` are accepted only in the entry file
   and before style rules.
 - `@use ... with` accepts numbers, strings, lists and maps; `!default` is only
-  valid in `@forward ... with`.
+  valid in `@forward ... with`. Quoted and unquoted text are distinct
+  configuration values.
 - Map keys are canonical values: `1` and `1.0` are the same key, while `1px`
   and `1em` are different keys.
 - The tooling API now exposes `SourceForwardName` in `SourceForward.show` and

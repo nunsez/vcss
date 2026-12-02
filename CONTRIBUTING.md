@@ -57,13 +57,13 @@ v ci.vsh all        # full gate: fast gate + both binaries
 
 ## Documentation
 
-- `README.md` is the user-facing guide, `SPEC.md` is the normative language and
+- `README.md` is the user-facing guide, `SPECIFICATION.md` is the normative language and
   behaviour reference, and `docs/` holds the language, API and CLI references.
 - Keep a fact in one place and link to it. Do not copy a section from one
   document into another.
 - Doc comments explain the code and its invariants, not the plan. Keep them to
   two sentences unless the contract is genuinely complex.
-- Do not list implementation files in `SPEC.md`: describe the pipeline, not the
+- Do not list implementation files in `SPECIFICATION.md`: describe the pipeline, not the
   current layout.
 
 ## Editors
