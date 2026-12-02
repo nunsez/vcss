@@ -834,16 +834,41 @@ fn wait_for_change(paths []string, last map[string]vcss.SourceSig) {
 	mut interval_ms := 50
 	mut idle_ms := 0
 	mut polls := 0
+	mut hash_cursor := 0
 	for {
 		time.sleep(interval_ms * time.millisecond)
 		polls++
 		for path in paths {
 			previous := last[path] or { vcss.missing_sig }
-			// Stat is cheap; only re-hash when metadata changed. A periodic
-			// full hash catches same-size/same-mtime edits on coarse
-			// filesystems without hashing every file on every poll.
-			if source_metadata_changed(path, previous) || polls % watch_full_hash_polls == 0 {
+			// Stat is cheap; only re-hash when metadata changed. A rolling
+			// hash sweep catches same-size/same-mtime edits on coarse
+			// filesystems without reading the whole graph in one burst.
+			if source_metadata_changed(path, previous) {
 				if vcss.file_signature(path) != previous {
+					time.sleep(watch_debounce_ms * time.millisecond)
+					return
+				}
+			}
+		}
+		if paths.len <= watch_hash_batch {
+			if polls % watch_full_hash_polls == 0 {
+				for path in paths {
+					previous := last[path] or { vcss.missing_sig }
+					if vcss.file_signature(path) != previous {
+						time.sleep(watch_debounce_ms * time.millisecond)
+						return
+					}
+				}
+			}
+		} else {
+			mut checked := 0
+			for checked < watch_hash_batch {
+				path := paths[hash_cursor % paths.len]
+				hash_cursor++
+				checked++
+				previous := last[path] or { vcss.missing_sig }
+				if vcss.file_signature(path) != previous {
+					time.sleep(watch_debounce_ms * time.millisecond)
 					return
 				}
 			}
@@ -866,17 +891,14 @@ fn collect_watch_paths(opts Options) []string {
 
 fn run_watch(opts Options) {
 	mut paths := [opts.input]
+	mut backend := watch_backend()
 	for {
 		result := compile_input(opts) or {
 			_ := report_error(err)
 			if opts.input != '-' {
 				paths = collect_watch_paths(opts)
 			}
-			mut last := map[string]vcss.SourceSig{}
-			for path in paths {
-				last[path] = vcss.file_signature(path)
-			}
-			wait_for_change(paths, last)
+			backend = wait_for_next_change(paths, backend)
 			continue
 		}
 		emit_result(opts, result) or { eprintln(err.msg()) }
@@ -884,10 +906,22 @@ fn run_watch(opts Options) {
 		if paths.len == 0 {
 			paths = [opts.input]
 		}
-		mut last := map[string]vcss.SourceSig{}
-		for path in paths {
-			last[path] = vcss.file_signature(path)
-		}
-		wait_for_change(paths, last)
+		backend = wait_for_next_change(paths, backend)
 	}
+}
+
+fn wait_for_next_change(paths []string, backend WatchBackend) WatchBackend {
+	if backend == .native {
+		if _ := wait_native(paths) {
+			return .native
+		} else {
+			eprintln('vcss: native watcher failed: ${err.msg()}; falling back to polling')
+		}
+	}
+	mut last := map[string]vcss.SourceSig{}
+	for path in paths {
+		last[path] = vcss.file_signature(path)
+	}
+	wait_for_change(paths, last)
+	return .poll
 }
