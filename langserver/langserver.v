@@ -288,7 +288,8 @@ enum HeavyTaskKind {
 // our responses. It is negotiated once in `initialize`.
 struct ServerConfig {
 mut:
-	snippets bool
+	snippets              bool
+	dynamic_file_watchers bool
 }
 
 struct HeavyTask {
@@ -643,6 +644,9 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					'completion'))
 				item_caps := any_map(any_mget(completion_caps, 'completionItem'))
 				config.snippets = any_bool(any_mget(item_caps, 'snippetSupport'))
+				watchers := any_map(any_get(any_get(any_get(params, 'capabilities'), 'workspace'),
+					'didChangeWatchedFiles'))
+				config.dynamic_file_watchers = any_bool(any_mget(watchers, 'dynamicRegistration'))
 				root_uri := any_str(any_mget(any_map(params), 'rootUri'))
 				if root_uri != '' {
 					roots << uri_path(root_uri)
@@ -658,11 +662,14 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				}
 				send_response(id, map[string]json2.Any{
 					'capabilities': map[string]json2.Any{
+						// Positions are converted to and from UTF-16 code units.
+						'positionEncoding':           'utf-16'
 						'textDocumentSync':           map[string]json2.Any{
 							'openClose': true
 							// 2 = incremental: the client sends ranges instead of the
 							// whole buffer on every keystroke.
 							'change':    2
+							'save':      true
 						}
 						'hoverProvider':              true
 						'definitionProvider':         true
@@ -714,6 +721,9 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			return true
 		}
 		'initialized' {
+			if !config.dynamic_file_watchers {
+				return false
+			}
 			send_raw_request('"vcss-file-watch"', 'client/registerCapability',
 				'{"registrations":[{"id":"vcss-file-watch","method":"workspace/didChangeWatchedFiles","registerOptions":{"watchers":[{"globPattern":"**/*.vcss"},{"globPattern":"**/*.css"}]}}]}')
 		}
@@ -819,6 +829,19 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				debounce: true
 				text:     text
 				roots:    roots
+			})
+		}
+		'textDocument/didSave' {
+			params := msg.params or { return false }
+			td := any_map(any_get(params, 'textDocument'))
+			uri := any_str(any_mget(td, 'uri'))
+			version := versions[uri] or { 0 }
+			enqueue_lsp(tasks, LspTask{
+				kind:    .diagnostics
+				uri:     uri
+				version: version
+				text:    docs[uri] or { '' }
+				roots:   roots
 			})
 		}
 		'textDocument/didClose' {

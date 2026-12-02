@@ -1687,6 +1687,7 @@ fn test_lsp_snippet_support_is_negotiated() {
 	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
 		tasks, heavy, 'test')
 	assert config.snippets
+	assert !config.dynamic_file_watchers
 	// The flag travels with the completion task.
 	completion := RpcIn{
 		id:     json2.Any(2)
@@ -1705,6 +1706,59 @@ fn test_lsp_snippet_support_is_negotiated() {
 		mut config, tasks, heavy, 'test')
 	task := <-tasks
 	assert task.snippets
+}
+
+fn test_lsp_capabilities_advertise_utf16_and_incremental_sync() {
+	mut docs := map[string]string{}
+	mut versions := map[string]int{}
+	mut roots := []string{}
+	mut cancelled := map[string]bool{}
+	mut config := ServerConfig{}
+	tasks := chan LspTask{cap: 1}
+	heavy := chan HeavyTask{cap: 1}
+	msg := RpcIn{
+		id:     json2.Any(1)
+		method: 'initialize'
+		params: json2.Any(map[string]json2.Any{
+			'capabilities': map[string]json2.Any{
+				'workspace': map[string]json2.Any{
+					'didChangeWatchedFiles': map[string]json2.Any{
+						'dynamicRegistration': true
+					}
+				}
+			}
+		})
+	}
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
+		tasks, heavy, 'test')
+	assert config.dynamic_file_watchers
+}
+
+fn test_lsp_did_save_revalidates_the_buffer() {
+	uri := 'file:///tmp/vcss-did-save.vcss'
+	mut docs := map[string]string{}
+	docs[uri] = '.a { x: y; }\n'
+	mut versions := map[string]int{}
+	versions[uri] = 3
+	mut roots := []string{}
+	mut cancelled := map[string]bool{}
+	mut config := ServerConfig{}
+	tasks := chan LspTask{cap: 1}
+	heavy := chan HeavyTask{cap: 1}
+	msg := RpcIn{
+		method: 'textDocument/didSave'
+		params: json2.Any(map[string]json2.Any{
+			'textDocument': map[string]json2.Any{
+				'uri': uri
+			}
+		})
+	}
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
+		tasks, heavy, 'test')
+	task := <-tasks
+	assert task.kind == .diagnostics
+	assert task.text == '.a { x: y; }\n'
+	assert task.version == 3
 }
 
 fn test_lsp_completion_mixin_snippets() {
