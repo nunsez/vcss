@@ -10,8 +10,19 @@ pub mut:
 	fs      SourceProvider
 	cache   &ModuleCache
 mut:
-	indexes       IndexCache
-	selector_maps map[string][]SelectorMapEntry
+	indexes            IndexCache
+	selector_maps      map[string]SelectorMapCache
+	selector_map_order []string
+}
+
+// selector_map_file_limit bounds the per-file selector-map cache. The LSP
+// normally touches a handful of documents; the limit only protects long-lived
+// workspace sessions from unbounded growth.
+const selector_map_file_limit = 64
+
+struct SelectorMapCache {
+	hash    int
+	entries []SelectorMapEntry
 }
 
 // new_compiler creates a compiler from the same options as the one-shot API.
@@ -23,11 +34,12 @@ pub fn new_compiler(opts CompileOptions) &Compiler {
 	resolved.fs = fs
 	resolved.cache = cache
 	return &Compiler{
-		options:       resolved
-		fs:            fs
-		cache:         cache
-		indexes:       new_index_cache()
-		selector_maps: map[string][]SelectorMapEntry{}
+		options:            resolved
+		fs:                 fs
+		cache:              cache
+		indexes:            new_index_cache()
+		selector_maps:      map[string]SelectorMapCache{}
+		selector_map_order: []string{}
 	}
 }
 
@@ -59,16 +71,39 @@ pub fn (c &Compiler) compile_file(path string) !CompileResult {
 }
 
 // build_selector_map returns the cached evaluated selector map for a parsed
-// document. The cache key includes the normalized source, so edits invalidate
-// it even when the caller forgets to call invalidate.
+// document. Only the latest normalized source per file is retained, and the
+// number of files is bounded by selector_map_file_limit.
 pub fn (mut c Compiler) build_selector_map(parsed ParsedSource) ![]SelectorMapEntry {
-	key := '${parsed.filename}\x00${parsed.norm.hash()}'
-	if entries := c.selector_maps[key] {
-		return entries
+	key := parsed.filename
+	hash := parsed.norm.hash()
+	if cache := c.selector_maps[key] {
+		if cache.hash == hash {
+			c.touch_selector_map(key)
+			return cache.entries
+		}
 	}
 	entries := build_selector_map(parsed, c.compile_options())!
-	c.selector_maps[key] = entries
+	if key !in c.selector_maps && c.selector_maps.len >= selector_map_file_limit {
+		for c.selector_maps.len >= selector_map_file_limit && c.selector_map_order.len > 0 {
+			oldest := c.selector_map_order[0]
+			c.selector_map_order.delete(0)
+			c.selector_maps.delete(oldest)
+		}
+	}
+	c.selector_maps[key] = SelectorMapCache{
+		hash:    hash
+		entries: entries
+	}
+	c.touch_selector_map(key)
 	return entries
+}
+
+fn (mut c Compiler) touch_selector_map(key string) {
+	idx := c.selector_map_order.index(key)
+	if idx >= 0 {
+		c.selector_map_order.delete(idx)
+	}
+	c.selector_map_order << key
 }
 
 // inspect_module returns public exports of a module.
@@ -87,7 +122,11 @@ fn (mut c Compiler) source_index_file(path string) !SourceIndex {
 pub fn (mut c Compiler) invalidate(path string) {
 	c.cache.invalidate(path, virtual: c.fs.is_virtual())
 	c.indexes.remove_with(path, c.fs)
-	c.selector_maps.clear()
+	c.selector_maps.delete(path)
+	idx := c.selector_map_order.index(path)
+	if idx >= 0 {
+		c.selector_map_order.delete(idx)
+	}
 	c.fs.invalidate(path)
 }
 
@@ -97,6 +136,7 @@ pub fn (mut c Compiler) reset() {
 	c.cache.clear()
 	c.indexes.clear()
 	c.selector_maps.clear()
+	c.selector_map_order.clear()
 	c.fs.clear()
 }
 

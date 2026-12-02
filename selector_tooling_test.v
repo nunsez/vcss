@@ -111,3 +111,34 @@ fn test_selector_map_expands_content_block() {
 	assert '.outer .inner' in selectors
 	assert '.outer .inner .leaf' in selectors
 }
+
+fn test_compiler_selector_map_cache_keeps_latest_version() {
+	mut comp := new_compiler(CompileOptions{})
+	first := parse_source('.a { .b { color: red; } }\n', 'cache.vcss')
+	comp.build_selector_map(first) or { panic(err.msg()) }
+	assert comp.selector_maps.len == 1
+	second := parse_source('.c { .d { color: red; } }\n', 'cache.vcss')
+	entries := comp.build_selector_map(second) or { panic(err.msg()) }
+	assert comp.selector_maps.len == 1
+	selectors := all_map_selectors(entries)
+	assert '.c .d' in selectors
+	assert '.a .b' !in selectors
+}
+
+fn test_compiler_selector_map_cache_is_bounded() {
+	mut comp := new_compiler(CompileOptions{})
+	for i in 0 .. selector_map_file_limit + 3 {
+		parsed := parse_source('.a { color: red; }\n', 'file-${i}.vcss')
+		comp.build_selector_map(parsed) or { panic(err.msg()) }
+	}
+	assert comp.selector_maps.len <= selector_map_file_limit
+}
+
+fn test_compiler_selector_map_cache_invalidate_removes_file() {
+	mut comp := new_compiler(CompileOptions{})
+	parsed := parse_source('.a { color: red; }\n', 'invalidate.vcss')
+	comp.build_selector_map(parsed) or { panic(err.msg()) }
+	assert 'invalidate.vcss' in comp.selector_maps
+	comp.invalidate('invalidate.vcss')
+	assert 'invalidate.vcss' !in comp.selector_maps
+}
