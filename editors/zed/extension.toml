@@ -17,5 +17,5 @@ languages = ["vcss"]
 
 [grammars.vcss]
 repository = "https://github.com/nunsez/vcss"
-rev = "62a4849a4d098d94a8e3814e3d78a9aca2d4e4e9"
+rev = "c58b368ed07c1cf2013b05a4b2a20afee727ba1a"
 path = "editors/zed/grammar"
