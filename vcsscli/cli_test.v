@@ -466,6 +466,49 @@ fn test_cli() {
 		panic('invalid directory lint JSON')
 	}
 	assert dir_report.diagnostic_count == 2
+
+	parent_dir := os.join_path(dir, 'parent-config')
+	child_dir := os.join_path(parent_dir, 'child')
+	os.mkdir_all(child_dir, os.MkdirParams{}) or { panic(err.msg()) }
+	os.write_file(os.join_path(parent_dir, 'vcss-lint.json'), '{"rules":["important"]}') or {
+		panic(err.msg())
+	}
+	child_file := os.join_path(child_dir, 'child.vcss')
+	os.write_file(child_file, 'a { color: red !important; }\n') or { panic(err.msg()) }
+	r_parent_cfg := sh('cd "${child_dir}" && "${bin}" lint child.vcss')
+	assert r_parent_cfg.exit_code == 1
+	assert r_parent_cfg.output.contains('[important]')
+	assert !r_parent_cfg.output.contains('[unknown-property]')
+
+	override_file := os.join_path(dir, 'override.vcss')
+	os.write_file(override_file, 'a { colr: red !important; }\n') or { panic(err.msg()) }
+	override_cfg := os.join_path(dir, 'override-config.json')
+	os.write_file(override_cfg, '{"rules":["important"],"overrides":[{"files":["override.vcss"],"rules":["unknown-property"]}]}') or {
+		panic(err.msg())
+	}
+	r_override := sh('"${bin}" lint --config "${override_cfg}" "${override_file}"')
+	assert r_override.exit_code == 1
+	assert r_override.output.contains('[unknown-property]')
+	assert !r_override.output.contains('[important]')
+
+	baseline := os.join_path(dir, 'lint-baseline.json')
+	r_write_baseline := sh('"${bin}" lint --rules=all --write-baseline "${baseline}" "${lint_v2}"')
+	assert r_write_baseline.exit_code == 0
+	assert os.exists(baseline)
+	r_baseline := sh('"${bin}" lint --rules=all --baseline "${baseline}" "${lint_v2}"')
+	assert r_baseline.exit_code == 0
+	assert r_baseline.output.trim_space() == ''
+
+	workspace_dir := os.join_path(dir, 'workspace-custom')
+	os.mkdir_all(workspace_dir, os.MkdirParams{}) or { panic(err.msg()) }
+	os.write_file(os.join_path(workspace_dir, 'tokens.vcss'), ':root { --brand: red; }\n') or {
+		panic(err.msg())
+	}
+	os.write_file(os.join_path(workspace_dir, 'use.vcss'), 'a { color: var(--brand); }\n') or {
+		panic(err.msg())
+	}
+	r_workspace := sh('"${bin}" lint --rules=undefined-custom-property "${workspace_dir}"')
+	assert r_workspace.exit_code == 0
 }
 
 fn test_depfile_escapes_make_specials() {

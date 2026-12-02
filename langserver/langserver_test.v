@@ -3629,3 +3629,45 @@ fn test_lsp_workspace_custom_property_completion() {
 	}
 	assert '--remote' in labels
 }
+
+fn test_lsp_lint_baseline_and_overrides() {
+	dir := temp_test_dir('lint-baseline-overrides')
+	defer {
+		remove_test_dir(dir)
+	}
+	cfg := os.join_path(dir, 'vcss-lint.json')
+	os.write_file(cfg, '{"rules":["important"],"overrides":[{"files":["**/*.vcss"],"rules":["unknown-property"]}]}') or {
+		panic(err.msg())
+	}
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(main, 'a { colr: red !important; }\n') or { panic(err.msg()) }
+	mut config := ServerConfig{
+		lint_enabled:     true
+		lint_config_path: cfg
+	}
+	settings := config.lint_settings([dir])
+	diags := lint_lsp_diagnostics(doc_for('a { colr: red !important; }\n', path_to_uri(main)),
+		settings)
+	codes := diags.map(any_str(any_mget(any_map(it), 'code')))
+	assert 'lint/unknown-property' in codes
+	assert 'lint/important' !in codes
+
+	baseline_dir := temp_test_dir('lint-baseline-lsp')
+	defer {
+		remove_test_dir(baseline_dir)
+	}
+	baseline_cfg := os.join_path(baseline_dir, 'vcss-lint.json')
+	os.write_file(baseline_cfg, '{"rules":["important"]}') or { panic(err.msg()) }
+	os.write_file(os.join_path(baseline_dir, 'vcss-lint-baseline.json'), '{"version":1,"findings":[{"rule":"important","path":"main.vcss","message":"Avoid !important on \'color\'"}]}') or {
+		panic(err.msg())
+	}
+	baseline_main := os.join_path(baseline_dir, 'main.vcss')
+	mut baseline_config := ServerConfig{
+		lint_enabled:     true
+		lint_config_path: baseline_cfg
+	}
+	baseline_settings := baseline_config.lint_settings([baseline_dir])
+	baseline_diags := lint_lsp_diagnostics(doc_for('a { color: red !important; }\n',
+		path_to_uri(baseline_main)), baseline_settings)
+	assert baseline_diags.len == 0
+}

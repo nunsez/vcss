@@ -322,6 +322,7 @@ mut:
 	lint_ignore           []string
 	lint_severity         map[string]lint.LintSeverity
 	lint_config_path      string
+	lint_baseline_path    string
 }
 
 struct HeavyTask {

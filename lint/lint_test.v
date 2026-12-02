@@ -152,3 +152,46 @@ fn test_custom_property_workspace_options() {
 	)
 	assert registered.len == 0
 }
+
+fn test_glob_and_config_overrides() {
+	assert match_glob('**/*.vcss', 'src/a.vcss')
+	assert match_glob('src/**/*.vcss', 'src/nested/a.vcss')
+	assert match_glob('*.vcss', 'a.vcss')
+	assert !match_glob('*.vcss', 'src/a.vcss')
+	assert match_glob('src/?.vcss', 'src/a.vcss')
+	cfg := parse_config('{"rules":["important"],"overrides":[{"files":["src/**"],"rules":["unknown-property"],"severity":{"unknown-property":"error"}}]}')!
+	override := config_for_path(cfg, 'src/a.vcss')
+	assert override.rules == ['unknown-property']
+	assert override.severity['unknown-property'] == 'error'
+	base := config_for_path(cfg, 'other/a.vcss')
+	assert base.rules == ['important']
+}
+
+fn test_lint_baseline() {
+	diags := [
+		LintDiagnostic{
+			rule:     'important'
+			severity: .warning
+			path:     '/tmp/a.vcss'
+			span:     vcss.Span{
+				line: 1
+				col:  1
+			}
+			message:  'Avoid !important'
+		},
+	]
+	baseline := LintBaseline{
+		version:  1
+		findings: [
+			LintBaselineEntry{
+				rule:    'important'
+				path:    'a.vcss'
+				message: 'Avoid !important'
+			},
+		]
+	}
+	kept := apply_baseline(diags, baseline, base_dir: '/tmp')
+	assert kept.len == 0
+	other := apply_baseline(diags, baseline, base_dir: '/other')
+	assert other.len == 1
+}

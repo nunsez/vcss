@@ -52,6 +52,10 @@ fn apply_lsp_settings(mut config ServerConfig, settings json2.Any) {
 	if config_path != '' {
 		config.lint_config_path = config_path
 	}
+	baseline_path := any_str(any_get(lint_settings, 'baseline'))
+	if baseline_path != '' {
+		config.lint_baseline_path = baseline_path
+	}
 }
 
 // LintSettings is the LSP-side lint configuration. Rules empty means the lint
@@ -64,6 +68,11 @@ mut:
 	severity                map[string]lint.LintSeverity
 	known_custom_properties []string
 	used_custom_properties  []string
+	config                  lint.LintConfig
+	config_dir              string
+	rules_explicit          bool
+	baseline                lint.LintBaseline
+	baseline_dir            string
 }
 
 fn parse_lint_rule_list(v json2.Any) []string {
@@ -128,6 +137,34 @@ fn find_lint_config(roots []string) ?string {
 	return none
 }
 
+fn load_lsp_baseline(mut settings LintSettings, config ServerConfig, roots []string) {
+	mut path := config.lint_baseline_path
+	if path == '' && settings.config_dir != '' {
+		candidate := os.join_path(settings.config_dir, 'vcss-lint-baseline.json')
+		if os.exists(candidate) {
+			path = candidate
+		}
+	}
+	if path == '' || !os.exists(path) {
+		for root in roots {
+			candidate := os.join_path(root, 'vcss-lint-baseline.json')
+			if os.exists(candidate) {
+				path = candidate
+				break
+			}
+		}
+	}
+	if path == '' && os.exists('vcss-lint-baseline.json') {
+		path = 'vcss-lint-baseline.json'
+	}
+	if path == '' || !os.exists(path) {
+		return
+	}
+	settings.baseline = lint.load_baseline(path) or { lint.LintBaseline{} }
+	base_dir := os.dir(path)
+	settings.baseline_dir = if base_dir == '' { settings.config_dir } else { os.abs_path(base_dir) }
+}
+
 fn (config ServerConfig) lint_settings(roots []string) LintSettings {
 	mut settings := LintSettings{
 		enabled:  config.lint_enabled
@@ -141,9 +178,16 @@ fn (config ServerConfig) lint_settings(roots []string) LintSettings {
 		find_lint_config(roots) or { '' }
 	}
 	if path == '' {
+		load_lsp_baseline(mut settings, config, roots)
 		return settings
 	}
 	cfg := lint.load_config(path) or { return settings }
+	settings.config = cfg
+	dir := os.dir(path)
+	settings.config_dir = if dir == '' { os.getwd() } else { os.abs_path(dir) }
+	if settings.rules.len > 0 {
+		settings.rules_explicit = true
+	}
 	if settings.rules.len == 0 {
 		settings.rules = cfg.rules.clone()
 	}
@@ -157,6 +201,7 @@ fn (config ServerConfig) lint_settings(roots []string) LintSettings {
 			settings.severity[rule] = level
 		}
 	}
+	load_lsp_baseline(mut settings, config, roots)
 	return settings
 }
 
@@ -186,14 +231,40 @@ fn lint_lsp_diagnostics(doc Document, settings LintSettings) []json2.Any {
 	if !settings.enabled {
 		return []
 	}
-	mut out := []json2.Any{}
-	for d in lint.lint_parsed(doc.parsed,
-		rules:                   settings.rules
-		severity:                settings.severity
+	mut rules := settings.rules.clone()
+	mut ignore := settings.ignore.clone()
+	mut severity_levels := settings.severity.clone()
+	if settings.config.overrides.len > 0 {
+		relative := os.path_rel(settings.config_dir, os.abs_path(doc.parsed.filename)) or {
+			doc.parsed.filename
+		}
+		effective := lint.config_for_path(settings.config, relative)
+		if !settings.rules_explicit {
+			rules = effective.rules
+		}
+		for rule in effective.ignore {
+			if rule !in ignore {
+				ignore << rule
+			}
+		}
+		for rule, value in effective.severity {
+			if level := lint.parse_severity(value) {
+				severity_levels[rule] = level
+			}
+		}
+	}
+	mut diags := lint.lint_parsed(doc.parsed,
+		rules:                   rules
+		severity:                severity_levels
 		known_custom_properties: settings.known_custom_properties
 		used_custom_properties:  settings.used_custom_properties
-	) {
-		if d.rule in settings.ignore {
+	)
+	if settings.baseline.findings.len > 0 {
+		diags = lint.apply_baseline(diags, settings.baseline, base_dir: settings.baseline_dir)
+	}
+	mut out := []json2.Any{}
+	for d in diags {
+		if d.rule in ignore {
 			continue
 		}
 		severity := lsp_lint_severity(d.severity)

@@ -40,6 +40,7 @@ pub:
 pub struct LintOptions {
 pub:
 	rules                   []string
+	ignore                  []string
 	severity                map[string]LintSeverity
 	known_custom_properties []string
 	used_custom_properties  []string
@@ -104,6 +105,15 @@ pub fn lint_parsed(parsed vcss.ParsedSource, opts LintOptions) []LintDiagnostic 
 		}
 	}
 	out = apply_lint_suppressions(parsed, out)
+	if opts.ignore.len > 0 {
+		mut kept := []LintDiagnostic{cap: out.len}
+		for d in out {
+			if d.rule !in opts.ignore {
+				kept << d
+			}
+		}
+		out = kept.clone()
+	}
 	if opts.severity.len > 0 {
 		mut adjusted := []LintDiagnostic{cap: out.len}
 		for d in out {
@@ -488,11 +498,43 @@ fn unused_custom_property_diagnostics(parsed vcss.ParsedSource, known_used []str
 // LintConfig is the JSON shape accepted by `--config` and discovered as
 // `vcss-lint.json` in the current directory. Rule names are validated by the
 // caller so the file format stays a thin data container.
-pub struct LintConfig {
+// LintOverride applies rules, ignores and severities to matching files.
+pub struct LintOverride {
 pub:
+	files    []string
 	rules    []string
 	ignore   []string
 	severity map[string]string
+}
+
+pub struct LintConfig {
+pub mut:
+	rules     []string
+	ignore    []string
+	severity  map[string]string
+	overrides []LintOverride
+}
+
+// LintBaselineEntry is one finding recorded in a baseline file.
+pub struct LintBaselineEntry {
+pub:
+	rule    string
+	path    string
+	message string
+}
+
+// LintBaseline is the JSON shape of `vcss-lint-baseline.json`.
+pub struct LintBaseline {
+pub:
+	version  int
+	findings []LintBaselineEntry
+}
+
+// BaselineOptions controls path normalization when applying a baseline.
+@[params]
+pub struct BaselineOptions {
+pub:
+	base_dir string
 }
 
 // parse_severity decodes one config severity spelling.
@@ -517,4 +559,141 @@ pub fn load_config(path string) !LintConfig {
 	return parse_config(src) or {
 		return error('invalid lint config ${path}: ${err.msg()}')
 	}
+}
+
+// parse_baseline decodes a baseline document.
+pub fn parse_baseline(src string) !LintBaseline {
+	return json2.decode[LintBaseline](src)
+}
+
+// load_baseline reads and decodes a baseline file.
+pub fn load_baseline(path string) !LintBaseline {
+	src := os.read_file(path) or { return error('cannot read lint baseline ${path}: ${err.msg()}') }
+	return parse_baseline(src) or {
+		return error('invalid lint baseline ${path}: ${err.msg()}')
+	}
+}
+
+fn baseline_path(path string, base_dir string) string {
+	if os.is_abs_path(path) {
+		return os.norm_path(path)
+	}
+	if base_dir != '' {
+		return os.norm_path(os.join_path(base_dir, path))
+	}
+	return os.norm_path(os.abs_path(path))
+}
+
+fn baseline_key(rule string, path string, message string) string {
+	return '${rule}\x00${path}\x00${message}'
+}
+
+// apply_baseline removes findings recorded in baseline. Matching is by rule,
+// normalized path and message, so line moves do not invalidate the baseline.
+pub fn apply_baseline(diags []LintDiagnostic, baseline LintBaseline, opts BaselineOptions) []LintDiagnostic {
+	if baseline.findings.len == 0 || diags.len == 0 {
+		return diags
+	}
+	mut counts := map[string]int{}
+	for entry in baseline.findings {
+		key := baseline_key(entry.rule, baseline_path(entry.path, opts.base_dir),
+			entry.message)
+		counts[key] = (counts[key] or { 0 }) + 1
+	}
+	mut out := []LintDiagnostic{cap: diags.len}
+	for d in diags {
+		key := baseline_key(d.rule, baseline_path(d.path, opts.base_dir), d.message)
+		count := counts[key] or { 0 }
+		if count > 0 {
+			counts[key] = count - 1
+			continue
+		}
+		out << d
+	}
+	return out
+}
+
+// match_glob matches a slash-separated path against a small glob language:
+// `*`, `?` and `**`. It is used by lint config overrides.
+pub fn match_glob(pattern string, path string) bool {
+	pat := pattern.replace('\\', '/').trim_space()
+	text := path.replace('\\', '/').trim_space()
+	return glob_match(pat, 0, text, 0)
+}
+
+fn glob_match(pat string, pi int, text string, ti int) bool {
+	mut p := pi
+	mut t := ti
+	for p < pat.len {
+		if pat[p] == `*` {
+			if p + 1 < pat.len && pat[p + 1] == `*` {
+				p += 2
+				if p < pat.len && pat[p] == `/` {
+					p++
+				}
+				if p >= pat.len {
+					return true
+				}
+				for k := t; k <= text.len; k++ {
+					if glob_match(pat, p, text, k) {
+						return true
+					}
+				}
+				return false
+			}
+			mut k := t
+			for k <= text.len {
+				if glob_match(pat, p + 1, text, k) {
+					return true
+				}
+				if k < text.len && text[k] == `/` {
+					break
+				}
+				k++
+			}
+			return false
+		}
+		if t >= text.len {
+			return false
+		}
+		if pat[p] != `?` && pat[p] != text[t] {
+			return false
+		}
+		p++
+		t++
+	}
+	return t == text.len
+}
+
+// config_for_path applies matching overrides to a config. Later overrides win.
+pub fn config_for_path(cfg LintConfig, path string) LintConfig {
+	mut out := LintConfig{
+		rules:    cfg.rules.clone()
+		ignore:   cfg.ignore.clone()
+		severity: cfg.severity.clone()
+	}
+	for override in cfg.overrides {
+		mut matched := false
+		for pattern in override.files {
+			if match_glob(pattern, path) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		if override.rules.len > 0 {
+			out.rules = override.rules.clone()
+		}
+		for rule in override.ignore {
+			if rule !in out.ignore {
+				out.ignore << rule
+			}
+		}
+		for rule, value in override.severity {
+			out.severity[rule] = value
+		}
+	}
+	return out
 }

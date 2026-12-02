@@ -5,19 +5,21 @@ import lint
 import os
 import vcss
 
-const lint_help_text = 'usage: vcss lint [options] <path>\n\narguments:\n  <path>               a .vcss file, a directory, or - for stdin\n\noptions:\n  --rules <list>       comma-separated rules (default: unknown-property,\n                       duplicate-property,empty-rule); all selects every rule\n  --ignore <list>      comma-separated rules to suppress\n  --config <path>      JSON config; defaults to vcss-lint.json when present\n  --format <format>    text (default) or json\n  --max-warnings <n>   exit 1 only when findings exceed <n>\n  --filename <path>    virtual filename for stdin diagnostics\n  -h, --help           show this help\n  --                   end of options; everything after is <path>\n\nrules: unknown-property, duplicate-property, empty-rule, important,\n       unused-variable, unknown-at-rule\n\nlint is opt-in: vcss build, --check and --warnings-as-errors never run it.\n'
+const lint_help_text = 'usage: vcss lint [options] <path>\n\narguments:\n  <path>                 a .vcss file, a directory, or - for stdin\n\noptions:\n  --rules <list>         comma-separated rules (default: unknown-property,\n                         duplicate-property,empty-rule); all selects every rule\n  --ignore <list>        comma-separated rules to suppress\n  --config <path>        JSON config; discovers vcss-lint.json in parent dirs\n  --baseline <path>      suppress findings recorded in a baseline file\n  --write-baseline <path> write current findings as a baseline and exit 0\n  --format <format>      text (default) or json\n  --max-warnings <n>     exit 1 only when findings exceed <n>\n  --filename <path>      virtual filename for stdin diagnostics\n  -h, --help             show this help\n  --                     end of options; everything after is <path>\n\nrules: unknown-property, duplicate-property, empty-rule, important,\n       unused-variable, unknown-at-rule, undefined-custom-property,\n       unused-custom-property\n\nlint is opt-in: vcss build, --check and --warnings-as-errors never run it.\n'
 
 struct LintCliOptions {
 mut:
-	input        string
-	has_input    bool
-	rules        []string
-	ignore       []string
-	config       string
-	format       string = 'text'
-	max_warnings ?int
-	filename     string
-	help         bool
+	input          string
+	has_input      bool
+	rules          []string
+	ignore         []string
+	config         string
+	baseline       string
+	write_baseline string
+	format         string = 'text'
+	max_warnings   ?int
+	filename       string
+	help           bool
 }
 
 struct LintJsonDiagnostic {
@@ -39,6 +41,21 @@ struct LintAccumulator {
 mut:
 	findings  []lint.LintDiagnostic
 	had_error bool
+}
+
+struct LintResolvedConfig {
+mut:
+	config        lint.LintConfig
+	config_dir    string
+	cli_rules     []string
+	cli_ignore    []string
+	baseline_path string
+	baseline      lint.LintBaseline
+}
+
+struct LintCache {
+mut:
+	parsed map[string]vcss.ParsedSource
 }
 
 fn lint_usage_error(msg string) IError {
@@ -128,6 +145,32 @@ fn parse_lint_args(args []string) !LintCliOptions {
 				i++
 				continue
 			}
+			if a == '--baseline' {
+				if i + 1 >= args.len {
+					return lint_usage_error('option ${a} requires a value')
+				}
+				o.baseline = args[i + 1]
+				i += 2
+				continue
+			}
+			if a.starts_with('--baseline=') {
+				o.baseline = a['--baseline='.len..]
+				i++
+				continue
+			}
+			if a == '--write-baseline' {
+				if i + 1 >= args.len {
+					return lint_usage_error('option ${a} requires a value')
+				}
+				o.write_baseline = args[i + 1]
+				i += 2
+				continue
+			}
+			if a.starts_with('--write-baseline=') {
+				o.write_baseline = a['--write-baseline='.len..]
+				i++
+				continue
+			}
 			if a == '--format' {
 				if i + 1 >= args.len {
 					return lint_usage_error('option ${a} requires a value')
@@ -193,12 +236,32 @@ fn parse_lint_args(args []string) !LintCliOptions {
 	return o
 }
 
+fn lint_start_dir(o LintCliOptions) string {
+	if o.input == '-' || o.input == '' {
+		return os.getwd()
+	}
+	if os.is_dir(o.input) {
+		return os.abs_path(o.input)
+	}
+	dir := os.dir(o.input)
+	return if dir == '' { os.getwd() } else { os.abs_path(dir) }
+}
+
 fn lint_config_path(o LintCliOptions) ?string {
 	if o.config != '' {
 		return o.config
 	}
-	if os.exists('vcss-lint.json') {
-		return 'vcss-lint.json'
+	mut dir := lint_start_dir(o)
+	for {
+		path := os.join_path(dir, 'vcss-lint.json')
+		if os.exists(path) {
+			return path
+		}
+		parent := os.dir(dir)
+		if parent == '' || parent == dir {
+			break
+		}
+		dir = parent
 	}
 	return none
 }
@@ -222,36 +285,89 @@ fn validate_lint_config(cfg lint.LintConfig, path string) ! {
 			return lint_usage_error('unknown severity "${value}" for "${rule}" in ${path}')
 		}
 	}
+	for override in cfg.overrides {
+		if override.files.len == 0 {
+			return lint_usage_error('lint override in ${path} needs a non-empty "files" list')
+		}
+		for rule in override.rules {
+			if rule != 'all' && !lint.is_known_rule(rule) {
+				return lint_usage_error('unknown lint rule "${rule}" in ${path}')
+			}
+		}
+		for rule in override.ignore {
+			if rule != 'all' && !lint.is_known_rule(rule) {
+				return lint_usage_error('unknown lint rule "${rule}" in ${path}')
+			}
+		}
+		for rule, value in override.severity {
+			if rule != 'all' && !lint.is_known_rule(rule) {
+				return lint_usage_error('unknown lint rule "${rule}" in ${path}')
+			}
+			if lint.parse_severity(value) == none {
+				return lint_usage_error('unknown severity "${value}" for "${rule}" in ${path}')
+			}
+		}
+	}
 }
 
-fn resolve_lint_rules(o LintCliOptions) !([]string, []string, map[string]lint.LintSeverity) {
-	mut rules := o.rules.clone()
-	mut ignore := o.ignore.clone()
-	mut severity := map[string]lint.LintSeverity{}
-	if path := lint_config_path(o) {
-		cfg := lint.load_config(path) or { return lint_usage_error(err.msg()) }
-		validate_lint_config(cfg, path)!
-		if rules.len == 0 {
-			rules = cfg.rules.clone()
-		}
-		for rule in cfg.ignore {
-			if rule !in ignore {
-				ignore << rule
-			}
-		}
-		for rule, value in cfg.severity {
-			if level := lint.parse_severity(value) {
-				severity[rule] = level
-			}
+fn resolve_lint_config(o LintCliOptions) !LintResolvedConfig {
+	mut resolved := LintResolvedConfig{
+		config_dir: os.getwd()
+		cli_rules:  o.rules.clone()
+		cli_ignore: o.ignore.clone()
+	}
+	config_path := lint_config_path(o) or { '' }
+	if config_path != '' {
+		cfg := lint.load_config(config_path) or { return lint_usage_error(err.msg()) }
+		validate_lint_config(cfg, config_path)!
+		resolved.config = cfg
+		dir := os.dir(config_path)
+		resolved.config_dir = if dir == '' { os.getwd() } else { os.abs_path(dir) }
+	}
+	if o.baseline != '' && !os.exists(o.baseline) {
+		return lint_usage_error('cannot read lint baseline ${o.baseline}')
+	}
+	baseline_path := if o.baseline != '' {
+		o.baseline
+	} else {
+		os.join_path(resolved.config_dir, 'vcss-lint-baseline.json')
+	}
+	if os.exists(baseline_path) {
+		resolved.baseline_path = baseline_path
+		resolved.baseline = lint.load_baseline(baseline_path) or {
+			return lint_usage_error(err.msg())
 		}
 	}
-	mut deduped := []string{}
-	for rule in rules {
-		if rule !in deduped {
-			deduped << rule
+	return resolved
+}
+
+fn severity_map(values map[string]string) map[string]lint.LintSeverity {
+	mut out := map[string]lint.LintSeverity{}
+	for rule, value in values {
+		if level := lint.parse_severity(value) {
+			out[rule] = level
 		}
 	}
-	return deduped, ignore, severity
+	return out
+}
+
+fn lint_options_for_path(resolved LintResolvedConfig, path string, known []string, used []string) lint.LintOptions {
+	relative := os.path_rel(resolved.config_dir, os.abs_path(path)) or { path }
+	effective := lint.config_for_path(resolved.config, relative)
+	rules := if resolved.cli_rules.len > 0 { resolved.cli_rules } else { effective.rules }
+	mut ignore := resolved.cli_ignore.clone()
+	for rule in effective.ignore {
+		if rule !in ignore {
+			ignore << rule
+		}
+	}
+	return lint.LintOptions{
+		rules:                   rules
+		ignore:                  ignore
+		severity:                severity_map(effective.severity)
+		known_custom_properties: known
+		used_custom_properties:  used
+	}
 }
 
 fn collect_lint_files(dir string) ![]string {
@@ -272,9 +388,46 @@ fn collect_lint_files(dir string) ![]string {
 	return out
 }
 
-fn lint_into(mut acc LintAccumulator, source string, filename string, rules []string, ignore []string, severity map[string]lint.LintSeverity) {
+fn (mut cache LintCache) load(path string) !vcss.ParsedSource {
+	if parsed := cache.parsed[path] {
+		return parsed
+	}
+	source := read_source_file(path) or { return error(err.msg()) }
+	parsed := vcss.parse_source(source, path)
+	cache.parsed[path] = parsed
+	return parsed
+}
+
+fn add_workspace_custom_properties(parsed vcss.ParsedSource, mut declarations map[string]bool, mut references map[string]bool) {
+	for decl in parsed.index.css_decls {
+		property := decl.property.trim_space()
+		if property.starts_with('--') && property != '--' {
+			declarations[property] = true
+		}
+	}
+	for registration in parsed.index.css_custom_registrations {
+		declarations[registration.name] = true
+	}
+	for reference in parsed.index.css_custom_refs {
+		references[reference.name] = true
+	}
+}
+
+fn lint_parsed_into(mut acc LintAccumulator, parsed vcss.ParsedSource, opts lint.LintOptions) {
+	tune_gc(parsed.norm.len)
+	for d in lint.lint_parsed(parsed, opts) {
+		acc.findings << d
+	}
+}
+
+fn lint_path_into(mut acc LintAccumulator, path string, opts lint.LintOptions) {
+	source := read_source_file(path) or {
+		eprintln('vcss: ${err.msg()}')
+		acc.had_error = true
+		return
+	}
 	tune_gc(source.len)
-	parsed := vcss.parse_source(source, filename)
+	parsed := vcss.parse_source(source, path)
 	if parsed.errors.len > 0 {
 		for e in parsed.errors {
 			eprintln(e.msg())
@@ -282,21 +435,7 @@ fn lint_into(mut acc LintAccumulator, source string, filename string, rules []st
 		acc.had_error = true
 		return
 	}
-	for d in lint.lint_parsed(parsed, rules: rules, severity: severity) {
-		if d.rule in ignore {
-			continue
-		}
-		acc.findings << d
-	}
-}
-
-fn lint_path_into(mut acc LintAccumulator, path string, rules []string, ignore []string, severity map[string]lint.LintSeverity) {
-	source := read_source_file(path) or {
-		eprintln('vcss: ${err.msg()}')
-		acc.had_error = true
-		return
-	}
-	lint_into(mut acc, source, path, rules, ignore, severity)
+	lint_parsed_into(mut acc, parsed, opts)
 }
 
 fn print_lint_findings(findings []lint.LintDiagnostic, format string) {
@@ -325,25 +464,93 @@ fn print_lint_findings(findings []lint.LintDiagnostic, format string) {
 	}
 }
 
+fn write_lint_baseline(path string, findings []lint.LintDiagnostic, config_dir string) ! {
+	mut entries := []lint.LintBaselineEntry{cap: findings.len}
+	for d in findings {
+		diag_path := if os.is_abs_path(d.path) {
+			os.path_rel(config_dir, d.path) or { d.path }
+		} else {
+			d.path
+		}
+		entries << lint.LintBaselineEntry{
+			rule:    d.rule
+			path:    diag_path
+			message: d.message
+		}
+	}
+	baseline := lint.LintBaseline{
+		version:  1
+		findings: entries
+	}
+	os.write_file(path, json2.encode(baseline, escape_unicode: true, time_as_unix: true) + '\n') or {
+		return error('cannot write lint baseline ${path}: ${err.msg()}')
+	}
+}
+
 fn run_lint(args []string) !int {
 	o := parse_lint_args(args)!
 	if o.help {
 		print(lint_help_text)
 		return 0
 	}
-	rules, ignore, severity := resolve_lint_rules(o)!
+	resolved := resolve_lint_config(o)!
 	mut acc := LintAccumulator{}
 	if o.input == '-' {
 		source := read_stdin() or { return error(err.msg()) }
 		filename := if o.filename != '' { o.filename } else { '<stdin>' }
-		lint_into(mut acc, source, filename, rules, ignore, severity)
+		parsed := vcss.parse_source(source, filename)
+		if parsed.errors.len > 0 {
+			for e in parsed.errors {
+				eprintln(e.msg())
+			}
+			acc.had_error = true
+		} else {
+			opts := lint_options_for_path(resolved, filename, []string{}, []string{})
+			lint_parsed_into(mut acc, parsed, opts)
+		}
 	} else if os.is_dir(o.input) {
 		files := collect_lint_files(o.input)!
+		mut cache := LintCache{}
+		mut declarations := map[string]bool{}
+		mut references := map[string]bool{}
+		mut parsed_files := []string{}
 		for file in files {
-			lint_path_into(mut acc, file, rules, ignore, severity)
+			parsed := cache.load(file) or {
+				eprintln('vcss: ${err.msg()}')
+				acc.had_error = true
+				continue
+			}
+			if parsed.errors.len > 0 {
+				for e in parsed.errors {
+					eprintln(e.msg())
+				}
+				acc.had_error = true
+				continue
+			}
+			add_workspace_custom_properties(parsed, mut declarations, mut references)
+			parsed_files << file
+		}
+		known := declarations.keys()
+		used := references.keys()
+		for file in parsed_files {
+			parsed := cache.parsed[file] or { continue }
+			opts := lint_options_for_path(resolved, file, known, used)
+			lint_parsed_into(mut acc, parsed, opts)
 		}
 	} else {
-		lint_path_into(mut acc, o.input, rules, ignore, severity)
+		opts := lint_options_for_path(resolved, o.input, []string{}, []string{})
+		lint_path_into(mut acc, o.input, opts)
+	}
+	if o.write_baseline != '' {
+		write_lint_baseline(o.write_baseline, acc.findings, resolved.config_dir)!
+		println('wrote lint baseline ${o.write_baseline}')
+		return 0
+	}
+	if resolved.baseline_path != '' && resolved.baseline.findings.len > 0 {
+		base_dir := os.dir(resolved.baseline_path)
+		acc.findings = lint.apply_baseline(acc.findings, resolved.baseline,
+			base_dir: if base_dir == '' { resolved.config_dir } else { base_dir }
+		)
 	}
 	print_lint_findings(acc.findings, o.format)
 	if acc.had_error {
