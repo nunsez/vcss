@@ -3466,3 +3466,52 @@ fn test_lsp_css_colors_and_function_arguments() {
 	rgb_labels := completion_labels(rgb_doc, uri, 2, 14, mut comp, false)
 	assert 'var(--brand)' in rgb_labels
 }
+
+fn test_lsp_lint_code_actions() {
+	dir := temp_test_dir('lint-actions')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	important_src := 'a { color: red !important; }\n'
+	important_index := vcss.source_index(important_src, main)
+	important_context := json2.Any(map[string]json2.Any{
+		'diagnostics': json2.Any([
+			json2.Any(map[string]json2.Any{
+				'code':  'lint/important'
+				'range': lsp_range_map(0, 12, 0, 23)
+			}),
+		])
+	})
+	actions := code_actions_payload(main, important_src, json2.Any(lsp_range_map(0, 0, 0, 28)),
+		important_index, important_context, []string{}, map[string]string{})
+	titles := action_titles(actions)
+	assert titles.any(it.contains('Remove !important'))
+	assert titles.any(it.contains('Suppress lint rule "important"'))
+	for i, title in titles {
+		if title.contains('Remove !important') {
+			edits := action_edits(actions, i, path_to_uri(main))
+			assert edits.len == 1
+			assert any_str(any_mget(any_map(edits[0]), 'newText')) == ''
+		}
+		if title.contains('Suppress lint rule') {
+			edits := action_edits(actions, i, path_to_uri(main))
+			assert edits.len == 1
+			assert any_str(any_mget(any_map(edits[0]), 'newText')) == '// vcss-lint-disable-next-line important\n'
+		}
+	}
+	duplicate_src := 'a { color: red; color: blue; }\n'
+	duplicate_index := vcss.source_index(duplicate_src, main)
+	duplicate_context := json2.Any(map[string]json2.Any{
+		'diagnostics': json2.Any([
+			json2.Any(map[string]json2.Any{
+				'code':  'lint/duplicate-property'
+				'range': lsp_range_map(0, 16, 0, 27)
+			}),
+		])
+	})
+	duplicate_actions := code_actions_payload(main, duplicate_src,
+		json2.Any(lsp_range_map(0, 0, 0, 28)), duplicate_index, duplicate_context,
+		[]string{}, map[string]string{})
+	assert action_titles(duplicate_actions).any(it.contains('Remove duplicate declaration'))
+}

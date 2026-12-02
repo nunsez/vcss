@@ -368,6 +368,88 @@ fn relative_path_from(from_dir string, to string) string {
 	return parts.join('/')
 }
 
+fn code_edit_from_rune_range(path string, lines [][]rune, rr RuneRange, text string) CodeEdit {
+	start_col := if rr.start_line >= 0 && rr.start_line < lines.len {
+		rune_to_utf16_col(lines[rr.start_line], rr.start_col)
+	} else {
+		rr.start_col
+	}
+	end_col := if rr.end_line >= 0 && rr.end_line < lines.len {
+		rune_to_utf16_col(lines[rr.end_line], rr.end_col)
+	} else {
+		rr.end_col
+	}
+	return CodeEdit{
+		path:       path
+		start_line: rr.start_line
+		start_col:  start_col
+		end_line:   rr.end_line
+		end_col:    end_col
+		text:       text
+	}
+}
+
+fn remove_important_edit(path string, lines [][]rune, rr RuneRange) ?CodeEdit {
+	if rr.start_line < 0 || rr.start_line >= lines.len {
+		return none
+	}
+	line := lines[rr.start_line]
+	text := line.string()
+	lower := text.to_lower()
+	idx := lower.index('!important') or { return none }
+	start := text[..idx].runes().len
+	end := start + '!important'.runes().len
+	return CodeEdit{
+		path:       path
+		start_line: rr.start_line
+		start_col:  rune_to_utf16_col(line, start)
+		end_line:   rr.start_line
+		end_col:    rune_to_utf16_col(line, end)
+		text:       ''
+	}
+}
+
+fn lint_quick_fixes(path string, lines [][]rune, request RuneRange, context json2.Any) []json2.Any {
+	diagnostics := any_get(context, 'diagnostics')
+	if diagnostics !is []json2.Any {
+		return []
+	}
+	mut out := []json2.Any{}
+	for diagnostic in diagnostics {
+		item := any_map(diagnostic)
+		code := any_str(any_mget(item, 'code'))
+		if !code.starts_with('lint/') {
+			continue
+		}
+		rule := code['lint/'.len..]
+		rr := lsp_rune_range(any_get(item, 'range'), lines)
+		if !range_intersects(request, rr) {
+			continue
+		}
+		if rule == 'duplicate-property' {
+			out << code_action_json('Remove duplicate declaration', 'quickfix', true, [
+				code_edit_from_rune_range(path, lines, rr, ''),
+			])
+		} else if rule == 'important' {
+			if edit := remove_important_edit(path, lines, rr) {
+				out << code_action_json('Remove !important', 'quickfix', true, [edit])
+			}
+		}
+		out << code_action_json('Suppress lint rule "${rule}" for this line', 'quickfix',
+			false, [
+				CodeEdit{
+					path:       path
+					start_line: rr.start_line
+					start_col:  0
+					end_line:   rr.start_line
+					end_col:    0
+					text:       '// vcss-lint-disable-next-line ${rule}\n'
+				},
+			])
+	}
+	return out
+}
+
 fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.SourceIndex, context json2.Any, roots []string, docs map[string]string) []json2.Any {
 	lines := source_lines(text)
 	text_lines := text.split_into_lines()
@@ -438,5 +520,6 @@ fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.S
 			}
 		}
 	}
+	actions << lint_quick_fixes(path, lines, rr, context)
 	return actions
 }

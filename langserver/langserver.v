@@ -1286,7 +1286,7 @@ fn heavy_worker(tasks chan HeavyTask, results chan HeavyResult) {
 					vcss.find_css_custom_property_references(task.path, task.text, task.line + 1,
 						rune_col,
 						roots:               task.roots
-						overlay:             task.docs
+						overlay:             overlay_from_docs(task.docs)
 						include_declaration: task.include
 						cache:               &cache
 					) or { []vcss.ReferenceLocation{} }

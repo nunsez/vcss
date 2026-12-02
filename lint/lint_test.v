@@ -123,3 +123,14 @@ fn test_custom_property_rules() {
 	assert 'undefined-custom-property' in all_lint_rules
 	assert 'unused-custom-property' in all_lint_rules
 }
+
+fn test_lint_suppression_comments() {
+	next_line := '// vcss-lint-disable-next-line important\na { color: red !important; }\n'
+	assert lint_source(next_line, 'test.vcss', rules: ['important']).len == 0
+	line := 'a { color: red !important; } // vcss-lint-disable-line important\n'
+	assert lint_source(line, 'test.vcss', rules: ['important']).len == 0
+	all := '// vcss-lint-disable-next-line\na { color: red !important; }\n'
+	assert lint_source(all, 'test.vcss', rules: ['important']).len == 0
+	other := '// vcss-lint-disable-next-line empty-rule\na { color: red !important; }\n'
+	assert lint_source(other, 'test.vcss', rules: ['important']).len == 1
+}

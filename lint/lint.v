@@ -97,6 +97,7 @@ pub fn lint_parsed(parsed vcss.ParsedSource, opts LintOptions) []LintDiagnostic 
 			else {}
 		}
 	}
+	out = apply_lint_suppressions(parsed, out)
 	if opts.severity.len > 0 {
 		mut adjusted := []LintDiagnostic{cap: out.len}
 		for d in out {
@@ -123,6 +124,58 @@ pub fn lint_parsed(parsed vcss.ParsedSource, opts LintOptions) []LintDiagnostic 
 		}
 		return a.rule.compare(b.rule)
 	})
+	return out
+}
+
+fn lint_suppression_rules(line string, directive string) ?[]string {
+	idx := line.index('//') or { return none }
+	comment := line[idx + 2..].trim_space()
+	if !comment.starts_with(directive) {
+		return none
+	}
+	rest := comment[directive.len..].trim_space()
+	mut rules := []string{}
+	for part in rest.split(',') {
+		name := part.trim_space()
+		if name != '' {
+			rules << name
+		}
+	}
+	return rules
+}
+
+fn apply_lint_suppressions(parsed vcss.ParsedSource, diags []LintDiagnostic) []LintDiagnostic {
+	if parsed.lines.len == 0 || diags.len == 0 {
+		return diags
+	}
+	mut out := []LintDiagnostic{cap: diags.len}
+	for d in diags {
+		line_index := d.span.line - 1
+		if line_index < 0 || line_index >= parsed.lines.len {
+			out << d
+			continue
+		}
+		mut suppressed := false
+		if line_index > 0 {
+			if rules := lint_suppression_rules(parsed.lines[line_index - 1],
+				'vcss-lint-disable-next-line') {
+				if rules.len == 0 || d.rule in rules {
+					suppressed = true
+				}
+			}
+		}
+		if !suppressed {
+			if rules := lint_suppression_rules(parsed.lines[line_index],
+				'vcss-lint-disable-line') {
+				if rules.len == 0 || d.rule in rules {
+					suppressed = true
+				}
+			}
+		}
+		if !suppressed {
+			out << d
+		}
+	}
 	return out
 }
 
