@@ -21,10 +21,94 @@ fn format_limit_error(filename string, message string) IError {
 	})
 }
 
-// format_source re-indents structural blocks while preserving line contents.
-// It only changes leading whitespace, so comments, selectors and values keep
-// their internal spacing. Braces, brackets and parentheses all open a
-// continuation level, which keeps maps, lists and wrapped arguments aligned.
+// fmt_vcss_directives are the at-rules whose lines are vcss statements. Their
+// separators are normalized; ordinary CSS is left untouched.
+const fmt_vcss_directives = ['use', 'forward', 'mixin', 'include', 'content', 'if', 'else', 'each',
+	'warn', 'error']!
+
+// is_fmt_space reports whether b is inline whitespace.
+fn is_fmt_space(b u8) bool {
+	return b == ` ` || b == `\t`
+}
+
+// is_vcss_statement_line reports whether content starts a vcss statement whose
+// inline separators may be normalized.
+fn is_vcss_statement_line(content string) bool {
+	if content.starts_with('$') {
+		return content.len > 1 && is_css_ident_start(content[1])
+	}
+	if !content.starts_with('@') {
+		return false
+	}
+	mut i := 1
+	for i < content.len && is_css_ident_char(content[i]) {
+		i++
+	}
+	return content[1..i].to_lower() in fmt_vcss_directives
+}
+
+// normalize_vcss_line removes inline whitespace before separators in a vcss
+// statement. Strings, raw literals and comments keep their contents because the
+// code mask marks them as non-code.
+fn normalize_vcss_line(line string) string {
+	mask := build_code_mask(line)
+	mut out := []u8{cap: line.len}
+	mut i := 0
+	for i < line.len {
+		c := line[i]
+		if is_fmt_space(c) && mask[i] {
+			mut j := i
+			for j < line.len && is_fmt_space(line[j]) && mask[j] {
+				j++
+			}
+			mut remove := i > 0 && (line[i - 1] == `(` || line[i - 1] == `[`)
+				&& mask[i - 1]
+			if !remove && j < line.len && mask[j] {
+				remove = line[j] in [`;`, `,`, `)`, `]`]
+				if !remove && line[j] == `:` {
+					remove = is_vcss_colon_context(line, i, mask)
+				}
+			}
+			if !remove {
+				for k := i; k < j; k++ {
+					out << line[k]
+				}
+			}
+			i = j
+			continue
+		}
+		out << c
+		i++
+	}
+	return out.bytestr()
+}
+
+// is_vcss_colon_context reports whether whitespace before a colon separates a
+// vcss variable/parameter/config key from its value. A colon in a value (for
+// example a selector stored in a variable) must keep its whitespace.
+fn is_vcss_colon_context(line string, ws int, mask []bool) bool {
+	mut k := ws - 1
+	if k < 0 || !is_css_ident_char(line[k]) || !mask[k] {
+		return false
+	}
+	for k >= 0 && is_css_ident_char(line[k]) {
+		k--
+	}
+	if k < 0 || line[k] != `$` || !mask[k] {
+		return false
+	}
+	mut p := k - 1
+	for p >= 0 && is_fmt_space(line[p]) {
+		p--
+	}
+	return p < 0 || line[p] == `(` || line[p] == `[` || line[p] == `,`
+}
+
+// format_source re-indents structural blocks, collapses consecutive blank
+// lines to one and normalizes separators in vcss statements. Ordinary CSS
+// lines keep their internal spacing, and comments, strings and raw literals are
+// never rewritten. Braces, brackets and parentheses all open a continuation
+// level, which keeps maps, lists and wrapped arguments aligned.
 pub fn format_source(src string, filename string, indent string) !string {
 	if src.len > max_source_bytes {
 		return IError(CompileErrors{
@@ -156,6 +240,7 @@ pub fn format_source(src string, filename string, indent string) !string {
 	mut out := []string{}
 	mut out_bytes := 0
 	mut depth := 0
+	mut prev_blank := false
 	for ln := 1; ln <= n; ln++ {
 		raw := lines[ln - 1]
 		if in_raw[ln] || in_string[ln] || in_url[ln] {
@@ -165,6 +250,7 @@ pub fn format_source(src string, filename string, indent string) !string {
 					'formatted output is too large (max ${max_output_bytes} bytes)')
 			}
 			out << raw
+			prev_blank = false
 			depth += opens[ln] - closes[ln]
 			if depth < 0 {
 				depth = 0
@@ -190,6 +276,7 @@ pub fn format_source(src string, filename string, indent string) !string {
 						'formatted output is too large (max ${max_output_bytes} bytes)')
 				}
 				out << ''
+				prev_blank = false
 			} else {
 				// A comment between two parts of a continued text value stays
 				// with that value.
@@ -206,6 +293,7 @@ pub fn format_source(src string, filename string, indent string) !string {
 						'formatted output is too large (max ${max_output_bytes} bytes)')
 				}
 				out << line
+				prev_blank = false
 			}
 			depth += opens[ln] - closes[ln]
 			if depth < 0 {
@@ -219,12 +307,16 @@ pub fn format_source(src string, filename string, indent string) !string {
 		}
 		content := if trailing_raw[ln] { raw.trim_left(' \t') } else { raw.trim_space() }
 		if content == '' {
+			if prev_blank {
+				continue
+			}
 			out_bytes++
 			if out_bytes > max_output_bytes {
 				return format_limit_error(filename,
 					'formatted output is too large (max ${max_output_bytes} bytes)')
 			}
 			out << ''
+			prev_blank = true
 			continue
 		}
 		mut line_depth := depth - leading_closes[ln]
@@ -245,7 +337,13 @@ pub fn format_source(src string, filename string, indent string) !string {
 				}
 			}
 		}
-		line := indent.repeat(line_depth) + content
+		formatted := if is_vcss_statement_line(content) {
+			normalize_vcss_line(content)
+		} else {
+			content
+		}
+		line := indent.repeat(line_depth) + formatted
+		prev_blank = false
 		out_bytes += line.len + 1
 		if out_bytes > max_output_bytes {
 			return format_limit_error(filename,

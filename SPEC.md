@@ -453,8 +453,10 @@ vcss fmt [--verify | -w] <path>
 vcss lsp          # only when built with -d langserver
 ```
 
-`fmt` uses LF, strips a UTF-8 BOM, guarantees a final newline and leaves an
-empty file empty. `fmt --verify` exits 1 when those rules would change the file.
+`fmt` uses LF, strips a UTF-8 BOM, guarantees a final newline, collapses
+consecutive blank lines to one and leaves an empty file empty. It normalizes
+separators only in vcss statements; ordinary CSS spacing is preserved.
+`fmt --verify` exits 1 when those rules would change the file.
 
 | option | meaning |
 |---|---|

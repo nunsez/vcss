@@ -367,11 +367,16 @@ vcss fmt --verify styles.vcss
 vcss fmt - < styles.vcss
 ```
 
-The formatter only changes leading whitespace; it preserves comments,
-selectors and value spacing. Braces, brackets and parentheses open a
-continuation level, so multi-line maps, lists and wrapped arguments stay
-aligned. A raw literal keeps its own newlines; the formatter never joins literals.
-The formatter always uses tabs.
+The formatter re-indents structural blocks, collapses consecutive blank lines
+to one and normalizes separators in vcss statements (`$name`, `@use`,
+`@forward`, `@mixin`, `@include`, `@content`, `@if`, `@else`, `@each`, `@warn`,
+`@error`). In those statements it removes whitespace before `;`, `,`, `)` and
+`]`, after `(` and `[`, and before the declaration colon of a variable,
+parameter or config key. Ordinary CSS keeps its internal spacing, and comments,
+strings and raw literals are never rewritten. Braces, brackets and parentheses
+open a continuation level, so multi-line maps, lists and wrapped arguments stay
+aligned. A raw literal keeps its own newlines; the formatter never joins
+literals. The formatter always uses tabs.
 
 
 ## Output formatting

@@ -379,3 +379,33 @@ fn test_flatten_parent_with_only_group_atrule_emits_once() {
 	out := flat_out(src)
 	assert out == '@media (min-width: 1px) {\n  .a {\n    color: red;\n  }\n}\n'
 }
+
+fn test_format_collapses_blank_lines() {
+	src := '.a {\n\n\n\n\tx: y;\n}\n\n\n.b { x: y; }\n'
+	out := vcss.format_source(src, '<stdin>', '\t')!
+	assert out == '.a {\n\n\tx: y;\n}\n\n.b { x: y; }\n'
+	assert vcss.format_source(out, '<stdin>', '\t')! == out
+}
+
+fn test_format_keeps_raw_literal_blank_lines() {
+	src := '$x: `a\n\n\nb`;\n'
+	out := vcss.format_source(src, '<stdin>', '\t')!
+	assert out == src
+}
+
+fn test_format_normalizes_vcss_separators_only() {
+	src := '$x : 1   ;\n$m : ( $a : 1 , $b : 2 )   ;\n@include m( 1 , 2 )   ;\n@mixin m( $a : 1 ) { }\n.a {\n\tcolor : red   ;\n}\n'
+	out := vcss.format_source(src, '<stdin>', '\t')!
+	assert out.contains('$x: 1;')
+	assert out.contains('$m: ($a: 1, $b: 2);')
+	assert out.contains('@include m(1, 2);')
+	assert out.contains('@mixin m($a: 1) { }')
+	assert out.contains('color : red   ;')
+	assert vcss.format_source(out, '<stdin>', '\t')! == out
+}
+
+fn test_format_keeps_colons_in_vcss_values() {
+	src := '$sel : .a :hover;\n$decl : $sel :focus;\n'
+	out := vcss.format_source(src, '<stdin>', '\t')!
+	assert out == '$sel: .a :hover;\n$decl: $sel :focus;\n'
+}
