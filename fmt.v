@@ -157,6 +157,7 @@ pub fn format_source(src string, filename string, indent string) !string {
 	mut closes := []int{len: n + 1}
 	mut leading_closes := []int{len: n + 1}
 	mut in_comment := []bool{len: n + 1}
+	mut multiline_comment := []bool{len: n + 1}
 	mut in_raw := []bool{len: n + 1}
 	mut trailing_raw := []bool{len: n + 1}
 	mut in_string := []bool{len: n + 1}
@@ -180,6 +181,9 @@ pub fn format_source(src string, filename string, indent string) !string {
 			for ln := start; ln <= end && ln <= n; ln++ {
 				in_comment[ln] = true
 				comment_base[ln] = base
+				if end > start {
+					multiline_comment[ln] = true
+				}
 			}
 			continue
 		}
@@ -243,6 +247,24 @@ pub fn format_source(src string, filename string, indent string) !string {
 	mut prev_blank := false
 	for ln := 1; ln <= n; ln++ {
 		raw := lines[ln - 1]
+		if multiline_comment[ln] {
+			out_bytes += raw.len + 1
+			if out_bytes > max_output_bytes {
+				return format_limit_error(filename,
+					'formatted output is too large (max ${max_output_bytes} bytes)')
+			}
+			out << raw
+			prev_blank = false
+			depth += opens[ln] - closes[ln]
+			if depth < 0 {
+				depth = 0
+			}
+			if depth > max_fmt_depth {
+				return format_limit_error(filename,
+					'nesting is too deep (max ${max_fmt_depth})')
+			}
+			continue
+		}
 		if in_raw[ln] || in_string[ln] || in_url[ln] {
 			out_bytes += raw.len + 1
 			if out_bytes > max_output_bytes {
