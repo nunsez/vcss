@@ -74,10 +74,12 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 			continue
 		}
 		seen_vars[decl.name] = true
+		label := '\$${decl.name}'
 		items << completion_item(doc, line, character, token_start, map[string]json2.Any{
-			'label':  '\$${decl.name}'
-			'kind':   6
-			'detail': 'vcss variable'
+			'label':    label
+			'kind':     6
+			'detail':   'vcss variable'
+			'sortText': completion_sort_text(.variable, label)
 		})
 	}
 	mut seen_mixins := map[string]bool{}
@@ -86,10 +88,12 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 			continue
 		}
 		seen_mixins[decl.name] = true
+		label := '@include ${decl.name}'
 		items << completion_item(doc, line, character, token_start, map[string]json2.Any{
-			'label':  '@include ${decl.name}'
-			'kind':   3
-			'detail': 'vcss mixin'
+			'label':    label
+			'kind':     3
+			'detail':   'vcss mixin'
+			'sortText': completion_sort_text(.mixin, label)
 		})
 	}
 	mut seen_ns := map[string]bool{}
@@ -100,9 +104,10 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 		}
 		seen_ns[ns] = true
 		items << completion_item(doc, line, character, token_start, map[string]json2.Any{
-			'label':  '${ns}.'
-			'kind':   9
-			'detail': 'vcss module namespace'
+			'label':    '${ns}.'
+			'kind':     9
+			'detail':   'vcss module namespace'
+			'sortText': completion_sort_text(.namespace, '${ns}.')
 		})
 		resolved := if use.path.starts_with('vcss:') {
 			use.path
@@ -114,41 +119,50 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 		}
 		if exports := cached_exports(resolved, mut export_cache, mut comp) {
 			for name in exports.variables {
+				label := '${ns}.\$${name}'
 				items << completion_item(doc, line, character, token_start, map[string]json2.Any{
-					'label':  '${ns}.\$${name}'
-					'kind':   6
-					'detail': 'vcss module variable'
+					'label':    label
+					'kind':     6
+					'detail':   'vcss module variable'
+					'sortText': completion_sort_text(.namespace, label)
 				})
 			}
 			for name in exports.mixins {
+				label := '@include ${ns}.${name}'
 				items << completion_item(doc, line, character, token_start, map[string]json2.Any{
-					'label':  '@include ${ns}.${name}'
-					'kind':   3
-					'detail': 'vcss module mixin'
+					'label':    label
+					'kind':     3
+					'detail':   'vcss module mixin'
+					'sortText': completion_sort_text(.namespace, label)
 				})
 			}
 			for name in exports.functions {
+				label := '${ns}.${name}('
 				items << completion_item(doc, line, character, token_start, map[string]json2.Any{
-					'label':  '${ns}.${name}('
-					'kind':   3
-					'detail': 'vcss module function'
+					'label':    label
+					'kind':     3
+					'detail':   'vcss module function'
+					'sortText': completion_sort_text(.namespace, label)
 				})
 			}
 		} else {
 			for func in builtin_functions(ns) {
+				label := '${ns}.${func}('
 				items << completion_item(doc, line, character, token_start, map[string]json2.Any{
-					'label':  '${ns}.${func}('
-					'kind':   3
-					'detail': 'vcss builtin function'
+					'label':    label
+					'kind':     3
+					'detail':   'vcss builtin function'
+					'sortText': completion_sort_text(.namespace, label)
 				})
 			}
 		}
 	}
 	for kw in ['@use', '@forward', '@mixin', '@include', '@content', '@if', '@each', '@warn', '@error'] {
 		items << completion_item(doc, line, character, token_start, map[string]json2.Any{
-			'label':  kw
-			'kind':   14
-			'detail': 'vcss directive'
+			'label':    kw
+			'kind':     14
+			'detail':   'vcss directive'
+			'sortText': completion_sort_text(.directive, kw)
 		})
 	}
 	return json2.encode(items)
@@ -166,6 +180,21 @@ fn completion_token_start(prefix string) int {
 		i--
 	}
 	return i
+}
+
+// CompletionGroup orders the general completion list: directives first, then
+// module namespaces and their members, mixins and finally variables. Without an
+// explicit sortText the client falls back to the label, which mixes `@if` with
+// `@include name`.
+enum CompletionGroup {
+	directive
+	namespace
+	mixin
+	variable
+}
+
+fn completion_sort_text(group CompletionGroup, label string) string {
+	return '${int(group)}${label}'
 }
 
 // completion_item attaches a textEdit that replaces the partially typed token

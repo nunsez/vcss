@@ -1451,6 +1451,40 @@ fn test_lsp_definition_on_namespace_opens_module() {
 	assert any_int(any_mget(start, 'character')) == 0
 }
 
+fn test_lsp_completion_orders_general_items_by_group() {
+	dir := temp_test_dir('completion-sort')
+	defer {
+		remove_test_dir(dir)
+	}
+	lib := os.join_path(dir, 'lib.vcss')
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(lib, '$brand: red;\n@mixin primary($c) { color: $c; }\n') or {
+		panic(err.msg())
+	}
+	uri := path_to_uri(main)
+	text := '@use "lib.vcss";\n$local: 1;\n@mixin mine() { x: y; }\n.a { x: \n'
+	doc := doc_for(text, uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 3, 8, mut comp, mut exports, []string{})
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	mut by_group := map[string][]string{}
+	for it in items {
+		item := any_map(it)
+		sort_text := any_str(any_mget(item, 'sortText'))
+		assert sort_text != ''
+		by_group[sort_text[..1]] << any_str(any_mget(item, 'label'))
+	}
+	// 0 directives, 1 namespaces and members, 2 mixins, 3 variables.
+	assert '@use' in by_group['0']
+	assert 'lib.' in by_group['1']
+	assert 'lib.$brand' in by_group['1']
+	assert '@include lib.primary' in by_group['1']
+	assert '@include mine' in by_group['2']
+	assert '$local' in by_group['3']
+}
+
 fn test_lsp_completion_trigger_characters_include_path_syntax() {
 	assert lsp_completion_triggers().contains('/')
 	assert lsp_completion_triggers().contains('"')
