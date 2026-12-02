@@ -120,22 +120,16 @@ const single_pass_parse_limit = 8 * 1024 * 1024
 // files.
 const parse_chunk_group = 64
 
-// parse_whole_items lexes and parses the normalized source in one pass. The
-// parser already understands top-level statement boundaries, so the chunker
-// does not need to scan the source a second time for ordinary files.
+// parse_whole_items parses the normalized source in one pass. It uses the same
+// chunk parser with a full-source chunk, so there is only one lexer/parser
+// setup path to maintain.
 fn parse_whole_items(norm string, filename string, lines []string, keep_line_comments bool) ([]Node, []CompileError, []LineComment) {
-	mut lx := new_lexer(norm, filename, 0, 1, 1, lines)
-	lx.keep_line_comments = keep_line_comments
-	toks := lx.tokenize()
-	mut errors := lx.errors.clone()
-	mut p := Parser{
-		tokens:   toks
-		filename: filename
-		lines:    lines
-	}
-	items := p.parse_items(false)
-	errors << p.errors
-	return items, errors, lx.line_comments
+	return parse_chunk(SourceChunk{
+		text:   norm
+		offset: 0
+		line:   1
+		col:    1
+	}, filename, lines, keep_line_comments)
 }
 
 // parse_document is the single parsing pipeline for entry files, modules and
@@ -271,7 +265,10 @@ fn parse_source_compile(src string, filename string) ParsedSource {
 }
 
 fn parse_source_impl(src string, filename string, build_index bool) ParsedSource {
-	doc := parse_document(src, filename, .root, build_index)
+	// The tooling index needs line comments for doc-comment hover; compilation
+	// does not, so build_index also selects the lexer mode.
+	keep_line_comments := build_index
+	doc := parse_document(src, filename, .root, keep_line_comments)
 	mut out := SourceIndex{}
 	mut offsets := []int{}
 	mut root := SourceScope{}
@@ -304,7 +301,7 @@ fn parse_source_impl(src string, filename string, build_index bool) ParsedSource
 			items << chunk
 		}
 		line_docs := line_doc_map(doc.lines, doc.line_comments)
-		collect_source_index(items, root, root, filename, doc.lines, offsets, line_docs,
+		collect_source_index(items, root, filename, doc.lines, offsets, line_docs,
 			mut out)
 	}
 	return ParsedSource{
@@ -478,7 +475,7 @@ fn make_css_declaration(node Declaration, scope SourceScope, filename string, li
 	}
 }
 
-fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope, filename string, lines []string, offsets []int, line_docs map[int]string, mut out SourceIndex) {
+fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines []string, offsets []int, line_docs map[int]string, mut out SourceIndex) {
 	for node in nodes {
 		match node {
 			CommentNode {}
@@ -508,7 +505,7 @@ fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope,
 						collect_expr_refs(param.default, mixin_scope, mut out)
 					}
 				}
-				collect_source_index(node.body, mixin_scope, root_scope, filename, lines, offsets,
+				collect_source_index(node.body, mixin_scope, filename, lines, offsets,
 					line_docs, mut out)
 			}
 			Rule {
@@ -519,7 +516,7 @@ fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope,
 						end:   scope_end(node.end_span, scope)
 						depth: scope.depth + 1
 					}
-					collect_source_index(node.body, body_scope, root_scope, filename, lines, offsets,
+					collect_source_index(node.body, body_scope, filename, lines, offsets,
 						line_docs, mut out)
 				}
 			}
@@ -531,7 +528,7 @@ fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope,
 						end:   scope_end(node.end_span, scope)
 						depth: scope.depth + 1
 					}
-					collect_source_index(node.body, body_scope, root_scope, filename, lines, offsets,
+					collect_source_index(node.body, body_scope, filename, lines, offsets,
 						line_docs, mut out)
 				}
 			}
@@ -551,10 +548,10 @@ fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope,
 							end:   scope_end(branch.end_span, scope)
 							depth: scope.depth + 1
 						}
-						collect_source_index(branch.body, branch_scope, root_scope,
+						collect_source_index(branch.body, branch_scope,
 							filename, lines, offsets, line_docs, mut out)
 					} else {
-						collect_source_index(branch.body, scope, root_scope, filename, lines,
+						collect_source_index(branch.body, scope, filename, lines,
 							offsets, line_docs, mut out)
 					}
 				}
@@ -573,10 +570,10 @@ fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope,
 								node.name_spans[i], each_scope)
 						}
 					}
-					collect_source_index(node.body, each_scope, root_scope, filename, lines, offsets,
+					collect_source_index(node.body, each_scope, filename, lines, offsets,
 						line_docs, mut out)
 				} else {
-					collect_source_index(node.body, scope, root_scope, filename, lines, offsets,
+					collect_source_index(node.body, scope, filename, lines, offsets,
 						line_docs, mut out)
 				}
 			}
@@ -605,10 +602,10 @@ fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope,
 								node.using_spans[i], content_scope)
 						}
 					}
-					collect_source_index(node.content, content_scope, root_scope, filename, lines, offsets,
+					collect_source_index(node.content, content_scope, filename, lines, offsets,
 						line_docs, mut out)
 				} else {
-					collect_source_index(node.content, scope, root_scope, filename, lines, offsets,
+					collect_source_index(node.content, scope, filename, lines, offsets,
 						line_docs, mut out)
 				}
 			}
