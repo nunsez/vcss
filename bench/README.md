@@ -65,18 +65,18 @@ Measured 2026-12-02 on Apple Silicon macOS, V 0.5.2, Dart Sass 1.108.2,
 
 | workload | vcss ms | sass ms | sass/vcss |
 |---|---:|---:|---:|
-| flat 2000 | 20.7 | 85.2 | 4.13 |
-| flat 10000 | 52.6 | 170.0 | 3.23 |
-| nested 2000 | 37.5 | 121.4 | 3.24 |
-| nested 10000 | 123.7 | 348.1 | 2.81 |
-| mixins 2000 | 19.5 | 68.0 | 3.48 |
-| mixins 10000 | 54.7 | 116.4 | 2.13 |
-| loops 2000 | 38.7 | 158.8 | 4.10 |
-| loops 10000 | 146.6 | 494.4 | 3.37 |
-| decls 2000 | 47.8 | 137.3 | 2.87 |
-| decls 10000 | 171.4 | 393.8 | 2.30 |
+| flat 2000 | 22.9 | 83.3 | 3.64 |
+| flat 10000 | 55.0 | 178.7 | 3.25 |
+| nested 2000 | 37.7 | 130.7 | 3.47 |
+| nested 10000 | 133.8 | 347.8 | 2.60 |
+| mixins 2000 | 20.2 | 72.7 | 3.61 |
+| mixins 10000 | 53.7 | 142.7 | 2.66 |
+| loops 2000 | 42.0 | 160.5 | 3.82 |
+| loops 10000 | 148.1 | 494.4 | 3.34 |
+| decls 2000 | 50.8 | 139.9 | 2.76 |
+| decls 10000 | 207.4 | 405.3 | 1.95 |
 
-vcss is **2.1–4.1x faster** in every measured shape. The largest gain came from
+vcss is **1.9–3.8x faster** in every measured shape. The largest gain came from
 pre-sizing the Boehm heap for large CLI inputs: parsing declaration-heavy files
 was dominated by repeated full collections while token and AST arrays grew. A
 fast path for extracting simple property names removed another allocation-heavy
