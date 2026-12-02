@@ -804,6 +804,51 @@ fn completion_dedupe_items(items []json2.Any) []json2.Any {
 	return out
 }
 
+// completion_ident_end extends a cursor position over the rest of the current
+// identifier, so completing in the middle of `$br|and` replaces the whole
+// token instead of leaving `and` behind.
+fn completion_ident_end(line_text string, cursor_byte int) int {
+	mut end := cursor_byte
+	for end < line_text.len && vcss.is_css_ident_char(line_text[end]) {
+		end++
+	}
+	return end
+}
+
+// completion_item_inserts_call reports whether accepting the item inserts a
+// function call, so an existing `(` after the typed token is replaced rather
+// than duplicated (`rgb` + `(` -> `rgb(`, not `rgb((`).
+fn completion_item_inserts_call(item map[string]json2.Any) bool {
+	return any_str(any_mget(item, 'label')).ends_with('(')
+		|| any_str(any_mget(item, 'insertText')).ends_with('(')
+}
+
+// completion_item_call_text returns the plain call opening of an item. When a
+// call already exists in the document its snippet must not be inserted, or its
+// closing `)` would leave the existing arguments stranded.
+fn completion_item_call_text(item map[string]json2.Any) string {
+	insert := any_str(any_mget(item, 'insertText'))
+	if insert.ends_with('(') {
+		return insert
+	}
+	label := any_str(any_mget(item, 'label'))
+	if label.ends_with('(') {
+		return label
+	}
+	return ''
+}
+
+// completion_token_end returns the byte just after the token under the cursor.
+// It consumes the identifier tail and, when the inserted text opens a call, an
+// existing `(`.
+fn completion_token_end(line_text string, cursor_byte int, inserts_call bool) int {
+	mut end := completion_ident_end(line_text, cursor_byte)
+	if inserts_call && end < line_text.len && line_text[end] == `(` {
+		end++
+	}
+	return end
+}
+
 // completion_item attaches a textEdit that replaces the partially typed token
 // when there is one. Without a token the client inserts the label at the
 // cursor, which is the desired behaviour.
@@ -813,7 +858,20 @@ fn completion_item(doc Document, line int, character int, token_start int, item 
 	if token_start < 0 || token_start >= cursor_byte {
 		return json2.Any(item.clone())
 	}
-	return completion_item_range(doc, line, token_start, cursor_byte, item)
+	mut end_byte := completion_ident_end(line_text, cursor_byte)
+	if completion_item_inserts_call(item) && end_byte < line_text.len
+		&& line_text[end_byte] == `(` {
+		// The call already exists: replace its name and `(`, keep its arguments
+		// and do not insert a snippet with a second `)`.
+		end_byte++
+		call_text := completion_item_call_text(item)
+		if call_text != '' {
+			mut overridden := item.clone()
+			overridden['insertText'] = call_text
+			return completion_item_range(doc, line, token_start, end_byte, overridden)
+		}
+	}
+	return completion_item_range(doc, line, token_start, end_byte, item)
 }
 
 fn completion_item_range(doc Document, line int, start_byte int, end_byte int, item map[string]json2.Any) json2.Any {
@@ -882,13 +940,14 @@ fn completion_pragma_items(doc Document, line int, character int, comment string
 		['@vcss', '@vcss flatten', '@vcss no-flatten']
 	}
 	start := utf16_col_at_byte(line_text, at_byte)
+	end_col := utf16_col_at_byte(line_text, completion_token_end(line_text, cursor_byte, false))
 	for label in labels {
 		items << json2.Any(map[string]json2.Any{
 			'label':    label
 			'kind':     14
 			'detail':   'vcss pragma'
 			'textEdit': map[string]json2.Any{
-				'range':   lsp_range_map(line, start, line, character)
+				'range':   lsp_range_map(line, start, line, end_col)
 				'newText': label
 			}
 		})
@@ -1211,18 +1270,21 @@ fn completion_use_clause_items(doc Document, line int, character int, clause Use
 		['as', 'with']
 	}
 	detail := if clause.forward { 'vcss @forward clause' } else { 'vcss @use clause' }
+	cursor_byte := byte_index_for_rune_col(line_text, character)
 	mut items := []json2.Any{}
 	for kw in keywords {
 		if kw in words {
 			continue
 		}
 		new_text := if kw == 'with' { 'with (' } else { kw + ' ' }
+		end_col := utf16_col_at_byte(line_text, completion_token_end(line_text, cursor_byte,
+			new_text.ends_with('(')))
 		items << json2.Any(map[string]json2.Any{
 			'label':    kw
 			'kind':     14
 			'detail':   detail
 			'textEdit': map[string]json2.Any{
-				'range':   lsp_range_map(line, start, line, character)
+				'range':   lsp_range_map(line, start, line, end_col)
 				'newText': new_text
 			}
 		})
@@ -1423,10 +1485,19 @@ fn completion_use_path_items(doc Document, uri string, line int, character int, 
 	line_text := if line >= 0 && line < doc.lines.len { doc.lines[line] } else { '' }
 	cursor_byte := byte_index_for_rune_col(line_text, character)
 	// Editors auto-close quotes, so the buffer may already contain the closing
-	// quote right after the cursor. Consume it to avoid `"tokens.vcss""`.
+	// quote right after the cursor. Consume the rest of the path up to that
+	// quote: replacing in the middle of `"vc|vcss:list"` must not leave the
+	// old tail behind.
 	mut end_byte := cursor_byte
-	if end_byte < line_text.len && line_text[end_byte] == ctx.quote {
-		end_byte++
+	if ctx.quote_byte >= 0 {
+		mut scan := cursor_byte
+		for scan < line_text.len {
+			if line_text[scan] == ctx.quote {
+				end_byte = scan + 1
+				break
+			}
+			scan++
+		}
 	}
 	tail := line_text[end_byte..].trim_left(' \t')
 	need_semicolon := use_path_needs_semicolon(tail)

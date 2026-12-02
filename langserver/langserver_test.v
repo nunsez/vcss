@@ -1321,6 +1321,106 @@ fn test_lsp_completion_use_path_edits_the_quoted_path() {
 	assert any_int(any_mget(start, 'character')) == 5
 }
 
+fn test_lsp_completion_use_path_replaces_mid_path() {
+	dir := temp_test_dir('completion-path-mid')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(main, '') or { panic(err.msg()) }
+	uri := path_to_uri(main)
+	// The cursor sits after `vc`, in the middle of the old path.
+	text := '@use "vcvcss:list";\n'
+	doc := doc_for(text, uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 0, 8, mut comp, mut exports, []string{}, false)
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	item := item_by_label(items, 'vcss:map')
+	assert item.len > 0
+	edit := any_map(any_mget(item, 'textEdit'))
+	// The range covers the whole old path, including both quotes.
+	assert any_str(any_mget(edit, 'newText')) == '"vcss:map"'
+	range_ := any_map(any_mget(edit, 'range'))
+	start := any_map(any_mget(range_, 'start'))
+	end := any_map(any_mget(range_, 'end'))
+	assert any_int(any_mget(start, 'character')) == 5
+	assert any_int(any_mget(end, 'character')) == 18
+}
+
+fn test_lsp_completion_replaces_mid_token() {
+	uri := 'file:///tmp/vcss-mid-token.vcss'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+
+	// Variable reference in a value: `$br|and`.
+	mut var_exports := map[string]LspExportEntry{}
+	var_payload := completion_payload(doc_for('$brand := red;\n.a { color: $brand; }\n', uri), uri,
+		1, 15, mut comp, mut var_exports, []string{}, false)
+	var_items := json2.decode[[]json2.Any](var_payload) or { panic('invalid completion JSON') }
+	var_edit := any_map(any_mget(item_by_label(var_items, '$brand'), 'textEdit'))
+	assert any_str(any_mget(var_edit, 'newText')) == '$brand'
+	var_range := any_map(any_mget(var_edit, 'range'))
+	assert any_int(any_mget(any_map(any_mget(var_range, 'start')), 'character')) == 12
+	assert any_int(any_mget(any_map(any_mget(var_range, 'end')), 'character')) == 18
+
+	// Property name in a declaration header: `co|lor`.
+	mut prop_exports := map[string]LspExportEntry{}
+	prop_payload := completion_payload(doc_for('.a { color: red; }\n', uri), uri, 0, 7, mut comp,
+		mut prop_exports, []string{}, false)
+	prop_items := json2.decode[[]json2.Any](prop_payload) or { panic('invalid completion JSON') }
+	prop_edit := any_map(any_mget(item_by_label(prop_items, 'color'), 'textEdit'))
+	assert any_str(any_mget(prop_edit, 'newText')) == 'color'
+	prop_range := any_map(any_mget(prop_edit, 'range'))
+	assert any_int(any_mget(any_map(any_mget(prop_range, 'start')), 'character')) == 5
+	assert any_int(any_mget(any_map(any_mget(prop_range, 'end')), 'character')) == 10
+
+	// Value keyword: `fl|ex`.
+	mut val_exports := map[string]LspExportEntry{}
+	val_payload := completion_payload(doc_for('.a { display: flex; }\n', uri), uri, 0, 16, mut comp,
+		mut val_exports, []string{}, false)
+	val_items := json2.decode[[]json2.Any](val_payload) or { panic('invalid completion JSON') }
+	val_edit := any_map(any_mget(item_by_label(val_items, 'flex'), 'textEdit'))
+	assert any_str(any_mget(val_edit, 'newText')) == 'flex'
+	val_range := any_map(any_mget(val_edit, 'range'))
+	assert any_int(any_mget(any_map(any_mget(val_range, 'start')), 'character')) == 14
+	assert any_int(any_mget(any_map(any_mget(val_range, 'end')), 'character')) == 18
+
+	// A CSS function consumes an existing `(`: `rgb|a(`.
+	mut fn_exports := map[string]LspExportEntry{}
+	fn_payload := completion_payload(doc_for('.a { color: rgba(0 0 0); }\n', uri), uri, 0, 15,
+		mut comp, mut fn_exports, []string{}, false)
+	fn_items := json2.decode[[]json2.Any](fn_payload) or { panic('invalid completion JSON') }
+	fn_edit := any_map(any_mget(item_by_label(fn_items, 'rgba('), 'textEdit'))
+	assert any_str(any_mget(fn_edit, 'newText')) == 'rgba('
+	fn_range := any_map(any_mget(fn_edit, 'range'))
+	assert any_int(any_mget(any_map(any_mget(fn_range, 'start')), 'character')) == 12
+	assert any_int(any_mget(any_map(any_mget(fn_range, 'end')), 'character')) == 17
+
+	// With snippets enabled the existing call is kept, not replaced by a second
+	// `)`, so only the plain call opening is inserted.
+	mut snip_exports := map[string]LspExportEntry{}
+	snip_payload := completion_payload(doc_for('.a { color: rgba(0 0 0); }\n', uri), uri, 0, 15,
+		mut comp, mut snip_exports, []string{}, true)
+	snip_items := json2.decode[[]json2.Any](snip_payload) or { panic('invalid completion JSON') }
+	snip_edit := any_map(any_mget(item_by_label(snip_items, 'rgba('), 'textEdit'))
+	assert any_str(any_mget(snip_edit, 'newText')) == 'rgba('
+
+	// The same when the cursor is just before `(`: `rgb|(`.
+	mut before_exports := map[string]LspExportEntry{}
+	before_payload := completion_payload(doc_for('.a { color: rgb(0 0 0); }\n', uri), uri, 0, 15,
+		mut comp, mut before_exports, []string{}, false)
+	before_items := json2.decode[[]json2.Any](before_payload) or {
+		panic('invalid completion JSON')
+	}
+	before_edit := any_map(any_mget(item_by_label(before_items, 'rgb('), 'textEdit'))
+	assert any_str(any_mget(before_edit, 'newText')) == 'rgb('
+	before_range := any_map(any_mget(before_edit, 'range'))
+	assert any_int(any_mget(any_map(any_mget(before_range, 'start')), 'character')) == 12
+	assert any_int(any_mget(any_map(any_mget(before_range, 'end')), 'character')) == 16
+}
+
 fn test_lsp_completion_use_path_without_quote_inserts_quoted_path() {
 	dir := temp_test_dir('completion-path-insert')
 	defer {
