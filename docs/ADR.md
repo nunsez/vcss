@@ -233,20 +233,24 @@ mixins and loops, which is not available from the parser alone.
 
 **Decision.** Add a generated `cssdata` module and LSP-only checks. The data is
 pinned to `mdn-data` 2.38.1 (CC0-1.0) and refreshed offline by
-`scripts/gen_cssdata.vsh`. Unknown-property diagnostics are LSP diagnostics
-whose severity is controlled by `vcss.css.unknownProperties`; they are never
-compiler warnings. CSS property/function/at-rule completion and hover consume
-the same tables. Selector hover uses `build_selector_map`, a public core
-tooling pass that runs the evaluator in silent mode and records
-`span -> resolved selectors`; `compile`, the CLI and golden tests do not run
-it. When evaluation fails or the document is incomplete, hover falls back to
-the lexical `resolve_selector_context` chain.
+`scripts/gen_cssdata.vsh`; it covers properties, functions, at-rules,
+selectors/pseudos, units, types and syntaxes. Unknown-property diagnostics are
+LSP diagnostics whose severity is controlled by
+`vcss.css.unknownProperties`; they are never compiler warnings. CSS
+property/function/at-rule/pseudo/unit completion and hover consume the same
+tables. Selector hover uses `build_selector_map`, a public core tooling pass
+that runs the evaluator in silent mode and records `span -> resolved selectors`;
+`compile`, the CLI and golden tests do not run it. When evaluation fails or the
+document is incomplete, hover falls back to the lexical
+`resolve_selector_context` chain. `vcss lint` is a separate opt-in consumer of
+`cssdata` and the parser; builds never run it.
 
 **Consequences.**
 
 - The compiler, `--warnings-as-errors` and the golden corpus are unchanged.
 - CSS data is a tooling dependency, not a compiler dependency; core does not
   import `cssdata`.
-- `vcss lint` remains a separate future consumer of the same data.
+- `vcss lint` remains a separate opt-in consumer; it has no config file in v1
+  and never changes compiler diagnostics.
 - The selector map is bounded by the existing evaluator limits and is cached
   per document version by the LSP compiler.

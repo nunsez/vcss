@@ -30,6 +30,8 @@ vcss fmt -w <path>          # format the file in place
 vcss fmt --verify <path>    # exit 1 if the file is not formatted
 vcss fmt - < styles.vcss    # read from stdin
 vcss fmt --filename styles.vcss - < styles.vcss
+vcss lint <path>            # opt-in lint (not part of a build)
+vcss lint --format=json <path>
 vcss lsp                    # only when built with -d langserver
 ```
 
@@ -88,6 +90,52 @@ file that only `@forward`s other modules still produces one stylesheet. Raw
 `.css` modules are inserted verbatim and `@import` is emitted as written, never
 resolved. Use `--deps` to list the files a bundle pulls in and `--source-map`
 to map the result back to them.
+
+## Lint
+
+`vcss lint` is opt-in: `vcss build`, `--check` and `--warnings-as-errors`
+never run it. Lint v1 has three rules:
+
+| rule | finding |
+|---|---|
+| `unknown-property` | a static CSS property name is absent from the MDN tables |
+| `duplicate-property` | the same property is declared twice in one scope |
+| `empty-rule` | a rule body has no declarations or nested statements (comments do not count) |
+
+```sh
+vcss lint src/app.vcss
+vcss lint --rules unknown-property,empty-rule src/app.vcss
+vcss lint --ignore duplicate-property src/app.vcss
+vcss lint --format=json src/app.vcss
+vcss lint --max-warnings=10 src/app.vcss
+```
+
+Text output is `path:line:column: severity: message [rule]`. Exit code is `1`
+when findings exist, `0` when the file is clean, and `2` for usage errors.
+`--max-warnings <n>` changes the failure threshold to `> n` findings.
+
+JSON output is one document:
+
+```json
+{
+  "version": 1,
+  "diagnostic_count": 1,
+  "diagnostics": [
+    {
+      "rule": "unknown-property",
+      "severity": "warning",
+      "path": "src/app.vcss",
+      "line": 2,
+      "column": 3,
+      "message": "Unknown CSS property 'colr'"
+    }
+  ]
+}
+```
+
+There is no `vcss.config` in lint v1; flags are the configuration API. Custom
+properties (`--*`), vendor-prefixed names and interpolated property names are
+skipped by `unknown-property`, matching the LSP.
 
 ## Diagnostics JSON
 

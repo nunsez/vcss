@@ -571,8 +571,9 @@ a `Specificity{ids, classes, elements}` triple and implements `:where`,
 
 ## CSS data (tooling)
 
-The `cssdata` module carries the CSS property, function and at-rule metadata
-used by the language server:
+The `cssdata` module carries the CSS metadata used by the language server and
+`vcss lint`: properties, functions, at-rules, selectors (including
+pseudo-classes and pseudo-elements), units, value types and grammar syntaxes.
 
 ```v
 import cssdata
@@ -586,13 +587,46 @@ if f := cssdata.css_function('calc') {
 if r := cssdata.at_rule('media') {
 	println(r.syntax)
 }
+if s := cssdata.selector(':hover') {
+	println(s.syntax)
+}
+if u := cssdata.unit('px') {
+	println(u.groups)
+}
+if t := cssdata.css_type('length') {
+	println(t.mdn_url)
+}
 ```
+
+`pseudo_classes()` and `pseudo_elements()` return the selector subsets the LSP
+offers after `:` and `::`. `units()`, `css_types()` and `css_syntaxes()` return
+the full tables in name order.
 
 The tables are generated from pinned `mdn-data` (CC0-1.0) by
 `scripts/gen_cssdata.vsh`; run it against an `mdn-data/css` checkout to refresh
 them. The data is tooling-only: the compiler never validates CSS properties,
-functions or at-rules, so unknown and future CSS still passes through
-untouched.
+functions, at-rules, selectors or units, so unknown and future CSS still passes
+through untouched.
+
+## Lint (tooling)
+
+The `lint` module is an opt-in consumer of the same data. It is not part of
+`compile`, `--check` or the LSP diagnostics pipeline:
+
+```v
+import lint
+
+diagnostics := lint.lint_source(src, 'app.vcss',
+	rules: ['unknown-property', 'duplicate-property', 'empty-rule'])
+for d in diagnostics {
+	println('${d.path}:${d.span.line}:${d.span.col}: ${d.message} [${d.rule}]')
+}
+```
+
+`LintOptions.rules` is empty by default, which selects
+`default_lint_rules`. `is_known_rule()` lets a CLI validate user input.
+`LintDiagnostic` carries `rule`, `severity`, `path`, `span` and `message`; the
+module has no config-file discovery, so callers own rule selection.
 
 ## Formatting
 

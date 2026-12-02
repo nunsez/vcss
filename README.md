@@ -199,6 +199,9 @@ negative cases by error category, loader tests, and CLI tests.
 - List slices and negative indexes: `$list[2..4]`, `$list[-1]`.
 - `vcss fmt` — idempotent formatting; `-w` writes in place, `--verify` for CI.
   It checks syntax/formatting only; use `--check` or a compile for semantics.
+- `vcss lint` — opt-in CSS lint (`unknown-property`, `duplicate-property`,
+  `empty-rule`) with text/JSON output and rule selection. It is separate from
+  builds, `--check` and `--warnings-as-errors`.
 - `--deps`, `--deps=json`, `--watch` (native on Linux/macOS, polling fallback),
   `--check`.
 - `--max-warnings=N`, `--warnings-as-errors`, `--diagnostics=json` for CI.
@@ -213,8 +216,9 @@ negative cases by error category, loader tests, and CLI tests.
   `@include using` parameters, `@forward` chains, namespaces, module paths),
   completion (context-aware: directives and CSS at-rules after `@`, variables
   after `$`, mixins after `@include`, `ns.` members, CSS properties in
-  declaration position, CSS functions in values, `@use` paths and
-  `with (...)` keys), signature help, formatting, document symbols, document
+  declaration position, CSS functions in values, pseudo-classes/elements after
+  `:`/`::`, units after numbers, `@use` paths and `with (...)` keys),
+  signature help, formatting, document symbols, document
   highlights, workspace references and symbols, folding, clickable module
   links, incremental sync, live refresh on watched files, quick-fix actions
   (add `@use`, add a namespace, enable flatten) and workspace-wide rename that
@@ -233,8 +237,9 @@ vcss fmt --verify app.vcss
 
 ## What vcss deliberately does not do
 
-- No built-in lint or `vcss.config`. Use an external linter for naming,
-  `!important` and unused-member policy.
+- No built-in lint in the build pipeline or `vcss.config`. `vcss lint` is an
+  opt-in CSS check; use an external linter for naming, `!important` and
+  unused-member policy.
 - No CSS semantic validation; unknown CSS round-trips untouched. The LSP can
   optionally hint at unknown property names, but the compiler never rejects
   them.

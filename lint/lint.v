@@ -10,6 +10,7 @@ pub enum LintSeverity {
 	error
 }
 
+// str returns the wire spelling used by text and JSON output.
 pub fn (s LintSeverity) str() string {
 	return match s {
 		.warning { 'warning' }
