@@ -663,18 +663,20 @@ fn (mut ctx EvalCtx) call_string(name string, args []Value, span Span) !Value {
 		'to-upper' {
 			ctx.check_arity('string.to-upper', args, 1, span)!
 			text := ctx.expect_text_arg('string.to-upper', args[0], span)!
-			ctx.check_text_size(text.len, span, 'string.to-upper result')!
+			result := text.to_upper()
+			ctx.check_text_size(result.len, span, 'string.to-upper result')!
 			return Value(VText{
-				text:  text.to_upper()
+				text:  result
 				quote: text_quote(args[0])
 			})
 		}
 		'to-lower' {
 			ctx.check_arity('string.to-lower', args, 1, span)!
 			text := ctx.expect_text_arg('string.to-lower', args[0], span)!
-			ctx.check_text_size(text.len, span, 'string.to-lower result')!
+			result := text.to_lower()
+			ctx.check_text_size(result.len, span, 'string.to-lower result')!
 			return Value(VText{
-				text:  text.to_lower()
+				text:  result
 				quote: text_quote(args[0])
 			})
 		}
