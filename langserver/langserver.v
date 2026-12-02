@@ -742,6 +742,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 							'save':      true
 						}
 						'hoverProvider':              true
+						'colorProvider':              true
 						'definitionProvider':         true
 						'documentFormattingProvider': true
 						'documentSymbolProvider':     true
@@ -963,6 +964,23 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				uri:                uri
 				closed:             true
 			})
+		}
+		'textDocument/documentColor' {
+			if id := msg.id {
+				params := msg.params or { return false }
+				td := any_map(any_get(params, 'textDocument'))
+				uri := any_str(any_mget(td, 'uri'))
+				text := docs[uri] or { '' }
+				version := versions[uri] or { 0 }
+				doc := doc_cache.document(uri, text, version)
+				send_response(id, json2.Any(document_color_payload(doc)))
+			}
+		}
+		'textDocument/colorPresentation' {
+			if id := msg.id {
+				params := msg.params or { return false }
+				send_response(id, json2.Any(color_presentations_payload(params)))
+			}
 		}
 		'textDocument/hover' {
 			if id := msg.id {

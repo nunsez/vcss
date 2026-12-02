@@ -3439,3 +3439,30 @@ fn test_lsp_at_rule_contexts() {
 	assert 'true' in property_values
 	assert 'false' in property_values
 }
+
+fn test_lsp_css_colors_and_function_arguments() {
+	uri := 'file:///tmp/vcss-colors.vcss'
+	text := '.a {\n  --brand: #06c;\n  color: #06c;\n  background: rgb(255, 0, 0);\n  border-color: hsl(210, 50%, 40%);\n}\n'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	doc := doc_for(text, uri)
+	colors := document_colors(doc)
+	assert colors.len == 4
+	assert colors[0].text == '#06c'
+	payload := document_color_payload(doc)
+	assert payload.len == 4
+	params := json2.decode[json2.Any]('{"color":{"red":1,"green":0,"blue":0,"alpha":1},"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":4}}}') or {
+		panic('invalid color params')
+	}
+	presentations := color_presentations_payload(params)
+	assert presentations.len == 3
+	assert any_str(any_mget(any_map(presentations[0]), 'label')) == '#ff0000'
+	hover := hover_at(text, uri, 2, 10, mut comp)
+	assert hover.contains('CSS color `#06c`')
+	calc_doc := doc_for('.a {\n  --gap: 8px;\n  width: calc(\n}\n', uri)
+	calc_labels := completion_labels(calc_doc, uri, 2, 14, mut comp, false)
+	assert 'var(--gap)' in calc_labels
+	rgb_doc := doc_for('.a {\n  --brand: #06c;\n  color: rgb(\n}\n', uri)
+	rgb_labels := completion_labels(rgb_doc, uri, 2, 14, mut comp, false)
+	assert 'var(--brand)' in rgb_labels
+}

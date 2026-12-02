@@ -286,6 +286,9 @@ fn hover_text(doc Document, uri string, line int, character int, mut comp vcss.C
 	if custom := css_custom_property_at(doc, line, character) {
 		return css_custom_property_markdown(doc, custom)
 	}
+	if color := css_color_hover_at(doc, line, character) {
+		return color
+	}
 	if property := css_property_at(doc, line, character) {
 		if markdown := css_property_markdown_by_name(property) {
 			return markdown
