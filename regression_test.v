@@ -10,7 +10,7 @@ fn regression_temp_dir(name string) string {
 }
 
 fn test_line_comment_pragma_is_not_emitted_from_css() {
-	src := '// @vcss: flatten\n.a { &__b { x: y; } }\n'
+	src := '// @vcss flatten\n.a { &__b { x: y; } }\n'
 	out := compile(src, '<stdin>')!
 	assert !out.contains('@vcss')
 	assert out.contains('.a__b')

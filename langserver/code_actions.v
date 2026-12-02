@@ -577,7 +577,7 @@ fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.S
 								start_col:  0
 								end_line:   0
 								end_col:    0
-								text:       '// @vcss: flatten\n'
+								text:       '// @vcss flatten\n'
 							},
 						])
 				}

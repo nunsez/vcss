@@ -94,7 +94,7 @@ vcss example.vcss
 ```
 
 The output preserves nesting: v1 keeps nested selectors and resolves `&` only
-when `--flatten` is used or a file declares `// @vcss: flatten` in its header.
+when `--flatten` is used or a file declares `// @vcss flatten` in its header.
 `&` is allowed inside a rule and rejected at the root.
 It is designed for native CSS Nesting. A rule written on one line stays on one
 line; a rule written across lines stays multi-line.
@@ -103,7 +103,7 @@ BEM concatenation needs flattening. Declare it in the file instead of passing a
 flag, so the language server and the build agree:
 
 ```vcss
-// @vcss: flatten
+// @vcss flatten
 .card {
 	&__title { font-weight: bold; }
 }
@@ -199,7 +199,7 @@ negative cases by error category, loader tests, and CLI tests.
 ## Features
 
 - `--flatten` — flat CSS and `&` support (BEM, `&:hover`, `& + &`).
-- `// @vcss: flatten` header directive — per-file flattening, so a BEM
+- `// @vcss flatten` header directive — per-file flattening, so a BEM
   component works without flags and without LSP configuration.
 - Arithmetic `+ - * / %` in expressions with unit checks.
 - Built-in modules `vcss:list`, `vcss:map`, `vcss:string` and `vcss:math`.

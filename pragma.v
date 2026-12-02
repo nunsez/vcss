@@ -1,11 +1,12 @@
 module vcss
 
-// pragma_prefix is the literal prefix of a file-header directive comment.
-const pragma_prefix = '@vcss:'
+// pragma_marker is the literal marker of a file-header directive comment. The
+// directive name follows after whitespace.
+const pragma_marker = '@vcss'
 
-const pragma_malformed_message = 'malformed @vcss directive; expected `@vcss: name` or `@vcss: name = value`'
+const pragma_malformed_message = 'malformed @vcss directive; expected `@vcss name` or `@vcss name = value`'
 
-// PragmaDirective is one parsed `// @vcss: name [= value]` line comment.
+// PragmaDirective is one parsed `// @vcss name [= value]` line comment.
 struct PragmaDirective {
 	name      string
 	value     string
@@ -14,7 +15,7 @@ struct PragmaDirective {
 }
 
 // parse_pragma reads per-file directives from the header of src. A directive is
-// a line comment of the form `// @vcss: name` or `// @vcss: name = value` that
+// a line comment of the form `// @vcss name` or `// @vcss name = value` that
 // appears before the first non-comment content. A directive found later is
 // ignored with a warning, so a misplaced pragma is never silently active.
 //
@@ -34,13 +35,13 @@ fn parse_pragma(src string, filename string) (Pragma, []CompileWarning) {
 			continue
 		}
 		if c == `"` || c == `'` {
-			// Skip string contents: `"// @vcss: x"` is not a directive.
+			// Skip string contents: `"// @vcss x"` is not a directive.
 			in_header = false
 			i = skip_pragma_string(src, i)
 			continue
 		}
 		if c == `\`` {
-			// Raw CSS text is opaque: `// @vcss: x` inside backticks is not a
+			// Raw CSS text is opaque: `// @vcss x` inside backticks is not a
 			// directive and must not produce a misplaced-directive warning.
 			in_header = false
 			i = skip_pragma_raw(src, i)
@@ -63,7 +64,7 @@ fn parse_pragma(src string, filename string) (Pragma, []CompileWarning) {
 				// Unclosed comment: reported by the parser, nothing to read.
 				break
 			}
-			if in_header && normalize_pragma_comment(src[i + 2..end]).starts_with('@vcss') {
+			if in_header && normalize_pragma_comment(src[i + 2..end]).starts_with(pragma_marker) {
 				warnings << pragma_warning(src, filename, i, '@vcss directives use // comments; this block comment is emitted as CSS')
 			}
 			i = end + 2
@@ -82,15 +83,11 @@ fn parse_pragma(src string, filename string) (Pragma, []CompileWarning) {
 // ignored; a directive after the header is reported instead of applied.
 fn apply_pragma_line(body string, offset int, in_header bool, src string, filename string, mut p Pragma, mut seen map[string]bool, mut warnings []CompileWarning) {
 	trimmed := body.trim_space()
-	if !trimmed.starts_with('@vcss') {
+	if !trimmed.starts_with(pragma_marker) {
 		return
 	}
 	if !in_header {
 		warnings << pragma_warning(src, filename, offset, '@vcss directive must be at the top of the file; directive ignored')
-		return
-	}
-	if !trimmed.starts_with(pragma_prefix) {
-		warnings << pragma_warning(src, filename, offset, pragma_malformed_message)
 		return
 	}
 	d := parse_pragma_directive(trimmed, offset) or {
@@ -139,10 +136,16 @@ fn normalize_pragma_comment(body string) string {
 
 fn parse_pragma_directive(body string, offset int) ?PragmaDirective {
 	text := normalize_pragma_comment(body)
-	if !text.starts_with(pragma_prefix) {
+	if !text.starts_with(pragma_marker) {
 		return none
 	}
-	rest := text[pragma_prefix.len..].trim_space()
+	mut i := pragma_marker.len
+	// The marker must be followed by whitespace: `@vcssflatten` and the old
+	// `@vcss: flatten` form are malformed.
+	if i >= text.len || (text[i] != ` ` && text[i] != `\t`) {
+		return none
+	}
+	rest := text[i..].trim_space()
 	mut j := 0
 	for j < rest.len && is_pragma_name_byte(rest[j]) {
 		j++
@@ -203,7 +206,7 @@ fn (mut p Pragma) set_from_directive(d PragmaDirective, src string, filename str
 }
 
 // pragma_bool_value parses a boolean directive value. A directive without a
-// value (`@vcss: flatten`) enables the option.
+// value (`@vcss flatten`) enables the option.
 fn pragma_bool_value(value string) ?bool {
 	match value {
 		'', 'true' { return true }

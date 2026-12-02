@@ -240,26 +240,10 @@ fn completion_pragma_items(doc Document, line int, character int, comment string
 		return []
 	}
 	mut items := []json2.Any{}
-	labels := ['@vcss', '@vcss: flatten', '@vcss: no-flatten']
-	colon := typed.index(':') or { -1 }
-	if colon >= 0 {
-		if typed[1..colon] != 'vcss' {
-			return []
-		}
-		start_byte := at_byte + colon
-		start := utf16_col_at_byte(line_text, start_byte)
-		for label in ['@vcss: flatten', '@vcss: no-flatten'] {
-			items << json2.Any(map[string]json2.Any{
-				'label':    label
-				'kind':     14
-				'detail':   'vcss pragma'
-				'textEdit': map[string]json2.Any{
-					'range':   lsp_range_map(line, start, line, character)
-					'newText': label
-				}
-			})
-		}
-		return items
+	labels := if pragma_has_clause(typed) {
+		['@vcss flatten', '@vcss no-flatten']
+	} else {
+		['@vcss', '@vcss flatten', '@vcss no-flatten']
 	}
 	start := utf16_col_at_byte(line_text, at_byte)
 	for label in labels {
@@ -274,6 +258,16 @@ fn completion_pragma_items(doc Document, line int, character int, comment string
 		})
 	}
 	return items
+}
+
+// pragma_has_clause reports whether the typed pragma already has a separator
+// after `@vcss` (space, or a colon so completion can rewrite the old form).
+fn pragma_has_clause(typed string) bool {
+	if typed.len <= '@vcss'.len || !typed.starts_with('@vcss') {
+		return false
+	}
+	c := typed['@vcss'.len]
+	return c == ` ` || c == `\t` || c == `:`
 }
 
 struct UsePathContext {

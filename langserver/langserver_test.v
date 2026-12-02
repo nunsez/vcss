@@ -1233,7 +1233,7 @@ fn test_lsp_completion_offers_pragma_in_comment() {
 		labels << any_str(any_mget(any_map(item), 'label'))
 	}
 	assert '@vcss' in labels
-	assert '@vcss: flatten' in labels
+	assert '@vcss flatten' in labels
 	mut pragma_item := map[string]json2.Any{}
 	for item in items {
 		m := any_map(item)
@@ -1249,6 +1249,19 @@ fn test_lsp_completion_offers_pragma_in_comment() {
 
 fn test_lsp_completion_offers_pragma_values_in_comment() {
 	uri := 'file:///tmp/vcss-lsp-pragma-value.vcss'
+	doc := doc_for('// @vcss f', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 0, 10, mut comp, mut exports, []string{})
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	assert items.len == 2
+	edit := any_map(any_mget(any_map(items[0]), 'textEdit'))
+	assert any_str(any_mget(edit, 'newText')) == '@vcss flatten'
+}
+
+fn test_lsp_completion_rewrites_legacy_colon_pragma() {
+	uri := 'file:///tmp/vcss-lsp-pragma-colon.vcss'
 	doc := doc_for('// @vcss: f', uri)
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
@@ -1257,7 +1270,9 @@ fn test_lsp_completion_offers_pragma_values_in_comment() {
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	assert items.len == 2
 	edit := any_map(any_mget(any_map(items[0]), 'textEdit'))
-	assert any_str(any_mget(edit, 'newText')) == '@vcss: flatten'
+	assert any_str(any_mget(edit, 'newText')) == '@vcss flatten'
+	start := any_map(any_mget(any_map(any_mget(edit, 'range')), 'start'))
+	assert any_int(any_mget(start, 'character')) == 3
 }
 
 fn test_lsp_completion_ignores_plain_comments() {
@@ -1281,7 +1296,7 @@ fn test_lsp_code_action_enable_flatten() {
 	mut diagnostics := []json2.Any{}
 	diagnostics << json2.Any(map[string]json2.Any{
 		'code':    'unsupported'
-		'message': '`&` concatenation (BEM) requires --flatten or a `// @vcss: flatten` header directive'
+		'message': '`&` concatenation (BEM) requires --flatten or a `// @vcss flatten` header directive'
 		'range':   lsp_range_map(1, 2, 1, 10)
 	})
 	context := json2.Any(map[string]json2.Any{
@@ -1301,7 +1316,7 @@ fn test_lsp_code_action_enable_flatten() {
 	edits := action_edits(actions, action_index, path_to_uri(main))
 	assert edits.len == 1
 	item := any_map(edits[0])
-	assert any_str(any_mget(item, 'newText')) == '// @vcss: flatten\n'
+	assert any_str(any_mget(item, 'newText')) == '// @vcss flatten\n'
 	start := any_map(any_mget(any_map(any_mget(item, 'range')), 'start'))
 	assert any_int(any_mget(start, 'line')) == 0
 }
@@ -1312,12 +1327,12 @@ fn test_lsp_code_action_enable_flatten_is_idempotent() {
 		remove_test_dir(dir)
 	}
 	main := os.join_path(dir, 'main.vcss')
-	src := '// @vcss: flatten\n.card {\n  &__title { color: red; }\n}\n'
+	src := '// @vcss flatten\n.card {\n  &__title { color: red; }\n}\n'
 	index := vcss.source_index(src, main)
 	mut diagnostics := []json2.Any{}
 	diagnostics << json2.Any(map[string]json2.Any{
 		'code':    'unsupported'
-		'message': '`&` concatenation (BEM) requires --flatten or a `// @vcss: flatten` header directive'
+		'message': '`&` concatenation (BEM) requires --flatten or a `// @vcss flatten` header directive'
 		'range':   lsp_range_map(2, 2, 2, 10)
 	})
 	context := json2.Any(map[string]json2.Any{
@@ -1342,12 +1357,12 @@ fn test_directive_insert_line_after_multiline_use_and_charset() {
 }
 
 fn test_has_flatten_directive_respects_no_flatten() {
-	assert has_flatten_directive('// @vcss: flatten\n.a { x: y; }\n', 'a.vcss')
-	assert !has_flatten_directive('// @vcss: no-flatten\n.a { x: y; }\n', 'a.vcss')
+	assert has_flatten_directive('// @vcss flatten\n.a { x: y; }\n', 'a.vcss')
+	assert !has_flatten_directive('// @vcss no-flatten\n.a { x: y; }\n', 'a.vcss')
 }
 
 fn test_pragma_comment_is_not_a_doc_comment() {
-	index := vcss.source_index('// @vcss: flatten\n$x: 1;\n', 'a.vcss')
+	index := vcss.source_index('// @vcss flatten\n$x: 1;\n', 'a.vcss')
 	assert index.declarations.len == 1
 	assert index.declarations[0].doc == ''
 }

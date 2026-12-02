@@ -3,7 +3,7 @@
 vcss is a CSS preprocessor written in V. It has variables, conditionals,
 loops, collections, mixins, arithmetic and optional flattening. By default the
 output keeps CSS nesting; `--flatten` emits flat selectors and resolves `&`, and
-a `// @vcss: flatten` header directive does the same for one file.
+a `// @vcss flatten` header directive does the same for one file.
 The formatter (`vcss fmt`, LSP) uses tabs.
 
 - [Language guide](LANGUAGE.md)

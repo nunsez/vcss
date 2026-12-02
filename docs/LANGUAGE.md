@@ -24,7 +24,7 @@ they never leak into the CSS.
 A contiguous block of `//` lines directly above a variable or mixin declaration
 is its documentation: tooling shows it on hover. A blank line, code or a
 `/* ... */` comment between the block and the declaration breaks the
-association. `// @vcss:` pragmas are not documentation.
+association. `// @vcss` pragmas are not documentation.
 
 ```vcss
 // not emitted
@@ -271,7 +271,7 @@ A file may start with directive comments that override the build defaults for
 that file only:
 
 ```vcss
-// @vcss: flatten
+// @vcss flatten
 .card {
 	&__title { font-weight: bold; }
 }

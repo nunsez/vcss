@@ -327,7 +327,7 @@ fn test_cli() {
 
 	// header directives enable flatten per file; --no-flatten stays the default
 	pragma := os.join_path(dir, 'pragma.vcss')
-	os.write_file(pragma, '// @vcss: flatten\n.card {\n\t&__el { color: red; }\n}\n') or {
+	os.write_file(pragma, '// @vcss flatten\n.card {\n\t&__el { color: red; }\n}\n') or {
 		panic(err.msg())
 	}
 	r_pragma := sh('"${bin}" "${pragma}"')

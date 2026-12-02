@@ -652,7 +652,7 @@ fn line_doc_map(lines []string, comments []LineComment) map[int]string {
 			continue
 		}
 		body := c.text[2..].trim_space()
-		if body.starts_with('@vcss') {
+		if body.starts_with(pragma_marker) {
 			continue
 		}
 		out[c.line] = body
