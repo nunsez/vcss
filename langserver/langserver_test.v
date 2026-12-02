@@ -1895,6 +1895,68 @@ fn test_lsp_signature_help_include() {
 	}
 }
 
+fn test_lsp_signature_help_for_builtin_functions() {
+	uri := 'file:///tmp/vcss-sig-builtin.vcss'
+	text := '@use "vcss:list";\n.a { x: #{list.get($l, 1)}; }\n'
+	doc := doc_for(text, uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	// Cursor after the second argument.
+	col := text.split_into_lines()[1].index('list.get(') or { panic('no call') } + 'list.get('.len + 3
+	payload := signature_help_payload(doc, uri, 1, col, mut comp)
+	assert payload != 'null'
+	root := any_map(json2.decode[json2.Any](payload) or { panic('invalid signature JSON') })
+	assert any_int(any_mget(root, 'activeParameter')) == 1
+	sigs := any_mget(root, 'signatures')
+	assert sigs is []json2.Any
+	if sigs is []json2.Any {
+		assert sigs.len == 1
+		sig := any_map(sigs[0])
+		assert any_str(any_mget(sig, 'label')) == 'get($list, $index, $default)'
+		params := any_mget(sig, 'parameters')
+		assert params is []json2.Any
+		if params is []json2.Any {
+			assert params.len == 3
+		}
+	}
+}
+
+fn test_lsp_signature_help_for_builtin_function_without_arguments() {
+	uri := 'file:///tmp/vcss-sig-builtin-empty.vcss'
+	text := '@use "vcss:math";\n.a { x: #{math.abs(}; }\n'
+	doc := doc_for(text, uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	col := text.split_into_lines()[1].index('math.abs(') or { panic('no call') } + 'math.abs('.len
+	payload := signature_help_payload(doc, uri, 1, col, mut comp)
+	assert payload != 'null'
+	root := any_map(json2.decode[json2.Any](payload) or { panic('invalid signature JSON') })
+	assert any_int(any_mget(root, 'activeParameter')) == 0
+	// Unknown functions have no signature, but the call is still recognised.
+	unknown := '@use "vcss:list";\n.a { x: #{list.nope(}; }\n'
+	unknown_col := unknown.split_into_lines()[1].index('list.nope(') or { panic('no call') } + 'list.nope('.len
+	unknown_doc := doc_for(unknown, uri)
+	assert function_call_at(unknown_doc, 1, unknown_col) != none
+	assert signature_help_payload(unknown_doc, uri, 1, unknown_col, mut comp) == 'null'
+}
+
+fn test_lsp_signature_help_prefers_the_innermost_call() {
+	uri := 'file:///tmp/vcss-sig-nested.vcss'
+	text := '@mixin m($a) { x: $a; }\n@use "vcss:list";\n.a { @include m(#{list.get($l, 1)}); }\n'
+	doc := doc_for(text, uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	col := text.split_into_lines()[2].index('list.get(') or { panic('no call') } + 'list.get('.len + 3
+	payload := signature_help_payload(doc, uri, 2, col, mut comp)
+	assert payload != 'null'
+	root := any_map(json2.decode[json2.Any](payload) or { panic('invalid signature JSON') })
+	assert any_int(any_mget(root, 'activeParameter')) == 1
+	sigs := any_mget(root, 'signatures')
+	if sigs is []json2.Any {
+		assert any_str(any_mget(any_map(sigs[0]), 'label')) == 'get($list, $index, $default)'
+	}
+}
+
 fn test_lsp_code_action_adds_use_for_unknown_namespace() {
 	dir := temp_test_dir('code-action-use')
 	defer {

@@ -9,17 +9,28 @@ struct IncludeCall {
 	arg_index int
 }
 
-// signature_help_payload implements textDocument/signatureHelp for @include.
-// It finds the innermost include call around the cursor, counts top-level
-// commas to pick the active parameter, and renders the mixin signature from the
-// tooling index. @content uses the enclosing mixin's `using` list and is not
-// resolved here.
+// signature_help_payload implements textDocument/signatureHelp for @include and
+// for built-in function calls. It finds the innermost call around the cursor,
+// counts top-level commas to pick the active parameter, and renders the
+// signature from the tooling index or the builtin table. @content uses the
+// enclosing mixin's `using` list and is not resolved here.
 fn signature_help_payload(doc Document, uri string, line int, character int, mut comp vcss.Compiler) string {
 	if !position_is_code(doc, line, character) {
 		return 'null'
 	}
+	// A function call is more specific than the include that may contain it, so
+	// `#{list.get(` inside `@include m(...)` resolves to `list.get`.
+	if call := function_call_at(doc, line, character) {
+		if sig := function_signature(doc, call) {
+			return signature_payload(sig, call.arg_index)
+		}
+	}
 	call := include_call_at(doc, line, character) or { return 'null' }
 	sig := mixin_signature(doc, uri, call, mut comp) or { return 'null' }
+	return signature_payload(sig, call.arg_index)
+}
+
+fn signature_payload(sig string, arg_index int) string {
 	params := signature_params(sig)
 	mut param_items := []json2.Any{cap: params.len}
 	for p in params {
@@ -29,8 +40,8 @@ fn signature_help_payload(doc Document, uri string, line int, character int, mut
 	}
 	active := if params.len == 0 {
 		0
-	} else if call.arg_index < params.len {
-		call.arg_index
+	} else if arg_index < params.len {
+		arg_index
 	} else {
 		params.len - 1
 	}
@@ -45,6 +56,126 @@ fn signature_help_payload(doc Document, uri string, line int, character int, mut
 		'activeParameter': active
 	}
 	return json2.encode(payload)
+}
+
+// function_call_at returns the innermost function call whose argument list
+// contains the cursor. Only calls with a qualified name can be resolved, but the
+// bare form is returned too so the caller can fall back to @include handling.
+fn function_call_at(doc Document, line int, character int) ?IncludeCall {
+	offset := doc_offset(doc, line, character)
+	if offset < 0 {
+		return none
+	}
+	norm := doc.parsed.norm
+	if offset > norm.len {
+		return none
+	}
+	// Start at the enclosing statement so the scan stays local.
+	mut start := 0
+	head := norm[..offset]
+	for marker in [`;`, `{`, `}`] {
+		idx := head.last_index_u8(marker)
+		if idx >= 0 && idx + 1 > start {
+			start = idx + 1
+		}
+	}
+	mut stack := []int{}
+	mut i := start
+	for i < offset {
+		if next := skip_signature_opaque(norm, i) {
+			i = next
+			continue
+		}
+		c := norm[i]
+		if c == `(` {
+			stack << i
+		} else if c == `)` && stack.len > 0 {
+			stack.pop()
+		}
+		i++
+	}
+	if stack.len == 0 {
+		return none
+	}
+	open := stack.last()
+	if offset <= open {
+		return none
+	}
+	mut depth := 0
+	mut commas := 0
+	i = open + 1
+	for i < offset {
+		if next := skip_signature_opaque(norm, i) {
+			i = next
+			continue
+		}
+		c := norm[i]
+		if c == `(` {
+			depth++
+		} else if c == `)` {
+			if depth > 0 {
+				depth--
+			}
+		} else if c == `,` && depth == 0 {
+			commas++
+		}
+		i++
+	}
+	mut end := open
+	for end > 0 && (norm[end - 1] == ` ` || norm[end - 1] == `\t` || norm[end - 1] == `\n`
+		|| norm[end - 1] == `\r`) {
+		end--
+	}
+	mut name_start := end
+	for name_start > 0 && (vcss.is_css_ident_char(rune(norm[name_start - 1]))
+		|| norm[name_start - 1] == `.`) {
+		name_start--
+	}
+	qualified := norm[name_start..end]
+	if qualified == '' || !vcss.is_css_ident_char(rune(qualified[0])) {
+		return none
+	}
+	mut namespace := ''
+	mut name := qualified
+	if dot := qualified.last_index('.') {
+		namespace = qualified[..dot]
+		name = qualified[dot + 1..]
+	}
+	return IncludeCall{
+		namespace: namespace
+		name:      name
+		arg_index: commas
+	}
+}
+
+// function_signature resolves a qualified call against the builtin modules.
+// User-defined functions do not exist in vcss, so a non-builtin module never
+// yields a signature.
+fn function_signature(doc Document, call IncludeCall) ?string {
+	if call.namespace == '' {
+		return none
+	}
+	path := use_path_for_namespace(doc.parsed.index, call.namespace) or { return none }
+	if !path.starts_with('vcss:') {
+		return none
+	}
+	sig := vcss.builtin_signature(path, call.name)
+	if sig == '' {
+		return none
+	}
+	return sig
+}
+
+// use_path_for_namespace returns the `@use` path of a namespace, including
+// builtin `vcss:*` paths.
+fn use_path_for_namespace(index vcss.SourceIndex, ns string) ?string {
+	name := module_namespace_name(ns)
+	for use in index.uses {
+		if use.namespace == name {
+			return use.path
+		}
+	}
+	return none
 }
 
 fn include_call_at(doc Document, line int, character int) ?IncludeCall {
