@@ -1,5 +1,6 @@
 module langserver
 
+import cssdata
 import json2
 import os
 import strings
@@ -122,6 +123,9 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 				snippets))
 		}
 		.variable, .selector {
+			if pseudo := pseudo_completion_context(prefix) {
+				return json2.encode(completion_css_pseudo_items(doc, line, character, pseudo))
+			}
 			return json2.encode(completion_local_variable_items(doc, line, character, token_start))
 		}
 		.property {
@@ -146,6 +150,9 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 				token_start, .expression, mut comp, mut export_cache, snippets)
 			items << completion_css_function_items(doc, line, character, token_start, prefix,
 				snippets)
+			if unit := unit_completion_context(prefix) {
+				items << completion_css_unit_items(doc, line, character, unit)
+			}
 			return json2.encode(items)
 		}
 		.none {
@@ -535,6 +542,21 @@ fn completion_resolve_payload(item_json string, mut comp vcss.Compiler) string {
 		}
 		return item_json
 	}
+	css_pseudo := any_str(any_mget(data, 'cssPseudo'))
+	if css_pseudo != '' {
+		if p := cssdata.selector(css_pseudo) {
+			return completion_item_with_documentation(item_json, css_pseudo_markdown(p))
+		}
+		return item_json
+	}
+	css_unit := any_str(any_mget(data, 'cssUnit'))
+	if css_unit != '' {
+		markdown := css_unit_markdown(css_unit)
+		if markdown != '' {
+			return completion_item_with_documentation(item_json, markdown)
+		}
+		return item_json
+	}
 	path := any_str(any_mget(data, 'path'))
 	name := any_str(any_mget(data, 'name'))
 	if path == '' || name == '' {
@@ -631,6 +653,8 @@ enum CompletionGroup {
 	at_rule
 	property
 	css_function
+	pseudo
+	unit
 }
 
 fn completion_sort_text(group CompletionGroup, label string) string {
@@ -642,6 +666,8 @@ fn completion_sort_text(group CompletionGroup, label string) string {
 		.variable { '3' }
 		.property { '0' }
 		.css_function { '4' }
+		.pseudo { '0' }
+		.unit { '5' }
 	}
 	return '${prefix}${label}'
 }

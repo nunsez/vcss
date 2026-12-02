@@ -368,3 +368,261 @@ fn css_function_at(doc Document, line int, character int) ?string {
 	}
 	return none
 }
+
+fn css_pseudo_markdown(p cssdata.CssSelector) string {
+	mut lines := []string{}
+	kind := if p.name.starts_with('::') { 'pseudo-element' } else { 'pseudo-class' }
+	lines << 'CSS ${kind} `${p.name}`'
+	status := css_status_line(p.status)
+	if status != '' {
+		lines << ''
+		lines << status
+	}
+	if p.syntax != '' {
+		lines << ''
+		lines << css_syntax_block(p.syntax)
+	}
+	if p.groups.len > 0 {
+		lines << ''
+		lines << 'Groups: ${p.groups.join(', ')}'
+	}
+	if p.mdn_url != '' {
+		lines << ''
+		lines << '[MDN](${p.mdn_url})'
+	}
+	return lines.join('\n')
+}
+
+fn css_unit_markdown(name string) string {
+	if name == '%' {
+		return 'CSS percentage `%`\n\nA percentage of the property-specific reference value.'
+	}
+	u := cssdata.unit(name) or { return '' }
+	mut lines := []string{}
+	lines << 'CSS unit `${u.name}`'
+	status := css_status_line(u.status)
+	if status != '' {
+		lines << ''
+		lines << status
+	}
+	if u.groups.len > 0 {
+		lines << ''
+		lines << 'Groups: ${u.groups.join(', ')}'
+	}
+	return lines.join('\n')
+}
+
+struct PseudoCompletion {
+	start       int
+	colon_count int
+}
+
+// pseudo_completion_context recognizes a selector pseudo token at the cursor.
+// The returned start includes the leading colon(s), so replacing `:ho` with
+// `:hover` does not leave the typed colon behind.
+fn pseudo_completion_context(prefix string) ?PseudoCompletion {
+	mut i := prefix.len
+	for i > 0 && vcss.is_css_ident_char(prefix[i - 1]) {
+		i--
+	}
+	mut start := i
+	mut colons := 0
+	for start > 0 && prefix[start - 1] == `:` && colons < 2 {
+		start--
+		colons++
+	}
+	if colons == 0 {
+		return none
+	}
+	return PseudoCompletion{
+		start:       start
+		colon_count: colons
+	}
+}
+
+fn completion_css_pseudo_items(doc Document, line int, character int, context PseudoCompletion) []json2.Any {
+	mut items := []json2.Any{}
+	if context.colon_count < 2 {
+		for p in cssdata.pseudo_classes() {
+			items << completion_css_pseudo_item(doc, line, character, context.start, p)
+		}
+	}
+	for p in cssdata.pseudo_elements() {
+		items << completion_css_pseudo_item(doc, line, character, context.start, p)
+	}
+	return items
+}
+
+fn completion_css_pseudo_item(doc Document, line int, character int, token_start int, p cssdata.CssSelector) json2.Any {
+	mut item := map[string]json2.Any{}
+	item['label'] = p.name
+	item['kind'] = 14
+	item['detail'] = if p.name.starts_with('::') {
+		'CSS pseudo-element'
+	} else {
+		'CSS pseudo-class'
+	}
+	item['sortText'] = completion_sort_text(.pseudo, p.name)
+	item['data'] = completion_css_data('cssPseudo', p.name)
+	return completion_item(doc, line, character, token_start, item)
+}
+
+struct UnitCompletion {
+	start int
+}
+
+// unit_completion_context recognizes a numeric value and the partial unit
+// after it. `10` appends a unit at the cursor; `10p` replaces only `p`.
+fn unit_completion_context(prefix string) ?UnitCompletion {
+	mut i := prefix.len
+	for i > 0 && vcss.is_css_ident_char(prefix[i - 1]) {
+		i--
+	}
+	token := prefix[i..]
+	mut j := 0
+	if j < token.len && (token[j] == `-` || token[j] == `+`) {
+		j++
+	}
+	mut digits := 0
+	for j < token.len && token[j] >= `0` && token[j] <= `9` {
+		j++
+		digits++
+	}
+	if j < token.len && token[j] == `.` {
+		j++
+		for j < token.len && token[j] >= `0` && token[j] <= `9` {
+			j++
+			digits++
+		}
+	}
+	if digits == 0 {
+		return none
+	}
+	if j < token.len && (token[j] == `e` || token[j] == `E`) {
+		mut k := j + 1
+		if k < token.len && (token[k] == `-` || token[k] == `+`) {
+			k++
+		}
+		mut exp_digits := 0
+		for k < token.len && token[k] >= `0` && token[k] <= `9` {
+			k++
+			exp_digits++
+		}
+		if exp_digits > 0 {
+			j = k
+		}
+	}
+	for c in token[j..] {
+		if !((c >= `a` && c <= `z`) || (c >= `A` && c <= `Z`)) {
+			return none
+		}
+	}
+	return UnitCompletion{
+		start: i + j
+	}
+}
+
+fn completion_css_unit_items(doc Document, line int, character int, context UnitCompletion) []json2.Any {
+	mut items := []json2.Any{cap: cssdata.units().len + 1}
+	for u in cssdata.units() {
+		mut item := map[string]json2.Any{}
+		item['label'] = u.name
+		item['kind'] = 14
+		item['detail'] = 'CSS unit'
+		item['sortText'] = completion_sort_text(.unit, u.name)
+		item['data'] = completion_css_data('cssUnit', u.name)
+		items << completion_item(doc, line, character, context.start, item)
+	}
+	mut percent := map[string]json2.Any{}
+	percent['label'] = '%'
+	percent['kind'] = 14
+	percent['detail'] = 'CSS percentage'
+	percent['sortText'] = completion_sort_text(.unit, '%')
+	percent['data'] = completion_css_data('cssUnit', '%')
+	items << completion_item(doc, line, character, context.start, percent)
+	return items
+}
+
+fn css_pseudo_at(doc Document, line int, character int) ?string {
+	if line < 0 || line >= doc.runes.len {
+		return none
+	}
+	runes := doc.runes[line]
+	if character < 0 || character > runes.len {
+		return none
+	}
+	mut start := character
+	for start > 0 && vcss.is_css_ident_char(runes[start - 1]) {
+		start--
+	}
+	mut end := character
+	for end < runes.len && vcss.is_css_ident_char(runes[end]) {
+		end++
+	}
+	if start == end {
+		// The cursor may be on a colon before the name.
+		mut j := character
+		for j < runes.len && runes[j] == `:` {
+			j++
+		}
+		if j == character {
+			return none
+		}
+		mut e := j
+		for e < runes.len && vcss.is_css_ident_char(runes[e]) {
+			e++
+		}
+		if e == j {
+			return none
+		}
+		start = character
+		end = e
+	}
+	mut colons := 0
+	for start > 0 && runes[start - 1] == `:` && colons < 2 {
+		start--
+		colons++
+	}
+	name := runes[start..end].string()
+	if cssdata.selector(name) == none {
+		return none
+	}
+	offset := doc_offset(doc, line, character)
+	if offset < 0 {
+		return none
+	}
+	if st := doc.parsed.index.statement_at(offset) {
+		if st.kind != .rule || offset < st.header_start || offset > st.header_end {
+			return none
+		}
+	} else {
+		return none
+	}
+	return name
+}
+
+fn css_unit_at(doc Document, line int, character int) ?string {
+	bounds := word_bounds_at(doc, line, character)
+	if bounds.word == '' || line < 0 || line >= doc.runes.len {
+		return none
+	}
+	runes := doc.runes[line]
+	mut start := bounds.start
+	if start < bounds.end && (runes[start] == `-` || runes[start] == `+`) {
+		start++
+	}
+	for start < bounds.end && ((runes[start] >= `0` && runes[start] <= `9`) || runes[start] == `.`) {
+		start++
+	}
+	if start >= bounds.end {
+		return none
+	}
+	name := runes[start..bounds.end].string()
+	if name == '%' {
+		return '%'
+	}
+	if cssdata.unit(name) != none {
+		return name
+	}
+	return none
+}

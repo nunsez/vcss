@@ -104,7 +104,7 @@ fn uri_decode(s string) string {
 // `"` starts a module path and `/` descends into a directory, so accepting a
 // directory item re-triggers the list.
 fn lsp_completion_triggers() []string {
-	return ['$', '@', '.', '"', '/']
+	return ['$', '@', '.', ':', '"', '/']
 }
 
 fn send_body(body string) {

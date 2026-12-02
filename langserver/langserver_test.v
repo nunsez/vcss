@@ -2212,6 +2212,7 @@ fn test_lsp_completion_string_offers_interpolation_snippet() {
 fn test_lsp_completion_trigger_characters_include_path_syntax() {
 	assert lsp_completion_triggers().contains('/')
 	assert lsp_completion_triggers().contains('"')
+	assert lsp_completion_triggers().contains(':')
 }
 
 fn test_lsp_completion_use_path_consumes_auto_closed_quote() {
@@ -2904,13 +2905,15 @@ fn test_lsp_completion_context_include_using_names_are_user_defined() {
 	assert completion_labels(doc, uri, 1, 21, mut comp, false) == []
 }
 
-fn test_lsp_completion_context_pseudo_selector_offers_variables_only() {
+fn test_lsp_completion_context_pseudo_selector_offers_pseudos() {
 	uri := 'file:///tmp/vcss-ctx-pseudo.vcss'
 	doc := doc_for('$local := 1;\n.a { b:hover { \n', uri)
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	labels := completion_labels(doc, uri, 1, 12, mut comp, false)
-	assert '$local' in labels
+	assert ':hover' in labels
+	assert ':focus-visible' in labels
+	assert '$local' !in labels
 	assert '@use' !in labels
 	assert '@include mine' !in labels
 }
@@ -3099,4 +3102,60 @@ fn test_lsp_hover_selector_uses_evaluated_loop_map() {
 	hover := hover_at(text, uri, 2, 4, mut comp)
 	assert hover.contains('<element class="a">')
 	assert hover.contains('<element class="b">')
+}
+
+fn test_lsp_completion_pseudo_class_and_element() {
+	uri := 'file:///tmp/vcss-pseudo-completion.vcss'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	doc := doc_for(':ho {\n}\n', uri)
+	labels := completion_labels(doc, uri, 0, 3, mut comp, false)
+	assert ':hover' in labels
+	assert ':focus-visible' in labels
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 0, 3, mut comp, mut exports, []string{}, false)
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	item := item_by_label(items, ':hover')
+	edit := any_map(any_mget(item, 'textEdit'))
+	assert any_str(any_mget(edit, 'newText')) == ':hover'
+	start := any_map(any_mget(any_map(any_mget(edit, 'range')), 'start'))
+	assert any_int(any_mget(start, 'character')) == 0
+
+	doc_elem := doc_for('::be {\n}\n', uri)
+	elem_labels := completion_labels(doc_elem, uri, 0, 4, mut comp, false)
+	assert '::before' in elem_labels
+	assert ':hover' !in elem_labels
+}
+
+fn test_lsp_hover_pseudo_class_and_element() {
+	uri := 'file:///tmp/vcss-pseudo-hover.vcss'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	hover := hover_at(':hover { color: red; }\n', uri, 0, 3, mut comp)
+	assert hover.contains('CSS pseudo-class `:hover`')
+	assert hover.contains('MDN')
+	elem := hover_at('::before { content: ""; }\n', uri, 0, 4, mut comp)
+	assert elem.contains('CSS pseudo-element `::before`')
+}
+
+fn test_lsp_completion_and_hover_units() {
+	uri := 'file:///tmp/vcss-unit.vcss'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	doc := doc_for('a { width: 10p; }\n', uri)
+	labels := completion_labels(doc, uri, 0, 14, mut comp, false)
+	assert 'px' in labels
+	assert 'pt' in labels
+	assert '%' in labels
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 0, 14, mut comp, mut exports, []string{}, false)
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	item := item_by_label(items, 'px')
+	edit := any_map(any_mget(item, 'textEdit'))
+	assert any_str(any_mget(edit, 'newText')) == 'px'
+	start := any_map(any_mget(any_map(any_mget(edit, 'range')), 'start'))
+	assert any_int(any_mget(start, 'character')) == 13
+
+	hover := hover_at('a { width: 10px; }\n', uri, 0, 14, mut comp)
+	assert hover.contains('CSS unit `px`')
 }

@@ -1,5 +1,6 @@
 module langserver
 
+import cssdata
 import json2
 import os
 import strings
@@ -274,6 +275,11 @@ fn hover_text(doc Document, uri string, line int, character int, mut comp vcss.C
 		}
 		return 'vcss variable `\$${name}`'
 	}
+	if pseudo := css_pseudo_at(doc, line, character) {
+		if p := cssdata.selector(pseudo) {
+			return css_pseudo_markdown(p)
+		}
+	}
 	if selector := selector_hover_text(doc, line, character, mut comp) {
 		return selector
 	}
@@ -289,6 +295,12 @@ fn hover_text(doc Document, uri string, line int, character int, mut comp vcss.C
 	}
 	if function := css_function_at(doc, line, character) {
 		if markdown := css_function_markdown_by_name(function) {
+			return markdown
+		}
+	}
+	if unit := css_unit_at(doc, line, character) {
+		markdown := css_unit_markdown(unit)
+		if markdown != '' {
 			return markdown
 		}
 	}
