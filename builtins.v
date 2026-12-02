@@ -573,6 +573,18 @@ fn (ctx &EvalCtx) expect_text_arg(fn_name string, v Value, span Span) !string {
 	}
 }
 
+fn text_quote(v Value) u8 {
+	match v {
+		VText {
+			if !v.raw {
+				return v.quote
+			}
+		}
+		else {}
+	}
+	return 0
+}
+
 fn (ctx &EvalCtx) expect_int_arg(fn_name string, v Value, what string, span Span) !int {
 	n := value_as_number(v) or {
 		return ctx.err(span, .type_, '${fn_name} ${what} must be a number')
@@ -600,7 +612,8 @@ fn (mut ctx EvalCtx) call_string(name string, args []Value, span Span) !Value {
 			}
 			ctx.check_text_size(total, span, 'string.replace result')!
 			return Value(VText{
-				text: text.replace(from, to)
+				text:  text.replace(from, to)
+				quote: text_quote(args[0])
 			})
 		}
 		'slice' {
@@ -625,7 +638,8 @@ fn (mut ctx EvalCtx) call_string(name string, args []Value, span Span) !Value {
 				return ctx.err(span, .name, 'slice ${start}..${end} is out of range (1..${runes.len})')
 			}
 			return Value(VText{
-				text: runes[start - 1..end].string()
+				text:  runes[start - 1..end].string()
+				quote: text_quote(args[0])
 			})
 		}
 		'length' {
@@ -651,7 +665,8 @@ fn (mut ctx EvalCtx) call_string(name string, args []Value, span Span) !Value {
 			text := ctx.expect_text_arg('string.to-upper', args[0], span)!
 			ctx.check_text_size(text.len, span, 'string.to-upper result')!
 			return Value(VText{
-				text: text.to_upper()
+				text:  text.to_upper()
+				quote: text_quote(args[0])
 			})
 		}
 		'to-lower' {
@@ -659,7 +674,8 @@ fn (mut ctx EvalCtx) call_string(name string, args []Value, span Span) !Value {
 			text := ctx.expect_text_arg('string.to-lower', args[0], span)!
 			ctx.check_text_size(text.len, span, 'string.to-lower result')!
 			return Value(VText{
-				text: text.to_lower()
+				text:  text.to_lower()
+				quote: text_quote(args[0])
 			})
 		}
 		'split' {
@@ -672,9 +688,11 @@ fn (mut ctx EvalCtx) call_string(name string, args []Value, span Span) !Value {
 			parts := text.split(sep)
 			ctx.check_collection_size(parts.len, span, 'string.split result')!
 			mut items := []Value{cap: parts.len}
+			quote := text_quote(args[0])
 			for part in parts {
 				items << Value(VText{
-					text: part
+					text:  part
+					quote: quote
 				})
 			}
 			return Value(VList{

@@ -13,8 +13,9 @@ pub:
 
 struct VText {
 pub:
-	text string
-	raw  bool
+	text  string
+	raw   bool
+	quote u8 // 0 = unquoted, otherwise the literal quote byte
 }
 
 struct VList {

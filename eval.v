@@ -271,7 +271,8 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 		}
 		StringLit {
 			return Value(VText{
-				text: segments_text(mut ctx, e.segments)!
+				text:  segments_text(mut ctx, e.segments)!
+				quote: if e.quote.len > 0 { e.quote[0] } else { `"` }
 			})
 		}
 		RawLit {
@@ -1000,15 +1001,19 @@ fn (mut ctx EvalCtx) resolve_raw_token(t Token) !string {
 }
 
 // substitution_text serializes a substituted value for a CSS text position.
-// Both `$var` and `#{$var}` go through this, so the type and structure rules
-// cannot diverge between the two spellings.
-fn (ctx &EvalCtx) substitution_text(v Value, span Span, check_value bool) !string {
+// A direct `$var` keeps a quoted string quoted; `#{}` always interpolates
+// logical text without quotes, so selectors and url() stay textual.
+fn (ctx &EvalCtx) substitution_text(v Value, span Span, check_value bool, keep_quotes bool) !string {
 	text := ctx.value_to_text(v, span)!
 	if v is VText {
 		if v.raw {
 			// Raw CSS text is emitted verbatim: no escaping and no structure
 			// check. The author opted out of both.
 			return text
+		}
+		if keep_quotes && v.quote != 0 {
+			q := '${v.quote:c}'
+			return q + serialize_css_text(text, .quoted, v.quote) + q
 		}
 		if check_value {
 			ctx.check_logical_structure(text, span)!
@@ -1121,7 +1126,7 @@ fn (mut ctx EvalCtx) resolve_fragment_node(src &CssTree, id i32, next_id i32, ch
 					return ctx.err(b.span, .name, ctx.undefined_var_message(b.name))
 				}
 			}
-			text := ctx.substitution_text(v, b.span, check_value)!
+			text := ctx.substitution_text(v, b.span, check_value, check_value)!
 			return ctx.append_substituted(text, n.pre_ws, b.span, n.source, mut out)!
 		}
 		.lang_interp {
@@ -1130,7 +1135,7 @@ fn (mut ctx EvalCtx) resolve_fragment_node(src &CssTree, id i32, next_id i32, ch
 			}
 			b := src.bridges[int(n.bridge)]
 			v := ctx.eval_interp_token(b.token)!
-			text := ctx.substitution_text(v, b.span, check_value)!
+			text := ctx.substitution_text(v, b.span, check_value, false)!
 			return ctx.append_substituted(text, n.pre_ws, b.span, n.source, mut out)!
 		}
 		.preserved_token {
