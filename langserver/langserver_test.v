@@ -3359,7 +3359,13 @@ fn test_lsp_property_value_completion_and_hover() {
 }
 
 fn test_lsp_css_custom_properties() {
-	uri := 'file:///tmp/vcss-custom-props.vcss'
+	dir := os.join_path(os.temp_dir(), 'vcss-custom-props-${os.getpid()}')
+	os.mkdir_all(dir, os.MkdirParams{}) or { panic(err.msg()) }
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	path := os.join_path(dir, 'custom.vcss')
+	uri := path_to_uri(path)
 	text := '.a {\n  --brand: #06c;\n  color: var(--br);\n  border-color: var(--brand);\n}\n'
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
@@ -3382,4 +3388,21 @@ fn test_lsp_css_custom_properties() {
 	range := any_map(any_mget(location, 'range'))
 	start := any_map(any_mget(range, 'start'))
 	assert any_int(any_mget(start, 'line')) == 1
+	highlights := vcss.document_css_custom_property_highlights(doc.parsed.index, 2, 5) or {
+		panic('missing custom property highlights')
+	}
+	assert highlights.len == 2
+	prepared := lsp_prepare_rename(path, text, 1, 4, [dir], map[string]string{}) or {
+		panic('missing custom property prepareRename')
+	}
+	assert any_str(any_mget(prepared, 'placeholder')) == '--brand'
+	renamed := lsp_rename(path, text, 1, 4, '--accent', [dir], map[string]string{
+		uri: text
+	}) or { panic(err.msg()) }
+	changes := any_map(any_mget(renamed, 'changes'))
+	edits := any_mget(changes, uri)
+	assert edits is []json2.Any
+	if edits is []json2.Any {
+		assert edits.len == 2
+	}
 }

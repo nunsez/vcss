@@ -1152,8 +1152,14 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				rune_col := utf16_to_rune_col_at(lines, line, character) + 1
 				version := versions[uri] or { 0 }
 				doc := doc_cache.document(uri, text, version)
-				spans := vcss.document_highlights_from_index(path, text, doc.parsed.index,
-					line + 1, rune_col) or { []vcss.Span{} }
+				spans := if _ := vcss.css_custom_property_name_at(path, text, line + 1,
+					rune_col) {
+					vcss.document_css_custom_property_highlights(doc.parsed.index, line + 1,
+						rune_col) or { []vcss.Span{} }
+				} else {
+					vcss.document_highlights_from_index(path, text, doc.parsed.index,
+						line + 1, rune_col) or { []vcss.Span{} }
+				}
 				mut out := []json2.Any{cap: spans.len}
 				for span in spans {
 					out << json2.Any(map[string]json2.Any{
@@ -1257,12 +1263,23 @@ fn heavy_worker(tasks chan HeavyTask, results chan HeavyResult) {
 				mut location_cache := map[string][][]rune{}
 				lines := source_lines(task.text)
 				rune_col := utf16_to_rune_col_at(lines, task.line, task.character) + 1
-				refs := vcss.find_references(task.path, task.text, task.line + 1, rune_col,
-					roots:               task.roots
-					overlay:             overlay_from_docs(task.docs)
-					include_declaration: task.include
-					cache:               &cache
-				) or { []vcss.ReferenceLocation{} }
+				refs := if _ := vcss.css_custom_property_name_at(task.path, task.text,
+					task.line + 1, rune_col) {
+					vcss.find_css_custom_property_references(task.path, task.text, task.line + 1,
+						rune_col,
+						roots:               task.roots
+						overlay:             task.docs
+						include_declaration: task.include
+						cache:               &cache
+					) or { []vcss.ReferenceLocation{} }
+				} else {
+					vcss.find_references(task.path, task.text, task.line + 1, rune_col,
+						roots:               task.roots
+						overlay:             overlay_from_docs(task.docs)
+						include_declaration: task.include
+						cache:               &cache
+					) or { []vcss.ReferenceLocation{} }
+				}
 				mut out := []json2.Any{cap: refs.len}
 				for r in refs {
 					out << location_json(r.path, r.span, task.docs, mut location_cache)

@@ -111,3 +111,15 @@ fn test_severity_override_and_off() {
 	assert cfg.severity['important'] == 'error'
 	assert parse_severity('nope') == none
 }
+
+fn test_custom_property_rules() {
+	src := '.a {\n  --used: red;\n  --unused: blue;\n  color: var(--used);\n  background: var(--missing, red);\n}\n'
+	undefined := lint_source(src, 'test.vcss', rules: ['undefined-custom-property'])
+	assert undefined.len == 1
+	assert undefined[0].message.contains('--missing')
+	unused := lint_source(src, 'test.vcss', rules: ['unused-custom-property'])
+	assert unused.len == 1
+	assert unused[0].message.contains('--unused')
+	assert 'undefined-custom-property' in all_lint_rules
+	assert 'unused-custom-property' in all_lint_rules
+}

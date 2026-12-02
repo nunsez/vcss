@@ -83,6 +83,16 @@ pub:
 	path       string
 }
 
+// SourceCssCustomReference is one `var(--name)` reference in a CSS value.
+pub struct SourceCssCustomReference {
+pub:
+	name      string
+	span      Span
+	name_span Span
+	scope     SourceScope
+	path      string
+}
+
 // SourceStatementKind identifies one parsed statement in a source file.
 pub enum SourceStatementKind {
 	comment
@@ -140,12 +150,13 @@ pub mut:
 // SourceIndex is the tooling index of one source file.
 pub struct SourceIndex {
 pub mut:
-	declarations []SourceDeclaration
-	references   []SourceReference
-	forwards     []SourceForward
-	uses         []SourceUse
-	css_decls    []SourceCssDeclaration
-	statements   []SourceStatement
+	declarations    []SourceDeclaration
+	references      []SourceReference
+	forwards        []SourceForward
+	uses            []SourceUse
+	css_decls       []SourceCssDeclaration
+	css_custom_refs []SourceCssCustomReference
+	statements      []SourceStatement
 	// source_len is the length of the parsed source. A cursor at the end of an
 	// unfinished statement sits exactly on its exclusive end.
 	source_len int
@@ -597,6 +608,94 @@ fn make_css_declaration(node Declaration, scope SourceScope, filename string, li
 	}
 }
 
+fn skip_css_custom_string(s string, start int) int {
+	quote := s[start]
+	mut i := start + 1
+	for i < s.len {
+		if s[i] == `\\` {
+			i += 2
+			continue
+		}
+		if s[i] == quote {
+			return i + 1
+		}
+		i++
+	}
+	return s.len
+}
+
+fn collect_css_custom_refs(decl SourceCssDeclaration, filename string, lines []string, offsets []int, mut out SourceIndex) {
+	value := decl.value_text
+	if value == '' || decl.value_span.offset <= 0 {
+		return
+	}
+	mut i := 0
+	for i < value.len {
+		if value[i] == `"` || value[i] == `'` {
+			i = skip_css_custom_string(value, i)
+			continue
+		}
+		if value[i] == `/` && i + 1 < value.len && value[i + 1] == `*` {
+			i += 2
+			for i + 1 < value.len && !(value[i] == `*` && value[i + 1] == `/`) {
+				i++
+			}
+			i += 2
+			continue
+		}
+		if value[i] == `/` && i + 1 < value.len && value[i + 1] == `/` {
+			for i < value.len && value[i] != `\n` {
+				i++
+			}
+			continue
+		}
+		if !is_css_ident_start(rune(value[i])) {
+			i++
+			continue
+		}
+		start := i
+		i++
+		for i < value.len && is_css_ident_char(rune(value[i])) {
+			i++
+		}
+		name := value[start..i]
+		if name.to_lower() != 'var' {
+			continue
+		}
+		mut j := i
+		for j < value.len && (value[j] == ` ` || value[j] == `\t` || value[j] == `\n` || value[j] == `\r`) {
+			j++
+		}
+		if j >= value.len || value[j] != `(` {
+			continue
+		}
+		j++
+		for j < value.len && (value[j] == ` ` || value[j] == `\t` || value[j] == `\n` || value[j] == `\r`) {
+			j++
+		}
+		if j + 1 >= value.len || value[j] != `-` || value[j + 1] != `-` {
+			continue
+		}
+		name_start := j
+		j += 2
+		for j < value.len && is_css_ident_char(rune(value[j])) {
+			j++
+		}
+		custom_name := value[name_start..j]
+		if custom_name.len <= 2 {
+			continue
+		}
+		name_span := span_at_offset(offsets, lines, decl.value_span.offset + name_start)
+		out.css_custom_refs << SourceCssCustomReference{
+			name:      custom_name
+			span:      name_span
+			name_span: name_span
+			scope:     decl.scope
+			path:      filename
+		}
+	}
+}
+
 fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines []string, offsets []int, line_docs map[int]string, mut out SourceIndex) {
 	for node in nodes {
 		match node {
@@ -657,7 +756,9 @@ fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines 
 			Declaration {
 				collect_fragment_refs(node.prelude, scope, filename, lines, mut out)
 				collect_fragment_refs(node.value, scope, filename, lines, mut out)
-				out.css_decls << make_css_declaration(node, scope, filename, lines, offsets)
+				decl := make_css_declaration(node, scope, filename, lines, offsets)
+				out.css_decls << decl
+				collect_css_custom_refs(decl, filename, lines, offsets, mut out)
 			}
 			IfDir {
 				for branch in node.branches {

@@ -1,0 +1,199 @@
+module vcss
+
+import os
+
+struct CssCustomTarget {
+	name string
+	path string
+	span Span
+}
+
+fn css_custom_target_at(path string, line int, col int, mut w Workspace) ?CssCustomTarget {
+	index := w.load(path) or { return none }
+	norm := os.norm_path(os.abs_path(path))
+	for decl in index.css_decls {
+		name := decl.property.trim_space()
+		if name.starts_with('--') && span_hit(decl.span, line, col, name.runes().len) {
+			return CssCustomTarget{
+				name: name
+				path: norm
+				span: decl.span
+			}
+		}
+	}
+	for r in index.css_custom_refs {
+		if span_hit(r.name_span, line, col, r.name.runes().len) {
+			return CssCustomTarget{
+				name: r.name
+				path: norm
+				span: r.name_span
+			}
+		}
+	}
+	return none
+}
+
+fn css_custom_name_in_index(index SourceIndex, line int, col int) ?string {
+	for decl in index.css_decls {
+		name := decl.property.trim_space()
+		if name.starts_with('--') && span_hit(decl.span, line, col, name.runes().len) {
+			return name
+		}
+	}
+	for r in index.css_custom_refs {
+		if span_hit(r.name_span, line, col, r.name.runes().len) {
+			return r.name
+		}
+	}
+	return none
+}
+
+// css_custom_property_name_at returns the custom property name at a source
+// position. It is the cheap check the LSP uses before a workspace scan.
+pub fn css_custom_property_name_at(path string, src string, line int, col int) ?string {
+	return css_custom_name_in_index(source_index(src, path), line, col)
+}
+
+fn collect_css_custom_locations(mut w Workspace, target CssCustomTarget, include_declaration bool) []ReferenceLocation {
+	mut out := []ReferenceLocation{}
+	mut seen := map[string]bool{}
+	for path in w.paths {
+		index := w.load(path) or { continue }
+		norm := os.norm_path(os.abs_path(path))
+		for decl in index.css_decls {
+			if decl.property.trim_space() != target.name {
+				continue
+			}
+			if !include_declaration {
+				continue
+			}
+			key := '${norm}:${decl.span.offset}'
+			if !seen[key] {
+				seen[key] = true
+				out << ReferenceLocation{
+					path: norm
+					span: decl.span
+				}
+			}
+		}
+		for r in index.css_custom_refs {
+			if r.name != target.name {
+				continue
+			}
+			key := '${norm}:${r.name_span.offset}'
+			if !seen[key] {
+				seen[key] = true
+				out << ReferenceLocation{
+					path: norm
+					span: r.name_span
+				}
+			}
+		}
+	}
+	out.sort_with_compare(fn (a &ReferenceLocation, b &ReferenceLocation) int {
+		if a.path != b.path {
+			return a.path.compare(b.path)
+		}
+		return a.span.offset - b.span.offset
+	})
+	return out
+}
+
+// find_css_custom_property_references returns every declaration and `var()`
+// reference of the custom property at the cursor across the workspace.
+pub fn find_css_custom_property_references(path string, src string, line int, col int, opts ReferenceOptions) ![]ReferenceLocation {
+	mut w := new_workspace(RenameOptions{
+		roots:     opts.roots
+		overlay:   opts.overlay
+		max_files: opts.max_files
+		cache:     opts.cache
+	}, path, true)
+	if w.truncated {
+		return error('workspace has more than ${opts.max_files} files; raise max_files to find references safely')
+	}
+	w.set_current(path, src)
+	target := css_custom_target_at(path, line, col, mut w) or {
+		return error('no CSS custom property at the cursor')
+	}
+	return collect_css_custom_locations(mut w, target, opts.include_declaration)
+}
+
+// prepare_css_custom_property_rename validates a rename target without
+// collecting edits.
+pub fn prepare_css_custom_property_rename(path string, src string, line int, col int, opts RenameOptions) ?RenameResult {
+	mut w := new_workspace(opts, path, false)
+	w.set_current(path, src)
+	target := css_custom_target_at(path, line, col, mut w) or { return none }
+	return RenameResult{
+		placeholder: target.name
+		span:        target.span
+	}
+}
+
+fn is_valid_css_custom_property_name(name string) bool {
+	if !name.starts_with('--') || name.len <= 2 {
+		return false
+	}
+	for c in name[2..] {
+		if !is_css_ident_char(c) {
+			return false
+		}
+	}
+	return true
+}
+
+// rename_css_custom_property renames a custom property and every `var()`
+// reference across the workspace.
+pub fn rename_css_custom_property(path string, src string, line int, col int, new_name string, opts RenameOptions) !RenameResult {
+	if !is_valid_css_custom_property_name(new_name) {
+		return error('invalid CSS custom property name "${new_name}"')
+	}
+	mut w := new_workspace(opts, path, true)
+	if w.truncated {
+		return error('workspace has more than ${opts.max_files} files; raise max_files to rename safely')
+	}
+	w.set_current(path, src)
+	target := css_custom_target_at(path, line, col, mut w) or {
+		return error('no CSS custom property at the cursor')
+	}
+	if target.name == new_name {
+		return RenameResult{
+			placeholder: target.name
+			span:        target.span
+		}
+	}
+	mut edits := []RenameEdit{}
+	for loc in collect_css_custom_locations(mut w, target, true) {
+		edits << RenameEdit{
+			path: loc.path
+			span: loc.span
+			text: new_name
+		}
+	}
+	return RenameResult{
+		placeholder: target.name
+		span:        target.span
+		edits:       edits
+	}
+}
+
+// document_css_custom_property_highlights returns declaration and reference
+// spans for the custom property at the cursor in the current file.
+pub fn document_css_custom_property_highlights(index SourceIndex, line int, col int) ?[]Span {
+	name := css_custom_name_in_index(index, line, col) or { return none }
+	mut spans := []Span{}
+	for decl in index.css_decls {
+		if decl.property.trim_space() == name {
+			spans << decl.span
+		}
+	}
+	for r in index.css_custom_refs {
+		if r.name == name {
+			spans << r.name_span
+		}
+	}
+	spans.sort_with_compare(fn (a &Span, b &Span) int {
+		return a.offset - b.offset
+	})
+	return spans
+}

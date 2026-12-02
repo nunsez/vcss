@@ -46,7 +46,7 @@ pub:
 pub const default_lint_rules = ['unknown-property', 'duplicate-property', 'empty-rule']
 
 pub const all_lint_rules = ['unknown-property', 'duplicate-property', 'empty-rule', 'important',
-	'unused-variable', 'unknown-at-rule']
+	'unused-variable', 'unknown-at-rule', 'undefined-custom-property', 'unused-custom-property']
 
 // is_known_rule reports whether name is a rule implemented by lint.
 pub fn is_known_rule(name string) bool {
@@ -92,6 +92,8 @@ pub fn lint_parsed(parsed vcss.ParsedSource, opts LintOptions) []LintDiagnostic 
 			'important' { out << important_diagnostics(parsed) }
 			'unused-variable' { out << unused_variable_diagnostics(parsed) }
 			'unknown-at-rule' { out << unknown_at_rule_diagnostics(parsed) }
+			'undefined-custom-property' { out << undefined_custom_property_diagnostics(parsed) }
+			'unused-custom-property' { out << unused_custom_property_diagnostics(parsed) }
 			else {}
 		}
 	}
@@ -358,6 +360,58 @@ fn unused_variable_diagnostics(parsed vcss.ParsedSource) []LintDiagnostic {
 			path:     parsed.filename
 			span:     decl.span
 			message:  "Unused variable '\$${decl.name}'"
+		}
+	}
+	return out
+}
+
+fn undefined_custom_property_diagnostics(parsed vcss.ParsedSource) []LintDiagnostic {
+	mut declared := map[string]bool{}
+	for decl in parsed.index.css_decls {
+		property := decl.property.trim_space()
+		if property.starts_with('--') {
+			declared[property] = true
+		}
+	}
+	mut out := []LintDiagnostic{}
+	for reference in parsed.index.css_custom_refs {
+		if declared[reference.name] {
+			continue
+		}
+		out << LintDiagnostic{
+			rule:     'undefined-custom-property'
+			severity: .warning
+			path:     parsed.filename
+			span:     reference.name_span
+			message:  "Undefined CSS custom property '${reference.name}'"
+		}
+	}
+	return out
+}
+
+fn unused_custom_property_diagnostics(parsed vcss.ParsedSource) []LintDiagnostic {
+	mut out := []LintDiagnostic{}
+	for decl in parsed.index.css_decls {
+		property := decl.property.trim_space()
+		if !property.starts_with('--') || decl.scope.depth == 0 {
+			continue
+		}
+		mut used := false
+		for reference in parsed.index.css_custom_refs {
+			if reference.name == property && scope_contains(decl.scope, reference.scope) {
+				used = true
+				break
+			}
+		}
+		if used {
+			continue
+		}
+		out << LintDiagnostic{
+			rule:     'unused-custom-property'
+			severity: .warning
+			path:     parsed.filename
+			span:     decl.span
+			message:  "Unused CSS custom property '${property}' in this scope"
 		}
 	}
 	return out
