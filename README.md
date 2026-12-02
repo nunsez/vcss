@@ -21,12 +21,6 @@ From source:
 git clone https://github.com/nunsez/vcss
 cd vcss
 v build -prod -o vcss ./cmd/cli
-```
-
-## Build
-
-```sh
-v build -prod -o vcss ./cmd/cli
 
 # with embedded LSP:
 v -d langserver build -prod -o vcss ./cmd/cli
@@ -93,11 +87,10 @@ vcss example.vcss
 }
 ```
 
-The output preserves nesting: v1 keeps nested selectors and resolves `&` only
-when `--flatten` is used or a file declares `// @vcss flatten` in its header.
-`&` is allowed inside a rule and rejected at the root.
-It is designed for native CSS Nesting. A rule written on one line stays on one
-line; a rule written across lines stays multi-line.
+The output preserves nesting and resolves `&` only with `--flatten` or a
+`// @vcss flatten` header. `&` is allowed inside a rule and rejected at the
+root. A rule written on one line stays on one line; a rule written across lines
+stays multi-line.
 
 BEM concatenation needs flattening. Declare it in the file instead of passing a
 flag, so the language server and the build agree:
@@ -156,7 +149,7 @@ nested rules:
 - Firefox 117+
 
 If `@scope` is used, Chrome 118+, Safari 17.4+, and Firefox 128+ are required.
-Check exact versions on caniuse for your project.
+Check caniuse for exact versions.
 
 ## Compatibility notes (0.1.0)
 
@@ -199,8 +192,7 @@ negative cases by error category, loader tests, and CLI tests.
 ## Features
 
 - `--flatten` — flat CSS and `&` support (BEM, `&:hover`, `& + &`).
-- `// @vcss flatten` header directive — per-file flattening, so a BEM
-  component works without flags and without LSP configuration.
+- `// @vcss flatten` header directive — per-file flattening.
 - Arithmetic `+ - * / %` in expressions with unit checks.
 - Built-in modules `vcss:list`, `vcss:map`, `vcss:string` and `vcss:math`.
 - `@mixin` / `@include` with positional arguments and default values.
@@ -215,23 +207,15 @@ negative cases by error category, loader tests, and CLI tests.
   values.
 - `--root` for safe compilation; `SourceProvider`/`Overlay` for editor buffers.
 - `vcss lsp` / `vcss-lsp` — diagnostics (all syntax errors, `@warn` as
-  warnings, category codes), doc-comment hover, go-to-definition
-  (including mixin parameters, `@each` variables, `@include using` content
-  parameters, `@forward` chains, module namespaces and `@use`/`@forward` paths),
-  completion, formatting, document symbols (nested by scope, including
-  `@use`/`@forward` modules),
-  document highlights, workspace-wide references, workspace symbols, completion
-  for `ns.` members (with lazily resolved documentation), `@use` paths and
-  `with (...)` keys, signature help for
-  `@include` and built-in function calls, folding ranges, clickable module
-  links, incremental document sync, live refresh when
-  watched `.vcss`/`.css` files change, quick-fix code actions (add `@use`,
-  add an explicit namespace, enable flatten for the file)
-  and workspace-wide rename. Rename follows the compiler's own scope and module
-  rules: namespaced variables (`ns.$var`), `@use`/`@forward` config keys,
-  `show`/`hide` lists, `as p-*` prefixes and namespace aliases are all updated.
-  Use `vcss lsp` when `vcss` is built with `-d langserver`, or the standalone
-  `vcss-lsp`.
+  warnings), hover on doc comments, go-to-definition (mixin parameters, `@each`
+  variables, `@include using` parameters, `@forward` chains, namespaces, module
+  paths), completion (including `ns.` members, `@use` paths and `with (...)`
+  keys), signature help, formatting, document symbols, document highlights,
+  workspace references and symbols, folding, clickable module links,
+  incremental sync, live refresh on watched files, quick-fix actions (add
+  `@use`, add a namespace, enable flatten) and workspace-wide rename that
+  follows the compiler's scope and `@forward` rules. Use `vcss lsp` when `vcss`
+  is built with `-d langserver`, or `vcss-lsp`.
 - Syntax highlighting for VS Code, Zed, and Helix in `editors/`.
 
 ```sh
@@ -246,8 +230,7 @@ vcss fmt --verify app.vcss
 
 - No built-in lint or `vcss.config`. Use an external linter for naming,
   `!important` and unused-member policy.
-- No CSS semantic validation. Core checks structure only; unknown CSS
-  round-trips untouched.
+- No CSS semantic validation; unknown CSS round-trips untouched.
 - No `@function`, `@for`, `@while`, `@extend`, `@at-root` or `@debug`. These
   emit explicit unsupported errors with suggestions instead of silently
   miscompiling. `%placeholder` selectors and nested property blocks
