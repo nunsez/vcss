@@ -74,6 +74,21 @@ missing modules. Add `--check` to validate as well.
 paths are resolved and printed in the same relative or absolute form returned by
 `resolve_module_path`. `compile_result.deps` in the API follows the same rule.
 
+## Bundling
+
+A bundle is one entry file plus everything it reaches through `@use` and
+`@forward`:
+
+```sh
+vcss src/index.vcss -o dist/bundle.css
+```
+
+Each reachable module contributes its CSS once, dependencies first, so a barrel
+file that only `@forward`s other modules still produces one stylesheet. Raw
+`.css` modules are inserted verbatim and `@import` is emitted as written, never
+resolved. Use `--deps` to list the files a bundle pulls in and `--source-map`
+to map the result back to them.
+
 ## Diagnostics JSON
 
 `--diagnostics=json` writes one JSON document to stdout and never writes CSS.
