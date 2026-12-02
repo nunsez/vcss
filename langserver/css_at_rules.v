@@ -36,6 +36,28 @@ const font_face_descriptors = ['font-family', 'src', 'font-style', 'font-weight'
 
 const property_descriptors = ['syntax', 'inherits', 'initial-value']
 
+const page_descriptors = ['size', 'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+	'marks', 'bleed', 'page-orientation']
+
+const counter_style_descriptors = ['system', 'symbols', 'additive-symbols', 'negative', 'prefix',
+	'suffix', 'range', 'pad', 'fallback', 'speak-as']
+
+const font_palette_descriptors = ['font-family', 'base-palette', 'override-colors']
+
+const view_transition_descriptors = ['navigation', 'types']
+
+const container_features = ['width', 'min-width', 'max-width', 'height', 'min-height', 'max-height',
+	'inline-size', 'min-inline-size', 'max-inline-size', 'block-size', 'min-block-size',
+	'max-block-size', 'aspect-ratio', 'min-aspect-ratio', 'max-aspect-ratio', 'orientation',
+	'scroll-state']
+
+const container_feature_values = {
+	'orientation':  ['portrait', 'landscape']
+	'scroll-state': ['none', 'stuck', 'snapped']
+}
+
+const page_selectors = [':first', ':left', ':right', ':blank']
+
 fn at_rule_prelude_context(doc Document, line int, character int) ?string {
 	offset := doc_offset(doc, line, character)
 	if offset < 0 {
@@ -172,6 +194,9 @@ fn completion_at_rule_prelude_items(doc Document, line int, character int, token
 		'supports' {
 			completion_supports_items(doc, line, character, token_start, prefix, snippets)
 		}
+		'container' { completion_container_items(doc, line, character, token_start, prefix) }
+		'layer' { completion_layer_items(doc, line, character, token_start) }
+		'page' { completion_page_selector_items(doc, line, character, token_start) }
 		else { none }
 	}
 }
@@ -190,6 +215,16 @@ fn completion_at_rule_descriptor_items(doc Document, line int, character int, to
 	return match name {
 		'font-face' { descriptor_items(doc, line, character, token_start, font_face_descriptors) }
 		'property' { descriptor_items(doc, line, character, token_start, property_descriptors) }
+		'page' { descriptor_items(doc, line, character, token_start, page_descriptors) }
+		'counter-style' {
+			descriptor_items(doc, line, character, token_start, counter_style_descriptors)
+		}
+		'font-palette-values' {
+			descriptor_items(doc, line, character, token_start, font_palette_descriptors)
+		}
+		'view-transition' {
+			descriptor_items(doc, line, character, token_start, view_transition_descriptors)
+		}
 		else { none }
 	}
 }
@@ -223,8 +258,107 @@ fn at_rule_descriptor_value_items(doc Document, line int, character int, token_s
 				else { none }
 			}
 		}
+		'page' {
+			return match property {
+				'size' {
+					keyword_at_rule_items(doc, line, character, token_start, ['auto', 'portrait',
+						'landscape', 'A4', 'A5', 'letter', 'legal'], 'CSS page size')
+				}
+				'page-orientation' {
+					keyword_at_rule_items(doc, line, character, token_start, ['upright', 'rotate-left',
+						'rotate-right'], 'CSS page orientation')
+				}
+				'marks' {
+					keyword_at_rule_items(doc, line, character, token_start, ['none', 'crop', 'cross'], 'CSS page marks')
+				}
+				else { none }
+			}
+		}
+		'counter-style' {
+			return match property {
+				'system' {
+					keyword_at_rule_items(doc, line, character, token_start, ['cyclic', 'numeric',
+						'alphabetic', 'symbolic', 'additive', 'fixed', 'extends'], 'CSS counter system')
+				}
+				'speak-as' {
+					keyword_at_rule_items(doc, line, character, token_start, ['auto', 'bullets',
+						'numbers', 'words', 'spell-out'], 'CSS counter speak-as')
+				}
+				else { none }
+			}
+		}
+		'view-transition' {
+			return match property {
+				'navigation' {
+					keyword_at_rule_items(doc, line, character, token_start, ['auto', 'none'], 'CSS view-transition navigation')
+				}
+				'types' {
+					keyword_at_rule_items(doc, line, character, token_start, ['none'], 'CSS view-transition types')
+				}
+				else { none }
+			}
+		}
 		else { none }
 	}
+}
+
+fn completion_container_items(doc Document, line int, character int, token_start int, prefix string) []json2.Any {
+	if feature := last_open_paren_before_colon(prefix) {
+		values := container_feature_values[feature] or { return [] }
+		return keyword_at_rule_items(doc, line, character, token_start, values,
+			'CSS container feature value')
+	}
+	if inside_unclosed_paren(prefix) {
+		return keyword_at_rule_items(doc, line, character, token_start, container_features,
+			'CSS container feature')
+	}
+	return []
+}
+
+fn completion_layer_items(doc Document, line int, character int, token_start int) []json2.Any {
+	mut names := map[string]bool{}
+	for st in doc.parsed.index.statements {
+		if st.kind != .at_rule || st.name.trim_space().to_lower() != 'layer' {
+			continue
+		}
+		if st.name_end < 0 || st.header_end <= st.name_end || st.header_end > doc.parsed.norm.len {
+			continue
+		}
+		header := doc.parsed.norm[st.name_end..st.header_end].trim_space()
+		for part in header.split(',') {
+			name := part.trim_space().trim_right(';').trim_space().trim_right('{').trim_space()
+			if name != '' && !name.starts_with('(') {
+				names[name] = true
+			}
+		}
+	}
+	mut items := []json2.Any{}
+	for name in names.keys() {
+		items << at_rule_item(doc, line, character, token_start, name, 'CSS cascade layer', name)
+	}
+	return items
+}
+
+fn completion_page_selector_items(doc Document, line int, character int, token_start int) []json2.Any {
+	mut items := []json2.Any{cap: page_selectors.len}
+	for selector in page_selectors {
+		items << at_rule_item(doc, line, character, token_start, selector, 'CSS page selector', selector)
+	}
+	return items
+}
+
+fn completion_keyframe_selector_items(doc Document, line int, character int, token_start int) []json2.Any {
+	mut items := []json2.Any{}
+	for selector in ['from', 'to'] {
+		items << at_rule_item(doc, line, character, token_start, selector,
+			'CSS keyframe selector', selector)
+	}
+	for percentage in [0, 25, 50, 75, 100] {
+		label := '${percentage}%'
+		items << at_rule_item(doc, line, character, token_start, label,
+			'CSS keyframe selector', label)
+	}
+	return items
 }
 
 fn keyword_at_rule_items(doc Document, line int, character int, token_start int, values []string, detail string) []json2.Any {

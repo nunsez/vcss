@@ -135,6 +135,12 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 				snippets))
 		}
 		.variable, .selector {
+			if at_rule := at_rule_body_context(doc, line, character) {
+				if at_rule == 'keyframes' {
+					return json2.encode(completion_keyframe_selector_items(doc, line, character,
+						token_start))
+				}
+			}
 			if pseudo := pseudo_completion_context(prefix) {
 				return json2.encode(completion_css_pseudo_items(doc, line, character, pseudo, snippets))
 			}

@@ -3438,6 +3438,45 @@ fn test_lsp_at_rule_contexts() {
 	property_values := completion_labels(property_value, uri, 1, 13, mut comp, false)
 	assert 'true' in property_values
 	assert 'false' in property_values
+	keyframes := doc_for('@keyframes fade {\n  fr\n}\n', uri)
+	keyframe_labels := completion_labels(keyframes, uri, 1, 4, mut comp, false)
+	assert 'from' in keyframe_labels
+	assert '50%' in keyframe_labels
+	container := doc_for('@container (\n', uri)
+	container_labels := completion_labels(container, uri, 0, 12, mut comp, false)
+	assert 'inline-size' in container_labels
+	container_value := doc_for('@container (orientation: \n', uri)
+	container_values := completion_labels(container_value, uri, 0, 25, mut comp, false)
+	assert 'landscape' in container_values
+	page := doc_for('@page \n', uri)
+	page_labels := completion_labels(page, uri, 0, 6, mut comp, false)
+	assert ':first' in page_labels
+	page_body := doc_for('@page {\n  mar\n}\n', uri)
+	page_body_labels := completion_labels(page_body, uri, 1, 5, mut comp, false)
+	assert 'margin' in page_body_labels
+	assert 'color' !in page_body_labels
+	page_value := doc_for('@page {\n  page-orientation: ro\n}\n', uri)
+	page_values := completion_labels(page_value, uri, 1, 22, mut comp, false)
+	assert 'rotate-left' in page_values
+	counter := doc_for('@counter-style thumbs {\n  sys\n}\n', uri)
+	counter_labels := completion_labels(counter, uri, 1, 5, mut comp, false)
+	assert 'system' in counter_labels
+	counter_value := doc_for('@counter-style thumbs {\n  system: cy\n}\n', uri)
+	counter_values := completion_labels(counter_value, uri, 1, 12, mut comp, false)
+	assert 'cyclic' in counter_values
+	palette := doc_for('@font-palette-values --x {\n  base\n}\n', uri)
+	palette_labels := completion_labels(palette, uri, 1, 6, mut comp, false)
+	assert 'base-palette' in palette_labels
+	transition := doc_for('@view-transition {\n  nav\n}\n', uri)
+	transition_labels := completion_labels(transition, uri, 1, 5, mut comp, false)
+	assert 'navigation' in transition_labels
+	transition_value := doc_for('@view-transition {\n  navigation: no\n}\n', uri)
+	transition_values := completion_labels(transition_value, uri, 1, 16, mut comp, false)
+	assert 'none' in transition_values
+	layers := doc_for('@layer base, components;\n@layer \n', uri)
+	layer_labels := completion_labels(layers, uri, 1, 7, mut comp, false)
+	assert 'base' in layer_labels
+	assert 'components' in layer_labels
 }
 
 fn test_lsp_css_colors_and_function_arguments() {
