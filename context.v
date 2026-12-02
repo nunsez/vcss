@@ -124,6 +124,7 @@ pub:
 	key            string
 	path           string
 	root           map[string]Value
+	config_names   []string
 	mixins         map[string]MixinDir
 	uses           map[string]string
 	exports        map[string]ModuleExport

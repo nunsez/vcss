@@ -1548,7 +1548,7 @@ fn test_lsp_completion_use_with_offers_config_keys() {
 		remove_test_dir(dir)
 	}
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or {
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red !default;\n$other: 1px;\n') or {
 		panic(err.msg())
 	}
 	uri := path_to_uri(main)
@@ -1563,6 +1563,7 @@ fn test_lsp_completion_use_with_offers_config_keys() {
 		labels << any_str(any_mget(any_map(item), 'label'))
 	}
 	assert '$brand' in labels
+	assert '$other' !in labels
 }
 
 fn test_lsp_completion_config_key_replaces_partial() {
@@ -1571,7 +1572,7 @@ fn test_lsp_completion_config_key_replaces_partial() {
 		remove_test_dir(dir)
 	}
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or {
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red !default;\n$other: 1px;\n') or {
 		panic(err.msg())
 	}
 	uri := path_to_uri(main)
@@ -1589,6 +1590,44 @@ fn test_lsp_completion_config_key_replaces_partial() {
 		}
 	}
 	assert brand_item.len > 0
+	edit := any_map(any_mget(brand_item, 'textEdit'))
+	assert any_str(any_mget(edit, 'newText')) == '$brand: '
+	start := any_map(any_mget(any_map(any_mget(edit, 'range')), 'start'))
+	assert any_int(any_mget(start, 'character')) == 25
+}
+
+fn test_lsp_completion_completed_with_offers_only_default_config_keys() {
+	dir := temp_test_dir('completion-clause-with-closed')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red !default;\n$other: 1px;\n') or {
+		panic(err.msg())
+	}
+	uri := path_to_uri(main)
+	doc := doc_for('@use "tokens.vcss" with ($va);\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 0, 31, mut comp, mut exports, []string{})
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	mut labels := []string{}
+	for item in items {
+		labels << any_str(any_mget(any_map(item), 'label'))
+	}
+	assert '$brand' in labels
+	assert '$other' !in labels
+	assert 'tokens.$brand' !in labels
+	assert 'tokens.' !in labels
+	assert '@use' !in labels
+	mut brand_item := map[string]json2.Any{}
+	for item in items {
+		m := any_map(item)
+		if any_str(any_mget(m, 'label')) == '$brand' {
+			brand_item = m.clone()
+		}
+	}
 	edit := any_map(any_mget(brand_item, 'textEdit'))
 	assert any_str(any_mget(edit, 'newText')) == '$brand: '
 	start := any_map(any_mget(any_map(any_mget(edit, 'range')), 'start'))

@@ -31,19 +31,29 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 	if use_path.found {
 		return json2.encode(completion_use_path_items(doc, uri, line, character, use_path, roots))
 	}
-	if clause := use_clause_statement(prefix) {
+	if with := use_with_context(prefix) {
 		at := vcss.Span{
 			line: line + 1
 			col:  character + 1
 		}
-		if in_use_with(clause.rest) {
-			token_start := completion_token_start(prefix)
-			mut items := []json2.Any{}
-			for item in completion_config_keys(doc, uri, at, mut comp, mut export_cache) {
-				items << completion_item(doc, line, character, token_start, any_map(item))
-			}
-			return json2.encode(items)
+		token_start := if with.close >= 0 {
+			start := last_config_token_start(line_text, with.open + 1, with.close)
+			if start >= 0 { start } else { with.close }
+		} else {
+			completion_token_start(prefix)
 		}
+		end_byte := if with.close >= 0 {
+			with.close
+		} else {
+			byte_index_for_rune_col(line_text, character)
+		}
+		mut items := []json2.Any{}
+		for item in completion_config_keys(doc, uri, at, mut comp, mut export_cache) {
+			items << completion_item_range(doc, line, token_start, end_byte, any_map(item))
+		}
+		return json2.encode(items)
+	}
+	if clause := use_clause_statement(prefix) {
 		return json2.encode(completion_use_clause_items(doc, line, character, clause))
 	}
 	if !position_is_code(doc, line, character) {
@@ -164,16 +174,25 @@ fn completion_token_start(prefix string) int {
 fn completion_item(doc Document, line int, character int, token_start int, item map[string]json2.Any) json2.Any {
 	line_text := if line >= 0 && line < doc.lines.len { doc.lines[line] } else { '' }
 	cursor_byte := byte_index_for_rune_col(line_text, character)
+	if token_start < 0 || token_start >= cursor_byte {
+		return json2.Any(item.clone())
+	}
+	return completion_item_range(doc, line, token_start, cursor_byte, item)
+}
+
+fn completion_item_range(doc Document, line int, start_byte int, end_byte int, item map[string]json2.Any) json2.Any {
+	line_text := if line >= 0 && line < doc.lines.len { doc.lines[line] } else { '' }
 	mut out := item.clone()
-	if token_start >= 0 && token_start < cursor_byte && 'textEdit' !in out {
-		start := utf16_col_at_byte(line_text, token_start)
+	if start_byte >= 0 && start_byte <= end_byte && 'textEdit' !in out {
+		start := utf16_col_at_byte(line_text, start_byte)
+		end := utf16_col_at_byte(line_text, end_byte)
 		new_text := if 'insertText' in out {
 			any_str(any_mget(out, 'insertText'))
 		} else {
 			any_str(any_mget(out, 'label'))
 		}
 		out['textEdit'] = map[string]json2.Any{
-			'range':   lsp_range_map(line, start, line, character)
+			'range':   lsp_range_map(line, start, line, end)
 			'newText': new_text
 		}
 	}
@@ -304,10 +323,10 @@ struct UseClause {
 	rest_start int
 }
 
-// use_clause_statement recognises a cursor that sits after a closed path in an
-// `@use` or `@forward` statement, i.e. in the clause area (`as`, `with`,
-// `show`, `hide`). An unterminated path is handled by use_path_context.
-fn use_clause_statement(prefix string) ?UseClause {
+// use_statement_rest recognises a cursor that sits after a closed path in an
+// `@use` or `@forward` statement and returns the text between the path and the
+// cursor. An unterminated path is handled by use_path_context.
+fn use_statement_rest(prefix string) ?UseClause {
 	mut best := -1
 	mut forward := false
 	for kw in ['@use', '@forward'] {
@@ -357,15 +376,187 @@ fn use_clause_statement(prefix string) ?UseClause {
 		return none
 	}
 	rest_start := closed + 1
-	rest := prefix[rest_start..]
-	if rest.contains(';') {
-		return none
-	}
 	return UseClause{
 		forward:    forward
-		rest:       rest
+		rest:       prefix[rest_start..]
 		rest_start: rest_start
 	}
+}
+
+// use_clause_statement is use_statement_rest restricted to the clause area: a
+// statement that already ended at a semicolon is not a clause context.
+fn use_clause_statement(prefix string) ?UseClause {
+	clause := use_statement_rest(prefix) or { return none }
+	if clause.rest.contains(';') {
+		return none
+	}
+	return clause
+}
+
+// in_use_with_statement reports whether the cursor is inside a `with (...)`
+// clause of the current @use/@forward statement, including right after the
+// closing parenthesis or the trailing semicolon.
+struct UseWith {
+	open  int
+	close int
+}
+
+// use_with_context reports whether the cursor is inside a `with (...)` clause of
+// the current @use/@forward statement, including right after the closing
+// parenthesis or the trailing semicolon. Byte offsets are relative to the line.
+fn use_with_context(prefix string) ?UseWith {
+	clause := use_statement_rest(prefix) or { return none }
+	rest := clause.rest
+	idx := use_last_top_word_index(rest, 'with')
+	if idx < 0 {
+		return none
+	}
+	mut i := idx + 'with'.len
+	for i < rest.len && (rest[i] == ` ` || rest[i] == `\t`) {
+		i++
+	}
+	if i >= rest.len || rest[i] != `(` {
+		return none
+	}
+	open := clause.rest_start + i
+	close := use_matching_paren(rest, i)
+	if close < 0 {
+		return UseWith{
+			open:  open
+			close: -1
+		}
+	}
+	tail := rest[close + 1..].trim_left(' \t')
+	if tail != '' && !tail.starts_with(';') {
+		return none
+	}
+	return UseWith{
+		open:  open
+		close: clause.rest_start + close
+	}
+}
+
+// last_config_token_start finds the last `$name` token inside a closed `with`
+// argument list so a config completion replaces it instead of appending after
+// the closing parenthesis.
+fn last_config_token_start(text string, start int, end int) int {
+	mut best := -1
+	mut i := start
+	for i < end {
+		c := text[i]
+		if c == `"` || c == `'` {
+			i = use_skip_string(text, i)
+			continue
+		}
+		if c == `/` && i + 1 < end && text[i + 1] == `*` {
+			i = use_skip_block_comment(text, i)
+			continue
+		}
+		if c == `$` && i + 1 < end && vcss.is_css_ident_char(text[i + 1]) {
+			best = i
+		}
+		i++
+	}
+	return best
+}
+
+fn use_last_top_word_index(text string, word string) int {
+	mut best := -1
+	mut depth := 0
+	mut i := 0
+	for i < text.len {
+		c := text[i]
+		if c == `"` || c == `'` {
+			i = use_skip_string(text, i)
+			continue
+		}
+		if c == `/` && i + 1 < text.len && text[i + 1] == `/` {
+			break
+		}
+		if c == `/` && i + 1 < text.len && text[i + 1] == `*` {
+			i = use_skip_block_comment(text, i)
+			continue
+		}
+		if c == `(` || c == `[` {
+			depth++
+			i++
+			continue
+		}
+		if c == `)` || c == `]` {
+			if depth > 0 {
+				depth--
+			}
+			i++
+			continue
+		}
+		if depth == 0 && vcss.is_css_ident_char(c) && (i == 0 || !vcss.is_css_ident_char(text[i - 1])) {
+			mut end := i
+			for end < text.len && vcss.is_css_ident_char(text[end]) {
+				end++
+			}
+			if text[i..end] == word {
+				best = i
+			}
+			i = end
+			continue
+		}
+		i++
+	}
+	return best
+}
+
+fn use_matching_paren(text string, open int) int {
+	mut depth := 0
+	mut i := open
+	for i < text.len {
+		c := text[i]
+		if c == `"` || c == `'` {
+			i = use_skip_string(text, i)
+			continue
+		}
+		if c == `/` && i + 1 < text.len && text[i + 1] == `*` {
+			i = use_skip_block_comment(text, i)
+			continue
+		}
+		if c == `(` {
+			depth++
+		}
+		if c == `)` {
+			depth--
+			if depth == 0 {
+				return i
+			}
+		}
+		i++
+	}
+	return -1
+}
+
+fn use_skip_string(text string, start int) int {
+	quote := text[start]
+	mut i := start + 1
+	for i < text.len {
+		if text[i] == `\\` {
+			i += 2
+			continue
+		}
+		if text[i] == quote {
+			return i + 1
+		}
+		i++
+	}
+	return text.len
+}
+
+fn use_skip_block_comment(text string, start int) int {
+	mut i := start + 2
+	for i + 1 < text.len {
+		if text[i] == `*` && text[i + 1] == `/` {
+			return i + 2
+		}
+		i++
+	}
+	return text.len
 }
 
 // completion_use_clause_items offers the clauses that may follow a module path.
@@ -599,7 +790,7 @@ fn completion_config_keys(doc Document, uri string, at vcss.Span, mut comp vcss.
 	}
 	exports := cached_exports(resolved, mut export_cache, mut comp) or { return [] }
 	mut out := []json2.Any{}
-	for name in exports.variables {
+	for name in exports.config_variables {
 		out << json2.Any(map[string]json2.Any{
 			'label':      '$' + name
 			'kind':       6

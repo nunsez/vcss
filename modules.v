@@ -638,6 +638,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		key:            key
 		path:           resolved
 		root:           child.scopes[0]
+		config_names:   sorted_keys(defaults)
 		mixins:         child.mixins
 		uses:           child.uses
 		exports:        exports
@@ -835,6 +836,9 @@ pub:
 	mixins    []string
 	functions []string
 	deps      []string
+	// config_variables are the `!default` variables that can be set with
+	// `@use ... with (...)` or `@forward ... with (...)`.
+	config_variables []string
 }
 
 // inspect_module_with_provider is inspect_module with a shared cache and source provider.
@@ -884,10 +888,18 @@ fn inspect_module_with_provider(path string, cache &ModuleCache, fs SourceProvid
 	variables.sort()
 	mixins.sort()
 	functions.sort()
+	config_variables := mod.config_names.clone()
 	return ModuleExports{
-		variables: variables
-		mixins:    mixins
-		functions: functions
-		deps:      deps
+		variables:        variables
+		mixins:           mixins
+		functions:        functions
+		deps:             deps
+		config_variables: config_variables
 	}
+}
+
+fn sorted_keys(m map[string]bool) []string {
+	mut keys := m.keys()
+	keys.sort()
+	return keys
 }
