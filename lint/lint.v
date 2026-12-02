@@ -369,8 +369,8 @@ fn unknown_at_rule_diagnostics(parsed vcss.ParsedSource) []LintDiagnostic {
 			continue
 		}
 		name := st.name.trim_space().to_lower()
-		if name == '' || name.contains('$') || name.contains('#') || name.contains('{')
-			|| is_vendor_prefixed_at_rule(name) {
+		if name == '' || vcss.is_vcss_at_rule(name) || name.contains('$')
+			|| name.contains('#') || name.contains('{') || is_vendor_prefixed_at_rule(name) {
 			continue
 		}
 		if cssdata.at_rule(name) != none {

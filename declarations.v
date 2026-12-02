@@ -760,6 +760,13 @@ pub fn css_property_is_static_name(name string) bool {
 	return true
 }
 
+// is_vcss_at_rule reports whether name is a language directive rather than a
+// CSS at-rule. Lint must not look these names up in the CSS database.
+pub fn is_vcss_at_rule(name string) bool {
+	return name.trim_space().to_lower() in ['use', 'forward', 'mixin', 'include', 'content', 'function',
+		'return', 'extend', 'error', 'warn', 'debug', 'at-root', 'if', 'else', 'each', 'for', 'while']
+}
+
 // at_rule_has_descriptors reports whether the at-rule body uses descriptors
 // rather than CSS properties. Lint and LSP must not look these names up in the
 // property database.

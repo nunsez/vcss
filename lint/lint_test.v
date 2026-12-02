@@ -222,3 +222,9 @@ fn test_suppression_ignores_strings_and_block_comments() {
 	assert diags[0].span.line == 2
 	assert diags[1].span.line == 4
 }
+
+fn test_unknown_at_rule_skips_vcss_directives() {
+	src := '@use "tokens.css";\n@mixin m { color: red; }\n.a { @include m; }\n@media (min-width: 1px) { .b { color: red; } }\n'
+	diags := lint_source(src, 'test.vcss', rules: ['unknown-at-rule'])
+	assert diags.len == 0
+}

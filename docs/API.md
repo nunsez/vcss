@@ -501,6 +501,8 @@ if found.truncated {
 The walker skips hidden entries and symlinks by default, deduplicates
 directories by real path, and bounds depth and file count. `RenameOptions`
 accepts `include_css: true` for tools that also need raw `.css` modules.
+Pure `.css` documents are not LSP targets; workspace scans still read them as
+data for custom-property and `@use` tooling in `.vcss` files.
 
 ## CSS declaration facts (tooling)
 

@@ -214,3 +214,19 @@ fn test_collect_files_ignores_symlink_cycles_and_hidden_entries() {
 	assert result.paths.any(it.ends_with('tokens.VCSS'))
 	assert result.paths.any(it.ends_with('tokens.css'))
 }
+
+fn test_use_css_module_is_inserted_verbatim() {
+	dir := regression_temp_dir('use-css')
+	defer { os.rmdir_all(dir) or {} }
+	os.write_file(os.join_path(dir, 'tokens.css'), '--brand: #06c;\n.base { color: var(--brand); }\n') or {
+		panic(err.msg())
+	}
+	entry := os.join_path(dir, 'app.vcss')
+	os.write_file(entry, '@use "tokens.css";\n.app { color: var(--brand); }\n') or {
+		panic(err.msg())
+	}
+	result := compile_file_result(entry)!
+	assert result.css.contains('--brand: #06c;')
+	assert result.css.contains('.base { color: var(--brand); }')
+	assert result.deps.any(it.ends_with('tokens.css'))
+}

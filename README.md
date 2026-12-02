@@ -244,6 +244,8 @@ v run scripts/bench_tooling.vsh important,unused-variable
   remove `!important`, suppress lint, declare an undefined custom property) and
   workspace-wide rename that follows the compiler's scope and `@forward` rules.
   Set `vcss.css.unknownProperties` to `off`, `hint` or `warning` (default).
+  The server ignores pure `.css` documents; `.css` modules are still read as
+  data for custom properties and `@use` completion inside `.vcss` files.
   Lint diagnostics are opt-in with `vcss.lint.enabled`, `vcss.lint.rules`,
   `vcss.lint.ignore`, `vcss.lint.severity` and `vcss.lint.config`. Use `vcss lsp`
   when `vcss` is built with `-d langserver`, or `vcss-lsp`.

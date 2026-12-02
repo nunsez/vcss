@@ -137,3 +137,9 @@ fn directory_depth(path string, roots []string) int {
 	}
 	return 0
 }
+
+// is_css_path reports whether path has the .css extension, case-insensitively.
+// Pure CSS files are data for vcss tooling, not LSP or lint targets.
+pub fn is_css_path(path string) bool {
+	return os.file_ext(path).to_lower() == '.css'
+}

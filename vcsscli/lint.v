@@ -384,6 +384,24 @@ fn collect_custom_property_files(dir string) ![]string {
 	return result.paths
 }
 
+// collect_direct_custom_properties gathers custom properties from the @use
+// graph of a single lint target. Raw .css modules are data, not lint targets,
+// but their declarations must be visible to the including .vcss file.
+fn collect_direct_custom_properties(path string, source string, mut declarations map[string]bool, mut references map[string]bool) {
+	current := os.norm_path(os.abs_path(path))
+	for dep in vcss.collect_dependencies(source, path, vcss.CompileOptions{}) {
+		if os.norm_path(os.abs_path(dep)) == current {
+			continue
+		}
+		text := read_source_file(dep) or { continue }
+		parsed := vcss.parse_source(text, dep)
+		if parsed.errors.len > 0 {
+			continue
+		}
+		add_workspace_custom_properties(parsed, mut declarations, mut references)
+	}
+}
+
 fn (mut cache LintCache) load(path string) !vcss.ParsedSource {
 	if parsed := cache.parsed[path] {
 		return parsed
@@ -547,7 +565,11 @@ fn run_lint(args []string) !int {
 			lint_parsed_into(mut acc, parsed, opts)
 		}
 	} else {
-		opts := lint_options_for_path(resolved, o.input, []string{}, []string{})
+		source := read_source_file(o.input) or { return error(err.msg()) }
+		mut declarations := map[string]bool{}
+		mut references := map[string]bool{}
+		collect_direct_custom_properties(o.input, source, mut declarations, mut references)
+		opts := lint_options_for_path(resolved, o.input, declarations.keys(), references.keys())
 		lint_path_into(mut acc, o.input, opts)
 	}
 	if o.write_baseline != '' {
