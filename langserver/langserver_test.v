@@ -1620,8 +1620,9 @@ fn test_lsp_completion_orders_general_items_by_group() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	// The cursor is at the start of a statement inside `.a`, where every group
-	// is valid.
+	// The cursor is at the start of a statement inside `.a`: directives that are
+	// valid there and CSS properties are offered, but top-level directives are
+	// not.
 	payload := completion_payload(doc, uri, 4, 0, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	mut by_group := map[string][]string{}
@@ -1631,8 +1632,12 @@ fn test_lsp_completion_orders_general_items_by_group() {
 		assert sort_text != ''
 		by_group[sort_text[..1]] << any_str(any_mget(item, 'label'))
 	}
-	// 0 directives, 1 namespaces and members, 2 mixins, 3 variables.
-	assert '@use' in by_group['0']
+	// 0 directives and properties, 1 namespaces and members, 2 mixins,
+	// 3 variables.
+	assert '@use' !in by_group['0']
+	assert '@content' !in by_group['0']
+	assert '@include' in by_group['0']
+	assert 'color' in by_group['0']
 	assert 'lib.' in by_group['1']
 	assert 'lib.$brand' in by_group['1']
 	assert '@include lib.primary' in by_group['1']
@@ -1927,7 +1932,7 @@ fn test_lsp_completion_resolve_leaves_plain_items_alone() {
 	mut exports := map[string]LspExportEntry{}
 	payload := completion_payload(doc, uri, 2, 0, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
-	directive := item_by_label(items, '@use')
+	directive := item_by_label(items, '@include')
 	assert directive.len > 0
 	assert 'data' !in directive
 	// No data means nothing to resolve: the item is returned unchanged.
@@ -2043,8 +2048,9 @@ fn test_lsp_completion_function_and_mixin_directive_snippets() {
 	assert any_str(any_mget(func_item, 'insertText')) == 'list.get(\${1})'
 	assert any_int(any_mget(func_item, 'insertTextFormat')) == 2
 	// Directives are offered at the start of a statement, not in a value.
-	doc2 := doc_for('@use "vcss:list";\n.a {\n', uri)
-	payload2 := completion_payload(doc2, uri, 2, 0, mut comp, mut exports, []string{}, true)
+	// `@mixin` is top-level only, so use the module root here.
+	doc2 := doc_for('@use "vcss:list";\n', uri)
+	payload2 := completion_payload(doc2, uri, 1, 0, mut comp, mut exports, []string{}, true)
 	items2 := json2.decode[[]json2.Any](payload2) or { panic('invalid completion JSON') }
 	directive := item_by_label(items2, '@mixin')
 	assert directive.len > 0
@@ -2057,10 +2063,20 @@ fn test_lsp_completion_context_offers_only_directives_after_at() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	labels := completion_labels(doc, uri, 1, 4, mut comp, false)
-	assert '@mixin' in labels
+	// `@mixin` is top-level only; inside a rule the other directives apply.
+	assert '@mixin' !in labels
+	assert '@include' in labels
+	assert '@use' !in labels
+	assert '@content' !in labels
 	for label in labels {
 		assert label.starts_with('@')
 	}
+	// At the module root the definition directives are valid.
+	top := doc_for('@m\n', uri)
+	top_labels := completion_labels(top, uri, 0, 2, mut comp, false)
+	assert '@mixin' in top_labels
+	assert '@use' in top_labels
+	assert '@content' !in top_labels
 }
 
 fn test_lsp_completion_context_offers_only_variables_after_dollar() {
@@ -3207,6 +3223,64 @@ fn test_lsp_completion_selector_does_not_offer_css_properties() {
 	labels := completion_labels(doc, uri, 1, 5, mut comp, false)
 	assert '$local' in labels
 	assert 'color' !in labels
+}
+
+fn test_lsp_completion_block_offers_properties_and_valid_directives() {
+	uri := 'file:///tmp/vcss-block-completion.vcss'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	// Empty rule body: properties appear, top-level directives do not.
+	doc := doc_for('.a {\n  \n}\n', uri)
+	labels := completion_labels(doc, uri, 1, 2, mut comp, false)
+	assert 'color' in labels
+	assert 'font-family' in labels
+	assert '@include' in labels
+	assert '@use' !in labels
+	assert '@mixin' !in labels
+	assert '@content' !in labels
+	assert '@charset' !in labels
+	// A bare identifier inside a rule is treated as a property prefix.
+	prefixed := doc_for('.a {\n  fon\n}\n', uri)
+	prefixed_labels := completion_labels(prefixed, uri, 1, 5, mut comp, false)
+	assert 'font' in prefixed_labels
+	assert 'font-family' in prefixed_labels
+	assert '@use' !in prefixed_labels
+	// A nested selector prefix is not a property.
+	selector := doc_for('.a {\n  .chi\n}\n', uri)
+	selector_labels := completion_labels(selector, uri, 1, 6, mut comp, false)
+	assert 'color' !in selector_labels
+}
+
+fn test_lsp_completion_mixin_body_offers_content() {
+	uri := 'file:///tmp/vcss-mixin-completion.vcss'
+	doc := doc_for('@mixin m() {\n  \n}\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	labels := completion_labels(doc, uri, 1, 2, mut comp, false)
+	assert '@content' in labels
+	assert 'color' in labels
+	assert '@use' !in labels
+	assert '@mixin' !in labels
+}
+
+fn test_lsp_completion_group_at_rule_context() {
+	uri := 'file:///tmp/vcss-group-completion.vcss'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	// Directly inside a top-level group at-rule there are no declarations.
+	doc := doc_for('@media screen {\n  \n}\n', uri)
+	labels := completion_labels(doc, uri, 1, 2, mut comp, false)
+	assert 'color' !in labels
+	assert '@use' !in labels
+	assert '@include' in labels
+	// A rule nested in the group restores declarations.
+	nested := doc_for('@media screen {\n  .a {\n    \n  }\n}\n', uri)
+	nested_labels := completion_labels(nested, uri, 2, 4, mut comp, false)
+	assert 'color' in nested_labels
+	// A group nested in a rule also allows declarations.
+	in_rule := doc_for('.a {\n  @media screen {\n    \n  }\n}\n', uri)
+	in_rule_labels := completion_labels(in_rule, uri, 2, 4, mut comp, false)
+	assert 'color' in in_rule_labels
 }
 
 fn test_lsp_completion_directive_offers_css_at_rules() {

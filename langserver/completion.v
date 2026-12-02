@@ -136,8 +136,9 @@ fn completion_payload_cached(doc Document, uri string, line int, character int, 
 	}
 	match ctx {
 		.directive {
+			block := completion_block(doc, line, character)
 			return json2.encode(completion_directive_items(doc, line, character, token_start,
-				snippets))
+				block, snippets))
 		}
 		.variable, .selector {
 			if at_rule := at_rule_body_context(doc, line, character) {
@@ -149,7 +150,18 @@ fn completion_payload_cached(doc Document, uri string, line int, character int, 
 			if pseudo := pseudo_completion_context(prefix) {
 				return json2.encode(completion_css_pseudo_items(doc, line, character, pseudo, snippets))
 			}
-			return json2.encode(completion_local_variable_items(doc, line, character, token_start))
+			mut items := completion_local_variable_items(doc, line, character, token_start)
+			// An unfinished declaration parses as a nested selector (`h1 { fon`).
+			// Inside a declaration block a plain identifier may still be a CSS
+			// property, so offer both. `.foo`, `&`, `#id` and `:hover` stay
+			// selectors.
+			if ctx == .selector && completion_selector_may_be_property(prefix, token_start) {
+				block := completion_block(doc, line, character)
+				if block.declarations {
+					items << completion_css_property_items(doc, line, character, token_start)
+				}
+			}
+			return json2.encode(items)
 		}
 		.property {
 			typed := prefix[token_start..]
@@ -224,7 +236,13 @@ fn completion_payload_cached(doc Document, uri string, line int, character int, 
 	items << completion_local_mixin_items(doc, line, character, prefix, token_start, snippets)
 	items << completion_namespace_member_items(doc, uri, line, character, prefix, token_start,
 		.all, mut comp, mut export_cache, snippets)
-	items << completion_directive_items(doc, line, character, token_start, snippets)
+	block := completion_block(doc, line, character)
+	items << completion_directive_items(doc, line, character, token_start, block, snippets)
+	// Directives keep the `0`/`0a` prefixes and stay above properties (`0b`),
+	// which otherwise could sort first for vendor-prefixed names (`-moz-*`).
+	if block.declarations {
+		items << completion_css_property_items(doc, line, character, token_start)
+	}
 	return json2.encode(items)
 }
 
@@ -375,10 +393,25 @@ fn completion_namespace_member_items(doc Document, uri string, line int, charact
 	return items
 }
 
+// completion_directive_allowed reports whether a vcss directive is legal in
+// the given block. Placement-sensitive directives follow the evaluator:
+// `@use`, `@forward` and `@mixin` are top-level only, `@content` only runs in a
+// mixin body.
+fn completion_directive_allowed(kw string, block CompletionBlock) bool {
+	return match kw {
+		'@use', '@forward', '@mixin' { block.top_level }
+		'@content' { block.in_mixin }
+		else { true }
+	}
+}
+
 // completion_directive_items lists the directives that may start a statement.
-fn completion_directive_items(doc Document, line int, character int, token_start int, snippets bool) []json2.Any {
+fn completion_directive_items(doc Document, line int, character int, token_start int, block CompletionBlock, snippets bool) []json2.Any {
 	mut items := []json2.Any{}
 	for kw in ['@use', '@forward', '@mixin', '@include', '@content', '@if', '@each', '@warn', '@error'] {
+		if !completion_directive_allowed(kw, block) {
+			continue
+		}
 		mut item := map[string]json2.Any{
 			'label':    kw
 			'kind':     14
@@ -391,7 +424,14 @@ fn completion_directive_items(doc Document, line int, character int, token_start
 		}
 		items << completion_item(doc, line, character, token_start, item)
 	}
-	items << completion_css_at_rule_items(doc, line, character, token_start)
+	for item in completion_css_at_rule_items(doc, line, character, token_start) {
+		// These three are placement-sensitive and rejected inside blocks.
+		if !block.top_level
+			&& any_str(any_mget(any_map(item), 'label')) in ['@charset', '@import', '@namespace'] {
+			continue
+		}
+		items << item
+	}
 	return items
 }
 
@@ -410,6 +450,25 @@ fn completion_string_items(snippets bool) []json2.Any {
 		item['insertText'] = '#{}'
 	}
 	return [json2.Any(item)]
+}
+
+// completion_selector_may_be_property reports whether the token being typed in
+// a selector position can also be a CSS property name. A leading selector
+// sigil (`.`, `#`, `&`, `:`, `[`, `*`, combinator) rules that out, including
+// the sigil just before the token start.
+fn completion_selector_may_be_property(prefix string, token_start int) bool {
+	if token_start < 0 || token_start > prefix.len {
+		return false
+	}
+	if token_start > 0 && prefix[token_start - 1].ascii_str() in ['.', '#', '&', ':', '[', '*',
+		'>', '+', '~', ','] {
+		return false
+	}
+	typed := prefix[token_start..]
+	if typed == '' {
+		return true
+	}
+	return vcss.is_css_ident_start(typed.runes()[0])
 }
 
 // completion_token_start returns the byte offset where the token under the
@@ -720,7 +779,7 @@ fn completion_sort_text(group CompletionGroup, label string) string {
 		.namespace { '1' }
 		.mixin { '2' }
 		.variable { '3' }
-		.property { '0' }
+		.property { '0b' }
 		.value_keyword { '4a' }
 		.css_function { '4b' }
 		.pseudo { '0' }

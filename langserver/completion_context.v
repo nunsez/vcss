@@ -249,3 +249,130 @@ fn completion_in_string(doc Document, line int, character int) bool {
 	src := if doc.parsed.norm.len > 0 { doc.parsed.norm } else { doc.text }
 	return vcss.source_region_at(src, doc_offset(doc, line, character)) == .string
 }
+
+// CompletionContainer mirrors the compiler's ContainerKind for the block that
+// encloses a completion position.
+enum CompletionContainer {
+	root
+	rule
+	mixin
+	group
+	keyframes
+	other
+}
+
+// CompletionBlock describes the block around the cursor. Completion uses it to
+// offer only the directives and declarations that can actually appear there.
+struct CompletionBlock {
+	// declarations is true when a CSS declaration may appear directly here.
+	declarations bool
+	// top_level is true at the module root, outside every block.
+	top_level bool
+	// in_mixin is true inside a mixin body, where `@content` is legal.
+	in_mixin bool
+}
+
+fn completion_statement_is_block(kind vcss.SourceStatementKind) bool {
+	return match kind {
+		.rule, .at_rule, .mixin, .if_branch, .each, .include { true }
+		else { false }
+	}
+}
+
+// completion_block classifies the innermost block that contains the cursor by
+// walking the statement parents. It follows the evaluator: declarations live in
+// rule and mixin bodies and in non-group at-rules, while a group at-rule only
+// accepts them below a rule ancestor.
+fn completion_block(doc Document, line int, character int) CompletionBlock {
+	mut offset := doc_offset(doc, line, character)
+	if offset < 0 {
+		// A client may put the cursor on the empty line after a trailing
+		// newline; that position is the end of the document.
+		if line == doc.lines.len && character == 0 {
+			offset = doc.parsed.index.source_len
+		} else {
+			return CompletionBlock{ top_level: true }
+		}
+	}
+	index := doc.parsed.index
+	mut best := -1
+	mut best_start := -1
+	for i, st in index.statements {
+		if !completion_statement_is_block(st.kind) || st.body_start <= 0 {
+			continue
+		}
+		// An unclosed block runs to the end of the file, so the cursor at EOF is
+		// still inside it even when the parser recorded an empty body range.
+		body_end := if st.closed { st.body_end } else { index.source_len + 1 }
+		if body_end <= st.body_start {
+			continue
+		}
+		if offset < st.body_start || offset >= body_end {
+			continue
+		}
+		if st.body_start > best_start {
+			best_start = st.body_start
+			best = i
+		}
+	}
+	if best < 0 {
+		return CompletionBlock{ top_level: true }
+	}
+	mut container := CompletionContainer.root
+	mut container_found := false
+	mut rule_depth := 0
+	mut in_mixin := false
+	mut has_enclosing := false
+	mut idx := best
+	for idx >= 0 && idx < index.statements.len {
+		st := index.statements[idx]
+		has_enclosing = true
+		match st.kind {
+			.rule {
+				if !container_found {
+					container = .rule
+					container_found = true
+				} else {
+					rule_depth++
+				}
+			}
+			.mixin {
+				in_mixin = true
+				if !container_found {
+					container = .mixin
+					container_found = true
+				} else {
+					rule_depth++
+				}
+			}
+			.at_rule {
+				if !container_found {
+					name := st.name.trim_space().to_lower()
+					container = if vcss.is_group_atrule(name) {
+						CompletionContainer.group
+					} else if name == 'keyframes' {
+						CompletionContainer.keyframes
+					} else {
+						CompletionContainer.other
+					}
+					container_found = true
+				}
+			}
+			else {}
+		}
+		if st.parent == idx {
+			break
+		}
+		idx = st.parent
+	}
+	declarations := match container {
+		.rule, .mixin, .other { true }
+		.group { rule_depth > 0 }
+		.keyframes, .root { false }
+	}
+	return CompletionBlock{
+		declarations: declarations
+		top_level:    !has_enclosing
+		in_mixin:     in_mixin
+	}
+}
