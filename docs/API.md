@@ -533,6 +533,31 @@ the innermost range that contains an offset.
 `interpolation`, matching `build_code_mask`, so tooling can offer expressions
 inside `#{}` without treating the rest of the literal as code.
 
+## CSS data (tooling)
+
+The `cssdata` module carries the CSS property, function and at-rule metadata
+used by the language server:
+
+```v
+import cssdata
+
+if p := cssdata.property('color') {
+	println('${p.syntax}; inherited: ${p.inherited}')
+}
+if f := cssdata.css_function('calc') {
+	println(f.syntax)
+}
+if r := cssdata.at_rule('media') {
+	println(r.syntax)
+}
+```
+
+The tables are generated from pinned `mdn-data` (CC0-1.0) by
+`scripts/gen_cssdata.vsh`; run it against an `mdn-data/css` checkout to refresh
+them. The data is tooling-only: the compiler never validates CSS properties,
+functions or at-rules, so unknown and future CSS still passes through
+untouched.
+
 ## Formatting
 
 ```v
