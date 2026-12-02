@@ -5,10 +5,11 @@ This extension provides the `.vcss` language and a client for `vcss-lsp`.
 ## Settings
 
 The extension contributes `vcss.css.unknownProperties`, `vcss.lint.enabled`,
-`vcss.lint.rules`, `vcss.lint.ignore`, `vcss.lint.severity` and
-`vcss.lint.config`. They are sent to the language server as the `vcss`
-configuration section. The extension also validates `vcss-lint.json` against
-`schema/lint-config-v1.schema.json`.
+`vcss.lint.rules`, `vcss.lint.ignore`, `vcss.lint.severity`,
+`vcss.lint.config` and `vcss.lint.baseline`. They are sent to the language
+server as the `vcss` configuration section. The extension validates
+`vcss-lint.json` and `vcss-lint-baseline.json` against the schemas in
+`schema/`.
 
 ## Development
 

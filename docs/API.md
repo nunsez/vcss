@@ -574,6 +574,7 @@ a `Specificity{ids, classes, elements}` triple and implements `:where`,
 `SourceIndex.css_decls` contains every CSS declaration, including `--name`
 custom properties. `SourceIndex.css_custom_refs` contains the first argument of
 each `var(--name, ...)` call; fallbacks, strings and comments are not indexed.
+`SourceIndex.css_custom_registrations` contains `@property --name` entries.
 
 ```v
 index := vcss.source_index(src, 'app.vcss')
@@ -592,6 +593,20 @@ spans := vcss.document_css_custom_property_highlights(index, line, col)
 `prepare_css_custom_property_rename` validates a target without scanning the
 workspace. Rename edits cover declarations and `var()` references; the LSP uses
 the same functions for workspace references, rename and document highlights.
+
+`collect_css_custom_property_workspace` scans bounded workspace roots and
+returns sorted, deduplicated `declarations` (including `@property`) and
+`references`:
+
+```v
+workspace := vcss.collect_css_custom_property_workspace(
+	roots: ['.']
+	max_files: 20000
+)
+```
+
+The CLI directory mode and the LSP use it for workspace-aware
+`undefined-custom-property`/`unused-custom-property` and `var()` completion.
 
 ## CSS data (tooling)
 
@@ -653,12 +668,14 @@ for d in diagnostics {
 
 `LintOptions.rules` is empty by default, which selects
 `default_lint_rules`; `all_lint_rules` lists every rule and `is_known_rule()`
-lets a CLI validate user input. `LintOptions.severity` maps rule names to
-`LintSeverity` (`off`, `hint`, `warning`, `error`); `off` drops the finding.
-`parse_severity()` decodes the config spelling. `LintDiagnostic` carries
-`rule`, `severity`, `path`, `span` and `message`. Lint comments
-`// vcss-lint-disable-next-line` and `// vcss-lint-disable-line` are applied by
-`lint_parsed` before severity overrides.
+lets a CLI validate user input. `LintOptions.ignore` drops named rules.
+`LintOptions.severity` maps rule names to `LintSeverity` (`off`, `hint`,
+`warning`, `error`); `off` drops the finding. `parse_severity()` decodes the
+config spelling. `LintDiagnostic` carries `rule`, `severity`, `path`, `span`
+and `message`. Lint comments `// vcss-lint-disable-next-line` and
+`// vcss-lint-disable-line` are applied by `lint_parsed` before severity
+overrides. `known_custom_properties` and `used_custom_properties` extend the
+custom-property rules with workspace data.
 
 `LintConfig` is the JSON shape used by `vcss lint`:
 
@@ -667,9 +684,16 @@ cfg := lint.load_config('vcss-lint.json')!
 diagnostics := lint.lint_parsed(parsed, rules: cfg.rules)
 ```
 
-`LintConfig` also has `ignore` and `severity` maps. The LSP reads the same
-file from the workspace root when `vcss.lint.enabled` is true; `vcss.lint.config`
-overrides the discovered path.
+`LintConfig` also has `ignore`, `severity` and `overrides`. `config_for_path`
+applies matching `files` globs (`*`, `?`, `**`) to produce an effective config;
+`match_glob` exposes the matcher. The LSP reads the same file from workspace
+roots when `vcss.lint.enabled` is true; `vcss.lint.config` overrides the
+discovered path.
+
+`LintBaseline` is the baseline document (`version`, `findings`).
+`parse_baseline`/`load_baseline` decode it, and `apply_baseline` removes
+matching findings by rule, normalized path and message. `--write-baseline`
+writes the same shape from the CLI.
 
 `parse_config` decodes a string and `load_config` reads a file. The module does
 not discover config files itself; the CLI owns `vcss-lint.json` discovery so

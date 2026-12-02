@@ -26,6 +26,7 @@ unknownProperties = "warning"
 enabled = false
 rules = []
 ignore = []
+baseline = ""
 
 [language-server.vcss-lsp.config.vcss.lint.severity]
 important = "warning"

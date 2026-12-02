@@ -43,7 +43,23 @@ item has:
 | `path`, `line`, `column` | Source location, 1-based |
 | `message` | Human-readable text |
 
+A baseline is the same finding identity without locations:
+
+```json
+{
+  "version": 1,
+  "findings": [
+    {
+      "rule": "important",
+      "path": "src/app.vcss",
+      "message": "Avoid !important on 'color'"
+    }
+  ]
+}
+```
+
 Lint JSON is separate from compiler diagnostics: lint is opt-in and never
 changes `--diagnostics=json`. Schemas:
-[`schema/lint-report-v1.schema.json`](schema/lint-report-v1.schema.json) and
-[`schema/lint-config-v1.schema.json`](schema/lint-config-v1.schema.json).
+[`schema/lint-report-v1.schema.json`](schema/lint-report-v1.schema.json),
+[`schema/lint-config-v1.schema.json`](schema/lint-config-v1.schema.json) and
+[`schema/lint-baseline-v1.schema.json`](schema/lint-baseline-v1.schema.json).

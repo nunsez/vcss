@@ -108,7 +108,12 @@
         "vcss.lint.config": {
           "type": "string",
           "default": "",
-          "description": "Path to vcss-lint.json; empty discovers it from the workspace root."
+          "description": "Path to vcss-lint.json; empty discovers it from workspace roots and parent directories."
+        },
+        "vcss.lint.baseline": {
+          "type": "string",
+          "default": "",
+          "description": "Path to a lint baseline; empty discovers vcss-lint-baseline.json next to the config."
         }
       }
     },
@@ -116,6 +121,10 @@
       {
         "fileMatch": "vcss-lint.json",
         "url": "./schema/lint-config-v1.schema.json"
+      },
+      {
+        "fileMatch": "vcss-lint-baseline.json",
+        "url": "./schema/lint-baseline-v1.schema.json"
       }
     ]
   },

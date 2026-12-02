@@ -114,6 +114,8 @@ vcss lint --rules unknown-property,empty-rule src/app.vcss
 vcss lint --rules=all src/app.vcss
 vcss lint --ignore duplicate-property src/app.vcss
 vcss lint --config ci/vcss-lint.json src/
+vcss lint --baseline vcss-lint-baseline.json src/
+vcss lint --write-baseline vcss-lint-baseline.json src/
 vcss lint --format=json src/app.vcss
 vcss lint --max-warnings=10 src/app.vcss
 ```
@@ -129,9 +131,11 @@ stable by path. `--filename` is valid only for stdin.
 
 ### Config
 
-`--config <path>` loads a JSON file. Without the flag, `vcss lint` uses
-`vcss-lint.json` from the current directory when it exists. CLI `--rules`
-overrides config `rules`; CLI `--ignore` and config `ignore` are merged:
+`--config <path>` loads a JSON file. Without the flag, `vcss lint` searches the
+input file/directory and its parents for `vcss-lint.json`. CLI `--rules`
+overrides config `rules`; CLI `--ignore` and config `ignore` are merged.
+`overrides` applies rules, ignores and severities to matching slash-separated
+globs (`*`, `?`, `**`); later overrides win:
 
 ```json
 {
@@ -140,7 +144,14 @@ overrides config `rules`; CLI `--ignore` and config `ignore` are merged:
   "severity": {
     "important": "error",
     "unused-variable": "hint"
-  }
+  },
+  "overrides": [
+    {
+      "files": ["src/legacy/**"],
+      "ignore": ["important"],
+      "severity": { "unused-variable": "off" }
+    }
+  ]
 }
 ```
 
@@ -163,7 +174,20 @@ An empty rule list disables every rule on that line. Schema:
 
 The LSP reads the same `vcss-lint.json` from workspace roots when lint is
 enabled. Its settings are `vcss.lint.enabled`, `vcss.lint.rules`,
-`vcss.lint.ignore`, `vcss.lint.severity` and `vcss.lint.config`.
+`vcss.lint.ignore`, `vcss.lint.severity`, `vcss.lint.config` and
+`vcss.lint.baseline`.
+
+### Baseline
+
+`--write-baseline <path>` records current findings and exits `0`. A baseline
+matches by rule, path and message, so moving a line does not invalidate it.
+`--baseline <path>` suppresses recorded findings; without the flag,
+`vcss-lint-baseline.json` next to the config (or in the current directory) is
+used when present. The LSP applies the same baseline. Schema:
+[`schema/lint-baseline-v1.schema.json`](schema/lint-baseline-v1.schema.json).
+
+Directory runs collect custom properties from every `.vcss` file before linting,
+so `undefined-custom-property` and `unused-custom-property` are workspace-aware.
 
 JSON output is one document:
 

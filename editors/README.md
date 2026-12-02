@@ -53,7 +53,8 @@ The same settings work in every editor. VS Code exposes them under
 | `vcss.lint.rules` | array of rule names | `[]` (default rules) | rules used when lint is enabled |
 | `vcss.lint.ignore` | array of rule names | `[]` | rules to suppress |
 | `vcss.lint.severity` | object: rule -> `off`/`hint`/`warning`/`error` | `{}` | per-rule severity |
-| `vcss.lint.config` | path | `""` (discover) | explicit `vcss-lint.json` |
+| `vcss.lint.config` | path | `""` (discover) | explicit `vcss-lint.json`; empty searches workspace roots and parents |
+| `vcss.lint.baseline` | path | `""` (discover) | explicit baseline; empty discovers `vcss-lint-baseline.json` next to the config |
 
 Lint rules: `unknown-property`, `duplicate-property`, `empty-rule`,
 `important`, `unused-variable`, `unknown-at-rule`,
@@ -73,7 +74,8 @@ Zed `settings.json`:
           "lint": {
             "enabled": true,
             "rules": ["unknown-property", "important"],
-            "severity": { "important": "error" }
+            "severity": { "important": "error" },
+            "baseline": ""
           }
         }
       }
@@ -91,6 +93,7 @@ unknownProperties = "warning"
 [language-server.vcss-lsp.config.vcss.lint]
 enabled = true
 rules = ["unknown-property", "important"]
+baseline = ""
 
 [language-server.vcss-lsp.config.vcss.lint.severity]
 important = "error"

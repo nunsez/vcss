@@ -210,9 +210,10 @@ v run scripts/bench_tooling.vsh important,unused-variable
   `empty-rule`, `important`, `unused-variable`, `unknown-at-rule`,
   `undefined-custom-property`, `unused-custom-property`) with text/JSON output,
   rule selection, severities, inline suppressions, a small `vcss-lint.json`
-  config and recursive directory mode. It is separate from builds, `--check`
-  and `--warnings-as-errors`. CSS metadata is generated from pinned `mdn-data`;
-  `scripts/check_cssdata.vsh` verifies the committed table and runs in CI.
+  config, glob overrides, baselines and recursive directory mode. It is
+  separate from builds, `--check` and `--warnings-as-errors`. CSS metadata is
+  generated from pinned `mdn-data`; `scripts/check_cssdata.vsh` verifies the
+  committed table and runs in CI.
 - `--deps`, `--deps=json`, `--watch` (native on Linux/macOS, polling fallback),
   `--check`.
 - `--max-warnings=N`, `--warnings-as-errors`, `--diagnostics=json` for CI.
@@ -226,17 +227,21 @@ v run scripts/bench_tooling.vsh important,unused-variable
   resolved tree and specificity), go-to-definition (mixin parameters, `@each`
   variables, `@include using` parameters, `@forward` chains, namespaces,
   module paths, CSS custom properties), completion (context-aware: directives
-  and CSS at-rules after `@`, variables after `$`, CSS custom properties
-  inside `var()`, mixins after `@include`, `ns.` members, CSS properties and
-  `@font-face`/`@property` descriptors in declaration position, property-specific
-  value keywords and functions, media/supports features, pseudo-classes/elements
-  after `:`/`::`, units after numbers, `@use` paths and `with (...)` keys),
-  signature help for vcss and CSS functions, color provider/presentation,
-  hover/definition for CSS custom properties and colors, formatting, document
-  symbols, document highlights, workspace references and symbols, folding,
-  clickable module links, incremental sync, live refresh on watched files,
-  quick-fix actions (add `@use`, add a namespace, enable flatten, remove
-  duplicate declarations, remove `!important`, suppress lint) and
+  and CSS at-rules after `@`, variables after `$`, workspace CSS custom
+  properties inside `var()`, mixins after `@include`, `ns.` members, CSS
+  properties and `@font-face`/`@property`/`@page`/`@counter-style`/
+  `@font-palette-values`/`@view-transition` descriptors in declaration
+  position, property-specific value keywords/functions/named colors,
+  media/supports/container features, keyframe/page selectors, layer names,
+  pseudo-classes/elements after `:`/`::`, units after numbers, `@use` paths and
+  `with (...)` keys), signature help for vcss and CSS functions, color
+  provider/presentation (hex, named, `rgb`, `hsl`, `lab`, `lch`, `oklab`,
+  `oklch`, `color()`, `color-mix()`), hover/definition for CSS custom
+  properties and colors, formatting, document symbols, document highlights,
+  workspace references and symbols, folding, clickable module links,
+  incremental sync, live refresh on watched files, quick-fix actions (add
+  `@use`, add a namespace, enable flatten, remove duplicate declarations,
+  remove `!important`, suppress lint, declare an undefined custom property) and
   workspace-wide rename that follows the compiler's scope and `@forward` rules.
   Set `vcss.css.unknownProperties` to `off`, `hint` or `warning` (default).
   Lint diagnostics are opt-in with `vcss.lint.enabled`, `vcss.lint.rules`,

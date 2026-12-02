@@ -262,7 +262,13 @@ from declaration values, never validated by the compiler.
 - The selector map is bounded per file and by a file-count limit, and is cached
   per document version by the LSP compiler.
 - Custom-property references and rename reuse the bounded workspace scan; the
-  fallback argument of `var()` is not treated as a property name.
+  fallback argument of `var()` is not treated as a property name. Workspace
+  declaration/reference sets also feed lint and `var()` completion.
+- Lint baselines match rule, normalized path and message, not line numbers, so
+  ordinary edits do not invalidate them. Glob overrides are evaluated relative
+  to the config directory.
+- The color provider stays tooling-only: named and modern color functions are
+  parsed for editor previews, never validated by the compiler.
 - Lint suppression comments are applied by the lint module, so the CLI and LSP
   agree. Lint quick fixes are editor-only; the CLI still has no `--fix`.
 - `scripts/check_cssdata.vsh` verifies the committed `cssdata/data.v` against
