@@ -166,14 +166,17 @@ Check exact versions on caniuse for your project.
 ## Compatibility notes (0.1.0)
 
 - Non-raw strings are logical text: CSS escapes are decoded once and string
-  builtins operate on the decoded value. Use backticks when verbatim CSS text
-  with escapes is required.
+  builtins operate on the decoded value. A direct `$var` substitution keeps a
+  quoted string quoted; `#{...}` inserts unquoted text. Use backticks when
+  verbatim CSS text with escapes is required.
 - `@forward ... as prefix-*` requires the `-*` suffix; `as foo*` is rejected.
 - Empty blocks are preserved in both nested and flattened output.
 - `@charset`, `@import` and `@namespace` are accepted only in the entry file
   and before style rules.
-- `@use ... with` accepts numbers, strings, lists and maps.
-- Map key equality follows value equality, so `1` and `1.0` are the same key.
+- `@use ... with` accepts numbers, strings, lists and maps; `!default` is only
+  valid in `@forward ... with`.
+- Map keys are canonical values: `1` and `1.0` are the same key, while `1px`
+  and `1em` are different keys.
 - The tooling API now exposes `SourceForwardName` in `SourceForward.show` and
   `SourceForward.hide`; code that expected `[]string` must read `.name` and
   `.is_var`.

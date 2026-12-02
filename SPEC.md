@@ -36,7 +36,8 @@ syntax pass through untouched. That boundary is deliberate and is recorded in
 - Encoding is UTF-8. BOM is stripped; `\r\n`/`\r` are normalized to `\n`.
 - Identifiers are ASCII: letters, digits, `_` and `-`, with a letter, `_` or
   `-` first. Unicode is preserved in selectors, strings, comments and CSS text,
-  but not in `$variable`, mixin or namespace names.
+  but not in `$variable`, mixin or namespace names. `_` and `-` are distinct
+  characters; vcss does not normalize them.
 - The scope is the module. The file root is the module root scope.
 
 ---
@@ -55,7 +56,9 @@ syntax pass through untouched. That boundary is deliberate and is recorded in
   decoded text. `string.length("a\62 c")` is `3`, not `6`. When the value is
   emitted, it is serialized for its context: quoted strings escape `\`,
   quotes and newlines; unquoted values escape `\` and control characters and
-  are checked for structural characters. Raw text keeps its escapes and is
+  are checked for structural characters. A direct `$name`/`ns.$name`
+  substitution in a value position keeps a quoted string quoted; `#{...}`
+  always inserts unquoted logical text. Raw text keeps its escapes and is
   emitted verbatim. `\#{` is an escaped interpolation, not a CSS escape.
 - A string cannot contain a raw newline: CSS rejects an unescaped newline
   inside a string. Use the `\a` escape for a newline in the value, or a raw
@@ -114,7 +117,7 @@ The final `;` before `}` may be omitted.
 | type | example | note |
 |---|---|---|
 | number | `8px`, `1.5`, `50%` | the unit is stored separately |
-| text | `dark`, `"Helvetica Neue"` | quotes are part of the text |
+| text | `dark`, `"Helvetica Neue"` | direct substitution keeps quotes; `#{}` inserts text |
 | list | `[sm, md, lg]` | comma only |
 | map | `{ primary: #06c }` | number/text keys |
 | hash | `#06c` | scalar |
@@ -171,7 +174,8 @@ expression.
 
 `!important` is part of the value. The value parser stops at any top-level
 `!ident` except `!important`; the flag parser then accepts only `!default` /
-`!global` in a variable declaration, and only `!default` in `@use ... with`.
+`!global` in a variable declaration, and only `!default` in
+`@forward ... with`.
 Flags must come last and are mutually exclusive:
 
 ```vcss
@@ -247,8 +251,9 @@ $acc: [] !global;       /* write to the current module root */
 - The path is exact: no automatic extension, `_partial`, `index`, or globs.
 - `.vcss` is parsed as a module; any other extension or no extension is raw
   CSS, inserted once.
-- The default namespace is the file name without the extension. `as` sets an
-  explicit namespace. `as *` is not supported.
+- The default namespace is the file name without the extension, with dots and
+  other non-identifier characters replaced by `-` (`foo.bar.vcss` → `foo-bar`).
+  `as` sets an explicit namespace. `as *` is not supported.
 - Members of a used module — variables, mixins, and (builtin) functions — are
   reachable only through the namespace: `t.$brand`, `@include t.button`,
   `list.length($items)`. Unqualified access is an error; nothing is imported
@@ -281,10 +286,14 @@ $acc: [] !global;       /* write to the current module root */
 @forward "tokens.vcss" hide $internal;
 @forward "tokens.vcss" as t-*;
 @forward "tokens.vcss" with ($brand: #06c);
+@forward "tokens.vcss" with ($brand: #06c !default);
 ```
 
 - Re-exports for barrel files. `show`/`hide` filter variables, mixins, and
   functions; `as prefix-*` adds a prefix; `with` forwards configuration.
+  A `!default` in a `@forward ... with` value applies only when the forwarded
+  module is not configured by the importing module; `@use ... with` does not
+  accept `!default`.
 - Transitive `@forward` is supported.
 - CSS from forwarded modules is emitted once, dependencies first.
 - `show` and `hide` together are an error. Export collisions are an error.
@@ -351,9 +360,10 @@ is not allowed. `@if` does not create a scope.
 @error "missing token";
 ```
 
-`@warn` does not stop compilation; the message is added to
-`CompileResult.warnings` (and `CheckResult.warnings`) and printed by the
-CLI to stderr. `@error` stops compilation with a source position.
+Both directives take one quoted string (with `#{}` interpolation); a bare
+expression is not accepted. `@warn` does not stop compilation; the message is
+added to `CompileResult.warnings` (and `CheckResult.warnings`) and printed by
+the CLI to stderr. `@error` stops compilation with a source position.
 
 ### 7.7 Built-in modules
 
@@ -379,8 +389,11 @@ CLI to stderr. `@error` stops compilation with a source position.
   nested lists in `to-text` are an error.
 - `map.set` returns a new map; an existing key keeps its position, a new key is
   appended. `map.merge` lets `overrides` win and keeps insertion order.
-  `map.get`, `map.set`, `map.merge`, and `$map[$key]` use the same key equality:
-  numbers compare by value and unit compatibility, so `1` and `1.0` are one key.
+  `map.get`, `map.set`, `map.merge`, and `$map[$key]` use canonical map keys:
+  numbers compare by value and exact unit, so `1` and `1.0` are one key, while
+  `1px` and `1em` are different keys. A lookup with an incompatible key is not
+  an equality error: it simply misses and `map.get` returns its default.
+  Unitless zero matches zero-valued keys.
 - `string.replace` replaces every occurrence and rejects an empty pattern.
   `string.slice` is 1-based and inclusive; `$end` may be omitted; negative
   indexes count from the end. `string.length` counts Unicode code points.
@@ -394,7 +407,7 @@ CLI to stderr. `@error` stops compilation with a source position.
   `0`. Elements are compared with the same equality as `==`.
 - `math.min`/`max`/`clamp` require compatible units and preserve them;
   `math.pow` and `math.percentage` require unitless numbers. `percentage(0.5)`
-  is `50%`.
+  is `50%`. All math results must be finite; `inf` and `nan` are errors, not CSS.
 - Built-in modules do not read the disk and emit no CSS.
 - `vcss:color` is not supported.
 
@@ -456,7 +469,9 @@ vcss lsp          # only when built with -d langserver
 `fmt` uses LF, strips a UTF-8 BOM, guarantees a final newline, collapses
 consecutive blank lines to one and leaves an empty file empty. It normalizes
 separators only in vcss statements; ordinary CSS spacing is preserved.
-`fmt --verify` exits 1 when those rules would change the file.
+Multiline block comments are preserved verbatim; single-line comments are
+re-indented like ordinary lines. `fmt --verify` exits 1 when those rules would
+change the file.
 
 | option | meaning |
 |---|---|
@@ -501,11 +516,15 @@ warnings are non-fatal diagnostics; all other categories are errors.
 | block depth | 32 |
 | condition depth | 32 |
 | expression/collection depth | 32 |
+| module depth | 128 |
+| CSS component depth | 256 |
 | collection elements | 100,000 |
+| range elements | 10,000 |
 | total collection items | 1,000,000 |
 | dependency files | 20,000 |
 | formatter depth | 256 |
 | formatter lines | 1,000,000 |
+| formatter indent | 64 bytes |
 | text/string result | 64 MiB |
 | source map size | 64 MiB |
 | parser/lexer errors | 1,000 |
@@ -532,6 +551,10 @@ Explicit errors, not silent passthrough:
 - `@use ... as *`;
 - `boolean`/`null` as separate types;
 - named/variadic arguments;
+- `%placeholder` selectors and nested property blocks;
+- assigning to a module variable (`ns.$var: value`);
+- mixin definitions outside the top level and duplicate mixin parameters;
+- `@warn`/`@error` with a non-string expression;
 - merging nested `@media` (left to lightningcss/cssnano);
 - `vcss:color`;
 - `_partial`, `index`, extension autocompletion, globs;

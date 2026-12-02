@@ -100,23 +100,25 @@ the workspace.
 ```v
 pub struct SourceSig {
 pub:
-	origin SigOrigin // .missing, .disk, .overlay or .virtual
+	origin SigOrigin // .missing, .disk or .overlay
 	hash   string
 	mtime  i64
 	size   i64
 }
 ```
 
-`SourceSig.same_content(other)` compares `hash` only and ignores `origin`,
-`mtime` and `size`. Caches reuse entries when it is true, so a `touch` or a
-checkout that rewrites the same bytes does not force re-evaluation; `mtime` is
-carried for tools, not for change detection.
+`SourceSig.same_content(other)` returns `false` if either signature is
+`.missing`; otherwise it compares `hash` only and ignores `origin`, `mtime` and
+`size`. Caches reuse entries when it is true, so a `touch` or a checkout that
+rewrites the same bytes does not force re-evaluation; `mtime` is carried for
+tools, not for change detection.
 
-`SourceSig.str()` is a stable public format — `missing`, `disk:<hash>:<mtime>:<size>`,
-`overlay:<hash>` or `virtual:<hash>` — usable as a cache key or for cross-process
-comparison. `origin` lets watch and CI tell an unsaved buffer from a file on disk.
-`file_signature(path)` returns a `.disk` signature; `missing_sig` is the signature
-of a path a provider does not serve.
+`SourceSig.str()` is a stable public format — `missing`, `disk:<hash>:<mtime>:<size>`
+or `overlay:<hash>` — usable as a cache key or for cross-process comparison.
+`origin` lets watch and CI tell an unsaved buffer from a file on disk. A virtual
+provider that serves in-memory content reports `.overlay`; there is no separate
+`.virtual` origin. `file_signature(path)` returns a `.disk` signature;
+`missing_sig` is the signature of a path a provider does not serve.
 
 A provider whose `is_virtual()` returns true makes the compiler filesystem-free:
 
@@ -513,8 +515,9 @@ to the path and namespace spans, so a tool can add an explicit `as <ns>`.
 formatted := vcss.format_source(src, 'app.vcss', '\t')!
 ```
 
-`format_source` only changes structural indentation. The CLI and the LSP both
-use tabs.
+`format_source` changes structural indentation and normalizes separators in vcss
+statements; multiline block comments, strings and raw literals are preserved
+verbatim. The CLI and the LSP both use tabs.
 
 ## Version
 

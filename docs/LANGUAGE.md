@@ -66,7 +66,8 @@ Both spellings share the same type rules: only a scalar (number or text) is
 substituted, a list or map is an error in either form. `$` takes the whole
 identifier, so `$name-suffix` is one variable — write `#{$name}-suffix` for a
 boundary. Identifiers are ASCII; Unicode is preserved in selectors, strings,
-comments and CSS text, but not in `$variable`, mixin or namespace names. A `$` that is not followed by an identifier is plain text, so
+comments and CSS text, but not in `$variable`, mixin or namespace names. `_`
+and `-` are distinct characters and are not normalized. A `$` that is not followed by an identifier is plain text, so
 `[href$=".pdf"]` passes through. In a string `$` stays literal; use `#{}`
 there. In `url()` a bare `$name` is an error; write `url(#{$name})` or put the
 literal `$` in a quoted string, `url("$name")`. `\#{` is an escape and is
@@ -136,7 +137,7 @@ map cannot be substituted as a scalar; select a member or use `#{...}`.
 `!important` is part of the value. `!default` and `!global` are flags, not
 value text: the value parser stops at any top-level `!ident` except
 `!important`, and the flag parser accepts only `!default` / `!global` in a
-variable declaration (and only `!default` in `@use ... with`):
+variable declaration (and only `!default` in `@forward ... with`):
 
 ```vcss
 $shadow: 0 1px 2px rgb(0 0 0 / 20%) !important;   /* CSS text */
@@ -159,9 +160,11 @@ $font: `system-ui,
 Use `'...'` for text that contains `"` and `"..."` for text that contains `'`.
 A quoted string is logical text: CSS escapes such as `\62` are decoded once, so
 `string.length("a\62 c")` is `3`. String builtins, comparisons and map keys use
-the decoded text; output is serialized and escaped for its context. A quoted
-string cannot hold a raw newline (CSS forbids it in a string); use `\a` for a
-newline in the value. A raw literal is emitted verbatim: no quotes are added,
+the decoded text; output is serialized and escaped for its context. A direct
+`$name` substitution in a value position keeps the quotes (`font-family: $s`
+emits `font-family: "..."`); `#{...}` always inserts unquoted logical text. A
+quoted string cannot hold a raw newline (CSS forbids it in a string); use `\a`
+for a newline in the value. A raw literal is emitted verbatim: no quotes are added,
 CSS escapes are not decoded, and a raw newline is allowed. `#{}` interpolates;
 `$` stays literal. `` \` `` writes a literal backtick and `\#{` escapes
 interpolation.
@@ -292,6 +295,7 @@ and never reach the output. Available directives: `flatten`, `no-flatten` (also
 
 ```vcss
 @use "tokens.vcss";          /* namespace: tokens */
+@use "foo.bar.vcss";        /* namespace: foo-bar */
 @use "reset.css";            /* raw CSS, emitted once */
 @use "tokens.vcss" as t;     /* explicit namespace */
 @use "tokens.vcss" with ($brand: #06c);
@@ -319,15 +323,18 @@ is an error.
 ```
 
 `@forward` supports `show`, `hide`, `as prefix-*`, `with (...)`, transitive
-forwards and load-once CSS. `--root <dir>` restricts file modules. Builtin
-`vcss:*` modules do not read the disk.
+forwards and load-once CSS. A `!default` in `@forward ... with` applies only
+when the importing module does not configure the value; `@use ... with` does
+not accept `!default`. `--root <dir>` restricts file modules. Builtin `vcss:*`
+modules do not read the disk.
 
 Builtin modules: `vcss:list`, `vcss:map`, `vcss:string`, `vcss:math`.
 
 - `vcss:list`: `length`, `get`, `join`, `append`, `to-text`, `index`, `contains`.
   `index` returns a 1-based position or `0`; `contains` returns `1` or `0`.
-- `vcss:map`: `get`, `set`, `merge`, `keys`, `values`. All map operations and
-  `$map[$key]` use the same key equality; `1` and `1.0` are one key.
+- `vcss:map`: `get`, `set`, `merge`, `keys`, `values`. Map keys are canonical
+  values: `1` and `1.0` are one key, while `1px` and `1em` are different keys.
+  An incompatible lookup key misses and `map.get` returns its default.
 - `vcss:string`: `replace`, `slice`, `length`, `encode-url`, `to-upper`,
   `to-lower`, `split`, `starts-with`, `ends-with`. `starts-with` and `ends-with`
   return `1` or `0`, so use them in comparisons (`@if string.starts-with(...) == 1`).
@@ -372,8 +379,9 @@ to one and normalizes separators in vcss statements (`$name`, `@use`,
 `@forward`, `@mixin`, `@include`, `@content`, `@if`, `@else`, `@each`, `@warn`,
 `@error`). In those statements it removes whitespace before `;`, `,`, `)` and
 `]`, after `(` and `[`, and before the declaration colon of a variable,
-parameter or config key. Ordinary CSS keeps its internal spacing, and comments,
-strings and raw literals are never rewritten. Braces, brackets and parentheses
+parameter or config key. Ordinary CSS keeps its internal spacing. Multiline block comments, strings and
+raw literals are preserved verbatim; single-line comments are re-indented like
+ordinary lines. Braces, brackets and parentheses
 open a continuation level, so multi-line maps, lists and wrapped arguments stay
 aligned. A raw literal keeps its own newlines; the formatter never joins
 literals. The formatter always uses tabs.
