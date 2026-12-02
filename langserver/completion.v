@@ -57,6 +57,9 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 		return json2.encode(completion_use_clause_items(doc, line, character, clause))
 	}
 	if !position_is_code(doc, line, character) {
+		if completion_in_string(doc, line, character) {
+			return json2.encode(completion_string_items(snippets))
+		}
 		return '[]'
 	}
 	fcall := function_call_at(doc, line, character) or { IncludeCall{} }
@@ -91,21 +94,82 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 			}
 		}
 	}
-	at := vcss.Span{
-		line: line + 1
-		col:  character + 1
-	}
 	// A directive, variable or namespace is being typed: the completion must
 	// replace that token instead of appending to it, otherwise `@` + `@use`
 	// becomes `@@use`.
 	token_start := completion_token_start(prefix)
+	// Inside a qualified reference (`tokens.`, `tokens.$br`) only the members of
+	// that module are meaningful: directives, local variables and other
+	// namespaces would just push them down the list.
+	if ns := namespace_context(prefix) {
+		ns_start := completion_namespace_start(prefix, token_start)
+		// `@include ns.` only accepts mixins; a value accepts variables and
+		// functions as well.
+		mode := if completion_include_start(prefix, ns_start) < ns_start {
+			NamespaceItemMode.mixin
+		} else {
+			NamespaceItemMode.all
+		}
+		if module_items := completion_module_member_items(doc, uri, line, character, ns,
+			prefix, token_start, mode, mut comp, mut export_cache, snippets)
+		{
+			return json2.encode(module_items)
+		}
+	}
+	match completion_context(doc, line, character, prefix) {
+		.directive {
+			return json2.encode(completion_directive_items(doc, line, character, token_start,
+				snippets))
+		}
+		.variable, .selector {
+			return json2.encode(completion_local_variable_items(doc, line, character, token_start))
+		}
+		.include_name {
+			mut items := completion_local_mixin_items(doc, line, character, prefix, token_start,
+				snippets)
+			items << completion_namespace_member_items(doc, uri, line, character, prefix,
+				token_start, .mixin, mut comp, mut export_cache, snippets)
+			return json2.encode(items)
+		}
+		.value {
+			mut items := completion_local_variable_items(doc, line, character, token_start)
+			items << completion_namespace_member_items(doc, uri, line, character, prefix,
+				token_start, .expression, mut comp, mut export_cache, snippets)
+			return json2.encode(items)
+		}
+		.none {
+			return '[]'
+		}
+		.string {
+			return json2.encode(completion_string_items(snippets))
+		}
+		.statement {
+			// The general list below covers a statement start.
+		}
+	}
+	mut items := completion_local_variable_items(doc, line, character, token_start)
+	items << completion_local_mixin_items(doc, line, character, prefix, token_start, snippets)
+	items << completion_namespace_member_items(doc, uri, line, character, prefix, token_start,
+		.all, mut comp, mut export_cache, snippets)
+	items << completion_directive_items(doc, line, character, token_start, snippets)
+	return json2.encode(items)
+}
+
+// completion_local_variable_items lists the variable-like declarations visible
+// at the cursor: variables, mixin parameters, `@each` variables and
+// `@include ... using` parameters.
+fn completion_local_variable_items(doc Document, line int, character int, token_start int) []json2.Any {
+	at := vcss.Span{
+		line: line + 1
+		col:  character + 1
+	}
 	mut items := []json2.Any{}
-	mut seen_vars := map[string]bool{}
+	mut seen := map[string]bool{}
 	for decl in doc.parsed.index.declarations {
-		if !vcss.is_variable_kind(decl.kind) || seen_vars[decl.name] || !span_in_scope(at, decl.scope) {
+		if !vcss.is_variable_kind(decl.kind) || seen[decl.name] || !span_in_scope(at, decl.scope) {
 			continue
 		}
-		seen_vars[decl.name] = true
+		seen[decl.name] = true
 		label := '\$${decl.name}'
 		mut item := map[string]json2.Any{
 			'label':    label
@@ -118,12 +182,19 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 		}
 		items << completion_item(doc, line, character, token_start, item)
 	}
-	mut seen_mixins := map[string]bool{}
+	return items
+}
+
+// completion_local_mixin_items lists the mixins declared in the current file.
+fn completion_local_mixin_items(doc Document, line int, character int, prefix string, token_start int, snippets bool) []json2.Any {
+	mixin_start := completion_include_start(prefix, token_start)
+	mut items := []json2.Any{}
+	mut seen := map[string]bool{}
 	for decl in doc.parsed.index.declarations {
-		if decl.kind != .mixin || seen_mixins[decl.name] {
+		if decl.kind != .mixin || seen[decl.name] {
 			continue
 		}
-		seen_mixins[decl.name] = true
+		seen[decl.name] = true
 		label := '@include ${decl.name}'
 		mut item := map[string]json2.Any{
 			'label':    label
@@ -138,10 +209,28 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 		if decl.doc != '' {
 			item['documentation'] = completion_documentation(hover_markdown(decl, ''))
 		}
-		items << completion_item(doc, line, character, completion_include_start(prefix, token_start), item)
+		items << completion_item(doc, line, character, mixin_start, item)
 	}
+	return items
+}
+
+// NamespaceItemMode selects which members of the `@use`d modules are listed.
+enum NamespaceItemMode {
+	// all lists the namespace, its variables, mixins and functions.
+	all
+	// expression lists variables and functions: mixins are statements and a
+	// bare `ns.` is not an expression.
+	expression
+	// mixin lists the namespace and its mixins.
+	mixin
+}
+
+// completion_namespace_member_items lists the `@use`d modules and the members
+// selected by mode.
+fn completion_namespace_member_items(doc Document, uri string, line int, character int, prefix string, token_start int, mode NamespaceItemMode, mut comp vcss.Compiler, mut export_cache map[string]LspExportEntry, snippets bool) []json2.Any {
 	ns_start := completion_namespace_start(prefix, token_start)
 	mixin_start := completion_include_start(prefix, ns_start)
+	mut items := []json2.Any{}
 	mut seen_ns := map[string]bool{}
 	for use in doc.parsed.index.uses {
 		ns := use.namespace
@@ -149,12 +238,14 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 			continue
 		}
 		seen_ns[ns] = true
-		items << completion_item(doc, line, character, ns_start, map[string]json2.Any{
-			'label':    '${ns}.'
-			'kind':     9
-			'detail':   'vcss module namespace'
-			'sortText': completion_sort_text(.namespace, '${ns}.')
-		})
+		if mode != .expression {
+			items << completion_item(doc, line, character, ns_start, map[string]json2.Any{
+				'label':    '${ns}.'
+				'kind':     9
+				'detail':   'vcss module namespace'
+				'sortText': completion_sort_text(.namespace, '${ns}.')
+			})
+		}
 		resolved := if use.path.starts_with('vcss:') {
 			use.path
 		} else {
@@ -164,37 +255,43 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 			continue
 		}
 		if exports := cached_exports(resolved, mut export_cache, mut comp) {
-			for name in exports.variables {
-				label := '${ns}.\$${name}'
-				items << completion_item(doc, line, character, ns_start, map[string]json2.Any{
-					'label':    label
-					'kind':     6
-					'detail':   'vcss module variable'
-					'sortText': completion_sort_text(.namespace, label)
-					'data':     completion_resolve_data(resolved, name, 'variable')
-				})
-			}
-			for name in exports.mixins {
-				label := '@include ${ns}.${name}'
-				mut item := map[string]json2.Any{
-					'label':    label
-					'kind':     3
-					'detail':   'vcss module mixin'
-					'sortText': completion_sort_text(.namespace, label)
-					'data':     completion_resolve_data(resolved, name, 'mixin')
+			if mode != .mixin {
+				for name in exports.variables {
+					label := '${ns}.\$${name}'
+					items << completion_item(doc, line, character, ns_start, map[string]json2.Any{
+						'label':    label
+						'kind':     6
+						'detail':   'vcss module variable'
+						'sortText': completion_sort_text(.namespace, label)
+						'data':     completion_resolve_data(resolved, name, 'variable')
+					})
 				}
-				if text := mixin_call_snippet(label, '', snippets) {
-					item['insertText'] = text
-					item['insertTextFormat'] = 2
+			}
+			if mode != .expression {
+				for name in exports.mixins {
+					label := '@include ${ns}.${name}'
+					mut item := map[string]json2.Any{
+						'label':    label
+						'kind':     3
+						'detail':   'vcss module mixin'
+						'sortText': completion_sort_text(.namespace, label)
+						'data':     completion_resolve_data(resolved, name, 'mixin')
+					}
+					if text := mixin_call_snippet(label, '', snippets) {
+						item['insertText'] = text
+						item['insertTextFormat'] = 2
+					}
+					items << completion_item(doc, line, character, mixin_start, item)
 				}
-				items << completion_item(doc, line, character, mixin_start, item)
 			}
-			for name in exports.functions {
-				label := '${ns}.${name}('
-				items << completion_item(doc, line, character, ns_start,
-					call_completion_item(label, 'vcss module function', snippets, resolved, name))
+			if mode != .mixin {
+				for name in exports.functions {
+					label := '${ns}.${name}('
+					items << completion_item(doc, line, character, ns_start,
+						call_completion_item(label, 'vcss module function', snippets, resolved, name))
+				}
 			}
-		} else {
+		} else if mode != .mixin {
 			for func in builtin_functions(ns) {
 				label := '${ns}.${func}('
 				items << completion_item(doc, line, character, ns_start,
@@ -202,6 +299,12 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 			}
 		}
 	}
+	return items
+}
+
+// completion_directive_items lists the directives that may start a statement.
+fn completion_directive_items(doc Document, line int, character int, token_start int, snippets bool) []json2.Any {
+	mut items := []json2.Any{}
 	for kw in ['@use', '@forward', '@mixin', '@include', '@content', '@if', '@each', '@warn', '@error'] {
 		mut item := map[string]json2.Any{
 			'label':    kw
@@ -215,7 +318,24 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 		}
 		items << completion_item(doc, line, character, token_start, item)
 	}
-	return json2.encode(items)
+	return items
+}
+
+// completion_string_items offers `#{}` inside a quoted literal, where `$name` is
+// literal text and interpolation is the only way to substitute a value.
+fn completion_string_items(snippets bool) []json2.Any {
+	mut item := map[string]json2.Any{
+		'label':  '#{}'
+		'kind':   15
+		'detail': 'vcss interpolation'
+	}
+	if snippets {
+		item['insertText'] = '#{\${1}}'
+		item['insertTextFormat'] = 2
+	} else {
+		item['insertText'] = '#{}'
+	}
+	return [json2.Any(item)]
 }
 
 // completion_token_start returns the byte offset where the token under the
@@ -230,6 +350,99 @@ fn completion_token_start(prefix string) int {
 		i--
 	}
 	return i
+}
+
+// namespace_context returns the module namespace when the cursor sits in a
+// qualified reference: `ns.` with an optional partial member after the dot
+// (`ns.$br`, `ns.pri`, `@include ns.pr`). It returns none for anything else, so
+// the caller keeps the general completion list.
+fn namespace_context(prefix string) ?string {
+	mut i := prefix.len
+	for i > 0 && (vcss.is_css_ident_char(prefix[i - 1]) || prefix[i - 1] == `$`) {
+		i--
+	}
+	if i == 0 || prefix[i - 1] != `.` {
+		return none
+	}
+	mut end := i - 1
+	mut start := end
+	for start > 0 && vcss.is_css_ident_char(prefix[start - 1]) {
+		start--
+	}
+	if start == end {
+		return none
+	}
+	return prefix[start..end]
+}
+
+// completion_module_member_items lists the exports of the namespace bound by
+// `@use`. It returns none when the identifier before the dot is not a module
+// namespace, so the caller can fall back to the general completion list.
+fn completion_module_member_items(doc Document, uri string, line int, character int, ns string, prefix string, token_start int, mode NamespaceItemMode, mut comp vcss.Compiler, mut export_cache map[string]LspExportEntry, snippets bool) ?[]json2.Any {
+	mut use_path := ''
+	for use in doc.parsed.index.uses {
+		if use.namespace == ns {
+			use_path = use.path
+			break
+		}
+	}
+	if use_path == '' {
+		return none
+	}
+	resolved := if use_path.starts_with('vcss:') {
+		use_path
+	} else {
+		resolve_relative_path(uri_path(uri), use_path)
+	}
+	if resolved == '' {
+		return none
+	}
+	ns_start := completion_namespace_start(prefix, token_start)
+	mixin_start := completion_include_start(prefix, ns_start)
+	mut items := []json2.Any{}
+	if exports := cached_exports(resolved, mut export_cache, mut comp) {
+		if mode != .mixin {
+			for name in exports.variables {
+				label := '${ns}.\$${name}'
+				items << completion_item(doc, line, character, ns_start, map[string]json2.Any{
+					'label':    label
+					'kind':     6
+					'detail':   'vcss module variable'
+					'sortText': completion_sort_text(.namespace, label)
+					'data':     completion_resolve_data(resolved, name, 'variable')
+				})
+			}
+		}
+		for name in exports.mixins {
+			label := '@include ${ns}.${name}'
+			mut item := map[string]json2.Any{
+				'label':    label
+				'kind':     3
+				'detail':   'vcss module mixin'
+				'sortText': completion_sort_text(.namespace, label)
+				'data':     completion_resolve_data(resolved, name, 'mixin')
+			}
+			if text := mixin_call_snippet(label, '', snippets) {
+				item['insertText'] = text
+				item['insertTextFormat'] = 2
+			}
+			items << completion_item(doc, line, character, mixin_start, item)
+		}
+		if mode != .mixin {
+			for name in exports.functions {
+				label := '${ns}.${name}('
+				items << completion_item(doc, line, character, ns_start,
+					call_completion_item(label, 'vcss module function', snippets, resolved, name))
+			}
+		}
+	} else if mode != .mixin {
+		for func in builtin_functions(ns) {
+			label := '${ns}.${func}('
+			items << completion_item(doc, line, character, ns_start,
+				call_completion_item(label, 'vcss builtin function', snippets, resolved, func))
+		}
+	}
+	return items
 }
 
 // completion_namespace_start extends the token start over `ns.` segments so

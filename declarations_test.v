@@ -361,3 +361,72 @@ fn test_source_index_css_declarations() {
 	assert decl.value_span.col == 9
 	assert decl.indent == '\t'
 }
+
+fn test_source_index_statements() {
+	src := '.a { color: red; }\n@include lib.m($x);\n'
+	index := source_index(src, 'test.vcss')
+	assert index.statements.len == 3
+	rule := index.statements[0]
+	assert rule.kind == .rule
+	assert rule.parent == -1
+	assert rule.closed
+	assert rule.header_end == (src.index('{') or { 0 })
+	decl := index.statements[1]
+	assert decl.kind == .declaration
+	assert decl.parent == 0
+	assert decl.closed
+	assert src[decl.header_start..decl.header_end] == 'color'
+	// The body starts at the colon so a cursor right after it is a value.
+	assert src[decl.body_start..decl.body_end] == ': red'
+	inc := index.statements[2]
+	assert inc.kind == .include
+	assert inc.name == 'm'
+	assert inc.closed
+	assert src[inc.name_start..inc.name_end] == 'm'
+	assert src[inc.args_start..inc.args_end] == '($x);'
+	// statement_at returns the innermost statement that contains the cursor.
+	assert index.statement_at(src.index('color') or { 0 })?.kind == .declaration
+	assert index.statement_at(src.index('red') or { 0 })?.kind == .declaration
+	assert index.statement_at(src.index('{') or { 0 })?.kind == .rule
+}
+
+fn test_source_index_statements_incomplete() {
+	index := source_index('.a { color: ', 'test.vcss')
+	decl := index.statement_at(11) or { panic('no statement') }
+	assert decl.kind == .declaration
+	assert !decl.closed
+	include_index := source_index('@include ', 'test.vcss')
+	include := include_index.statement_at(9) or { panic('no include') }
+	assert include.kind == .include
+	assert include.name_start == 9
+	assert include.name_end == 9
+	assert !include.closed
+	mixin := source_index('@mixin m($a: ', 'test.vcss').statement_at(13) or {
+		panic('no mixin')
+	}
+	assert mixin.kind == .mixin
+	assert mixin.args_start < 13
+	assert 13 <= mixin.args_end
+}
+
+fn test_source_index_if_branches_and_using() {
+	src := '@if $x { .a { } } @else if $y { .b { } } @else { .c { } }'
+	index := source_index(src, 'test.vcss')
+	mut branches := []SourceStatement{}
+	for st in index.statements {
+		if st.kind == .if_branch {
+			branches << st
+		}
+	}
+	assert branches.len == 3
+	assert branches[0].closed
+	assert branches[1].parent == -1
+	cond := src.index('$y') or { 0 }
+	st := index.statement_at(cond) or { panic('no statement') }
+	assert st.kind == .if_branch
+	assert cond < st.header_end
+	include := source_index('@include m() using ($x) {', 'test.vcss').statements[0]
+	assert include.kind == .include
+	assert include.using_start > 0
+	assert include.using_end > include.using_start
+}

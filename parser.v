@@ -4,15 +4,17 @@ import strings
 
 struct Parser {
 mut:
-	tokens      []Token
-	i           int
-	filename    string
-	lines       []string
-	errors      []CompileError
-	block_depth int
-	expr_depth  int
-	cond_depth  int
-	aborted     bool
+	tokens             []Token
+	i                  int
+	filename           string
+	lines              []string
+	errors             []CompileError
+	block_depth        int
+	expr_depth         int
+	cond_depth         int
+	aborted            bool
+	collect_statements bool
+	statements         []SourceStatement
 }
 
 // limit_error records the first hard-limit violation and stops parsing.
@@ -407,23 +409,369 @@ fn (mut p Parser) parse_items(in_block bool) []Node {
 		}
 		if t.kind == .comment {
 			p.advance()
-			nodes << Node(CommentNode{
+			node := Node(CommentNode{
 				span: t.span
 				text: t.text
 			})
+			p.record_statement(node, t.span.offset + t.text.len, true)
+			nodes << node
 			continue
 		}
+		start_idx := p.i
 		if t.kind == .punct && t.text == '$' {
-			nodes << Node(p.parse_var_decl())
+			node := Node(p.parse_var_decl())
+			p.record_statement(node, p.statement_end(start_idx), p.statement_closed(start_idx))
+			nodes << node
 			continue
 		}
 		if t.kind == .punct && t.text == '@' {
-			nodes << p.parse_at()
+			at_nodes := p.parse_at()
+			for j, node in at_nodes {
+				end := if j + 1 < at_nodes.len {
+					at_nodes[j + 1].span.offset
+				} else {
+					p.statement_end(start_idx)
+				}
+				p.record_statement(node, end, p.statement_closed(start_idx))
+			}
+			nodes << at_nodes
 			continue
 		}
-		nodes << Node(p.parse_prelude_item())
+		node := Node(p.parse_prelude_item())
+		p.record_statement(node, p.statement_end(start_idx), p.statement_closed(start_idx))
+		nodes << node
 	}
 	return nodes
+}
+
+// statement_end returns the exclusive byte offset of the statement that started
+// at start_idx. A statement terminated by `;` or `}` ends after that token;
+// an incomplete one extends to the next token, so a cursor at the end of an
+// unfinished construct still belongs to it.
+fn (p &Parser) statement_end(start_idx int) int {
+	if p.i <= start_idx {
+		return p.peek().span.offset
+	}
+	last := p.tokens[p.i - 1]
+	end := last.span.offset + last.text.len
+	if last.kind == .punct && (last.text == ';' || last.text == '}') {
+		return end
+	}
+	return p.peek().span.offset
+}
+
+// statement_closed reports whether the statement that started at start_idx
+// ended with its terminator instead of running into the next token.
+fn (p &Parser) statement_closed(start_idx int) bool {
+	if p.i <= start_idx {
+		return false
+	}
+	last := p.tokens[p.i - 1]
+	return last.kind == .punct && (last.text == ';' || last.text == '}')
+}
+
+// record_statement adds the tooling statement range for one parsed node. The
+// parser is the source of truth for the ranges: incomplete statements still
+// produce a node, so completion never has to re-scan the source.
+fn (mut p Parser) record_statement(node Node, end int, closed bool) {
+	if !p.collect_statements {
+		return
+	}
+	match node {
+		CommentNode {
+			p.add_statement(SourceStatement{
+				kind:         .comment
+				closed:       closed
+				start:        node.span.offset
+				end:          end
+				header_start: node.span.offset
+				header_end:   end
+				args_start:   -1
+				args_end:     -1
+				using_start:  -1
+				using_end:    -1
+			})
+		}
+		VarDecl {
+			name_end := node.name_span.offset + node.name.len
+			p.add_statement(SourceStatement{
+				kind:         .variable
+				closed:       closed
+				start:        node.span.offset
+				end:          end
+				header_start: node.span.offset
+				header_end:   name_end
+				body_start:   name_end
+				body_end:     end
+				name_start:   node.name_span.offset
+				name_end:     name_end
+				args_start:   -1
+				args_end:     -1
+				using_start:  -1
+				using_end:    -1
+				name:         node.name
+			})
+		}
+		Declaration {
+			prelude_end := fragment_last_end_offset(node.prelude)
+			value_end := fragment_last_end_offset(node.value)
+			header_end := if prelude_end > 0 { prelude_end } else { node.span.offset }
+			p.add_statement(SourceStatement{
+				kind:         .declaration
+				closed:       closed
+				start:        node.span.offset
+				end:          end
+				header_start: node.span.offset
+				header_end:   header_end
+				body_start:   header_end
+				body_end:     if value_end > 0 { value_end } else { end }
+				name_start:   -1
+				name_end:     -1
+				args_start:   -1
+				args_end:     -1
+				using_start:  -1
+				using_end:    -1
+				name:         fragment_text_strip_first(node.prelude)
+			})
+		}
+		Rule {
+			body_start := node.body_start.offset
+			body_end := if node.end_span.offset > 0 { node.end_span.offset } else { end }
+			p.add_statement(SourceStatement{
+				kind:         .rule
+				closed:       closed
+				start:        node.span.offset
+				end:          end
+				header_start: node.span.offset
+				header_end:   if body_start > 0 { body_start } else { end }
+				body_start:   body_start
+				body_end:     body_end
+				name_start:   -1
+				name_end:     -1
+				args_start:   -1
+				args_end:     -1
+				using_start:  -1
+				using_end:    -1
+			})
+		}
+		AtRule {
+			body_start := node.body_start.offset
+			body_end := if node.end_span.offset > 0 { node.end_span.offset } else { end }
+			p.add_statement(SourceStatement{
+				kind:         .at_rule
+				closed:       closed
+				start:        node.span.offset
+				end:          end
+				header_start: node.span.offset
+				header_end:   if body_start > 0 { body_start } else { end }
+				body_start:   body_start
+				body_end:     body_end
+				name_start:   node.span.offset + 1
+				name_end:     node.span.offset + 1 + node.name.len
+				args_start:   -1
+				args_end:     -1
+				using_start:  -1
+				using_end:    -1
+				name:         node.name
+			})
+		}
+		MixinDir {
+			name_end := node.name_span.offset + node.name.len
+			body_start := node.body_start.offset
+			header_end := if body_start > 0 { body_start } else { end }
+			p.add_statement(SourceStatement{
+				kind:         .mixin
+				closed:       closed
+				start:        node.span.offset
+				end:          end
+				header_start: node.span.offset
+				header_end:   header_end
+				body_start:   body_start
+				body_end:     if node.end_span.offset > 0 { node.end_span.offset } else { end }
+				name_start:   node.name_span.offset
+				name_end:     name_end
+				args_start:   name_end
+				args_end:     header_end
+				using_start:  -1
+				using_end:    -1
+				name:         node.name
+			})
+		}
+		IncludeDir {
+			name_end := node.name_span.offset + node.name.len
+			body_start := if node.has_content { node.content_start.offset } else { 0 }
+			header_end := if node.has_content { node.content_start.offset } else { end }
+			using_start := if node.using_start.offset > 0 { node.using_start.offset } else { -1 }
+			using_end := if using_start >= 0 { header_end } else { -1 }
+			p.add_statement(SourceStatement{
+				kind:         .include
+				closed:       closed
+				start:        node.span.offset
+				end:          end
+				header_start: node.span.offset
+				header_end:   header_end
+				body_start:   body_start
+				body_end:     if node.has_content { node.content_end.offset } else { 0 }
+				name_start:   node.name_span.offset
+				name_end:     name_end
+				args_start:   name_end
+				args_end:     header_end
+				using_start:  using_start
+				using_end:    using_end
+				name:         node.name
+			})
+		}
+		EachDir {
+			mut name_start := node.span.offset
+			mut name_end := node.span.offset
+			if node.dollar_spans.len > 0 {
+				name_start = node.dollar_spans[0].offset
+			}
+			if node.name_spans.len > 0 {
+				last := node.name_spans[node.name_spans.len - 1]
+				name_end = last.offset + node.names[node.names.len - 1].len
+			}
+			body_start := node.body_start.offset
+			header_end := if body_start > 0 { body_start } else { end }
+			p.add_statement(SourceStatement{
+				kind:         .each
+				closed:       closed
+				start:        node.span.offset
+				end:          end
+				header_start: node.span.offset
+				header_end:   header_end
+				body_start:   body_start
+				body_end:     if node.end_span.offset > 0 { node.end_span.offset } else { end }
+				name_start:   name_start
+				name_end:     name_end
+				args_start:   -1
+				args_end:     -1
+				using_start:  -1
+				using_end:    -1
+			})
+		}
+		IfDir {
+			for branch in node.branches {
+				body_start := branch.body_start.offset
+				body_end := if branch.end_span.offset > 0 {
+					branch.end_span.offset + 1
+				} else {
+					end
+				}
+				p.add_statement(SourceStatement{
+					kind:         .if_branch
+					closed:       branch.end_span.offset > 0
+					start:        branch.span.offset
+					end:          body_end
+					header_start: branch.span.offset
+					header_end:   if body_start > 0 { body_start } else { end }
+					body_start:   body_start
+					body_end:     body_end
+					name_start:   -1
+					name_end:     -1
+					args_start:   -1
+					args_end:     -1
+					using_start:  -1
+					using_end:    -1
+				})
+			}
+		}
+		ContentDir {
+			p.add_statement(SourceStatement{
+				kind:         .content
+				closed:       closed
+				start:        node.span.offset
+				end:          end
+				header_start: node.span.offset
+				header_end:   end
+				body_start:   node.span.offset + '@content'.len
+				body_end:     end
+				name_start:   node.span.offset + 1
+				name_end:     node.span.offset + '@content'.len
+				args_start:   node.span.offset + '@content'.len
+				args_end:     end
+				using_start:  -1
+				using_end:    -1
+				name:         'content'
+			})
+		}
+		WarnDir {
+			p.add_statement(SourceStatement{
+				kind:         .warn
+				closed:       closed
+				start:        node.span.offset
+				end:          end
+				header_start: node.span.offset
+				header_end:   end
+				body_start:   node.span.offset + '@warn'.len
+				body_end:     end
+				name_start:   node.span.offset + 1
+				name_end:     node.span.offset + '@warn'.len
+				args_start:   -1
+				args_end:     -1
+				using_start:  -1
+				using_end:    -1
+				name:         'warn'
+			})
+		}
+		ErrorDir {
+			p.add_statement(SourceStatement{
+				kind:         .error
+				closed:       closed
+				start:        node.span.offset
+				end:          end
+				header_start: node.span.offset
+				header_end:   end
+				body_start:   node.span.offset + '@error'.len
+				body_end:     end
+				name_start:   node.span.offset + 1
+				name_end:     node.span.offset + '@error'.len
+				args_start:   -1
+				args_end:     -1
+				using_start:  -1
+				using_end:    -1
+				name:         'error'
+			})
+		}
+		UseDir {
+			p.add_statement(SourceStatement{
+				kind:         .at_rule
+				closed:       closed
+				start:        node.span.offset
+				end:          end
+				header_start: node.span.offset
+				header_end:   end
+				name_start:   node.span.offset + 1
+				name_end:     node.span.offset + 'use'.len + 1
+				args_start:   -1
+				args_end:     -1
+				using_start:  -1
+				using_end:    -1
+				name:         'use'
+			})
+		}
+		ForwardDir {
+			p.add_statement(SourceStatement{
+				kind:         .at_rule
+				closed:       closed
+				start:        node.span.offset
+				end:          end
+				header_start: node.span.offset
+				header_end:   end
+				name_start:   node.span.offset + 1
+				name_end:     node.span.offset + 'forward'.len + 1
+				args_start:   -1
+				args_end:     -1
+				using_start:  -1
+				using_end:    -1
+				name:         'forward'
+			})
+		}
+	}
+}
+
+fn (mut p Parser) add_statement(st SourceStatement) {
+	p.statements << st
 }
 
 fn (mut p Parser) parse_block_items() []Node {
@@ -1118,10 +1466,11 @@ fn (mut p Parser) parse_include(at Token) Node {
 	parsed_args := p.parse_call_args('@include arguments', true, true)
 	p.skip_comments()
 	mut using := []string{}
+	mut using_start := Span{}
 	mut using_spans := []Span{}
 	mut using_dollar_spans := []Span{}
 	if p.peek().kind == .ident && p.peek().text == 'using' {
-		p.advance()
+		using_start = p.advance().span
 		p.skip_comments()
 		parsed_using := p.parse_using_list()
 		using = parsed_using.names
@@ -1158,6 +1507,7 @@ fn (mut p Parser) parse_include(at Token) Node {
 		arg_spans:          parsed_args.spans
 		content:            content
 		has_content:        has_content
+		using_start:        using_start
 		using:              using
 		using_spans:        using_spans
 		using_dollar_spans: using_dollar_spans

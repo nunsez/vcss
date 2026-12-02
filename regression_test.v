@@ -169,6 +169,22 @@ fn test_build_code_mask_marks_comments_and_literals() {
 	assert !mask[raw]
 }
 
+fn test_source_region_at_distinguishes_strings_and_comments() {
+	src := '.a { x: "a#{$v}b"; /* c */ y: `r`; // n\n}\n'
+	string_body := src.index('a#') or { -1 }
+	assert source_region_at(src, string_body) == .string
+	interp := src.index('$v') or { -1 }
+	assert source_region_at(src, interp) == .interpolation
+	block := src.index(' c ') or { -1 }
+	assert source_region_at(src, block) == .comment
+	line := src.index(' n') or { -1 }
+	assert source_region_at(src, line) == .comment
+	raw := src.index('r`') or { -1 }
+	assert source_region_at(src, raw) == .raw
+	code := src.index('.a') or { -1 }
+	assert source_region_at(src, code) == .code
+}
+
 fn test_default_namespace_sanitizes_dotted_name() {
 	assert default_module_namespace('foo.bar.vcss') == 'foo-bar'
 	assert default_module_namespace('foo bar.vcss') == 'foo-bar'

@@ -83,6 +83,60 @@ pub:
 	path       string
 }
 
+// SourceStatementKind identifies one parsed statement in a source file.
+pub enum SourceStatementKind {
+	comment
+	rule
+	at_rule
+	declaration
+	variable
+	mixin
+	include
+	each
+	if_branch
+	content
+	warn
+	error
+}
+
+// SourceStatement is one parsed statement with the byte ranges completion and
+// other tooling need to classify a cursor position. The parser records these
+// while it parses, so they are exact even when the source is incomplete and
+// contain syntax errors. Offsets are byte offsets; -1 means "not present".
+pub struct SourceStatement {
+pub mut:
+	kind SourceStatementKind
+	// start and end bound the whole statement; end is exclusive.
+	start int
+	end   int
+	// closed is true when the parser saw the statement terminator (`;` or `}`).
+	// An unclosed statement at the end of the file still owns the cursor.
+	closed bool
+	// header_start/header_end bound the part before the body: a rule or
+	// at-rule prelude, a declaration property, a mixin/include name.
+	header_start int
+	header_end   int
+	// body_start/body_end bound a block body or a declaration value.
+	body_start int
+	body_end   int
+	// name_start/name_end bound the identifier that names the statement:
+	// a mixin/include name, an @each variable or a variable declaration.
+	name_start int
+	name_end   int
+	// args_start/args_end bound the parenthesised argument list of
+	// @include/@mixin/@content.
+	args_start int
+	args_end   int
+	// using_start/using_end bound an `@include ... using (...)` list.
+	using_start int
+	using_end   int
+	// parent is the index of the enclosing statement in SourceIndex.statements,
+	// or -1 for a top-level statement.
+	parent int
+	// name is the at-rule name without `@` or the declaration property.
+	name string
+}
+
 // SourceIndex is the tooling index of one source file.
 pub struct SourceIndex {
 pub mut:
@@ -91,6 +145,56 @@ pub mut:
 	forwards     []SourceForward
 	uses         []SourceUse
 	css_decls    []SourceCssDeclaration
+	statements   []SourceStatement
+	// source_len is the length of the parsed source. A cursor at the end of an
+	// unfinished statement sits exactly on its exclusive end.
+	source_len int
+}
+
+// statement_at returns the innermost statement that contains offset. A cursor
+// in a block body belongs to the block's statement; a cursor between
+// statements belongs to their parent.
+pub fn (index &SourceIndex) statement_at(offset int) ?SourceStatement {
+	mut best := -1
+	for i, st in index.statements {
+		if st.start > offset {
+			break
+		}
+		if offset > st.end || (offset == st.end && (st.closed || st.end != index.source_len)) {
+			continue
+		}
+		if best < 0 || st.start >= index.statements[best].start {
+			best = i
+		}
+	}
+	if best < 0 {
+		return none
+	}
+	return index.statements[best]
+}
+
+// assign_statement_parents sorts statements by position and fills `parent` from
+// span containment. The parser records statements in post-order (children
+// before parents), so the order is fixed here once per file.
+fn assign_statement_parents(mut statements []SourceStatement) {
+	statements.sort_with_compare(fn (a &SourceStatement, b &SourceStatement) int {
+		if a.start != b.start {
+			return if a.start < b.start { -1 } else { 1 }
+		}
+		if a.end != b.end {
+			return if a.end > b.end { -1 } else { 1 }
+		}
+		return 0
+	})
+	mut stack := []int{}
+	for i in 0 .. statements.len {
+		st := statements[i]
+		for stack.len > 0 && statements[stack[stack.len - 1]].end <= st.start {
+			stack.pop()
+		}
+		statements[i].parent = if stack.len > 0 { stack[stack.len - 1] } else { -1 }
+		stack << i
+	}
 }
 
 enum ParseMode {
@@ -107,6 +211,7 @@ struct ParsedDocument {
 	chunks        [][]Node
 	errors        []CompileError
 	line_comments []LineComment
+	statements    []SourceStatement
 }
 
 // single_pass_parse_limit is the hybrid cut-off: ordinary files are lexed and
@@ -123,20 +228,20 @@ const parse_chunk_group = 64
 // parse_whole_items parses the normalized source in one pass. It uses the same
 // chunk parser with a full-source chunk, so there is only one lexer/parser
 // setup path to maintain.
-fn parse_whole_items(norm string, filename string, lines []string, keep_line_comments bool) ([]Node, []CompileError, []LineComment) {
+fn parse_whole_items(norm string, filename string, lines []string, keep_line_comments bool, collect_statements bool) ChunkParse {
 	return parse_chunk(SourceChunk{
 		text:   norm
 		offset: 0
 		line:   1
 		col:    1
-	}, filename, lines, keep_line_comments)
+	}, filename, lines, keep_line_comments, collect_statements)
 }
 
 // parse_document is the single parsing pipeline for entry files, modules and
 // raw CSS. It applies the source-size and UTF-8 limits before any other work,
 // parses header directives once, and returns every syntax error instead of
 // stopping at the first chunk. Callers decide how to consume chunks or items.
-fn parse_document(src string, filename string, mode ParseMode, keep_line_comments bool) ParsedDocument {
+fn parse_document(src string, filename string, mode ParseMode, keep_line_comments bool, collect_statements bool) ParsedDocument {
 	if src.len > max_source_bytes {
 		return ParsedDocument{
 			errors: [CompileError{
@@ -168,9 +273,14 @@ fn parse_document(src string, filename string, mode ParseMode, keep_line_comment
 	pragma, warnings := parse_pragma(norm, filename)
 	mut chunks := [][]Node{}
 	mut errors := []CompileError{}
+	mut statements := []SourceStatement{}
 	if norm.len <= single_pass_parse_limit {
-		items, mut errs, line_comments := parse_whole_items(norm, filename, lines,
-			keep_line_comments)
+		parsed := parse_whole_items(norm, filename, lines, keep_line_comments,
+			collect_statements)
+		items := parsed.items
+		mut errs := parsed.errors.clone()
+		line_comments := parsed.line_comments
+		statements = parsed.statements
 		if errs.len > max_errors {
 			errs = errs[..max_errors]
 			errs << CompileError{
@@ -194,6 +304,9 @@ fn parse_document(src string, filename string, mode ParseMode, keep_line_comment
 		if errs.len > 0 {
 			sort_errors(mut errs)
 		}
+		if collect_statements {
+			assign_statement_parents(mut statements)
+		}
 		return ParsedDocument{
 			norm:          norm
 			lines:         lines
@@ -202,6 +315,7 @@ fn parse_document(src string, filename string, mode ParseMode, keep_line_comment
 			chunks:        chunks
 			errors:        errs
 			line_comments: line_comments
+			statements:    statements
 		}
 	}
 	mut line_comments := []LineComment{}
@@ -214,11 +328,12 @@ fn parse_document(src string, filename string, mode ParseMode, keep_line_comment
 		if batch.len < parse_chunk_group {
 			continue
 		}
-		items, mut errs, comments := parse_chunk_batch(batch, norm, filename, lines,
-			keep_line_comments)
-		errors << errs
-		chunks << items
-		line_comments << comments
+		parsed := parse_chunk_batch(batch, norm, filename, lines, keep_line_comments,
+			collect_statements)
+		errors << parsed.errors
+		chunks << parsed.items
+		line_comments << parsed.line_comments
+		statements << parsed.statements
 		batch.clear()
 		if errors.len >= max_errors {
 			errors = errors[..max_errors]
@@ -232,14 +347,18 @@ fn parse_document(src string, filename string, mode ParseMode, keep_line_comment
 		}
 	}
 	if batch.len > 0 && errors.len < max_errors {
-		items, mut errs, comments := parse_chunk_batch(batch, norm, filename, lines,
-			keep_line_comments)
-		errors << errs
-		chunks << items
-		line_comments << comments
+		parsed := parse_chunk_batch(batch, norm, filename, lines, keep_line_comments,
+			collect_statements)
+		errors << parsed.errors
+		chunks << parsed.items
+		line_comments << parsed.line_comments
+		statements << parsed.statements
 	}
 	if errors.len > 0 {
 		sort_errors(mut errors)
+	}
+	if collect_statements {
+		assign_statement_parents(mut statements)
 	}
 	return ParsedDocument{
 		norm:          norm
@@ -249,6 +368,7 @@ fn parse_document(src string, filename string, mode ParseMode, keep_line_comment
 		chunks:        chunks
 		errors:        errors
 		line_comments: line_comments
+		statements:    statements
 	}
 }
 
@@ -268,11 +388,13 @@ fn parse_source_impl(src string, filename string, build_index bool) ParsedSource
 	// The tooling index needs line comments for doc-comment hover; compilation
 	// does not, so build_index also selects the lexer mode.
 	keep_line_comments := build_index
-	doc := parse_document(src, filename, .root, keep_line_comments)
+	doc := parse_document(src, filename, .root, keep_line_comments, build_index)
 	mut out := SourceIndex{}
 	mut offsets := []int{}
 	mut root := SourceScope{}
 	if build_index {
+		out.statements = doc.statements
+		out.source_len = doc.norm.len
 		offsets = []int{len: doc.lines.len}
 		mut off := 0
 		for i, line in doc.lines {
@@ -374,7 +496,7 @@ mut:
 // @use/@forward edges. Dependency discovery does not need declarations, scopes
 // or doc comments, so it must not pay for the full tooling index.
 fn source_directives(src string, filename string) SourceDirectives {
-	doc := parse_document(src, filename, .root, false)
+	doc := parse_document(src, filename, .root, false, false)
 	mut out := SourceDirectives{}
 	for items in doc.chunks {
 		for node in items {

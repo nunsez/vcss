@@ -406,7 +406,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 	if ctx.registry.loaded_bytes + src.len > max_loaded_bytes {
 		return ctx.err(span, .limit, 'total module size exceeds ${max_loaded_bytes} bytes')
 	}
-	doc := parse_document(src, resolved, if ext == '.vcss' { .module } else { .raw }, false)
+	doc := parse_document(src, resolved, if ext == '.vcss' { .module } else { .raw }, false, false)
 	if doc.errors.len > 0 {
 		frame := IncludeFrame{
 			path: ctx.filename

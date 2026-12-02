@@ -505,6 +505,34 @@ find-references. Named `@content` arguments (`@content($x: 1)`) are evaluated
 but are not indexed for rename: their `using (...)` parameters are declared by
 the caller, so the link is not lexical in the mixin definition.
 
+## Statement ranges (tooling)
+
+`ParsedSource.index.statements` exposes the parser's own statement ranges, so
+tooling can classify a cursor without re-scanning the source:
+
+```v
+if st := parsed.index.statement_at(offset) {
+	println('${st.kind} at ${st.start}..${st.end}')
+	println('header ${st.header_start}..${st.header_end}')
+	println('body   ${st.body_start}..${st.body_end}')
+}
+```
+
+`SourceStatement` records `rule`, `at_rule`, `declaration`, `variable`,
+`mixin`, `include`, `each`, `if_branch`, `content`, `warn` and `error` nodes.
+Each range has a header (a rule prelude, a declaration property, an `@include`
+name), a body (a block or a declaration value), the name span and the argument
+ranges. Offsets are byte offsets and `end` is exclusive. The parser records
+ranges while parsing, so incomplete statements such as `@include ` or
+`.a { color: ` are represented exactly; `closed` tells whether the terminator
+was seen. `parent` points at the enclosing statement, and `statement_at` picks
+the innermost range that contains an offset.
+
+`source_region_at(src, offset)` returns `code`, `comment`, `string`, `raw` or
+`interpolation`. Interpolation inside a quoted or raw literal is reported as
+`interpolation`, matching `build_code_mask`, so tooling can offer expressions
+inside `#{}` without treating the rest of the literal as code.
+
 ## Formatting
 
 ```v

@@ -436,6 +436,7 @@ pub:
 	arg_spans          []Span
 	content            []Node
 	has_content        bool
+	using_start        Span
 	using              []string
 	using_spans        []Span
 	using_dollar_spans []Span

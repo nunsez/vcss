@@ -48,6 +48,18 @@ fn item_by_label(items []json2.Any, label string) map[string]json2.Any {
 	return map[string]json2.Any{}
 }
 
+// completion_labels runs a completion request and returns the item labels.
+fn completion_labels(doc Document, uri string, line int, character int, mut comp vcss.Compiler, snippets bool) []string {
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, line, character, mut comp, mut exports, []string{}, snippets)
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	mut labels := []string{}
+	for it in items {
+		labels << any_str(any_mget(any_map(it), 'label'))
+	}
+	return labels
+}
+
 fn temp_test_dir(prefix string) string {
 	dir := os.join_path(os.temp_dir(), 'vcss-lsp-${prefix}-${os.getpid()}')
 	os.rmdir_all(dir) or {}
@@ -1603,12 +1615,14 @@ fn test_lsp_completion_orders_general_items_by_group() {
 		panic(err.msg())
 	}
 	uri := path_to_uri(main)
-	text := '@use "lib.vcss";\n$local := 1;\n@mixin mine() { x: y; }\n.a { x: \n'
+	text := '@use "lib.vcss";\n$local := 1;\n@mixin mine() { x: y; }\n.a {\n'
 	doc := doc_for(text, uri)
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 3, 8, mut comp, mut exports, []string{}, false)
+	// The cursor is at the start of a statement inside `.a`, where every group
+	// is valid.
+	payload := completion_payload(doc, uri, 4, 0, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	mut by_group := map[string][]string{}
 	for it in items {
@@ -1671,18 +1685,25 @@ fn test_lsp_completion_namespace_and_mixin_replace_qualified_prefix() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	// `lib.` -> `lib.`
+	// `lib.` -> only module members: no directives, no local symbols and no
+	// bare `lib.` namespace item.
 	text := '@use "lib.vcss";\nlib.'
 	doc := doc_for(text, uri)
 	payload := completion_payload(doc, uri, 1, 4, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
-	item := item_by_label(items, 'lib.')
+	item := item_by_label(items, 'lib.$brand')
 	assert item.len > 0
 	edit := any_map(any_mget(item, 'textEdit'))
-	assert any_str(any_mget(edit, 'newText')) == 'lib.'
+	assert any_str(any_mget(edit, 'newText')) == 'lib.$brand'
 	range_ := any_map(any_mget(edit, 'range'))
 	assert any_int(any_mget(any_map(any_mget(range_, 'start')), 'character')) == 0
 	assert any_int(any_mget(any_map(any_mget(range_, 'end')), 'character')) == 4
+	assert item_by_label(items, 'lib.').len == 0
+	assert item_by_label(items, '@use').len == 0
+	for it in items {
+		label := any_str(any_mget(any_map(it), 'label'))
+		assert label.starts_with('lib.') || label.starts_with('@include lib.')
+	}
 	// `@include lib.pr` -> `@include lib.primary`
 	text2 := '@use "lib.vcss";\n.a { @include lib.pr'
 	lines2 := text2.split_into_lines()
@@ -1824,12 +1845,12 @@ fn test_lsp_did_save_revalidates_the_buffer() {
 
 fn test_lsp_completion_documents_local_symbols_inline() {
 	uri := 'file:///tmp/vcss-completion-local-docs.vcss'
-	text := '// Brand colour\n$brand := red;\n// Draws the button\n@mixin button($c) { color: $c; }\n.a { x: \n'
+	text := '// Brand colour\n$brand := red;\n// Draws the button\n@mixin button($c) { color: $c; }\n.a {\n'
 	doc := doc_for(text, uri)
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 4, 8, mut comp, mut exports, []string{}, false)
+	payload := completion_payload(doc, uri, 5, 0, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	variable := item_by_label(items, '$brand')
 	assert variable.len > 0
@@ -1899,12 +1920,12 @@ fn test_lsp_completion_resolve_documents_builtin_functions() {
 
 fn test_lsp_completion_resolve_leaves_plain_items_alone() {
 	uri := 'file:///tmp/vcss-resolve-plain.vcss'
-	text := '@mixin m() { x: y; }\n.a { x: \n'
+	text := '@mixin m() { x: y; }\n.a {\n'
 	doc := doc_for(text, uri)
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 1, 8, mut comp, mut exports, []string{}, false)
+	payload := completion_payload(doc, uri, 2, 0, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	directive := item_by_label(items, '@use')
 	assert directive.len > 0
@@ -1953,12 +1974,12 @@ fn test_lsp_completion_mixin_snippets() {
 	main := os.join_path(dir, 'main.vcss')
 	os.write_file(lib, '@mixin primary($c, $w: 1px) { color: $c; }\n') or { panic(err.msg()) }
 	uri := path_to_uri(main)
-	text := '@use "lib.vcss";\n@mixin mine($a) { x: $a; }\n.a { x: \n'
+	text := '@use "lib.vcss";\n@mixin mine($a) { x: $a; }\n.a {\n'
 	doc := doc_for(text, uri)
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 2, 8, mut comp, mut exports, []string{}, true)
+	payload := completion_payload(doc, uri, 3, 0, mut comp, mut exports, []string{}, true)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	local := item_by_label(items, '@include mine')
 	assert local.len > 0
@@ -1968,7 +1989,7 @@ fn test_lsp_completion_mixin_snippets() {
 	assert module.len > 0
 	assert any_str(any_mget(module, 'insertText')) == '@include lib.primary(\${1})'
 	// Without snippet support the items stay plain text.
-	payload_plain := completion_payload(doc, uri, 2, 8, mut comp, mut exports, []string{}, false)
+	payload_plain := completion_payload(doc, uri, 3, 0, mut comp, mut exports, []string{}, false)
 	plain := json2.decode[[]json2.Any](payload_plain) or { panic('invalid completion JSON') }
 	for it in plain {
 		item := any_map(it)
@@ -2021,9 +2042,171 @@ fn test_lsp_completion_function_and_mixin_directive_snippets() {
 	assert func_item.len > 0
 	assert any_str(any_mget(func_item, 'insertText')) == 'list.get(\${1})'
 	assert any_int(any_mget(func_item, 'insertTextFormat')) == 2
-	directive := item_by_label(items, '@mixin')
+	// Directives are offered at the start of a statement, not in a value.
+	doc2 := doc_for('@use "vcss:list";\n.a {\n', uri)
+	payload2 := completion_payload(doc2, uri, 2, 0, mut comp, mut exports, []string{}, true)
+	items2 := json2.decode[[]json2.Any](payload2) or { panic('invalid completion JSON') }
+	directive := item_by_label(items2, '@mixin')
 	assert directive.len > 0
 	assert any_str(any_mget(directive, 'insertText')) == '@mixin \${1:name}(\${2:\$arg}) { \$0 }'
+}
+
+fn test_lsp_completion_context_offers_only_directives_after_at() {
+	uri := 'file:///tmp/vcss-ctx-directive.vcss'
+	doc := doc_for('.a {\n  @m\n}\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	labels := completion_labels(doc, uri, 1, 4, mut comp, false)
+	assert '@mixin' in labels
+	for label in labels {
+		assert label.starts_with('@')
+	}
+}
+
+fn test_lsp_completion_context_offers_only_variables_after_dollar() {
+	uri := 'file:///tmp/vcss-ctx-variable.vcss'
+	doc := doc_for('$brand := red;\n.a { color: $b }\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	labels := completion_labels(doc, uri, 1, 14, mut comp, false)
+	assert '$brand' in labels
+	assert '@use' !in labels
+	assert '@include mine' !in labels
+}
+
+fn test_lsp_completion_context_offers_only_mixins_after_include() {
+	dir := temp_test_dir('ctx-include')
+	defer {
+		remove_test_dir(dir)
+	}
+	lib := os.join_path(dir, 'lib.vcss')
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(lib, '@mixin primary($c) { color: $c; }\n') or { panic(err.msg()) }
+	uri := path_to_uri(main)
+	doc := doc_for('@use "lib.vcss";\n@mixin mine() {}\n@include \n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	labels := completion_labels(doc, uri, 2, 9, mut comp, false)
+	assert '@include mine' in labels
+	assert '@include lib.primary' in labels
+	assert '@use' !in labels
+	for label in labels {
+		assert label.starts_with('@include') || label == 'lib.'
+	}
+}
+
+fn test_lsp_completion_context_include_namespace_offers_mixins_only() {
+	dir := temp_test_dir('ctx-include-ns')
+	defer {
+		remove_test_dir(dir)
+	}
+	lib := os.join_path(dir, 'lib.vcss')
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(lib, '$brand := red;\n@mixin primary($c) { color: $c; }\n') or {
+		panic(err.msg())
+	}
+	uri := path_to_uri(main)
+	doc := doc_for('@use "lib.vcss";\n@include lib.\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	labels := completion_labels(doc, uri, 1, 13, mut comp, false)
+	assert '@include lib.primary' in labels
+	assert 'lib.$brand' !in labels
+	assert 'lib.' !in labels
+}
+
+fn test_lsp_completion_context_value_offers_expressions_only() {
+	dir := temp_test_dir('ctx-value')
+	defer {
+		remove_test_dir(dir)
+	}
+	lib := os.join_path(dir, 'lib.vcss')
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(lib, '$brand := red;\n') or { panic(err.msg()) }
+	uri := path_to_uri(main)
+	doc := doc_for('@use "lib.vcss";\n@use "vcss:list";\n$local := 1;\n.a { color: \n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	labels := completion_labels(doc, uri, 3, 12, mut comp, false)
+	assert '$local' in labels
+	assert 'lib.$brand' in labels
+	assert 'list.get(' in labels
+	assert '@use' !in labels
+	assert 'lib.' !in labels
+	assert '@include lib.primary' !in labels
+}
+
+fn test_lsp_completion_context_selector_offers_variables_only() {
+	dir := temp_test_dir('ctx-selector')
+	defer {
+		remove_test_dir(dir)
+	}
+	lib := os.join_path(dir, 'lib.vcss')
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(lib, '$brand := red;\n') or { panic(err.msg()) }
+	uri := path_to_uri(main)
+	doc := doc_for('@use "lib.vcss";\n$local := 1;\n.lib-\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	labels := completion_labels(doc, uri, 2, 5, mut comp, false)
+	assert '$local' in labels
+	assert 'lib.$brand' !in labels
+	assert '@use' !in labels
+}
+
+fn test_lsp_completion_context_interpolation_offers_expressions() {
+	dir := temp_test_dir('ctx-interp')
+	defer {
+		remove_test_dir(dir)
+	}
+	lib := os.join_path(dir, 'lib.vcss')
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(lib, '$brand := red;\n') or { panic(err.msg()) }
+	uri := path_to_uri(main)
+	doc := doc_for('@use "lib.vcss";\n.a-#{\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	labels := completion_labels(doc, uri, 1, 5, mut comp, false)
+	assert 'lib.$brand' in labels
+	assert '@use' !in labels
+}
+
+fn test_lsp_completion_context_at_rule_prelude_offers_expressions() {
+	uri := 'file:///tmp/vcss-ctx-media.vcss'
+	doc := doc_for('$gap := 8px;\n@media (min-width: \n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	labels := completion_labels(doc, uri, 1, 19, mut comp, false)
+	assert '$gap' in labels
+	assert '@use' !in labels
+}
+
+fn test_lsp_completion_context_user_defined_names_are_not_offered() {
+	uri := 'file:///tmp/vcss-ctx-none.vcss'
+	doc := doc_for('@mixin \n@each $x \n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	assert completion_labels(doc, uri, 0, 7, mut comp, false) == []
+	assert completion_labels(doc, uri, 1, 9, mut comp, false) == []
+}
+
+fn test_lsp_completion_string_offers_interpolation_snippet() {
+	uri := 'file:///tmp/vcss-ctx-string.vcss'
+	doc := doc_for('.a { content: "x" }\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 0, 16, mut comp, mut exports, []string{}, true)
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	assert items.len == 1
+	item := any_map(items[0])
+	assert any_str(any_mget(item, 'label')) == '#{}'
+	assert any_str(any_mget(item, 'insertText')) == '#{\${1}}'
+	assert any_int(any_mget(item, 'insertTextFormat')) == 2
+	// Without snippets the braces are inserted as plain text.
+	payload_plain := completion_payload(doc, uri, 0, 16, mut comp, mut exports, []string{}, false)
+	plain := json2.decode[[]json2.Any](payload_plain) or { panic('invalid completion JSON') }
+	assert any_str(any_mget(any_map(plain[0]), 'insertText')) == '#{}'
 }
 
 fn test_lsp_completion_trigger_characters_include_path_syntax() {
@@ -2679,4 +2862,55 @@ fn test_lsp_completion_completed_with_offers_only_default_config_keys() {
 	assert any_str(any_mget(edit, 'newText')) == '$brand: '
 	start := any_map(any_mget(any_map(any_mget(edit, 'range')), 'start'))
 	assert any_int(any_mget(start, 'character')) == 25
+}
+
+fn test_lsp_completion_context_include_without_space() {
+	dir := temp_test_dir('ctx-include-nospace')
+	defer {
+		remove_test_dir(dir)
+	}
+	lib := os.join_path(dir, 'lib.vcss')
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(lib, '@mixin primary($c) { color: $c; }\n') or { panic(err.msg()) }
+	uri := path_to_uri(main)
+	doc := doc_for('@use "lib.vcss";\n@mixin mine() {}\n@include', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	labels := completion_labels(doc, uri, 2, 8, mut comp, false)
+	assert '@include mine' in labels
+	assert '@include lib.primary' in labels
+	assert '@use' !in labels
+}
+
+fn test_lsp_completion_context_mixin_parameter_names_and_defaults() {
+	uri := 'file:///tmp/vcss-ctx-mixin-params.vcss'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	doc_default := doc_for('$local := 1;\n@mixin m($a: \n', uri)
+	defaults := completion_labels(doc_default, uri, 1, 13, mut comp, false)
+	assert '$local' in defaults
+	assert '@use' !in defaults
+	doc_param := doc_for('@mixin n($\n', uri)
+	assert completion_labels(doc_param, uri, 0, 10, mut comp, false) == []
+	doc_each := doc_for('@each $\n', uri)
+	assert completion_labels(doc_each, uri, 0, 7, mut comp, false) == []
+}
+
+fn test_lsp_completion_context_include_using_names_are_user_defined() {
+	uri := 'file:///tmp/vcss-ctx-using.vcss'
+	doc := doc_for('$local := 1;\n@include m() using ($\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	assert completion_labels(doc, uri, 1, 21, mut comp, false) == []
+}
+
+fn test_lsp_completion_context_pseudo_selector_offers_variables_only() {
+	uri := 'file:///tmp/vcss-ctx-pseudo.vcss'
+	doc := doc_for('$local := 1;\n.a { b:hover { \n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	labels := completion_labels(doc, uri, 1, 12, mut comp, false)
+	assert '$local' in labels
+	assert '@use' !in labels
+	assert '@include mine' !in labels
 }

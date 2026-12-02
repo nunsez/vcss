@@ -327,6 +327,76 @@ fn mark_literal_interpolations(src string, start int, end int, mut mask []bool) 
 	}
 }
 
+// SourceRegion classifies the kind of source text at a byte offset. Tooling
+// uses it to distinguish a quoted literal (where `#{}` is the only way to
+// substitute a value) from comments and raw literals.
+pub enum SourceRegion {
+	code
+	comment
+	string
+	raw
+	interpolation
+}
+
+// source_region_at returns the kind of construct that contains offset.
+// Interpolation inside a quoted or raw literal is reported as `interpolation`
+// so tooling can treat only that range as an expression. A construct's own
+// delimiters are reported as code so a cursor sitting on a quote or a comment
+// marker is not treated as its body.
+pub fn source_region_at(src string, offset int) SourceRegion {
+	if offset < 0 {
+		return .code
+	}
+	end := if offset > src.len { src.len } else { offset }
+	mut i := 0
+	for i < end {
+		c := src[i]
+		if c == `#` && i + 1 < src.len && src[i + 1] == `{` {
+			r := scan_interpolation(src, i + 2)
+			if end > i && (end < r.end || (!r.closed && end <= r.end)) {
+				return .interpolation
+			}
+			i = r.end
+			continue
+		}
+		if c == `/` && i + 1 < src.len && src[i + 1] == `*` {
+			next := scan_comment(src, i)
+			if end > i && end < next {
+				return .comment
+			}
+			i = next
+			continue
+		}
+		if c == `/` && i + 1 < src.len && src[i + 1] == `/`
+			&& (i == 0 || is_code_comment_boundary(src[i - 1])) {
+			next := scan_line_comment(src, i)
+			if end > i && end < next {
+				return .comment
+			}
+			i = next
+			continue
+		}
+		if c == `"` || c == `'` {
+			q := scan_quoted(src, i + 1, c, false)
+			if end > i && end < q.end {
+				return if quoted_code_at(src, i, c, end) { .interpolation } else { .string }
+			}
+			i = q.end
+			continue
+		}
+		if c == rune(96) {
+			r := scan_raw(src, i + 1)
+			if end > i && end < r.end {
+				return if raw_code_at(src, i, end) { .interpolation } else { .raw }
+			}
+			i = r.end
+			continue
+		}
+		i++
+	}
+	return .code
+}
+
 // is_code_offset reports whether a byte offset is in code rather than inside a
 // comment, quoted literal or raw literal. Interpolation inside a literal counts
 // as code.
