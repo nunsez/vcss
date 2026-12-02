@@ -362,6 +362,42 @@ fn test_cli() {
 	r_nested_off := sh('"${bin}" --no-flatten "${nested}"')
 	assert r_nested_off.exit_code == 0
 	assert r_nested_off.output.contains('  .b { color: red; }')
+
+	// lint is opt-in and does not change a normal build
+	lint_src := os.join_path(dir, 'lint.vcss')
+	os.write_file(lint_src, 'a {\n\tcolr: red;\n\tcolor: red;\n\tcolor: blue;\n}\nb { }\n') or {
+		panic(err.msg())
+	}
+	r_build_lint := sh('"${bin}" "${lint_src}"')
+	assert r_build_lint.exit_code == 0
+	r_lint := sh('"${bin}" lint "${lint_src}"')
+	assert r_lint.exit_code == 1
+	assert r_lint.output.contains('[unknown-property]')
+	assert r_lint.output.contains('[duplicate-property]')
+	assert r_lint.output.contains('[empty-rule]')
+	r_lint_empty := sh('"${bin}" lint --rules empty-rule "${lint_src}"')
+	assert r_lint_empty.exit_code == 1
+	assert r_lint_empty.output.contains('[empty-rule]')
+	assert !r_lint_empty.output.contains('[unknown-property]')
+	r_lint_ignore := sh('"${bin}" lint --ignore empty-rule "${lint_src}"')
+	assert r_lint_ignore.exit_code == 1
+	assert !r_lint_ignore.output.contains('[empty-rule]')
+	r_lint_json := sh('"${bin}" lint --format=json "${lint_src}"')
+	assert r_lint_json.exit_code == 1
+	lint_report := json2.decode[LintJsonReport](r_lint_json.output) or {
+		panic('invalid lint JSON')
+	}
+	assert lint_report.diagnostic_count == 3
+	r_lint_max := sh('"${bin}" lint --max-warnings=3 "${lint_src}"')
+	assert r_lint_max.exit_code == 0
+	r_lint_max_one := sh('"${bin}" lint --max-warnings=1 "${lint_src}"')
+	assert r_lint_max_one.exit_code == 1
+	r_lint_bad_rule := sh('"${bin}" lint --rules nope "${lint_src}"')
+	assert r_lint_bad_rule.exit_code == 2
+	lint_bad := os.join_path(dir, 'lint-bad.vcss')
+	os.write_file(lint_bad, 'a { color: red; } }\n') or { panic(err.msg()) }
+	r_lint_bad := sh('"${bin}" lint "${lint_bad}"')
+	assert r_lint_bad.exit_code == 1
 }
 
 fn test_depfile_escapes_make_specials() {

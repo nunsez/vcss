@@ -40,6 +40,7 @@ options:
 
 subcommands:
   fmt [options] <path> format a .vcss file (stdout by default; -w writes in place)
+  lint [options] <path> lint a .vcss file (opt-in; not part of a build)
   lsp                  language server (build with -d langserver)
 
 notes:
@@ -511,6 +512,9 @@ fn run_inner(args []string) !int {
 	}
 	if argv.len > 0 && argv[0] == 'fmt' {
 		return run_fmt(argv[1..])!
+	}
+	if argv.len > 0 && argv[0] == 'lint' {
+		return run_lint(argv[1..])!
 	}
 	opts := parse_args(argv)!
 	if opts.help {
