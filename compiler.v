@@ -10,7 +10,8 @@ pub mut:
 	fs      SourceProvider
 	cache   &ModuleCache
 mut:
-	indexes IndexCache
+	indexes       IndexCache
+	selector_maps map[string][]SelectorMapEntry
 }
 
 // new_compiler creates a compiler from the same options as the one-shot API.
@@ -22,10 +23,11 @@ pub fn new_compiler(opts CompileOptions) &Compiler {
 	resolved.fs = fs
 	resolved.cache = cache
 	return &Compiler{
-		options: resolved
-		fs:      fs
-		cache:   cache
-		indexes: new_index_cache()
+		options:       resolved
+		fs:            fs
+		cache:         cache
+		indexes:       new_index_cache()
+		selector_maps: map[string][]SelectorMapEntry{}
 	}
 }
 
@@ -56,6 +58,19 @@ pub fn (c &Compiler) compile_file(path string) !CompileResult {
 	return compile_file_result(path, c.compile_options())
 }
 
+// build_selector_map returns the cached evaluated selector map for a parsed
+// document. The cache key includes the normalized source, so edits invalidate
+// it even when the caller forgets to call invalidate.
+pub fn (mut c Compiler) build_selector_map(parsed ParsedSource) ![]SelectorMapEntry {
+	key := '${parsed.filename}\x00${parsed.norm.hash()}'
+	if entries := c.selector_maps[key] {
+		return entries
+	}
+	entries := build_selector_map(parsed, c.compile_options())!
+	c.selector_maps[key] = entries
+	return entries
+}
+
 // inspect_module returns public exports of a module.
 pub fn (c &Compiler) inspect_module(path string) !ModuleExports {
 	return inspect_module_with_provider(path, c.cache, c.fs)
@@ -72,6 +87,7 @@ fn (mut c Compiler) source_index_file(path string) !SourceIndex {
 pub fn (mut c Compiler) invalidate(path string) {
 	c.cache.invalidate(path, virtual: c.fs.is_virtual())
 	c.indexes.remove_with(path, c.fs)
+	c.selector_maps.clear()
 	c.fs.invalidate(path)
 }
 
@@ -80,6 +96,7 @@ pub fn (mut c Compiler) invalidate(path string) {
 pub fn (mut c Compiler) reset() {
 	c.cache.clear()
 	c.indexes.clear()
+	c.selector_maps.clear()
 	c.fs.clear()
 }
 

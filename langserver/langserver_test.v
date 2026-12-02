@@ -3079,3 +3079,24 @@ fn test_lsp_hover_selector_list_uses_fragment_under_cursor() {
 	assert hover.contains('(0, 1, 0)')
 	assert hover.contains('Resolved specificity: (0, 2, 0)')
 }
+
+fn test_lsp_hover_selector_uses_evaluated_mixin_map() {
+	uri := 'file:///tmp/vcss-selector-mixin.vcss'
+	text := '@mixin card {\n  .title { color: red; }\n}\n.panel {\n  @include card;\n}\n'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	hover := hover_at(text, uri, 1, 4, mut comp)
+	assert hover.contains('<element class="panel">')
+	assert hover.contains('<element class="title">')
+	assert hover.contains('Resolved specificity: (0, 2, 0)')
+}
+
+fn test_lsp_hover_selector_uses_evaluated_loop_map() {
+	uri := 'file:///tmp/vcss-selector-loop.vcss'
+	text := '$names := [a, b];\n@each $name in $names {\n  .#{$name} { color: red; }\n}\n'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	hover := hover_at(text, uri, 2, 4, mut comp)
+	assert hover.contains('<element class="a">')
+	assert hover.contains('<element class="b">')
+}

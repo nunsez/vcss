@@ -3,6 +3,17 @@ module vcss
 // SelectorResolution is the lexical selector context of one rule. `fragments`
 // are the comma-separated selectors authored on the rule, and `selectors[i]`
 // is the full resolved selector list for `fragments[i]`.
+// SelectorMapEntry is one evaluated rule selector recorded by the silent
+// selector-map pass. Multiple entries can share a span when a mixin or loop is
+// expanded more than once.
+pub struct SelectorMapEntry {
+pub:
+	span           Span
+	source         string
+	fragment_index int
+	selectors      []string
+}
+
 pub struct SelectorResolution {
 pub:
 	prelude   string

@@ -41,10 +41,11 @@ fn compile_error(filename string, cat ErrCategory, msg string) IError {
 // read through @use/@forward.
 pub struct CompileResult {
 pub:
-	css        string
-	deps       []string
-	source_map string
-	warnings   []CompileWarning
+	css          string
+	deps         []string
+	source_map   string
+	warnings     []CompileWarning
+	selector_map []SelectorMapEntry
 }
 
 // compile compiles vcss source. `filename` is used for diagnostics and for
@@ -95,16 +96,16 @@ fn (p Pragma) apply(opts CompileOptions) CompileOptions {
 }
 
 fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root string) !CompileResult {
-	return compile_parsed_internal(parsed, opts, root, true)
+	return compile_parsed_internal(parsed, opts, root, true, false)
 }
 
 // compile_parsed_check evaluates a parsed source without building CSS or a
 // source map. Diagnostics and warnings are identical to a full compile.
 fn compile_parsed_check(parsed ParsedSource, opts CompileOptions, root string) !CompileResult {
-	return compile_parsed_internal(parsed, opts, root, false)
+	return compile_parsed_internal(parsed, opts, root, false, false)
 }
 
-fn compile_parsed_internal(parsed ParsedSource, opts CompileOptions, root string, emit_css bool) !CompileResult {
+fn compile_parsed_internal(parsed ParsedSource, opts CompileOptions, root string, emit_css bool, collect_selectors bool) !CompileResult {
 	filename := parsed.filename
 	fs := provider_or_disk(opts.fs)
 	if parsed.errors.len > 0 {
@@ -113,7 +114,12 @@ fn compile_parsed_internal(parsed ParsedSource, opts CompileOptions, root string
 			warnings: parsed.warnings
 		})
 	}
-	resolved := parsed.pragma.apply(opts)
+	mut resolved := parsed.pragma.apply(opts)
+	if collect_selectors {
+		// The selector map is lexical tooling: flattening would change which
+		// rules are visible to the collector.
+		resolved.flatten = false
+	}
 	lines := parsed.lines
 	mut ctx := EvalCtx{
 		filename:          filename
@@ -145,10 +151,11 @@ fn compile_parsed_internal(parsed ParsedSource, opts CompileOptions, root string
 	indent_unit := '  '
 	ctx.indent_unit = indent_unit
 	mut emitter := Emitter{
-		indent_unit: indent_unit
-		flatten:     resolved.flatten
-		track_map:   resolved.source_map && emit_css
-		silent:      !emit_css
+		indent_unit:       indent_unit
+		flatten:           resolved.flatten
+		track_map:         resolved.source_map && emit_css
+		silent:            !emit_css
+		collect_selectors: collect_selectors
 	}
 	for idx, items in parsed.chunks {
 		if idx > 0 && idx % gc_collect_every == 0 {
@@ -172,11 +179,21 @@ fn compile_parsed_internal(parsed ParsedSource, opts CompileOptions, root string
 	}
 	mut warnings := ctx.all_warnings(parsed.warnings)
 	return CompileResult{
-		css:        css
-		deps:       ctx.deps
-		source_map: source_map
-		warnings:   warnings
+		css:          css
+		deps:         ctx.deps
+		source_map:   source_map
+		warnings:     warnings
+		selector_map: emitter.selector_entries
 	}
+}
+
+// build_selector_map evaluates a parsed source in silent mode and records the
+// resolved selectors of every rule. It is tooling-only: the compiler never runs
+// this pass unless a caller asks for it.
+pub fn build_selector_map(parsed ParsedSource, opts CompileOptions) ![]SelectorMapEntry {
+	root := resolve_compile_root(parsed.filename, opts)!
+	result := compile_parsed_internal(parsed, opts, root, false, true)!
+	return result.selector_map
 }
 
 // CheckResult contains all diagnostics found by check_source/check_parsed.

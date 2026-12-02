@@ -54,3 +54,60 @@ fn test_selector_specificity_level_four_pseudos() {
 	assert selector_specificity(':nth-child(2n of .a, #b)').format() == '(1, 1, 0)'
 	assert selector_specificity(':nth-child(2n)').format() == '(0, 1, 0)'
 }
+
+fn all_map_selectors(entries []SelectorMapEntry) []string {
+	mut out := []string{}
+	for entry in entries {
+		for selector in entry.selectors {
+			if selector !in out {
+				out << selector
+			}
+		}
+	}
+	return out
+}
+
+fn test_selector_map_nested_rules() {
+	src := '.a {\n  .b { color: red; }\n}\n'
+	parsed := parse_source(src, 'test.vcss')
+	entries := build_selector_map(parsed, CompileOptions{}) or { panic(err.msg()) }
+
+	selectors := all_map_selectors(entries)
+	assert '.a' in selectors
+	assert '.a .b' in selectors
+}
+
+fn test_selector_map_expands_mixin_include() {
+	src := '@mixin card {\n  .title { color: red; }\n}\n.panel {\n  @include card;\n}\n'
+	parsed := parse_source(src, 'test.vcss')
+	entries := build_selector_map(parsed, CompileOptions{}) or { panic(err.msg()) }
+	selectors := all_map_selectors(entries)
+	assert '.panel .title' in selectors
+}
+
+fn test_selector_map_expands_each_loop() {
+	src := '$names := [a, b];\n@each $name in $names {\n  .#{$name} { color: red; }\n}\n'
+	parsed := parse_source(src, 'test.vcss')
+	entries := build_selector_map(parsed, CompileOptions{}) or { panic(err.msg()) }
+	selectors := all_map_selectors(entries)
+	assert '.a' in selectors
+	assert '.b' in selectors
+}
+
+fn test_selector_map_skips_untaken_if_branch() {
+	src := '$on := true;\n@if $on == true {\n  .yes { color: red; }\n} @else {\n  .no { color: red; }\n}\n'
+	parsed := parse_source(src, 'test.vcss')
+	entries := build_selector_map(parsed, CompileOptions{}) or { panic(err.msg()) }
+	selectors := all_map_selectors(entries)
+	assert '.yes' in selectors
+	assert '.no' !in selectors
+}
+
+fn test_selector_map_expands_content_block() {
+	src := '@mixin wrap {\n  .inner { @content; }\n}\n.outer {\n  @include wrap {\n    .leaf { color: red; }\n  }\n}\n'
+	parsed := parse_source(src, 'test.vcss')
+	entries := build_selector_map(parsed, CompileOptions{}) or { panic(err.msg()) }
+	selectors := all_map_selectors(entries)
+	assert '.outer .inner' in selectors
+	assert '.outer .inner .leaf' in selectors
+}

@@ -43,6 +43,18 @@ fn (mut ctx EvalCtx) resolve_declaration(n Declaration, opts EvalOpts) !Declarat
 	}
 }
 
+fn (mut e Emitter) push_selector_map(selectors []string) {
+	if e.collect_selectors {
+		e.selector_stack << selectors
+	}
+}
+
+fn (mut e Emitter) pop_selector_map() {
+	if e.collect_selectors && e.selector_stack.len > 0 {
+		e.selector_stack.pop()
+	}
+}
+
 fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string) ! {
 	prelude := ctx.resolve_fragment(n.prelude, false)!
 	scan := scan_selector_fragment(prelude)
@@ -55,6 +67,28 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 		container:  .rule
 	}
 	source := if n.source == '' { ctx.filename } else { n.source }
+	mut map_selectors := []string{}
+	if e.collect_selectors {
+		parents := if e.selector_stack.len == 0 {
+			[]string{}
+		} else {
+			e.selector_stack[e.selector_stack.len - 1]
+		}
+		for i, part in scan.parts {
+			selectors := if parents.len == 0 {
+				[part]
+			} else {
+				combine_selector_text(parents, part)!
+			}
+			e.selector_entries << SelectorMapEntry{
+				span:           n.span
+				source:         source
+				fragment_index: i
+				selectors:      selectors
+			}
+			map_selectors << selectors
+		}
+	}
 	if e.flatten && !(e.selectors.len == 0 && body_is_declarations(n.body)) {
 		root := e.selectors.len == 0
 		selectors := if root {
@@ -91,10 +125,13 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 			keep_empty:      true
 		}
 		ctx.push_scope()
+		e.push_selector_map(map_selectors)
 		e.emit_items(mut ctx, n.body, child, rule_pad + e.indent_unit) or {
+			e.pop_selector_map()
 			ctx.pop_scope()
 			return err
 		}
+		e.pop_selector_map()
 		ctx.pop_scope()
 		e.pop_frame()
 		e.selectors = old_selectors
@@ -127,10 +164,13 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 		return
 	}
 	if n.layout.mode == .inline {
+		e.push_selector_map(map_selectors)
 		e.emit_inline_body(mut ctx, n, child, pad, prelude, source) or {
+			e.pop_selector_map()
 			ctx.pop_scope()
 			return err
 		}
+		e.pop_selector_map()
 		ctx.pop_scope()
 		return
 	}
@@ -138,10 +178,13 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 	e.write(pad)
 	e.write_fragment_mapped(prelude, true, pad, false)
 	e.write(' {\n')
+	e.push_selector_map(map_selectors)
 	e.emit_items(mut ctx, n.body, child, pad + e.indent_unit) or {
+		e.pop_selector_map()
 		ctx.pop_scope()
 		return err
 	}
+	e.pop_selector_map()
 	ctx.pop_scope()
 	e.write(pad)
 	e.write('}\n')
@@ -155,17 +198,24 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 fn (mut e Emitter) emit_inline_body(mut ctx EvalCtx, n Rule, child EvalOpts, pad string,
 	prelude CssFragment, source string) ! {
 	mut temp := Emitter{
-		indent_unit:   e.indent_unit
-		track_map:     e.track_map
-		silent:        e.silent
-		pos:           e.pos
-		inline_buffer: true
+		indent_unit:       e.indent_unit
+		track_map:         e.track_map
+		silent:            e.silent
+		pos:               e.pos
+		inline_buffer:     true
+		collect_selectors: e.collect_selectors
+		selector_stack:    e.selector_stack.clone()
 	}
 	temp.mark(n.span, source)
 	temp.write(pad)
 	temp.write_fragment_mapped(prelude, true, pad, false)
 	temp.write(' {\n')
 	temp.emit_items(mut ctx, n.body, child, pad + e.indent_unit)!
+	if e.collect_selectors {
+		for entry in temp.selector_entries {
+			e.selector_entries << entry
+		}
+	}
 	if !temp.non_decl && temp.buffered_decls.len > 0 {
 		e.mark(n.span, source)
 		e.write(pad)

@@ -116,13 +116,16 @@ mut:
 	indent_unit string
 	// silent evaluates nodes without building CSS or source maps. It is used
 	// by inspect_module, where only exports and diagnostics matter.
-	silent    bool
-	track_map bool
-	entries   []SourceMapEntry
-	pos       MapPos
-	flatten   bool
-	selectors []string
-	frames    []FlatFrame
+	silent            bool
+	track_map         bool
+	entries           []SourceMapEntry
+	pos               MapPos
+	flatten           bool
+	selectors         []string
+	collect_selectors bool
+	selector_stack    [][]string
+	selector_entries  []SelectorMapEntry
+	frames            []FlatFrame
 	// inline_buffer defers declarations while an inline-layout rule body is
 	// being resolved. If only declarations are produced, they are written on
 	// one line; otherwise they are flushed as a normal block.

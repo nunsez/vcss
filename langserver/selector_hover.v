@@ -4,7 +4,7 @@ import vcss
 
 const specificity_url = 'https://developer.mozilla.org/docs/Web/CSS/Specificity'
 
-fn selector_hover_text(doc Document, line int, character int) ?string {
+fn selector_hover_text(doc Document, line int, character int, mut comp vcss.Compiler) ?string {
 	offset := doc_offset(doc, line, character)
 	if offset < 0 {
 		return none
@@ -15,29 +15,72 @@ fn selector_hover_text(doc Document, line int, character int) ?string {
 	}
 	src := if doc.parsed.norm.len > 0 { doc.parsed.norm } else { doc.text }
 	relative := offset - st.header_start
+	mut authored_prelude := ''
+	if st.header_end > st.header_start && st.header_end <= src.len {
+		authored_prelude = src[st.header_start..st.header_end].trim_space()
+	}
+	fragments := split_selector_fragments(authored_prelude)
+	index := selector_fragment_index(authored_prelude, relative)
+	fragment := if index >= 0 && index < fragments.len { fragments[index] } else { '' }
+
+	// The evaluated map is the accurate source: it knows about mixins, loops,
+	// @if branches and @content. It is cached by the compiler per document.
+	if entries := comp.build_selector_map(doc.parsed) {
+		st_span := doc_span_at_offset(doc, st.header_start)
+		mut selectors := []string{}
+		for entry in entries {
+			if entry.span.line == st_span.line && entry.span.col == st_span.col
+				&& entry.fragment_index == index
+				&& (entry.source == '' || entry.source == doc.parsed.filename) {
+				for selector in entry.selectors {
+					if selector !in selectors {
+						selectors << selector
+					}
+				}
+			}
+		}
+		if selectors.len > 0 {
+			return render_selector_hover(if fragment != '' { fragment } else { authored_prelude },
+				selectors)
+		}
+	}
+
 	if resolved := vcss.resolve_selector_context(src, &doc.parsed.index, st) {
-		index := selector_fragment_index(resolved.prelude, relative)
-		if index >= 0 && index < resolved.fragments.len && index < resolved.selectors.len {
-			return render_selector_hover(resolved.fragments[index], resolved.selectors[index])
+		lexical_index := selector_fragment_index(resolved.prelude, relative)
+		if lexical_index >= 0 && lexical_index < resolved.fragments.len
+			&& lexical_index < resolved.selectors.len {
+			return render_selector_hover(resolved.fragments[lexical_index],
+				resolved.selectors[lexical_index])
 		}
 	}
 	// Incomplete or invalid selectors still get a lexical card: the authored
 	// fragment is useful even when `&` cannot be expanded.
-	if st.header_end > st.header_start && st.header_end <= src.len {
-		prelude := src[st.header_start..st.header_end].trim_space()
-		fragments := split_selector_fragments(prelude)
-		if fragments.len > 0 {
-			index := selector_fragment_index(prelude, relative)
-			fragment := if index >= 0 && index < fragments.len {
-				fragments[index]
-			} else {
-				fragments[0]
-			}
-			selectors := vcss.combine_selector_text([], fragment) or { [fragment] }
-			return render_selector_hover(fragment, selectors)
-		}
+	if fragments.len > 0 {
+		fallback := if fragment != '' { fragment } else { fragments[0] }
+		selectors := vcss.combine_selector_text([], fallback) or { [fallback] }
+		return render_selector_hover(fallback, selectors)
 	}
 	return none
+}
+
+fn doc_span_at_offset(doc Document, offset int) vcss.Span {
+	mut start := 0
+	for i, line in doc.lines {
+		if offset <= start + line.len {
+			prefix := if offset >= start { line[..offset - start] } else { '' }
+			return vcss.Span{
+				offset: offset
+				line:   i + 1
+				col:    prefix.runes().len + 1
+			}
+		}
+		start += line.len + 1
+	}
+	return vcss.Span{
+		offset: offset
+		line:   doc.lines.len
+		col:    1
+	}
 }
 
 fn render_selector_hover(fragment string, selectors []string) string {
