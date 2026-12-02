@@ -49,6 +49,7 @@ pub:
 pub enum ReferenceKind {
 	variable
 	mixin
+	parameter
 	config_key
 	forward_member
 }
@@ -65,6 +66,7 @@ pub:
 	namespace_span Span
 	scope          SourceScope
 	module_path    string
+	owner          string
 	is_var         bool
 }
 
@@ -571,8 +573,15 @@ fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope,
 			IncludeDir {
 				add_reference(mut out, .mixin, node.name, node.name_span, node.namespace,
 					node.namespace_span, scope)
-				for arg in node.args {
+				for i, arg in node.args {
 					collect_expr_refs(arg, scope, mut out)
+					if node.arg_names.len == node.args.len && i < node.arg_spans.len {
+						name := node.arg_names[i]
+						if name != '' {
+							add_parameter_reference(mut out, name, node.arg_spans[i],
+								node.name, node.namespace, node.namespace_span, scope)
+						}
+					}
 				}
 				if node.has_content && node.content_start.line > 0 {
 					content_scope := SourceScope{
@@ -744,6 +753,21 @@ fn add_reference(mut out SourceIndex, kind ReferenceKind, name string, name_span
 		name_span:      name_span
 		namespace_span: namespace_span
 		scope:          scope
+	}
+}
+
+fn add_parameter_reference(mut out SourceIndex, name string, name_span Span, owner string, namespace string, namespace_span Span, scope SourceScope) {
+	if name == '' || name_span.line == 0 || owner == '' {
+		return
+	}
+	out.references << SourceReference{
+		kind:           .parameter
+		name:           name
+		namespace:      namespace
+		name_span:      name_span
+		namespace_span: namespace_span
+		scope:          scope
+		owner:          owner
 	}
 }
 

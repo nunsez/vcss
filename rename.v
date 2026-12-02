@@ -260,7 +260,19 @@ fn module_target_path(base_file string, rel string) string {
 	return resolve_module_path(base_file, rel)
 }
 
-fn resolve_reference(path string, index SourceIndex, r SourceReference, mut comp Compiler) ?ResolvedDeclaration {
+fn find_mixin_parameter(decls []SourceDeclaration, mixin_decl SourceDeclaration, name string) ?SourceDeclaration {
+	for d in decls {
+		if d.kind != .parameter || d.name != name {
+			continue
+		}
+		if d.scope.start.offset == mixin_decl.span.offset {
+			return d
+		}
+	}
+	return none
+}
+
+fn resolve_reference(path string, index SourceIndex, r SourceReference, mut w Workspace) ?ResolvedDeclaration {
 	match r.kind {
 		.variable, .mixin {
 			if r.namespace == '' {
@@ -296,7 +308,43 @@ fn resolve_reference(path string, index SourceIndex, r SourceReference, mut comp
 			} else {
 				DeclarationKind.mixin
 			}
-			return resolve_module_member(target_path, r.name, kind, mut comp)
+			return resolve_module_member(target_path, r.name, kind, mut w.comp)
+		}
+		.parameter {
+			target_path := if r.namespace == '' {
+				path
+			} else {
+				mut ns_path := ''
+				for use in index.uses {
+					if use.namespace == r.namespace {
+						ns_path = module_target_path(path, use.path)
+						break
+					}
+				}
+				ns_path
+			}
+			if target_path == '' {
+				return none
+			}
+			mut target_index := index
+			mut mixin_decl := SourceDeclaration{}
+			if r.namespace == '' {
+				mixin_decl = find_export_declaration(index.declarations, .mixin,
+					r.owner) or { return none }
+			} else {
+				res := resolve_module_member(target_path, r.owner, .mixin, mut w.comp) or {
+					return none
+				}
+				target_index = w.load(res.path) or { return none }
+				mixin_decl = res.decl
+				target_path = res.path
+			}
+			param := find_mixin_parameter(target_index.declarations, mixin_decl,
+				r.name) or { return none }
+			return ResolvedDeclaration{
+				path: target_path
+				decl: param
+			}
 		}
 		.config_key, .forward_member {
 			target_path := module_target_path(path, r.module_path)
@@ -308,7 +356,7 @@ fn resolve_reference(path string, index SourceIndex, r SourceReference, mut comp
 			} else {
 				DeclarationKind.mixin
 			}
-			return resolve_module_member(target_path, r.name, kind, mut comp)
+			return resolve_module_member(target_path, r.name, kind, mut w.comp)
 		}
 	}
 }
@@ -331,7 +379,7 @@ fn symbol_at(path string, line int, col int, mut w Workspace) ?RenameTarget {
 	for r in index.references {
 		if span_hit(r.name_span, line, col, r.name.runes().len) {
 			if res := resolve_reference(os.norm_path(os.abs_path(path)), index, r,
-				mut w.comp)
+				mut w)
 			{
 				return RenameTarget{
 					kind:       .declaration
@@ -515,7 +563,7 @@ fn collect_edits(mut w Workspace, target RenameTarget, new_name string) ![]Renam
 	for path in w.paths {
 		index := w.load(path) or { return error('cannot read ${path}') }
 		for r in index.references {
-			res := resolve_reference(path, index, r, mut w.comp) or { continue }
+			res := resolve_reference(path, index, r, mut w) or { continue }
 			if !same_declaration(res, target.decl) {
 				continue
 			}
@@ -695,7 +743,7 @@ fn collect_reference_locations(mut w Workspace, target RenameTarget, include_dec
 	for path in w.paths {
 		index := w.load(path) or { continue }
 		for r in index.references {
-			res := resolve_reference(path, index, r, mut w.comp) or { continue }
+			res := resolve_reference(path, index, r, mut w) or { continue }
 			if same_declaration(res, target.decl) {
 				out << ReferenceLocation{
 					path: path
@@ -748,7 +796,7 @@ pub fn document_highlights(path string, src string, line int, col int) ![]Span {
 			spans << target.decl.decl.name_span
 		}
 		for r in index.references {
-			res := resolve_reference(current, index, r, mut w.comp) or { continue }
+			res := resolve_reference(current, index, r, mut w) or { continue }
 			if same_declaration(res, target.decl) {
 				spans << r.name_span
 			}

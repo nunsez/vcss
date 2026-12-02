@@ -1917,6 +1917,35 @@ fn test_lsp_completion_mixin_snippets() {
 	}
 }
 
+fn test_lsp_completion_named_mixin_arguments() {
+	dir := temp_test_dir('completion-named-args')
+	defer {
+		remove_test_dir(dir)
+	}
+	lib := os.join_path(dir, 'lib.vcss')
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(lib, '@mixin primary($c, $w: 1px) { color: $c; }\n') or { panic(err.msg()) }
+	text := '@use "lib.vcss";\n@mixin mine($a, $b: 2) {}\n.a { @include mine() }\n.b { @include lib.primary() }\n'
+	uri := path_to_uri(main)
+	doc := doc_for(text, uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	line_local := '.a { @include mine() }'
+	local_col := line_local.index('(') or { panic('missing (') } + 1
+	payload := completion_payload(doc, uri, 2, local_col, mut comp, mut exports, []string{}, false)
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	assert item_by_label(items, '$a').len > 0
+	assert item_by_label(items, '$b').len > 0
+	assert any_str(any_mget(item_by_label(items, '$b'), 'insertText')) == '$b: '
+	line_module := '.b { @include lib.primary() }'
+	module_col := line_module.index('(') or { panic('missing (') } + 1
+	payload2 := completion_payload(doc, uri, 3, module_col, mut comp, mut exports, []string{}, false)
+	items2 := json2.decode[[]json2.Any](payload2) or { panic('invalid completion JSON') }
+	assert item_by_label(items2, '$c').len > 0
+	assert item_by_label(items2, '$w').len > 0
+}
+
 fn test_lsp_completion_function_and_mixin_directive_snippets() {
 	uri := 'file:///tmp/vcss-snippets.vcss'
 	text := '@use "vcss:list";\n.a { x: \n'

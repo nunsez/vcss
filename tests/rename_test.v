@@ -71,6 +71,101 @@ fn test_rename_parameter() {
 	assert edits.len == 2
 }
 
+fn test_rename_parameter_updates_named_argument() {
+	dir := rename_temp_dir('param-named')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	src := '@mixin m($size: 1px) { width: $size; }\n.a { @include m($size: 2px); }\n'
+	edits := rename_edits(dir, 'main.vcss', src, 1, col_of(src, 1, 'size'), 'gap')!
+	assert edits.len == 3
+	mut named := false
+	for edit in edits {
+		if edit.span.line == 2 {
+			assert edit.text == 'gap'
+			named = true
+		}
+	}
+	assert named
+}
+
+fn test_rename_namespaced_parameter_updates_named_argument() {
+	dir := rename_temp_dir('param-ns')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	write_rename_files(dir, {
+		'tokens.vcss': '@mixin button($bg: #333) { color: $bg; }\n'
+		'main.vcss':   '@use "tokens.vcss" as t;\n.a { @include t.button($bg: red); }\n'
+	})
+	src := os.read_file(os.join_path(dir, 'tokens.vcss')) or { panic(err.msg()) }
+	edits := rename_edits(dir, 'tokens.vcss', src, 1, col_of(src, 1, 'bg'), 'background')!
+	assert edits.len == 3
+	mut named := false
+	for edit in edits {
+		if edit.path == abs_norm(os.join_path(dir, 'main.vcss')) {
+			assert edit.text == 'background'
+			named = true
+		}
+	}
+	assert named
+}
+
+fn test_rename_forwarded_parameter_updates_named_argument() {
+	dir := rename_temp_dir('param-forward')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	write_rename_files(dir, {
+		'base.vcss': '@mixin button($bg: #333) { color: $bg; }\n'
+		'lib.vcss':  '@forward "base.vcss";\n'
+		'main.vcss': '@use "lib.vcss" as l;\n.a { @include l.button($bg: red); }\n'
+	})
+	src := os.read_file(os.join_path(dir, 'base.vcss')) or { panic(err.msg()) }
+	edits := rename_edits(dir, 'base.vcss', src, 1, col_of(src, 1, 'bg'), 'background')!
+	assert edits.len == 3
+	mut named := false
+	for edit in edits {
+		if edit.path == abs_norm(os.join_path(dir, 'main.vcss')) {
+			assert edit.text == 'background'
+			named = true
+		}
+	}
+	assert named
+}
+
+fn test_find_references_includes_named_argument() {
+	dir := rename_temp_dir('param-refs')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	src := '@mixin m($size: 1px) { width: $size; }\n.a { @include m($size: 2px); }\n'
+	path := os.join_path(dir, 'main.vcss')
+	refs := vcss.find_references(path, src, 1, col_of(src, 1, 'size'), roots: [dir])!
+	assert refs.len == 3
+	mut named := false
+	for ref in refs {
+		if ref.span.line == 2 {
+			named = true
+		}
+	}
+	assert named
+}
+
+fn test_prepare_rename_from_named_argument() {
+	dir := rename_temp_dir('param-prepare')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	src := '@mixin m($size: 1px) { width: $size; }\n.a { @include m($size: 2px); }\n'
+	path := os.join_path(dir, 'main.vcss')
+	res := vcss.prepare_rename(path, src, 2, col_of(src, 2, 'size'), roots: [dir]) or {
+		panic('no symbol')
+	}
+	assert res.placeholder == 'size'
+	assert res.span.line == 2
+}
+
 fn test_rename_loop_variable() {
 	dir := rename_temp_dir('loop')
 	defer {

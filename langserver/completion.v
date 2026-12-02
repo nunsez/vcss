@@ -59,6 +59,38 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 	if !position_is_code(doc, line, character) {
 		return '[]'
 	}
+	fcall := function_call_at(doc, line, character) or { IncludeCall{} }
+	include_call := include_call_at(doc, line, character) or { IncludeCall{} }
+	same_call := fcall.name == include_call.name && fcall.namespace == include_call.namespace
+	if include_call.name != '' && (fcall.namespace == '' || same_call) {
+		token_start := completion_token_start(prefix)
+		typed := prefix[token_start..]
+		if typed == '' || typed.starts_with('$') {
+			if sig := mixin_signature(doc, uri, include_call, mut comp) {
+				params := signature_params(sig)
+				if params.len > 0 {
+					mut items := []json2.Any{cap: params.len}
+					for param in params {
+						name := param.all_before(':').trim_space().trim_left('$')
+						if name == '' {
+							continue
+						}
+						label := '$' + name
+						items << completion_item(doc, line, character, token_start, map[string]json2.Any{
+							'label':      label
+							'kind':       6
+							'detail':     'vcss mixin parameter'
+							'insertText': label + ': '
+							'sortText':   completion_sort_text(.variable, label)
+						})
+					}
+					if items.len > 0 {
+						return json2.encode(items)
+					}
+				}
+			}
+		}
+	}
 	at := vcss.Span{
 		line: line + 1
 		col:  character + 1

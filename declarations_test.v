@@ -297,6 +297,18 @@ fn test_source_references_mixins_and_directives() {
 	assert ReferenceKind.mixin in kinds
 }
 
+fn test_source_references_named_mixin_arguments() {
+	index := source_index('@mixin m($a, $b) { x: $a; }\n.a { @include m($b: 1, $a: 2); }\n',
+		'test.vcss')
+	mut params := []string{}
+	for r in index.references {
+		if r.kind == .parameter {
+			params << '${r.owner}:${r.name}'
+		}
+	}
+	assert params == ['m:b', 'm:a']
+}
+
 fn test_source_references_parameter_defaults() {
 	names := reference_names('$base := 1;\n@mixin m($x: $base) { color: $x; }\n')
 	assert names == ['base', 'x']
