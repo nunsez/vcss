@@ -219,3 +219,34 @@ chunks.
   the single-pass limit still uses batched chunk parsing.
 - The golden corpus remains byte-identical; this changes the parse strategy,
   not the language or emitted bytes.
+
+## ADR-008 — CSS intelligence is LSP-only
+
+**Status:** accepted.
+
+**Context.** Editors expect CSS property documentation, completion, unknown
+property diagnostics and nested-selector hover. Putting CSS metadata or
+property validation in the compiler would contradict ADR-001 and ADR-002: vcss
+must accept unknown, vendor-prefixed and future CSS without maintaining a
+browser-support database. Selector hover also needs the evaluator's view of
+mixins and loops, which is not available from the parser alone.
+
+**Decision.** Add a generated `cssdata` module and LSP-only checks. The data is
+pinned to `mdn-data` 2.38.1 (CC0-1.0) and refreshed offline by
+`scripts/gen_cssdata.vsh`. Unknown-property diagnostics are LSP diagnostics
+whose severity is controlled by `vcss.css.unknownProperties`; they are never
+compiler warnings. CSS property/function/at-rule completion and hover consume
+the same tables. Selector hover uses `build_selector_map`, a public core
+tooling pass that runs the evaluator in silent mode and records
+`span -> resolved selectors`; `compile`, the CLI and golden tests do not run
+it. When evaluation fails or the document is incomplete, hover falls back to
+the lexical `resolve_selector_context` chain.
+
+**Consequences.**
+
+- The compiler, `--warnings-as-errors` and the golden corpus are unchanged.
+- CSS data is a tooling dependency, not a compiler dependency; core does not
+  import `cssdata`.
+- `vcss lint` remains a separate future consumer of the same data.
+- The selector map is bounded by the existing evaluator limits and is cached
+  per document version by the LSP compiler.

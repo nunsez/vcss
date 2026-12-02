@@ -533,6 +533,42 @@ the innermost range that contains an offset.
 `interpolation`, matching `build_code_mask`, so tooling can offer expressions
 inside `#{}` without treating the rest of the literal as code.
 
+## Selector tooling (tooling)
+
+`build_selector_map` evaluates a parsed document in silent mode and records the
+resolved selectors of every rule. It is the accurate source for nested-selector
+hover: mixins, `@include`, `@content`, `@each`, `@if` and interpolation are
+expanded by the normal evaluator, but no CSS is emitted.
+
+```v
+entries := vcss.build_selector_map(parsed, vcss.CompileOptions{})!
+for entry in entries {
+	println('${entry.span.line}:${entry.span.col} ${entry.selectors}')
+}
+```
+
+`SelectorMapEntry` carries the rule `span`, the `source` file,
+`fragment_index` (which comma-separated fragment of the prelude it belongs to)
+and the resolved `selectors`. A mixin or loop that expands more than once
+produces multiple entries for the same span; merge them for hover. The pass is
+tooling-only: `compile`, `vcss build`, the CLI and golden tests never call it.
+
+For incomplete code, or when evaluation fails, use the lexical resolver:
+
+```v
+if st := parsed.index.statement_at(offset) {
+	if resolved := vcss.resolve_selector_context(src, &parsed.index, st) {
+		println(resolved.fragments)
+		println(resolved.selectors)
+	}
+}
+```
+
+`resolve_selector_context` walks `SourceStatement.parent` links and combines
+authored fragments with `combine_selector_text`. `selector_specificity` returns
+a `Specificity{ids, classes, elements}` triple and implements `:where`,
+`:is`, `:not`, `:has` and the `of S` form of `:nth-child`/`:nth-last-child`.
+
 ## CSS data (tooling)
 
 The `cssdata` module carries the CSS property, function and at-rule metadata

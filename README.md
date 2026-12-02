@@ -207,16 +207,20 @@ negative cases by error category, loader tests, and CLI tests.
   values.
 - `--root` for safe compilation; `SourceProvider`/`Overlay` for editor buffers.
 - `vcss lsp` / `vcss-lsp` — diagnostics (all syntax errors, `@warn` as
-  warnings), hover on doc comments, go-to-definition (mixin parameters, `@each`
-  variables, `@include using` parameters, `@forward` chains, namespaces, module
-  paths), completion (context-aware: directives after `@`, variables after
-  `$`, mixins after `@include`, `ns.` members, `@use` paths and `with (...)`
-  keys), signature help, formatting, document symbols, document highlights,
-  workspace references and symbols, folding, clickable module links,
-  incremental sync, live refresh on watched files, quick-fix actions (add
-  `@use`, add a namespace, enable flatten) and workspace-wide rename that
-  follows the compiler's scope and `@forward` rules. Use `vcss lsp` when `vcss`
-  is built with `-d langserver`, or `vcss-lsp`.
+  warnings, optional unknown-CSS-property hints), hover on doc comments, CSS
+  properties, at-rules, functions and nested selectors (with the resolved tree
+  and specificity), go-to-definition (mixin parameters, `@each` variables,
+  `@include using` parameters, `@forward` chains, namespaces, module paths),
+  completion (context-aware: directives and CSS at-rules after `@`, variables
+  after `$`, mixins after `@include`, `ns.` members, CSS properties in
+  declaration position, CSS functions in values, `@use` paths and
+  `with (...)` keys), signature help, formatting, document symbols, document
+  highlights, workspace references and symbols, folding, clickable module
+  links, incremental sync, live refresh on watched files, quick-fix actions
+  (add `@use`, add a namespace, enable flatten) and workspace-wide rename that
+  follows the compiler's scope and `@forward` rules. Set
+  `vcss.css.unknownProperties` to `off`, `hint` or `warning` (default). Use
+  `vcss lsp` when `vcss` is built with `-d langserver`, or `vcss-lsp`.
 - Syntax highlighting for VS Code, Zed, and Helix in `editors/`.
 
 ```sh
@@ -231,7 +235,9 @@ vcss fmt --verify app.vcss
 
 - No built-in lint or `vcss.config`. Use an external linter for naming,
   `!important` and unused-member policy.
-- No CSS semantic validation; unknown CSS round-trips untouched.
+- No CSS semantic validation; unknown CSS round-trips untouched. The LSP can
+  optionally hint at unknown property names, but the compiler never rejects
+  them.
 - No `@function`, `@for`, `@while`, `@extend`, `@at-root` or `@debug`. These
   emit explicit unsupported errors with suggestions instead of silently
   miscompiling. `%placeholder` selectors and nested property blocks
