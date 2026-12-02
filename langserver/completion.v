@@ -21,7 +21,7 @@ fn span_in_scope(span vcss.Span, scope vcss.SourceScope) bool {
 	return true
 }
 
-fn completion_payload(doc Document, uri string, line int, character int, mut comp vcss.Compiler, mut export_cache map[string]LspExportEntry, roots []string) string {
+fn completion_payload(doc Document, uri string, line int, character int, mut comp vcss.Compiler, mut export_cache map[string]LspExportEntry, roots []string, snippets bool) string {
 	line_text := if line >= 0 && line < doc.lines.len { doc.lines[line] } else { '' }
 	prefix := line_text[..byte_index_for_rune_col(line_text, character)]
 	if comment := line_comment_before(doc, line, character) {
@@ -89,12 +89,17 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 		}
 		seen_mixins[decl.name] = true
 		label := '@include ${decl.name}'
-		items << completion_item(doc, line, character, token_start, map[string]json2.Any{
+		mut item := map[string]json2.Any{
 			'label':    label
 			'kind':     3
 			'detail':   'vcss mixin'
 			'sortText': completion_sort_text(.mixin, label)
-		})
+		}
+		if text := mixin_call_snippet(label, decl.signature, snippets) {
+			item['insertText'] = text
+			item['insertTextFormat'] = 2
+		}
+		items << completion_item(doc, line, character, token_start, item)
 	}
 	mut seen_ns := map[string]bool{}
 	for use in doc.parsed.index.uses {
@@ -129,41 +134,43 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 			}
 			for name in exports.mixins {
 				label := '@include ${ns}.${name}'
-				items << completion_item(doc, line, character, token_start, map[string]json2.Any{
+				mut item := map[string]json2.Any{
 					'label':    label
 					'kind':     3
 					'detail':   'vcss module mixin'
 					'sortText': completion_sort_text(.namespace, label)
-				})
+				}
+				if text := mixin_call_snippet(label, '', snippets) {
+					item['insertText'] = text
+					item['insertTextFormat'] = 2
+				}
+				items << completion_item(doc, line, character, token_start, item)
 			}
 			for name in exports.functions {
 				label := '${ns}.${name}('
-				items << completion_item(doc, line, character, token_start, map[string]json2.Any{
-					'label':    label
-					'kind':     3
-					'detail':   'vcss module function'
-					'sortText': completion_sort_text(.namespace, label)
-				})
+				items << completion_item(doc, line, character, token_start,
+					call_completion_item(label, 'vcss module function', snippets))
 			}
 		} else {
 			for func in builtin_functions(ns) {
 				label := '${ns}.${func}('
-				items << completion_item(doc, line, character, token_start, map[string]json2.Any{
-					'label':    label
-					'kind':     3
-					'detail':   'vcss builtin function'
-					'sortText': completion_sort_text(.namespace, label)
-				})
+				items << completion_item(doc, line, character, token_start,
+					call_completion_item(label, 'vcss builtin function', snippets))
 			}
 		}
 	}
 	for kw in ['@use', '@forward', '@mixin', '@include', '@content', '@if', '@each', '@warn', '@error'] {
-		items << completion_item(doc, line, character, token_start, map[string]json2.Any{
+		mut item := map[string]json2.Any{
 			'label':    kw
 			'kind':     14
 			'detail':   'vcss directive'
 			'sortText': completion_sort_text(.directive, kw)
-		})
+		}
+		if snippets && kw == '@mixin' {
+			item['insertText'] = '@mixin \${1:name}(\${2:\$arg}) { \$0 }'
+			item['insertTextFormat'] = 2
+		}
+		items << completion_item(doc, line, character, token_start, item)
 	}
 	return json2.encode(items)
 }
@@ -180,6 +187,50 @@ fn completion_token_start(prefix string) int {
 		i--
 	}
 	return i
+}
+
+// mixin_call_snippet builds `@include name($1, $2)` placeholders from a mixin
+// signature. An empty signature means the parameters are unknown (a module
+// mixin), so a single generic placeholder is offered. It returns none when the
+// client does not support snippets or the mixin takes no arguments.
+fn mixin_call_snippet(label string, signature string, snippets bool) ?string {
+	if !snippets {
+		return none
+	}
+	if signature == '' {
+		return '${label}(\${1})'
+	}
+	params := signature_params(signature)
+	if params.len == 0 {
+		return none
+	}
+	mut out := strings.Builder{}
+	out.write_string('${label}(')
+	for i, param in params {
+		if i > 0 {
+			out.write_string(', ')
+		}
+		name := param.all_before(':').trim_space().trim_left('$')
+		out.write_string('\${${i + 1}:${name}}')
+	}
+	out.write_string(')')
+	return out.str()
+}
+
+// call_completion_item builds the item for a function call, adding a single
+// argument placeholder when snippets are supported.
+fn call_completion_item(label string, detail string, snippets bool) map[string]json2.Any {
+	mut item := map[string]json2.Any{
+		'label':    label
+		'kind':     3
+		'detail':   detail
+		'sortText': completion_sort_text(.namespace, label)
+	}
+	if snippets {
+		item['insertText'] = label + '\${1})'
+		item['insertTextFormat'] = 2
+	}
+	return item
 }
 
 // CompletionGroup orders the general completion list: directives first, then

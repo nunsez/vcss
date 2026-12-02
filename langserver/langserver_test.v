@@ -37,6 +37,17 @@ fn definition_at(text string, uri string, line int, character int, mut comp vcss
 	return definition_result(doc_for(text, uri), uri, line, character, mut comp)
 }
 
+// item_by_label finds a completion item by its label.
+fn item_by_label(items []json2.Any, label string) map[string]json2.Any {
+	for it in items {
+		item := any_map(it)
+		if any_str(any_mget(item, 'label')) == label {
+			return item.clone()
+		}
+	}
+	return map[string]json2.Any{}
+}
+
 fn temp_test_dir(prefix string) string {
 	dir := os.join_path(os.temp_dir(), 'vcss-lsp-${prefix}-${os.getpid()}')
 	os.rmdir_all(dir) or {}
@@ -80,7 +91,8 @@ fn test_lsp_completion_task_carries_document_version() {
 			}
 		})
 	}
-	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled,
+	mut config := ServerConfig{}
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
 		tasks, heavy, 'test')
 	task := <-tasks
 	assert task.version == 5
@@ -111,7 +123,8 @@ fn test_lsp_cancel_request_records_id() {
 			'id': 7
 		})
 	}
-	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled,
+	mut config := ServerConfig{}
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
 		tasks, heavy, 'test')
 	assert cancelled['7']
 }
@@ -772,7 +785,7 @@ fn test_lsp_completion_uses_parsed_declarations() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 2, 0, mut comp, mut exports, []string{})
+	payload := completion_payload(doc, uri, 2, 0, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	mut labels := []string{}
 	for item in items {
@@ -1156,7 +1169,7 @@ fn test_lsp_completion_use_path_edits_the_quoted_path() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 8, mut comp, mut exports, []string{})
+	payload := completion_payload(doc, uri, 0, 8, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	assert items.len == 1
 	item := any_map(items[0])
@@ -1182,7 +1195,7 @@ fn test_lsp_completion_use_path_without_quote_inserts_quoted_path() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 5, mut comp, mut exports, []string{})
+	payload := completion_payload(doc, uri, 0, 5, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	mut local := []json2.Any{}
 	for it in items {
@@ -1209,7 +1222,7 @@ fn test_lsp_completion_use_path_offers_builtin_modules() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 7, mut comp, mut exports, []string{})
+	payload := completion_payload(doc, uri, 0, 7, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	mut labels := []string{}
 	mut builtin_labels := []string{}
@@ -1260,7 +1273,7 @@ fn test_lsp_completion_use_path_filters_builtin_modules_by_prefix() {
 		mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 		mut exports := map[string]LspExportEntry{}
 		cursor := text.len - 1
-		payload := completion_payload(doc, uri, 0, cursor, mut comp, mut exports, []string{})
+		payload := completion_payload(doc, uri, 0, cursor, mut comp, mut exports, []string{}, false)
 		items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 		mut builtin_labels := []string{}
 		for it in items {
@@ -1297,7 +1310,7 @@ fn test_lsp_completion_use_path_offers_matching_files_and_directories() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 7, mut comp, mut exports, []string{})
+	payload := completion_payload(doc, uri, 0, 7, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	mut local := []string{}
 	for it in items {
@@ -1328,7 +1341,7 @@ fn test_lsp_completion_use_path_directory_keeps_cursor_inside_quotes() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 7, mut comp, mut exports, []string{})
+	payload := completion_payload(doc, uri, 0, 7, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	mut dir_item := map[string]json2.Any{}
 	for it in items {
@@ -1349,7 +1362,7 @@ fn test_lsp_completion_use_path_directory_keeps_cursor_inside_quotes() {
 
 	// Descending into the directory lists its modules.
 	doc2 := doc_for('@use "vendor/\n', uri)
-	payload2 := completion_payload(doc2, uri, 0, 13, mut comp, mut exports, []string{})
+	payload2 := completion_payload(doc2, uri, 0, 13, mut comp, mut exports, []string{}, false)
 	items2 := json2.decode[[]json2.Any](payload2) or { panic('invalid completion JSON') }
 	mut labels2 := []string{}
 	for it in items2 {
@@ -1376,7 +1389,7 @@ fn test_lsp_completion_use_path_keeps_following_clause() {
 		mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 		mut exports := map[string]LspExportEntry{}
 		quote := src.index('"') or { panic('no quote') }
-		payload := completion_payload(doc, uri, 0, quote + 3, mut comp, mut exports, []string{})
+		payload := completion_payload(doc, uri, 0, quote + 3, mut comp, mut exports, []string{}, false)
 		items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 		mut found := false
 		for it in items {
@@ -1467,7 +1480,7 @@ fn test_lsp_completion_orders_general_items_by_group() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 3, 8, mut comp, mut exports, []string{})
+	payload := completion_payload(doc, uri, 3, 8, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	mut by_group := map[string][]string{}
 	for it in items {
@@ -1483,6 +1496,105 @@ fn test_lsp_completion_orders_general_items_by_group() {
 	assert '@include lib.primary' in by_group['1']
 	assert '@include mine' in by_group['2']
 	assert '$local' in by_group['3']
+}
+
+fn test_lsp_snippet_support_is_negotiated() {
+	mut docs := map[string]string{}
+	mut versions := map[string]int{}
+	mut roots := []string{}
+	mut cancelled := map[string]bool{}
+	mut config := ServerConfig{}
+	tasks := chan LspTask{cap: 1}
+	heavy := chan HeavyTask{cap: 1}
+	msg := RpcIn{
+		id:     json2.Any(1)
+		method: 'initialize'
+		params: json2.Any(map[string]json2.Any{
+			'capabilities': map[string]json2.Any{
+				'textDocument': map[string]json2.Any{
+					'completion': map[string]json2.Any{
+						'completionItem': map[string]json2.Any{
+							'snippetSupport': true
+						}
+					}
+				}
+			}
+		})
+	}
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
+		tasks, heavy, 'test')
+	assert config.snippets
+	// The flag travels with the completion task.
+	completion := RpcIn{
+		id:     json2.Any(2)
+		method: 'textDocument/completion'
+		params: json2.Any(map[string]json2.Any{
+			'textDocument': map[string]json2.Any{
+				'uri': 'file:///tmp/a.vcss'
+			}
+			'position':     map[string]json2.Any{
+				'line':      0
+				'character': 0
+			}
+		})
+	}
+	assert !handle_lsp_message(completion, mut docs, mut versions, mut roots, mut cancelled,
+		mut config, tasks, heavy, 'test')
+	task := <-tasks
+	assert task.snippets
+}
+
+fn test_lsp_completion_mixin_snippets() {
+	dir := temp_test_dir('completion-snippets')
+	defer {
+		remove_test_dir(dir)
+	}
+	lib := os.join_path(dir, 'lib.vcss')
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(lib, '@mixin primary($c, $w: 1px) { color: $c; }\n') or { panic(err.msg()) }
+	uri := path_to_uri(main)
+	text := '@use "lib.vcss";\n@mixin mine($a) { x: $a; }\n.a { x: \n'
+	doc := doc_for(text, uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 2, 8, mut comp, mut exports, []string{}, true)
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	local := item_by_label(items, '@include mine')
+	assert local.len > 0
+	assert any_int(any_mget(local, 'insertTextFormat')) == 2
+	assert any_str(any_mget(local, 'insertText')) == '@include mine(\${1:a})'
+	module := item_by_label(items, '@include lib.primary')
+	assert module.len > 0
+	assert any_str(any_mget(module, 'insertText')) == '@include lib.primary(\${1})'
+	// Without snippet support the items stay plain text.
+	payload_plain := completion_payload(doc, uri, 2, 8, mut comp, mut exports, []string{}, false)
+	plain := json2.decode[[]json2.Any](payload_plain) or { panic('invalid completion JSON') }
+	for it in plain {
+		item := any_map(it)
+		if any_str(any_mget(item, 'label')) == '@include mine' {
+			assert 'insertTextFormat' !in item
+			assert 'insertText' !in item
+		}
+	}
+}
+
+fn test_lsp_completion_function_and_mixin_directive_snippets() {
+	uri := 'file:///tmp/vcss-snippets.vcss'
+	text := '@use "vcss:list";\n.a { x: \n'
+	doc := doc_for(text, uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 1, 8, mut comp, mut exports, []string{}, true)
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	func_item := item_by_label(items, 'list.get(')
+	assert func_item.len > 0
+	assert any_str(any_mget(func_item, 'insertText')) == 'list.get(\${1})'
+	assert any_int(any_mget(func_item, 'insertTextFormat')) == 2
+	directive := item_by_label(items, '@mixin')
+	assert directive.len > 0
+	assert any_str(any_mget(directive, 'insertText')) == '@mixin \${1:name}(\${2:\$arg}) { \$0 }'
 }
 
 fn test_lsp_completion_trigger_characters_include_path_syntax() {
@@ -1505,7 +1617,7 @@ fn test_lsp_completion_use_path_consumes_auto_closed_quote() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 7, mut comp, mut exports, []string{})
+	payload := completion_payload(doc, uri, 0, 7, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	assert items.len == 1
 	edit := any_map(any_mget(any_map(items[0]), 'textEdit'))
@@ -1523,7 +1635,7 @@ fn test_lsp_completion_replaces_typed_directive_sigil() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 1, mut comp, mut exports, []string{})
+	payload := completion_payload(doc, uri, 0, 1, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	mut use_item := map[string]json2.Any{}
 	for item in items {
@@ -1545,7 +1657,7 @@ fn test_lsp_completion_offers_pragma_in_comment() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 4, mut comp, mut exports, []string{})
+	payload := completion_payload(doc, uri, 0, 4, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	mut labels := []string{}
 	for item in items {
@@ -1572,7 +1684,7 @@ fn test_lsp_completion_offers_pragma_values_in_comment() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 10, mut comp, mut exports, []string{})
+	payload := completion_payload(doc, uri, 0, 10, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	assert items.len == 2
 	edit := any_map(any_mget(any_map(items[0]), 'textEdit'))
@@ -1585,7 +1697,7 @@ fn test_lsp_completion_rewrites_legacy_colon_pragma() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 11, mut comp, mut exports, []string{})
+	payload := completion_payload(doc, uri, 0, 11, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	assert items.len == 2
 	edit := any_map(any_mget(any_map(items[0]), 'textEdit'))
@@ -1600,7 +1712,7 @@ fn test_lsp_completion_ignores_plain_comments() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 8, mut comp, mut exports, []string{})
+	payload := completion_payload(doc, uri, 0, 8, mut comp, mut exports, []string{}, false)
 	assert payload == '[]'
 }
 
@@ -1747,7 +1859,7 @@ fn test_lsp_completion_use_path_supports_parent_dir() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 11, mut comp, mut exports, []string{})
+	payload := completion_payload(doc, uri, 0, 11, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	assert items.len == 1
 	item := any_map(items[0])
@@ -1819,7 +1931,7 @@ fn test_lsp_completion_use_clause_after_path() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 20, mut comp, mut exports, []string{})
+	payload := completion_payload(doc, uri, 0, 20, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	mut labels := []string{}
 	for item in items {
@@ -1856,7 +1968,7 @@ fn test_lsp_completion_forward_clauses() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 25, mut comp, mut exports, []string{})
+	payload := completion_payload(doc, uri, 0, 25, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	mut labels := []string{}
 	for item in items {
@@ -1884,7 +1996,7 @@ fn test_lsp_completion_use_as_argument_offers_no_clauses() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 23, mut comp, mut exports, []string{})
+	payload := completion_payload(doc, uri, 0, 23, mut comp, mut exports, []string{}, false)
 	assert payload == '[]'
 }
 
@@ -1902,7 +2014,7 @@ fn test_lsp_completion_use_with_offers_config_keys() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 25, mut comp, mut exports, []string{})
+	payload := completion_payload(doc, uri, 0, 25, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	mut labels := []string{}
 	for item in items {
@@ -1926,7 +2038,7 @@ fn test_lsp_completion_config_key_replaces_partial() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 27, mut comp, mut exports, []string{})
+	payload := completion_payload(doc, uri, 0, 27, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	mut brand_item := map[string]json2.Any{}
 	for item in items {
@@ -1956,7 +2068,7 @@ fn test_lsp_completion_completed_with_offers_only_default_config_keys() {
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 31, mut comp, mut exports, []string{})
+	payload := completion_payload(doc, uri, 0, 31, mut comp, mut exports, []string{}, false)
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	mut labels := []string{}
 	for item in items {

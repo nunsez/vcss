@@ -265,6 +265,7 @@ struct LspTask {
 	roots     []string
 	closed    bool
 	paths     []string
+	snippets  bool
 }
 
 struct LspResult {
@@ -281,6 +282,13 @@ enum HeavyTaskKind {
 	code_action
 	prepare_rename
 	rename
+}
+
+// ServerConfig is the subset of client capabilities that changes the shape of
+// our responses. It is negotiated once in `initialize`.
+struct ServerConfig {
+mut:
+	snippets bool
 }
 
 struct HeavyTask {
@@ -491,7 +499,8 @@ fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, 
 		}
 		.completion {
 			character := utf16_to_rune_col_at(doc.runes, task.line, task.character)
-			payload := completion_payload(doc, task.uri, task.line, character, mut comp, mut export_cache, task.roots)
+			payload := completion_payload(doc, task.uri, task.line, character, mut comp, mut export_cache,
+				task.roots, task.snippets)
 			results <- LspResult{
 				kind:    .completion
 				id_json: task.id_json
@@ -607,11 +616,15 @@ fn lsp_reader(input chan string) {
 	}
 }
 
-fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut roots []string, mut cancelled map[string]bool, tasks chan LspTask, heavy chan HeavyTask, server_version string) bool {
+fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut roots []string, mut cancelled map[string]bool, mut config ServerConfig, tasks chan LspTask, heavy chan HeavyTask, server_version string) bool {
 	match msg.method or { '' } {
 		'initialize' {
 			if id := msg.id {
 				params := msg.params or { json2.Any(json2.Null{}) }
+				completion_caps := any_map(any_get(any_get(any_get(params, 'capabilities'), 'textDocument'),
+					'completion'))
+				item_caps := any_map(any_mget(completion_caps, 'completionItem'))
+				config.snippets = any_bool(any_mget(item_caps, 'snippetSupport'))
 				root_uri := any_str(any_mget(any_map(params), 'rootUri'))
 				if root_uri != '' {
 					roots << uri_path(root_uri)
@@ -847,6 +860,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					character: any_int(any_mget(pos, 'character'))
 					text:      docs[uri] or { '' }
 					roots:     roots
+					snippets:  config.snippets
 				})
 			}
 		}
@@ -1113,13 +1127,16 @@ pub fn run(version string) {
 	spawn heavy_worker(heavy, heavy_results)
 	spawn heavy_worker(heavy, heavy_results)
 	mut running := true
+	mut config := ServerConfig{}
 	for running {
 		select {
 			body := <-input {
 				if body == '' {
 					running = false
 				} else if msg := json2.decode[RpcIn](body) {
-					if handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, tasks, heavy, version) {
+					if handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
+						tasks, heavy, version)
+					{
 						running = false
 					}
 				}
