@@ -776,7 +776,19 @@ fn test_lsp_utf16_positions() {
 	start := any_map(any_mget(range, 'start'))
 	assert any_int(any_mget(start, 'character')) == 14
 	end := any_map(any_mget(whole_document('a😀\n'), 'end'))
-	assert any_int(any_mget(end, 'character')) == 3
+	assert any_int(any_mget(end, 'line')) == 1
+	assert any_int(any_mget(end, 'character')) == 0
+}
+
+fn test_lsp_whole_document_covers_trailing_newline() {
+	texts := ['', 'a', 'a\n', 'a\n\n', 'a\r\n']
+	want_lines := [0, 0, 1, 2, 1]
+	want_chars := [0, 1, 0, 0, 0]
+	for i, text in texts {
+		end := any_map(any_mget(whole_document(text), 'end'))
+		assert any_int(any_mget(end, 'line')) == want_lines[i]
+		assert any_int(any_mget(end, 'character')) == want_chars[i]
+	}
 }
 
 fn test_lsp_diagnostics_use_overlay_module() {

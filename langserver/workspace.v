@@ -86,11 +86,16 @@ fn document_symbols_payload(index vcss.SourceIndex, text string) []json2.Any {
 
 fn whole_document(text string) map[string]json2.Any {
 	lines := text.split_into_lines()
-	last := if lines.len > 0 { lines.len - 1 } else { 0 }
-	last_len := if lines.len > 0 {
-		rune_to_utf16_col(lines[last].runes(), lines[last].runes().len)
-	} else {
-		0
+	// split_into_lines drops the final line break, but an LSP range must cover
+	// it: otherwise a full-document replacement leaves the old trailing newline
+	// in place and every save appends another one.
+	mut last := if lines.len > 0 { lines.len - 1 } else { 0 }
+	mut last_len := 0
+	if text.ends_with('\n') || text.ends_with('\r') {
+		last = lines.len
+	} else if lines.len > 0 {
+		line := lines[last].runes()
+		last_len = rune_to_utf16_col(line, line.len)
 	}
 	return map[string]json2.Any{
 		'start': map[string]json2.Any{
