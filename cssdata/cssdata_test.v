@@ -28,3 +28,29 @@ fn test_tables_are_populated() {
 	assert at_rules().len >= 19
 	assert mdn_data_version == '2.38.1'
 }
+
+fn test_pseudo_and_unit_lookup() {
+	hover := selector(':hover') or { panic(':hover is missing') }
+	assert hover.syntax == ':hover'
+	assert pseudo_classes().len > 60
+	before := selector('::before') or { panic('::before is missing') }
+	assert before.syntax == '::before'
+	assert pseudo_elements().len > 20
+	assert selector(':not()') or { panic(':not() is missing') }.syntax.contains(':not')
+	assert selector('not-a-real-selector') == none
+	px := unit('px') or { panic('px is missing') }
+	assert px.groups.len > 0
+	assert units().len >= 30
+	assert unit('not-a-real-unit') == none
+}
+
+fn test_type_and_syntax_lookup() {
+	length := css_type('length') or { panic('length is missing') }
+	assert length.mdn_url.contains('length')
+	assert css_types().len >= 39
+	assert css_type('not-a-real-type') == none
+	calc := css_syntax('calc()') or { panic('calc() syntax is missing') }
+	assert calc.syntax.contains('calc')
+	assert css_syntaxes().len > 300
+	assert css_syntax('not-a-real-syntax') == none
+}

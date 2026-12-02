@@ -38,6 +38,36 @@ pub:
 	mdn_url string
 }
 
+pub struct CssSelector {
+pub:
+	name    string
+	syntax  string
+	status  string
+	groups  []string
+	mdn_url string
+}
+
+pub struct CssUnit {
+pub:
+	name   string
+	status string
+	groups []string
+}
+
+pub struct CssType {
+pub:
+	name    string
+	status  string
+	groups  []string
+	mdn_url string
+}
+
+pub struct CssSyntax {
+pub:
+	name   string
+	syntax string
+}
+
 const property_table = [
 	CssProperty{
 		name:           '--*'
@@ -9675,5 +9705,2921 @@ const at_rule_table = [
 		status:  'standard'
 		groups:  ['CSS View Transitions']
 		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/At-rules/@view-transition'
+	},
+]
+
+const selector_table = [
+	CssSelector{
+		name:    '::-moz-progress-bar'
+		syntax:  '::-moz-progress-bar'
+		status:  'nonstandard'
+		groups:  ['Mozilla Extensions']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::-moz-progress-bar'
+	},
+	CssSelector{
+		name:    '::-moz-range-progress'
+		syntax:  '::-moz-range-progress'
+		status:  'nonstandard'
+		groups:  ['Mozilla Extensions']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::-moz-range-progress'
+	},
+	CssSelector{
+		name:    '::-moz-range-thumb'
+		syntax:  '::-moz-range-thumb'
+		status:  'nonstandard'
+		groups:  ['Mozilla Extensions']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::-moz-range-thumb'
+	},
+	CssSelector{
+		name:    '::-moz-range-track'
+		syntax:  '::-moz-range-track'
+		status:  'nonstandard'
+		groups:  ['Mozilla Extensions']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::-moz-range-track'
+	},
+	CssSelector{
+		name:    '::-ms-browse'
+		syntax:  '::-ms-browse'
+		status:  'nonstandard'
+		groups:  ['Microsoft Extensions']
+		mdn_url: ''
+	},
+	CssSelector{
+		name:    '::-ms-check'
+		syntax:  '::-ms-check'
+		status:  'nonstandard'
+		groups:  ['Microsoft Extensions']
+		mdn_url: ''
+	},
+	CssSelector{
+		name:    '::-ms-clear'
+		syntax:  '::-ms-clear'
+		status:  'nonstandard'
+		groups:  ['Microsoft Extensions']
+		mdn_url: ''
+	},
+	CssSelector{
+		name:    '::-ms-expand'
+		syntax:  '::-ms-expand'
+		status:  'nonstandard'
+		groups:  ['Microsoft Extensions']
+		mdn_url: ''
+	},
+	CssSelector{
+		name:    '::-ms-fill'
+		syntax:  '::-ms-fill'
+		status:  'nonstandard'
+		groups:  ['Microsoft Extensions']
+		mdn_url: ''
+	},
+	CssSelector{
+		name:    '::-ms-fill-lower'
+		syntax:  '::-ms-fill-lower'
+		status:  'nonstandard'
+		groups:  ['Microsoft Extensions']
+		mdn_url: ''
+	},
+	CssSelector{
+		name:    '::-ms-fill-upper'
+		syntax:  '::-ms-fill-upper'
+		status:  'nonstandard'
+		groups:  ['Microsoft Extensions']
+		mdn_url: ''
+	},
+	CssSelector{
+		name:    '::-ms-reveal'
+		syntax:  '::-ms-reveal'
+		status:  'nonstandard'
+		groups:  ['Microsoft Extensions']
+		mdn_url: ''
+	},
+	CssSelector{
+		name:    '::-ms-thumb'
+		syntax:  '::-ms-thumb'
+		status:  'nonstandard'
+		groups:  ['Microsoft Extensions']
+		mdn_url: ''
+	},
+	CssSelector{
+		name:    '::-ms-ticks-after'
+		syntax:  '::-ms-ticks-after'
+		status:  'nonstandard'
+		groups:  ['Microsoft Extensions']
+		mdn_url: ''
+	},
+	CssSelector{
+		name:    '::-ms-ticks-before'
+		syntax:  '::-ms-ticks-before'
+		status:  'nonstandard'
+		groups:  ['Microsoft Extensions']
+		mdn_url: ''
+	},
+	CssSelector{
+		name:    '::-ms-tooltip'
+		syntax:  '::-ms-tooltip'
+		status:  'nonstandard'
+		groups:  ['Microsoft Extensions']
+		mdn_url: ''
+	},
+	CssSelector{
+		name:    '::-ms-track'
+		syntax:  '::-ms-track'
+		status:  'nonstandard'
+		groups:  ['Microsoft Extensions']
+		mdn_url: ''
+	},
+	CssSelector{
+		name:    '::-ms-value'
+		syntax:  '::-ms-value'
+		status:  'nonstandard'
+		groups:  ['Microsoft Extensions']
+		mdn_url: ''
+	},
+	CssSelector{
+		name:    '::-webkit-progress-bar'
+		syntax:  '::-webkit-progress-bar'
+		status:  'nonstandard'
+		groups:  ['WebKit Extensions']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::-webkit-progress-bar'
+	},
+	CssSelector{
+		name:    '::-webkit-progress-inner-value'
+		syntax:  '::-webkit-progress-inner-value'
+		status:  'nonstandard'
+		groups:  ['WebKit Extensions']
+		mdn_url: ''
+	},
+	CssSelector{
+		name:    '::-webkit-progress-value'
+		syntax:  '::-webkit-progress-value'
+		status:  'nonstandard'
+		groups:  ['WebKit Extensions']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::-webkit-progress-value'
+	},
+	CssSelector{
+		name:    '::-webkit-slider-runnable-track'
+		syntax:  '::-webkit-slider-runnable-track'
+		status:  'nonstandard'
+		groups:  ['WebKit Extensions']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::-webkit-slider-runnable-track'
+	},
+	CssSelector{
+		name:    '::-webkit-slider-thumb'
+		syntax:  '::-webkit-slider-thumb'
+		status:  'nonstandard'
+		groups:  ['WebKit Extensions']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::-webkit-slider-thumb'
+	},
+	CssSelector{
+		name:    '::after'
+		syntax:  '::after'
+		status:  'standard'
+		groups:  ['CSS Pseudo-Elements']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::after'
+	},
+	CssSelector{
+		name:    '::backdrop'
+		syntax:  '::backdrop'
+		status:  'standard'
+		groups:  ['CSS Pseudo-Elements']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::backdrop'
+	},
+	CssSelector{
+		name:    '::before'
+		syntax:  '::before'
+		status:  'standard'
+		groups:  ['CSS Pseudo-Elements']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::before'
+	},
+	CssSelector{
+		name:    '::checkmark'
+		syntax:  '::checkmark'
+		status:  'standard'
+		groups:  ['CSS Form Control Styling']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::checkmark'
+	},
+	CssSelector{
+		name:    '::cue'
+		syntax:  '::cue'
+		status:  'standard'
+		groups:  ['WebVTT']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::cue'
+	},
+	CssSelector{
+		name:    '::cue()'
+		syntax:  '::cue( <selector> )'
+		status:  'standard'
+		groups:  ['WebVTT']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::cue'
+	},
+	CssSelector{
+		name:    '::cue-region'
+		syntax:  '::cue-region'
+		status:  'experimental'
+		groups:  ['WebVTT']
+		mdn_url: ''
+	},
+	CssSelector{
+		name:    '::cue-region()'
+		syntax:  '::cue-region( <selector> )'
+		status:  'experimental'
+		groups:  ['WebVTT']
+		mdn_url: ''
+	},
+	CssSelector{
+		name:    '::details-content'
+		syntax:  '::details-content'
+		status:  'standard'
+		groups:  ['CSS Pseudo-Elements']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::details-content'
+	},
+	CssSelector{
+		name:    '::file-selector-button'
+		syntax:  '::file-selector-button'
+		status:  'standard'
+		groups:  ['CSS Pseudo-Elements']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::file-selector-button'
+	},
+	CssSelector{
+		name:    '::first-letter'
+		syntax:  '::first-letter'
+		status:  'standard'
+		groups:  ['CSS Pseudo-Elements']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::first-letter'
+	},
+	CssSelector{
+		name:    '::first-line'
+		syntax:  '::first-line'
+		status:  'standard'
+		groups:  ['CSS Pseudo-Elements']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::first-line'
+	},
+	CssSelector{
+		name:    '::grammar-error'
+		syntax:  '::grammar-error'
+		status:  'standard'
+		groups:  ['CSS Pseudo-Elements']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::grammar-error'
+	},
+	CssSelector{
+		name:    '::highlight()'
+		syntax:  '::highlight( <custom-ident> )'
+		status:  'standard'
+		groups:  ['CSS Pseudo-Elements', 'CSS Custom Highlight API']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::highlight'
+	},
+	CssSelector{
+		name:    '::marker'
+		syntax:  '::marker'
+		status:  'standard'
+		groups:  ['CSS Pseudo-Elements', 'CSS Lists and Counters']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::marker'
+	},
+	CssSelector{
+		name:    '::part()'
+		syntax:  '::part( <ident>+ )'
+		status:  'standard'
+		groups:  ['CSS Shadow Parts']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::part'
+	},
+	CssSelector{
+		name:    '::picker()'
+		syntax:  '::picker( <form-control-identifier>+ )'
+		status:  'standard'
+		groups:  ['CSS Form Control Styling']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::picker'
+	},
+	CssSelector{
+		name:    '::picker-icon'
+		syntax:  '::picker-icon'
+		status:  'standard'
+		groups:  ['CSS Form Control Styling']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::picker-icon'
+	},
+	CssSelector{
+		name:    '::placeholder'
+		syntax:  '::placeholder'
+		status:  'standard'
+		groups:  ['CSS Pseudo-Elements']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::placeholder'
+	},
+	CssSelector{
+		name:    '::scroll-marker'
+		syntax:  '::scroll-marker'
+		status:  'experimental'
+		groups:  ['CSS Overflow']
+		mdn_url: ''
+	},
+	CssSelector{
+		name:    '::scroll-marker-group'
+		syntax:  '::scroll-marker-group'
+		status:  'experimental'
+		groups:  ['CSS Overflow']
+		mdn_url: ''
+	},
+	CssSelector{
+		name:    '::selection'
+		syntax:  '::selection'
+		status:  'standard'
+		groups:  ['CSS Pseudo-Elements']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::selection'
+	},
+	CssSelector{
+		name:    '::slotted()'
+		syntax:  '::slotted( <compound-selector> )'
+		status:  'standard'
+		groups:  ['CSS Scoping']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::slotted'
+	},
+	CssSelector{
+		name:    '::spelling-error'
+		syntax:  '::spelling-error'
+		status:  'standard'
+		groups:  ['CSS Pseudo-Elements']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::spelling-error'
+	},
+	CssSelector{
+		name:    '::target-text'
+		syntax:  '::target-text'
+		status:  'standard'
+		groups:  ['CSS Pseudo-Elements']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::target-text'
+	},
+	CssSelector{
+		name:    '::view-transition'
+		syntax:  '::view-transition'
+		status:  'standard'
+		groups:  ['CSS View Transitions']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::view-transition'
+	},
+	CssSelector{
+		name:    '::view-transition-group()'
+		syntax:  "::view-transition-group([ '*' | <custom-ident> ])"
+		status:  'standard'
+		groups:  ['CSS View Transitions']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::view-transition-group'
+	},
+	CssSelector{
+		name:    '::view-transition-image-pair()'
+		syntax:  "::view-transition-image-pair([ '*' | <custom-ident> ])"
+		status:  'standard'
+		groups:  ['CSS View Transitions']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::view-transition-image-pair'
+	},
+	CssSelector{
+		name:    '::view-transition-new()'
+		syntax:  "::view-transition-new([ '*' | <custom-ident> ])"
+		status:  'standard'
+		groups:  ['CSS View Transitions']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::view-transition-new'
+	},
+	CssSelector{
+		name:    '::view-transition-old()'
+		syntax:  "::view-transition-old([ '*' | <custom-ident> ])"
+		status:  'standard'
+		groups:  ['CSS View Transitions']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/::view-transition-old'
+	},
+	CssSelector{
+		name:    ':active'
+		syntax:  ':active'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:active'
+	},
+	CssSelector{
+		name:    ':active-view-transition'
+		syntax:  ':active-view-transition'
+		status:  'standard'
+		groups:  ['CSS View Transitions']
+		mdn_url: ''
+	},
+	CssSelector{
+		name:    ':active-view-transition-type()'
+		syntax:  ':active-view-transition-type( <custom-ident># )'
+		status:  'standard'
+		groups:  ['CSS View Transitions']
+		mdn_url: ''
+	},
+	CssSelector{
+		name:    ':any-link'
+		syntax:  ':any-link'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:any-link'
+	},
+	CssSelector{
+		name:    ':autofill'
+		syntax:  ':autofill'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:autofill'
+	},
+	CssSelector{
+		name:    ':blank'
+		syntax:  ':blank'
+		status:  'experimental'
+		groups:  ['CSS Paged Media']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:blank'
+	},
+	CssSelector{
+		name:    ':buffering'
+		syntax:  ':buffering'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:buffering'
+	},
+	CssSelector{
+		name:    ':checked'
+		syntax:  ':checked'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:checked'
+	},
+	CssSelector{
+		name:    ':current'
+		syntax:  ':current'
+		status:  'experimental'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:current'
+	},
+	CssSelector{
+		name:    ':default'
+		syntax:  ':default'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:default'
+	},
+	CssSelector{
+		name:    ':defined'
+		syntax:  ':defined'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:defined'
+	},
+	CssSelector{
+		name:    ':dir()'
+		syntax:  ':dir( [ ltr | rtl ] )'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:dir'
+	},
+	CssSelector{
+		name:    ':disabled'
+		syntax:  ':disabled'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:disabled'
+	},
+	CssSelector{
+		name:    ':empty'
+		syntax:  ':empty'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:empty'
+	},
+	CssSelector{
+		name:    ':enabled'
+		syntax:  ':enabled'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:enabled'
+	},
+	CssSelector{
+		name:    ':first'
+		syntax:  ':first'
+		status:  'standard'
+		groups:  ['CSS Paged Media']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:first'
+	},
+	CssSelector{
+		name:    ':first-child'
+		syntax:  ':first-child'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:first-child'
+	},
+	CssSelector{
+		name:    ':first-of-type'
+		syntax:  ':first-of-type'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:first-of-type'
+	},
+	CssSelector{
+		name:    ':focus'
+		syntax:  ':focus'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:focus'
+	},
+	CssSelector{
+		name:    ':focus-visible'
+		syntax:  ':focus-visible'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:focus-visible'
+	},
+	CssSelector{
+		name:    ':focus-within'
+		syntax:  ':focus-within'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:focus-within'
+	},
+	CssSelector{
+		name:    ':fullscreen'
+		syntax:  ':fullscreen'
+		status:  'standard'
+		groups:  ['Selectors', 'Fullscreen API']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:fullscreen'
+	},
+	CssSelector{
+		name:    ':future'
+		syntax:  ':future'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:future'
+	},
+	CssSelector{
+		name:    ':has()'
+		syntax:  ':has( <forgiving-relative-selector-list> )'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:has'
+	},
+	CssSelector{
+		name:    ':has-slotted'
+		syntax:  ':has-slotted'
+		status:  'standard'
+		groups:  ['CSS Scoping']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:has-slotted'
+	},
+	CssSelector{
+		name:    ':host'
+		syntax:  ':host'
+		status:  'standard'
+		groups:  ['CSS Scoping']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:host'
+	},
+	CssSelector{
+		name:    ':host()'
+		syntax:  ':host( <compound-selector> )'
+		status:  'standard'
+		groups:  ['CSS Scoping']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:host_function'
+	},
+	CssSelector{
+		name:    ':host-context()'
+		syntax:  ':host-context( <compound-selector> )'
+		status:  'standard'
+		groups:  ['CSS Scoping']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:host-context'
+	},
+	CssSelector{
+		name:    ':hover'
+		syntax:  ':hover'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:hover'
+	},
+	CssSelector{
+		name:    ':in-range'
+		syntax:  ':in-range'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:in-range'
+	},
+	CssSelector{
+		name:    ':indeterminate'
+		syntax:  ':indeterminate'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:indeterminate'
+	},
+	CssSelector{
+		name:    ':invalid'
+		syntax:  ':invalid'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:invalid'
+	},
+	CssSelector{
+		name:    ':is()'
+		syntax:  ':is( <forgiving-selector-list> )'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:is'
+	},
+	CssSelector{
+		name:    ':lang()'
+		syntax:  ':lang( <language-code> )'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:lang'
+	},
+	CssSelector{
+		name:    ':last-child'
+		syntax:  ':last-child'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:last-child'
+	},
+	CssSelector{
+		name:    ':last-of-type'
+		syntax:  ':last-of-type'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:last-of-type'
+	},
+	CssSelector{
+		name:    ':left'
+		syntax:  ':left'
+		status:  'standard'
+		groups:  ['CSS Paged Media']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:left'
+	},
+	CssSelector{
+		name:    ':link'
+		syntax:  ':link'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:link'
+	},
+	CssSelector{
+		name:    ':local-link'
+		syntax:  ':local-link'
+		status:  'experimental'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:local-link'
+	},
+	CssSelector{
+		name:    ':modal'
+		syntax:  ':modal'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:modal'
+	},
+	CssSelector{
+		name:    ':muted'
+		syntax:  ':muted'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:muted'
+	},
+	CssSelector{
+		name:    ':not()'
+		syntax:  ':not( <complex-selector-list> )'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:not'
+	},
+	CssSelector{
+		name:    ':nth-child()'
+		syntax:  ':nth-child( <an+b> [ of <complex-selector-list> ]? )'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:nth-child'
+	},
+	CssSelector{
+		name:    ':nth-last-child()'
+		syntax:  ':nth-last-child( <an+b> [ of <complex-selector-list> ]? )'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:nth-last-child'
+	},
+	CssSelector{
+		name:    ':nth-last-of-type()'
+		syntax:  ':nth-last-of-type( <an+b> )'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:nth-last-of-type'
+	},
+	CssSelector{
+		name:    ':nth-of-type()'
+		syntax:  ':nth-of-type( <an+b> )'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:nth-of-type'
+	},
+	CssSelector{
+		name:    ':only-child'
+		syntax:  ':only-child'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:only-child'
+	},
+	CssSelector{
+		name:    ':only-of-type'
+		syntax:  ':only-of-type'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:only-of-type'
+	},
+	CssSelector{
+		name:    ':open'
+		syntax:  ':open'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:open'
+	},
+	CssSelector{
+		name:    ':optional'
+		syntax:  ':optional'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:optional'
+	},
+	CssSelector{
+		name:    ':out-of-range'
+		syntax:  ':out-of-range'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:out-of-range'
+	},
+	CssSelector{
+		name:    ':past'
+		syntax:  ':past'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:past'
+	},
+	CssSelector{
+		name:    ':paused'
+		syntax:  ':paused'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:paused'
+	},
+	CssSelector{
+		name:    ':picture-in-picture'
+		syntax:  ':picture-in-picture'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:picture-in-picture'
+	},
+	CssSelector{
+		name:    ':placeholder-shown'
+		syntax:  ':placeholder-shown'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:placeholder-shown'
+	},
+	CssSelector{
+		name:    ':playing'
+		syntax:  ':playing'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:playing'
+	},
+	CssSelector{
+		name:    ':popover-open'
+		syntax:  ':popover-open'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:popover-open'
+	},
+	CssSelector{
+		name:    ':read-only'
+		syntax:  ':read-only'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:read-only'
+	},
+	CssSelector{
+		name:    ':read-write'
+		syntax:  ':read-write'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:read-write'
+	},
+	CssSelector{
+		name:    ':required'
+		syntax:  ':required'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:required'
+	},
+	CssSelector{
+		name:    ':right'
+		syntax:  ':right'
+		status:  'standard'
+		groups:  ['CSS Paged Media']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:right'
+	},
+	CssSelector{
+		name:    ':root'
+		syntax:  ':root'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:root'
+	},
+	CssSelector{
+		name:    ':scope'
+		syntax:  ':scope'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:scope'
+	},
+	CssSelector{
+		name:    ':seeking'
+		syntax:  ':seeking'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:seeking'
+	},
+	CssSelector{
+		name:    ':stalled'
+		syntax:  ':stalled'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:stalled'
+	},
+	CssSelector{
+		name:    ':state()'
+		syntax:  ':state( <custom-ident> )'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:state'
+	},
+	CssSelector{
+		name:    ':target'
+		syntax:  ':target'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:target'
+	},
+	CssSelector{
+		name:    ':target-current'
+		syntax:  ':target-current'
+		status:  'experimental'
+		groups:  ['CSS Overflow']
+		mdn_url: ''
+	},
+	CssSelector{
+		name:    ':target-within'
+		syntax:  ':target-within'
+		status:  'experimental'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:target-within'
+	},
+	CssSelector{
+		name:    ':user-invalid'
+		syntax:  ':user-invalid'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:user-invalid'
+	},
+	CssSelector{
+		name:    ':user-valid'
+		syntax:  ':user-valid'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:user-valid'
+	},
+	CssSelector{
+		name:    ':valid'
+		syntax:  ':valid'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:valid'
+	},
+	CssSelector{
+		name:    ':visited'
+		syntax:  ':visited'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:visited'
+	},
+	CssSelector{
+		name:    ':volume-locked'
+		syntax:  ':volume-locked'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:volume-locked'
+	},
+	CssSelector{
+		name:    ':where()'
+		syntax:  ':where( <complex-selector-list> )'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/:where'
+	},
+	CssSelector{
+		name:    ':xr-overlay'
+		syntax:  ':xr-overlay'
+		status:  'experimental'
+		groups:  ['WebXR DOM Overlays']
+		mdn_url: ''
+	},
+	CssSelector{
+		name:    'Attribute selectors'
+		syntax:  '[attr=value]'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/Attribute_selectors'
+	},
+	CssSelector{
+		name:    'Child combinator'
+		syntax:  'A > B'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/Child_combinator'
+	},
+	CssSelector{
+		name:    'Class selectors'
+		syntax:  '.class'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/Class_selectors'
+	},
+	CssSelector{
+		name:    'Column combinator'
+		syntax:  'A || B'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/Column_combinator'
+	},
+	CssSelector{
+		name:    'Descendant combinator'
+		syntax:  'A B'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/Descendant_combinator'
+	},
+	CssSelector{
+		name:    'ID selectors'
+		syntax:  '#id'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/ID_selectors'
+	},
+	CssSelector{
+		name:    'Namespace separator'
+		syntax:  'A | B'
+		status:  'standard'
+		groups:  ['CSS Namespaces']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/Namespace_separator'
+	},
+	CssSelector{
+		name:    'Nesting selector'
+		syntax:  'A { &B { } }'
+		status:  'standard'
+		groups:  ['CSS Nesting']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/Nesting_selector'
+	},
+	CssSelector{
+		name:    'Next-sibling combinator'
+		syntax:  'A + B'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/Next-sibling_combinator'
+	},
+	CssSelector{
+		name:    'Pseudo-classes'
+		syntax:  ':'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/Pseudo-classes'
+	},
+	CssSelector{
+		name:    'Pseudo-elements'
+		syntax:  '::'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/Pseudo-elements'
+	},
+	CssSelector{
+		name:    'Selector list'
+		syntax:  ','
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/Selector_list'
+	},
+	CssSelector{
+		name:    'Subsequent-sibling combinator'
+		syntax:  'A ~ B'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/Subsequent-sibling_combinator'
+	},
+	CssSelector{
+		name:    'Type selectors'
+		syntax:  'element'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/Type_selectors'
+	},
+	CssSelector{
+		name:    'Universal selectors'
+		syntax:  '*'
+		status:  'standard'
+		groups:  ['Selectors']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Selectors/Universal_selectors'
+	},
+]
+
+const unit_table = [
+	CssUnit{
+		name:   'Hz'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'Q'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'cap'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'ch'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'cm'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'deg'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'dpcm'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'dpi'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'dppx'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'em'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'ex'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'fr'
+		status: 'standard'
+		groups: ['CSS Values and Units', 'CSS Flexible Box Layout', 'CSS Grid Layout']
+	},
+	CssUnit{
+		name:   'grad'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'ic'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'in'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'kHz'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'mm'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'ms'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'pc'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'pt'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'px'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'rad'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'rem'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   's'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'turn'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'vh'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'vmax'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'vmin'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'vw'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+	CssUnit{
+		name:   'x'
+		status: 'standard'
+		groups: ['CSS Values and Units']
+	},
+]
+
+const type_table = [
+	CssType{
+		name:    'angle'
+		status:  'standard'
+		groups:  ['CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/angle'
+	},
+	CssType{
+		name:    'angle-percentage'
+		status:  'standard'
+		groups:  ['CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/angle-percentage'
+	},
+	CssType{
+		name:    'basic-shape'
+		status:  'standard'
+		groups:  ['CSS Shapes', 'CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/basic-shape'
+	},
+	CssType{
+		name:    'blend-mode'
+		status:  'standard'
+		groups:  ['Compositing and Blending', 'CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/blend-mode'
+	},
+	CssType{
+		name:    'color'
+		status:  'standard'
+		groups:  ['CSS Color', 'CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/color_value'
+	},
+	CssType{
+		name:    'custom-ident'
+		status:  'standard'
+		groups:  ['CSS Will Change', 'CSS Counter Styles', 'CSS Lists and Counters', 'CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/custom-ident'
+	},
+	CssType{
+		name:    'dashed-ident'
+		status:  'standard'
+		groups:  ['CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/dashed-ident'
+	},
+	CssType{
+		name:    'dimension'
+		status:  'standard'
+		groups:  ['CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/dimension'
+	},
+	CssType{
+		name:    'display-box'
+		status:  'standard'
+		groups:  ['CSS Display']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/display-box'
+	},
+	CssType{
+		name:    'display-inside'
+		status:  'standard'
+		groups:  ['CSS Display']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/display-inside'
+	},
+	CssType{
+		name:    'display-internal'
+		status:  'standard'
+		groups:  ['CSS Display']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/display-internal'
+	},
+	CssType{
+		name:    'display-legacy'
+		status:  'standard'
+		groups:  ['CSS Display']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/display-legacy'
+	},
+	CssType{
+		name:    'display-listitem'
+		status:  'standard'
+		groups:  ['CSS Display']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/display-listitem'
+	},
+	CssType{
+		name:    'display-outside'
+		status:  'standard'
+		groups:  ['CSS Display']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/display-outside'
+	},
+	CssType{
+		name:    'easing-function'
+		status:  'standard'
+		groups:  ['CSS Easing Functions']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/easing-function'
+	},
+	CssType{
+		name:    'filter-function'
+		status:  'standard'
+		groups:  ['Filter Effects']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/filter-function'
+	},
+	CssType{
+		name:    'flex'
+		status:  'standard'
+		groups:  ['CSS Grid Layout', 'CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/flex_value'
+	},
+	CssType{
+		name:    'frequency'
+		status:  'standard'
+		groups:  ['CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/frequency'
+	},
+	CssType{
+		name:    'frequency-percentage'
+		status:  'standard'
+		groups:  ['CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/frequency-percentage'
+	},
+	CssType{
+		name:    'gradient'
+		status:  'standard'
+		groups:  ['CSS Images', 'CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/gradient'
+	},
+	CssType{
+		name:    'ident'
+		status:  'standard'
+		groups:  ['CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/ident'
+	},
+	CssType{
+		name:    'image'
+		status:  'standard'
+		groups:  ['CSS Images', 'CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/image'
+	},
+	CssType{
+		name:    'integer'
+		status:  'standard'
+		groups:  ['CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/integer'
+	},
+	CssType{
+		name:    'length'
+		status:  'standard'
+		groups:  ['CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/length'
+	},
+	CssType{
+		name:    'length-percentage'
+		status:  'standard'
+		groups:  ['CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/length-percentage'
+	},
+	CssType{
+		name:    'line-style'
+		status:  'standard'
+		groups:  ['CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/line-style'
+	},
+	CssType{
+		name:    'number'
+		status:  'standard'
+		groups:  ['CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/number'
+	},
+	CssType{
+		name:    'overflow'
+		status:  'standard'
+		groups:  ['CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/overflow_value'
+	},
+	CssType{
+		name:    'percentage'
+		status:  'standard'
+		groups:  ['CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/percentage'
+	},
+	CssType{
+		name:    'position'
+		status:  'standard'
+		groups:  ['CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/position_value'
+	},
+	CssType{
+		name:    'ratio'
+		status:  'standard'
+		groups:  ['CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/ratio'
+	},
+	CssType{
+		name:    'resolution'
+		status:  'standard'
+		groups:  ['CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/resolution'
+	},
+	CssType{
+		name:    'shape'
+		status:  'obsolete'
+		groups:  ['CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/shape'
+	},
+	CssType{
+		name:    'string'
+		status:  'standard'
+		groups:  ['CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/string'
+	},
+	CssType{
+		name:    'text-edge'
+		status:  'standard'
+		groups:  ['CSS Types', 'CSS Inline']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/text-edge'
+	},
+	CssType{
+		name:    'time'
+		status:  'standard'
+		groups:  ['CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/time'
+	},
+	CssType{
+		name:    'time-percentage'
+		status:  'standard'
+		groups:  ['CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/time-percentage'
+	},
+	CssType{
+		name:    'transform-function'
+		status:  'standard'
+		groups:  ['CSS Transforms', 'CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/transform-function'
+	},
+	CssType{
+		name:    'url'
+		status:  'standard'
+		groups:  ['CSS Types']
+		mdn_url: 'https://developer.mozilla.org/docs/Web/CSS/Reference/Values/url_value'
+	},
+]
+
+const syntax_table = [
+	CssSyntax{
+		name:   'abs()'
+		syntax: 'abs( <calc-sum> )'
+	},
+	CssSyntax{
+		name:   'absolute-size'
+		syntax: 'xx-small | x-small | small | medium | large | x-large | xx-large | xxx-large'
+	},
+	CssSyntax{
+		name:   'acos()'
+		syntax: 'acos( <calc-sum> )'
+	},
+	CssSyntax{
+		name:   'alpha-value'
+		syntax: '<number> | <percentage>'
+	},
+	CssSyntax{
+		name:   'an+b'
+		syntax: "odd | even | <integer> | <n-dimension> | '+'? n | -n | <ndashdigit-dimension> | '+'? <ndashdigit-ident> | <dashndashdigit-ident> | <n-dimension> <signed-integer> | '+'? n <signed-integer> | -n <signed-integer> | <ndash-dimension> <signless-integer> | '+'? n- <signless-integer> | -n- <signless-integer> | <n-dimension> ['+' | '-'] <signless-integer> | '+'? n ['+' | '-'] <signless-integer> | -n ['+' | '-'] <signless-integer>"
+	},
+	CssSyntax{
+		name:   'anchor()'
+		syntax: 'anchor( <anchor-name>? && <anchor-side>, <length-percentage>? )'
+	},
+	CssSyntax{
+		name:   'anchor-name'
+		syntax: '<dashed-ident>'
+	},
+	CssSyntax{
+		name:   'anchor-side'
+		syntax: 'inside | outside | top | left | right | bottom | start | end | self-start | self-end | <percentage> | center'
+	},
+	CssSyntax{
+		name:   'anchor-size'
+		syntax: 'width | height | block | inline | self-block | self-inline'
+	},
+	CssSyntax{
+		name:   'anchor-size()'
+		syntax: 'anchor-size( [ <anchor-name> || <anchor-size> ]? , <length-percentage>? )'
+	},
+	CssSyntax{
+		name:   'angle-percentage'
+		syntax: '<angle> | <percentage>'
+	},
+	CssSyntax{
+		name:   'angular-color-hint'
+		syntax: '<angle-percentage> | <zero>'
+	},
+	CssSyntax{
+		name:   'angular-color-stop'
+		syntax: '<color> <color-stop-angle>?'
+	},
+	CssSyntax{
+		name:   'angular-color-stop-list'
+		syntax: '<angular-color-stop> , [ <angular-color-hint>? , <angular-color-stop> ]#?'
+	},
+	CssSyntax{
+		name:   'animateable-feature'
+		syntax: 'scroll-position | contents | <custom-ident>'
+	},
+	CssSyntax{
+		name:   'animation-action'
+		syntax: 'none | play | play-once | play-forwards | play-backwards | pause | reset | replay'
+	},
+	CssSyntax{
+		name:   'asin()'
+		syntax: 'asin( <calc-sum> )'
+	},
+	CssSyntax{
+		name:   'atan()'
+		syntax: 'atan( <calc-sum> )'
+	},
+	CssSyntax{
+		name:   'atan2()'
+		syntax: 'atan2( <calc-sum>, <calc-sum> )'
+	},
+	CssSyntax{
+		name:   'attachment'
+		syntax: 'scroll | fixed | local'
+	},
+	CssSyntax{
+		name:   'attr()'
+		syntax: 'attr( <attr-name> <attr-type>? , <declaration-value>? )'
+	},
+	CssSyntax{
+		name:   'attr-matcher'
+		syntax: "[ '~' | '|' | '^' | '\$' | '*' ]? '='"
+	},
+	CssSyntax{
+		name:   'attr-modifier'
+		syntax: 'i | s'
+	},
+	CssSyntax{
+		name:   'attr-type'
+		syntax: 'type( <syntax> ) | raw-string | number | <attr-unit>'
+	},
+	CssSyntax{
+		name:   'attribute-selector'
+		syntax: "'[' <wq-name> ']' | '[' <wq-name> <attr-matcher> [ <string-token> | <ident-token> ] <attr-modifier>? ']'"
+	},
+	CssSyntax{
+		name:   'auto-repeat'
+		syntax: 'repeat( [ auto-fill | auto-fit ] , [ <line-names>? <fixed-size> ]+ <line-names>? )'
+	},
+	CssSyntax{
+		name:   'auto-track-list'
+		syntax: '[ <line-names>? [ <fixed-size> | <fixed-repeat> ] ]* <line-names>? <auto-repeat>\n[ <line-names>? [ <fixed-size> | <fixed-repeat> ] ]* <line-names>?'
+	},
+	CssSyntax{
+		name:   'axis'
+		syntax: 'block | inline | x | y'
+	},
+	CssSyntax{
+		name:   'baseline-position'
+		syntax: '[ first | last ]? baseline'
+	},
+	CssSyntax{
+		name:   'basic-shape'
+		syntax: '<inset()> | <xywh()> | <rect()> | <circle()> | <ellipse()> | <polygon()> | <path()> | shape()'
+	},
+	CssSyntax{
+		name:   'basic-shape-rect'
+		syntax: '<inset()> | <rect()> | <xywh()>'
+	},
+	CssSyntax{
+		name:   'bg-clip'
+		syntax: '<visual-box> | border-area | text'
+	},
+	CssSyntax{
+		name:   'bg-image'
+		syntax: '<image> | none'
+	},
+	CssSyntax{
+		name:   'bg-layer'
+		syntax: '<bg-image> || <bg-position> [ / <bg-size> ]? || <repeat-style> || <attachment> || <visual-box> || <visual-box>'
+	},
+	CssSyntax{
+		name:   'bg-position'
+		syntax: '[ [ left | center | right | top | bottom | <length-percentage> ] | [ left | center | right | <length-percentage> ] [ top | center | bottom | <length-percentage> ] | [ center | [ left | right ] <length-percentage>? ] && [ center | [ top | bottom ] <length-percentage>? ] ]'
+	},
+	CssSyntax{
+		name:   'bg-size'
+		syntax: '[ <length-percentage [0,∞]> | auto ]{1,2} | cover | contain'
+	},
+	CssSyntax{
+		name:   'blend-mode'
+		syntax: 'normal | multiply | screen | overlay | darken | lighten | color-dodge | color-burn | hard-light | soft-light | difference | exclusion | hue | saturation | color | luminosity'
+	},
+	CssSyntax{
+		name:   'blur()'
+		syntax: 'blur( <length>? )'
+	},
+	CssSyntax{
+		name:   'brightness()'
+		syntax: 'brightness( [ <number> | <percentage> ]? )'
+	},
+	CssSyntax{
+		name:   'calc()'
+		syntax: 'calc( <calc-sum> )'
+	},
+	CssSyntax{
+		name:   'calc-constant'
+		syntax: 'e | pi | infinity | -infinity | NaN'
+	},
+	CssSyntax{
+		name:   'calc-product'
+		syntax: "<calc-value> [ '*' <calc-value> | '/' <number> ]*"
+	},
+	CssSyntax{
+		name:   'calc-size()'
+		syntax: 'calc-size( <calc-size-basis>, <calc-sum> )'
+	},
+	CssSyntax{
+		name:   'calc-size-basis'
+		syntax: '<intrinsic-size-keyword> | <calc-size()> | any | <calc-sum>'
+	},
+	CssSyntax{
+		name:   'calc-sum'
+		syntax: "<calc-product> [ [ '+' | '-' ] <calc-product> ]*"
+	},
+	CssSyntax{
+		name:   'calc-value'
+		syntax: '<number> | <dimension> | <percentage> | <calc-constant> | ( <calc-sum> )'
+	},
+	CssSyntax{
+		name:   'cf-final-image'
+		syntax: '<image> | <color>'
+	},
+	CssSyntax{
+		name:   'cf-mixing-image'
+		syntax: '<percentage>? && <image>'
+	},
+	CssSyntax{
+		name:   'circle()'
+		syntax: 'circle( <radial-size>? [ at <position> ]? )'
+	},
+	CssSyntax{
+		name:   'clamp()'
+		syntax: 'clamp( <calc-sum>#{3} )'
+	},
+	CssSyntax{
+		name:   'class-selector'
+		syntax: "'.' <ident-token>"
+	},
+	CssSyntax{
+		name:   'clip-source'
+		syntax: '<url>'
+	},
+	CssSyntax{
+		name:   'color'
+		syntax: '<color-base> | currentColor | <system-color> | <light-dark()> | <deprecated-system-color>'
+	},
+	CssSyntax{
+		name:   'color()'
+		syntax: 'color( [ from <color> ]? <colorspace-params> [ / [ <alpha-value> | none ] ]? )'
+	},
+	CssSyntax{
+		name:   'color-base'
+		syntax: '<hex-color> | <color-function> | <named-color> | <color-mix()> | transparent'
+	},
+	CssSyntax{
+		name:   'color-function'
+		syntax: '<rgb()> | <rgba()> | <hsl()> | <hsla()> | <hwb()> | <lab()> | <lch()> | <oklab()> | <oklch()> | <color()>'
+	},
+	CssSyntax{
+		name:   'color-interpolation-method'
+		syntax: 'in [ <rectangular-color-space> | <polar-color-space> <hue-interpolation-method>? | <custom-color-space> ]'
+	},
+	CssSyntax{
+		name:   'color-mix()'
+		syntax: 'color-mix( <color-interpolation-method> , [ <color> && <percentage [0,100]>? ]#{2})'
+	},
+	CssSyntax{
+		name:   'color-stop'
+		syntax: '<color-stop-length> | <color-stop-angle>'
+	},
+	CssSyntax{
+		name:   'color-stop-angle'
+		syntax: '[ <angle-percentage> | <zero> ]{1,2}'
+	},
+	CssSyntax{
+		name:   'color-stop-length'
+		syntax: '<length-percentage>{1,2}'
+	},
+	CssSyntax{
+		name:   'color-stop-list'
+		syntax: '<linear-color-stop> , [ <linear-color-hint>? , <linear-color-stop> ]#?'
+	},
+	CssSyntax{
+		name:   'colorspace-params'
+		syntax: '[<custom-params> | <predefined-rgb-params> | <xyz-params>]'
+	},
+	CssSyntax{
+		name:   'combinator'
+		syntax: "'>' | '+' | '~' | [ '||' ]"
+	},
+	CssSyntax{
+		name:   'common-lig-values'
+		syntax: '[ common-ligatures | no-common-ligatures ]'
+	},
+	CssSyntax{
+		name:   'compat-auto'
+		syntax: 'searchfield | textarea | checkbox | radio | menulist | listbox | meter | progress-bar | button'
+	},
+	CssSyntax{
+		name:   'compat-special'
+		syntax: 'textfield | menulist-button'
+	},
+	CssSyntax{
+		name:   'complex-selector'
+		syntax: '<compound-selector> [ <combinator>? <compound-selector> ]*'
+	},
+	CssSyntax{
+		name:   'complex-selector-list'
+		syntax: '<complex-selector>#'
+	},
+	CssSyntax{
+		name:   'composite-style'
+		syntax: 'clear | copy | source-over | source-in | source-out | source-atop | destination-over | destination-in | destination-out | destination-atop | xor'
+	},
+	CssSyntax{
+		name:   'compositing-operator'
+		syntax: 'add | subtract | intersect | exclude'
+	},
+	CssSyntax{
+		name:   'compound-selector'
+		syntax: '[ <type-selector>? <subclass-selector>* [ <pseudo-element-selector> <pseudo-class-selector>* ]* ]!'
+	},
+	CssSyntax{
+		name:   'compound-selector-list'
+		syntax: '<compound-selector>#'
+	},
+	CssSyntax{
+		name:   'conic-gradient()'
+		syntax: 'conic-gradient( [ <conic-gradient-syntax> ] )'
+	},
+	CssSyntax{
+		name:   'conic-gradient-syntax'
+		syntax: '[ [ [ from [ <angle> | <zero> ] ]? [ at <position> ]? ] || <color-interpolation-method> ]? , <angular-color-stop-list>'
+	},
+	CssSyntax{
+		name:   'container-condition'
+		syntax: '[ <container-name>? <container-query>? ]!'
+	},
+	CssSyntax{
+		name:   'container-name'
+		syntax: '<custom-ident>'
+	},
+	CssSyntax{
+		name:   'container-query'
+		syntax: 'not <query-in-parens> | <query-in-parens> [ [ and <query-in-parens> ]* | [ or <query-in-parens> ]* ]'
+	},
+	CssSyntax{
+		name:   'content-distribution'
+		syntax: 'space-between | space-around | space-evenly | stretch'
+	},
+	CssSyntax{
+		name:   'content-list'
+		syntax: '[ <string> | <image> | <attr()> | <quote> | <counter> ]+'
+	},
+	CssSyntax{
+		name:   'content-position'
+		syntax: 'center | start | end | flex-start | flex-end'
+	},
+	CssSyntax{
+		name:   'content-replacement'
+		syntax: '<image>'
+	},
+	CssSyntax{
+		name:   'contextual-alt-values'
+		syntax: '[ contextual | no-contextual ]'
+	},
+	CssSyntax{
+		name:   'contrast()'
+		syntax: 'contrast( [ <number> | <percentage> ]? )'
+	},
+	CssSyntax{
+		name:   'coord-box'
+		syntax: '<paint-box> | view-box'
+	},
+	CssSyntax{
+		name:   'corner-shape-value'
+		syntax: 'round | scoop | bevel | notch | square | squircle | <superellipse()>'
+	},
+	CssSyntax{
+		name:   'cos()'
+		syntax: 'cos( <calc-sum> )'
+	},
+	CssSyntax{
+		name:   'counter'
+		syntax: '<counter()> | <counters()>'
+	},
+	CssSyntax{
+		name:   'counter()'
+		syntax: 'counter( <counter-name>, <counter-style>? )'
+	},
+	CssSyntax{
+		name:   'counter-name'
+		syntax: '<custom-ident>'
+	},
+	CssSyntax{
+		name:   'counter-style'
+		syntax: '<counter-style-name> | symbols()'
+	},
+	CssSyntax{
+		name:   'counter-style-name'
+		syntax: '<custom-ident>'
+	},
+	CssSyntax{
+		name:   'counters()'
+		syntax: 'counters( <counter-name>, <string>, <counter-style>? )'
+	},
+	CssSyntax{
+		name:   'cross-fade()'
+		syntax: 'cross-fade( <cf-mixing-image> , <cf-final-image>? )'
+	},
+	CssSyntax{
+		name:   'cubic-bezier()'
+		syntax: 'cubic-bezier( [ <number [0,1]>, <number> ]#{2} )'
+	},
+	CssSyntax{
+		name:   'cubic-bezier-easing-function'
+		syntax: 'ease | ease-in | ease-out | ease-in-out | <cubic-bezier()>'
+	},
+	CssSyntax{
+		name:   'cursor-predefined'
+		syntax: 'auto | default | none | context-menu | help | pointer | progress | wait | cell | crosshair | text | vertical-text | alias | copy | move | no-drop | not-allowed | e-resize | n-resize | ne-resize | nw-resize | s-resize | se-resize | sw-resize | w-resize | ew-resize | ns-resize | nesw-resize | nwse-resize | col-resize | row-resize | all-scroll | zoom-in | zoom-out | grab | grabbing'
+	},
+	CssSyntax{
+		name:   'custom-color-space'
+		syntax: '<dashed-ident>'
+	},
+	CssSyntax{
+		name:   'custom-params'
+		syntax: '<dashed-ident> [ <number> | <percentage> | none ]+'
+	},
+	CssSyntax{
+		name:   'dasharray'
+		syntax: '[ [ <length-percentage> | <number> ]+ ]#'
+	},
+	CssSyntax{
+		name:   'dashndashdigit-ident'
+		syntax: '<ident-token>'
+	},
+	CssSyntax{
+		name:   'deprecated-system-color'
+		syntax: 'ActiveBorder | ActiveCaption | AppWorkspace | Background | ButtonHighlight | ButtonShadow | CaptionText | InactiveBorder | InactiveCaption | InactiveCaptionText | InfoBackground | InfoText | Menu | MenuText | Scrollbar | ThreeDDarkShadow | ThreeDFace | ThreeDHighlight | ThreeDLightShadow | ThreeDShadow | Window | WindowFrame | WindowText'
+	},
+	CssSyntax{
+		name:   'discretionary-lig-values'
+		syntax: '[ discretionary-ligatures | no-discretionary-ligatures ]'
+	},
+	CssSyntax{
+		name:   'display-box'
+		syntax: 'contents | none'
+	},
+	CssSyntax{
+		name:   'display-inside'
+		syntax: 'flow | flow-root | table | flex | grid | ruby'
+	},
+	CssSyntax{
+		name:   'display-internal'
+		syntax: 'table-row-group | table-header-group | table-footer-group | table-row | table-cell | table-column-group | table-column | table-caption | ruby-base | ruby-text | ruby-base-container | ruby-text-container'
+	},
+	CssSyntax{
+		name:   'display-legacy'
+		syntax: 'inline-block | inline-list-item | inline-table | inline-flex | inline-grid'
+	},
+	CssSyntax{
+		name:   'display-listitem'
+		syntax: '<display-outside>? && [ flow | flow-root ]? && list-item'
+	},
+	CssSyntax{
+		name:   'display-outside'
+		syntax: 'block | inline | run-in'
+	},
+	CssSyntax{
+		name:   'drop-shadow()'
+		syntax: 'drop-shadow( [ <color>? && <length>{2,3} ] )'
+	},
+	CssSyntax{
+		name:   'dynamic-range-limit-mix()'
+		syntax: "dynamic-range-limit-mix( [ <'dynamic-range-limit'> && <percentage [0,100]> ]#{2,} )"
+	},
+	CssSyntax{
+		name:   'easing-function'
+		syntax: '<linear-easing-function> | <cubic-bezier-easing-function> | <step-easing-function>'
+	},
+	CssSyntax{
+		name:   'east-asian-variant-values'
+		syntax: '[ jis78 | jis83 | jis90 | jis04 | simplified | traditional ]'
+	},
+	CssSyntax{
+		name:   'east-asian-width-values'
+		syntax: '[ full-width | proportional-width ]'
+	},
+	CssSyntax{
+		name:   'element()'
+		syntax: 'element( <id-selector> )'
+	},
+	CssSyntax{
+		name:   'ellipse()'
+		syntax: 'ellipse( <radial-size>? [ at <position> ]? )'
+	},
+	CssSyntax{
+		name:   'env()'
+		syntax: 'env( <custom-ident> , <declaration-value>? )'
+	},
+	CssSyntax{
+		name:   'exp()'
+		syntax: 'exp( <calc-sum> )'
+	},
+	CssSyntax{
+		name:   'explicit-track-list'
+		syntax: '[ <line-names>? <track-size> ]+ <line-names>?'
+	},
+	CssSyntax{
+		name:   'family-name'
+		syntax: '<string> | <custom-ident>+'
+	},
+	CssSyntax{
+		name:   'feature-tag-value'
+		syntax: '<string> [ <integer> | on | off ]?'
+	},
+	CssSyntax{
+		name:   'feature-type'
+		syntax: '@stylistic | @historical-forms | @styleset | @character-variant | @swash | @ornaments | @annotation'
+	},
+	CssSyntax{
+		name:   'feature-value-block'
+		syntax: "<feature-type> '{' <feature-value-declaration-list> '}'"
+	},
+	CssSyntax{
+		name:   'feature-value-block-list'
+		syntax: '<feature-value-block>+'
+	},
+	CssSyntax{
+		name:   'feature-value-declaration'
+		syntax: '<custom-ident>: <integer>+;'
+	},
+	CssSyntax{
+		name:   'feature-value-declaration-list'
+		syntax: '<feature-value-declaration>'
+	},
+	CssSyntax{
+		name:   'feature-value-name'
+		syntax: '<custom-ident>'
+	},
+	CssSyntax{
+		name:   'filter-function'
+		syntax: '<blur()> | <brightness()> | <contrast()> | <drop-shadow()> | <grayscale()> | <hue-rotate()> | <invert()> | <opacity()> | <saturate()> | <sepia()>'
+	},
+	CssSyntax{
+		name:   'filter-value-list'
+		syntax: '[ <filter-function> | <url> ]+'
+	},
+	CssSyntax{
+		name:   'final-bg-layer'
+		syntax: "<bg-image> || <bg-position> [ / <bg-size> ]? || <repeat-style> || <attachment> || <visual-box> || <visual-box> || <'background-color'>"
+	},
+	CssSyntax{
+		name:   'fit-content()'
+		syntax: 'fit-content( <length-percentage [0,∞]> )'
+	},
+	CssSyntax{
+		name:   'fixed-breadth'
+		syntax: '<length-percentage>'
+	},
+	CssSyntax{
+		name:   'fixed-repeat'
+		syntax: 'repeat( [ <integer [1,∞]> ] , [ <line-names>? <fixed-size> ]+ <line-names>? )'
+	},
+	CssSyntax{
+		name:   'fixed-size'
+		syntax: '<fixed-breadth> | minmax( <fixed-breadth> , <track-breadth> ) | minmax( <inflexible-breadth> , <fixed-breadth> )'
+	},
+	CssSyntax{
+		name:   'font-stretch-absolute'
+		syntax: 'normal | ultra-condensed | extra-condensed | condensed | semi-condensed | semi-expanded | expanded | extra-expanded | ultra-expanded | <percentage>'
+	},
+	CssSyntax{
+		name:   'font-variant-css2'
+		syntax: 'normal | small-caps'
+	},
+	CssSyntax{
+		name:   'font-weight-absolute'
+		syntax: 'normal | bold | <number [1,1000]>'
+	},
+	CssSyntax{
+		name:   'font-width-css3'
+		syntax: 'normal | ultra-condensed | extra-condensed | condensed | semi-condensed | semi-expanded | expanded | extra-expanded | ultra-expanded'
+	},
+	CssSyntax{
+		name:   'form-control-identifier'
+		syntax: 'select'
+	},
+	CssSyntax{
+		name:   'frequency-percentage'
+		syntax: '<frequency> | <percentage>'
+	},
+	CssSyntax{
+		name:   'general-enclosed'
+		syntax: '[ <function-token> <any-value> ) ] | ( <ident> <any-value> )'
+	},
+	CssSyntax{
+		name:   'generic-complete'
+		syntax: 'serif | sans-serif | system-ui | cursive | fantasy | math | monospace'
+	},
+	CssSyntax{
+		name:   'generic-family'
+		syntax: '<generic-complete> | <generic-incomplete> | emoji | fangsong'
+	},
+	CssSyntax{
+		name:   'generic-incomplete'
+		syntax: 'ui-serif | ui-sans-serif | ui-monospace | ui-rounded'
+	},
+	CssSyntax{
+		name:   'geometry-box'
+		syntax: '<shape-box> | fill-box | stroke-box | view-box'
+	},
+	CssSyntax{
+		name:   'gradient'
+		syntax: '<linear-gradient()> | <repeating-linear-gradient()> | <radial-gradient()> | <repeating-radial-gradient()> | <conic-gradient()> | <repeating-conic-gradient()>'
+	},
+	CssSyntax{
+		name:   'grayscale()'
+		syntax: 'grayscale( [ <number> | <percentage> ]? )'
+	},
+	CssSyntax{
+		name:   'grid-line'
+		syntax: 'auto | <custom-ident> | [ <integer> && <custom-ident>? ] | [ span && [ <integer> || <custom-ident> ] ]'
+	},
+	CssSyntax{
+		name:   'historical-lig-values'
+		syntax: '[ historical-ligatures | no-historical-ligatures ]'
+	},
+	CssSyntax{
+		name:   'hsl()'
+		syntax: 'hsl( <hue>, <percentage>, <percentage>, <alpha-value>? ) | hsl( [ <hue> | none ] [ <percentage> | <number> | none ] [ <percentage> | <number> | none ] [ / [ <alpha-value> | none ] ]? )'
+	},
+	CssSyntax{
+		name:   'hsla()'
+		syntax: 'hsla( <hue>, <percentage>, <percentage>, <alpha-value>? ) | hsla( [ <hue> | none ] [ <percentage> | <number> | none ] [ <percentage> | <number> | none ] [ / [ <alpha-value> | none ] ]? )'
+	},
+	CssSyntax{
+		name:   'hue'
+		syntax: '<number> | <angle>'
+	},
+	CssSyntax{
+		name:   'hue-interpolation-method'
+		syntax: '[ shorter | longer | increasing | decreasing ] hue'
+	},
+	CssSyntax{
+		name:   'hue-rotate()'
+		syntax: 'hue-rotate( [ <angle> | <zero> ]? )'
+	},
+	CssSyntax{
+		name:   'hwb()'
+		syntax: 'hwb( [ <hue> | none ] [ <percentage> | <number> | none ] [ <percentage> | <number> | none ] [ / [ <alpha-value> | none ] ]? )'
+	},
+	CssSyntax{
+		name:   'hypot()'
+		syntax: 'hypot( <calc-sum># )'
+	},
+	CssSyntax{
+		name:   'id-selector'
+		syntax: '<hash-token>'
+	},
+	CssSyntax{
+		name:   'image'
+		syntax: '<url> | <image()> | <image-set()> | <element()> | <paint()> | <cross-fade()> | <gradient>'
+	},
+	CssSyntax{
+		name:   'image()'
+		syntax: 'image( <image-tags>? [ <image-src>? , <color>? ]! )'
+	},
+	CssSyntax{
+		name:   'image-set()'
+		syntax: 'image-set( <image-set-option># )'
+	},
+	CssSyntax{
+		name:   'image-set-option'
+		syntax: '[ <image> | <string> ] [ <resolution> || type(<string>) ]'
+	},
+	CssSyntax{
+		name:   'image-src'
+		syntax: '<url> | <string>'
+	},
+	CssSyntax{
+		name:   'image-tags'
+		syntax: 'ltr | rtl'
+	},
+	CssSyntax{
+		name:   'inflexible-breadth'
+		syntax: '<length-percentage> | min-content | max-content | auto'
+	},
+	CssSyntax{
+		name:   'inset()'
+		syntax: "inset( <length-percentage>{1,4} [ round <'border-radius'> ]? )"
+	},
+	CssSyntax{
+		name:   'integer'
+		syntax: '<number-token>'
+	},
+	CssSyntax{
+		name:   'invert()'
+		syntax: 'invert( [ <number> | <percentage> ]? )'
+	},
+	CssSyntax{
+		name:   'keyframe-block'
+		syntax: '<keyframe-selector># {\n  <declaration-list>\n}'
+	},
+	CssSyntax{
+		name:   'keyframe-selector'
+		syntax: 'from | to | <percentage [0,100]> | <timeline-range-name> <percentage>'
+	},
+	CssSyntax{
+		name:   'keyframes-name'
+		syntax: '<custom-ident> | <string>'
+	},
+	CssSyntax{
+		name:   'lab()'
+		syntax: 'lab( [<percentage> | <number> | none] [ <percentage> | <number> | none] [ <percentage> | <number> | none] [ / [<alpha-value> | none] ]? )'
+	},
+	CssSyntax{
+		name:   'layer()'
+		syntax: 'layer( <layer-name> )'
+	},
+	CssSyntax{
+		name:   'layer-name'
+		syntax: "<ident> [ '.' <ident> ]*"
+	},
+	CssSyntax{
+		name:   'lch()'
+		syntax: 'lch( [<percentage> | <number> | none] [ <percentage> | <number> | none] [ <hue> | none] [ / [<alpha-value> | none] ]? )'
+	},
+	CssSyntax{
+		name:   'leader()'
+		syntax: 'leader( <leader-type> )'
+	},
+	CssSyntax{
+		name:   'leader-type'
+		syntax: 'dotted | solid | space | <string>'
+	},
+	CssSyntax{
+		name:   'length-percentage'
+		syntax: '<length> | <percentage>'
+	},
+	CssSyntax{
+		name:   'light-dark()'
+		syntax: 'light-dark( <color>, <color> )'
+	},
+	CssSyntax{
+		name:   'line-name-list'
+		syntax: '[ <line-names> | <name-repeat> ]+'
+	},
+	CssSyntax{
+		name:   'line-names'
+		syntax: "'[' <custom-ident>* ']'"
+	},
+	CssSyntax{
+		name:   'line-style'
+		syntax: 'none | hidden | dotted | dashed | solid | double | groove | ridge | inset | outset'
+	},
+	CssSyntax{
+		name:   'line-width'
+		syntax: '<length> | thin | medium | thick'
+	},
+	CssSyntax{
+		name:   'linear()'
+		syntax: 'linear( [ <number> && <percentage>{0,2} ]# )'
+	},
+	CssSyntax{
+		name:   'linear-color-hint'
+		syntax: '<length-percentage>'
+	},
+	CssSyntax{
+		name:   'linear-color-stop'
+		syntax: '<color> <color-stop-length>?'
+	},
+	CssSyntax{
+		name:   'linear-easing-function'
+		syntax: 'linear | <linear()>'
+	},
+	CssSyntax{
+		name:   'linear-gradient()'
+		syntax: 'linear-gradient( [ <linear-gradient-syntax> ] )'
+	},
+	CssSyntax{
+		name:   'linear-gradient-syntax'
+		syntax: '[ [ <angle> | <zero> | to <side-or-corner> ] || <color-interpolation-method> ]? , <color-stop-list>'
+	},
+	CssSyntax{
+		name:   'log()'
+		syntax: 'log( <calc-sum>, <calc-sum>? )'
+	},
+	CssSyntax{
+		name:   'mask-layer'
+		syntax: '<mask-reference> || <position> [ / <bg-size> ]? || <repeat-style> || <geometry-box> || [ <geometry-box> | no-clip ] || <compositing-operator> || <masking-mode>'
+	},
+	CssSyntax{
+		name:   'mask-position'
+		syntax: '[ <length-percentage> | left | center | right ] [ <length-percentage> | top | center | bottom ]?'
+	},
+	CssSyntax{
+		name:   'mask-reference'
+		syntax: 'none | <image> | <mask-source>'
+	},
+	CssSyntax{
+		name:   'mask-source'
+		syntax: '<url>'
+	},
+	CssSyntax{
+		name:   'masking-mode'
+		syntax: 'alpha | luminance | match-source'
+	},
+	CssSyntax{
+		name:   'matrix()'
+		syntax: 'matrix( <number>#{6} )'
+	},
+	CssSyntax{
+		name:   'matrix3d()'
+		syntax: 'matrix3d( <number>#{16} )'
+	},
+	CssSyntax{
+		name:   'max()'
+		syntax: 'max( <calc-sum># )'
+	},
+	CssSyntax{
+		name:   'media-and'
+		syntax: '<media-in-parens> [ and <media-in-parens> ]+'
+	},
+	CssSyntax{
+		name:   'media-condition'
+		syntax: '<media-not> | <media-and> | <media-or> | <media-in-parens>'
+	},
+	CssSyntax{
+		name:   'media-condition-without-or'
+		syntax: '<media-not> | <media-and> | <media-in-parens>'
+	},
+	CssSyntax{
+		name:   'media-feature'
+		syntax: '( [ <mf-plain> | <mf-boolean> | <mf-range> ] )'
+	},
+	CssSyntax{
+		name:   'media-in-parens'
+		syntax: '( <media-condition> ) | <media-feature> | <general-enclosed>'
+	},
+	CssSyntax{
+		name:   'media-not'
+		syntax: 'not <media-in-parens>'
+	},
+	CssSyntax{
+		name:   'media-or'
+		syntax: '<media-in-parens> [ or <media-in-parens> ]+'
+	},
+	CssSyntax{
+		name:   'media-query'
+		syntax: '<media-condition> | [ not | only ]? <media-type> [ and <media-condition-without-or> ]?'
+	},
+	CssSyntax{
+		name:   'media-query-list'
+		syntax: '<media-query>#'
+	},
+	CssSyntax{
+		name:   'media-type'
+		syntax: '<ident>'
+	},
+	CssSyntax{
+		name:   'mf-boolean'
+		syntax: '<mf-name>'
+	},
+	CssSyntax{
+		name:   'mf-name'
+		syntax: '<ident>'
+	},
+	CssSyntax{
+		name:   'mf-plain'
+		syntax: '<mf-name> : <mf-value>'
+	},
+	CssSyntax{
+		name:   'mf-range'
+		syntax: "<mf-name> [ '<' | '>' ]? '='? <mf-value>\n| <mf-value> [ '<' | '>' ]? '='? <mf-name>\n| <mf-value> '<' '='? <mf-name> '<' '='? <mf-value>\n| <mf-value> '>' '='? <mf-name> '>' '='? <mf-value>"
+	},
+	CssSyntax{
+		name:   'mf-value'
+		syntax: '<number> | <dimension> | <ident> | <ratio>'
+	},
+	CssSyntax{
+		name:   'min()'
+		syntax: 'min( <calc-sum># )'
+	},
+	CssSyntax{
+		name:   'minmax()'
+		syntax: 'minmax( [ <length-percentage> | min-content | max-content | auto ] , [ <length-percentage> | <flex> | min-content | max-content | auto ] )'
+	},
+	CssSyntax{
+		name:   'mod()'
+		syntax: 'mod( <calc-sum>, <calc-sum> )'
+	},
+	CssSyntax{
+		name:   'n-dimension'
+		syntax: '<dimension-token>'
+	},
+	CssSyntax{
+		name:   'name-repeat'
+		syntax: 'repeat( [ <integer [1,∞]> | auto-fill ], <line-names>+ )'
+	},
+	CssSyntax{
+		name:   'named-color'
+		syntax: 'aliceblue | antiquewhite | aqua | aquamarine | azure | beige | bisque | black | blanchedalmond | blue | blueviolet | brown | burlywood | cadetblue | chartreuse | chocolate | coral | cornflowerblue | cornsilk | crimson | cyan | darkblue | darkcyan | darkgoldenrod | darkgray | darkgreen | darkgrey | darkkhaki | darkmagenta | darkolivegreen | darkorange | darkorchid | darkred | darksalmon | darkseagreen | darkslateblue | darkslategray | darkslategrey | darkturquoise | darkviolet | deeppink | deepskyblue | dimgray | dimgrey | dodgerblue | firebrick | floralwhite | forestgreen | fuchsia | gainsboro | ghostwhite | gold | goldenrod | gray | green | greenyellow | grey | honeydew | hotpink | indianred | indigo | ivory | khaki | lavender | lavenderblush | lawngreen | lemonchiffon | lightblue | lightcoral | lightcyan | lightgoldenrodyellow | lightgray | lightgreen | lightgrey | lightpink | lightsalmon | lightseagreen | lightskyblue | lightslategray | lightslategrey | lightsteelblue | lightyellow | lime | limegreen | linen | magenta | maroon | mediumaquamarine | mediumblue | mediumorchid | mediumpurple | mediumseagreen | mediumslateblue | mediumspringgreen | mediumturquoise | mediumvioletred | midnightblue | mintcream | mistyrose | moccasin | navajowhite | navy | oldlace | olive | olivedrab | orange | orangered | orchid | palegoldenrod | palegreen | paleturquoise | palevioletred | papayawhip | peachpuff | peru | pink | plum | powderblue | purple | rebeccapurple | red | rosybrown | royalblue | saddlebrown | salmon | sandybrown | seagreen | seashell | sienna | silver | skyblue | slateblue | slategray | slategrey | snow | springgreen | steelblue | tan | teal | thistle | tomato | turquoise | violet | wheat | white | whitesmoke | yellow | yellowgreen'
+	},
+	CssSyntax{
+		name:   'namespace-prefix'
+		syntax: '<ident>'
+	},
+	CssSyntax{
+		name:   'ndash-dimension'
+		syntax: '<dimension-token>'
+	},
+	CssSyntax{
+		name:   'ndashdigit-dimension'
+		syntax: '<dimension-token>'
+	},
+	CssSyntax{
+		name:   'ndashdigit-ident'
+		syntax: '<ident-token>'
+	},
+	CssSyntax{
+		name:   'ns-prefix'
+		syntax: "[ <ident-token> | '*' ]? '|'"
+	},
+	CssSyntax{
+		name:   'number-percentage'
+		syntax: '<number> | <percentage>'
+	},
+	CssSyntax{
+		name:   'numeric-figure-values'
+		syntax: '[ lining-nums | oldstyle-nums ]'
+	},
+	CssSyntax{
+		name:   'numeric-fraction-values'
+		syntax: '[ diagonal-fractions | stacked-fractions ]'
+	},
+	CssSyntax{
+		name:   'numeric-spacing-values'
+		syntax: '[ proportional-nums | tabular-nums ]'
+	},
+	CssSyntax{
+		name:   'offset-path'
+		syntax: '<ray()> | <url> | <basic-shape>'
+	},
+	CssSyntax{
+		name:   'oklab()'
+		syntax: 'oklab( [ <percentage> | <number> | none] [ <percentage> | <number> | none] [ <percentage> | <number> | none] [ / [<alpha-value> | none] ]? )'
+	},
+	CssSyntax{
+		name:   'oklch()'
+		syntax: 'oklch( [ <percentage> | <number> | none] [ <percentage> | <number> | none] [ <hue> | none] [ / [<alpha-value> | none] ]? )'
+	},
+	CssSyntax{
+		name:   'opacity()'
+		syntax: 'opacity( [ <number> | <percentage> ]? )'
+	},
+	CssSyntax{
+		name:   'opacity-value'
+		syntax: '<number> | <percentage>'
+	},
+	CssSyntax{
+		name:   'outline-line-style'
+		syntax: 'none | dotted | dashed | solid | double | groove | ridge | inset | outset'
+	},
+	CssSyntax{
+		name:   'outline-radius'
+		syntax: '<length> | <percentage>'
+	},
+	CssSyntax{
+		name:   'overflow-position'
+		syntax: 'unsafe | safe'
+	},
+	CssSyntax{
+		name:   'page-body'
+		syntax: '<declaration>? [ ; <page-body> ]? | <page-margin-box> <page-body>'
+	},
+	CssSyntax{
+		name:   'page-margin-box'
+		syntax: "<page-margin-box-type> '{' <declaration-list> '}'"
+	},
+	CssSyntax{
+		name:   'page-margin-box-type'
+		syntax: '@top-left-corner | @top-left | @top-center | @top-right | @top-right-corner | @bottom-left-corner | @bottom-left | @bottom-center | @bottom-right | @bottom-right-corner | @left-top | @left-middle | @left-bottom | @right-top | @right-middle | @right-bottom'
+	},
+	CssSyntax{
+		name:   'page-selector'
+		syntax: '<pseudo-page>+ | <ident> <pseudo-page>*'
+	},
+	CssSyntax{
+		name:   'page-selector-list'
+		syntax: '[ <page-selector># ]?'
+	},
+	CssSyntax{
+		name:   'page-size'
+		syntax: 'A5 | A4 | A3 | B5 | B4 | JIS-B5 | JIS-B4 | letter | legal | ledger'
+	},
+	CssSyntax{
+		name:   'paint'
+		syntax: 'none | <color> | <url> [none | <color>]? | context-fill | context-stroke'
+	},
+	CssSyntax{
+		name:   'paint()'
+		syntax: 'paint( <ident>, <declaration-value>? )'
+	},
+	CssSyntax{
+		name:   'paint-box'
+		syntax: '<visual-box> | fill-box | stroke-box'
+	},
+	CssSyntax{
+		name:   'palette-identifier'
+		syntax: '<dashed-ident>'
+	},
+	CssSyntax{
+		name:   'palette-mix()'
+		syntax: 'palette-mix(<color-interpolation-method> , [ [normal | light | dark | <palette-identifier> | <palette-mix()> ] && <percentage [0,100]>? ]#{2})'
+	},
+	CssSyntax{
+		name:   'path()'
+		syntax: "path( <'fill-rule'>? , <string> )"
+	},
+	CssSyntax{
+		name:   'perspective()'
+		syntax: 'perspective( [ <length [0,∞]> | none ] )'
+	},
+	CssSyntax{
+		name:   'polar-color-space'
+		syntax: 'hsl | hwb | lch | oklch'
+	},
+	CssSyntax{
+		name:   'polygon()'
+		syntax: "polygon( <'fill-rule'>? , [ <length-percentage> <length-percentage> ]# )"
+	},
+	CssSyntax{
+		name:   'position'
+		syntax: '[ [ left | center | right ] || [ top | center | bottom ] | [ left | center | right | <length-percentage> ] [ top | center | bottom | <length-percentage> ]? | [ [ left | right ] <length-percentage> ] && [ [ top | bottom ] <length-percentage> ] ]'
+	},
+	CssSyntax{
+		name:   'position-area'
+		syntax: '[ left | center | right | span-left | span-right | x-start | x-end | span-x-start | span-x-end | x-self-start | x-self-end | span-x-self-start | span-x-self-end | span-all ] || [ top | center | bottom | span-top | span-bottom | y-start | y-end | span-y-start | span-y-end | y-self-start | y-self-end | span-y-self-start | span-y-self-end | span-all ] | [ block-start | center | block-end | span-block-start | span-block-end | span-all ] || [ inline-start | center | inline-end | span-inline-start | span-inline-end | span-all ] | [ self-block-start | center | self-block-end | span-self-block-start | span-self-block-end | span-all ] || [ self-inline-start | center | self-inline-end | span-self-inline-start | span-self-inline-end | span-all ] | [ start | center | end | span-start | span-end | span-all ]{1,2} | [ self-start | center | self-end | span-self-start | span-self-end | span-all ]{1,2}'
+	},
+	CssSyntax{
+		name:   'pow()'
+		syntax: 'pow( <calc-sum>, <calc-sum> )'
+	},
+	CssSyntax{
+		name:   'predefined-rgb'
+		syntax: 'srgb | srgb-linear | display-p3 | display-p3-linear | a98-rgb | prophoto-rgb | rec2020'
+	},
+	CssSyntax{
+		name:   'predefined-rgb-params'
+		syntax: '<predefined-rgb> [ <number> | <percentage> | none ]{3}'
+	},
+	CssSyntax{
+		name:   'pseudo-class-selector'
+		syntax: "':' <ident-token> | ':' <function-token> <any-value> ')'"
+	},
+	CssSyntax{
+		name:   'pseudo-element-selector'
+		syntax: "':' <pseudo-class-selector>"
+	},
+	CssSyntax{
+		name:   'pseudo-page'
+		syntax: ': [ left | right | first | blank ]'
+	},
+	CssSyntax{
+		name:   'query-in-parens'
+		syntax: '( <container-query> ) | ( <size-feature> ) | style( <style-query> ) | scroll-state( <scroll-state-query> ) | <general-enclosed>'
+	},
+	CssSyntax{
+		name:   'quote'
+		syntax: 'open-quote | close-quote | no-open-quote | no-close-quote'
+	},
+	CssSyntax{
+		name:   'radial-extent'
+		syntax: 'closest-corner | closest-side | farthest-corner | farthest-side'
+	},
+	CssSyntax{
+		name:   'radial-gradient()'
+		syntax: 'radial-gradient( [ <radial-gradient-syntax> ] )'
+	},
+	CssSyntax{
+		name:   'radial-gradient-syntax'
+		syntax: '[ [ [ <radial-shape> || <radial-size> ]? [ at <position> ]? ] || <color-interpolation-method> ]? , <color-stop-list>'
+	},
+	CssSyntax{
+		name:   'radial-shape'
+		syntax: 'circle | ellipse'
+	},
+	CssSyntax{
+		name:   'radial-size'
+		syntax: '<radial-extent> | <length [0,∞]> | <length-percentage [0,∞]>{2}'
+	},
+	CssSyntax{
+		name:   'ratio'
+		syntax: '<number [0,∞]> [ / <number [0,∞]> ]?'
+	},
+	CssSyntax{
+		name:   'ray()'
+		syntax: 'ray( <angle> && <ray-size>? && contain? && [at <position>]? )'
+	},
+	CssSyntax{
+		name:   'ray-size'
+		syntax: 'closest-side | closest-corner | farthest-side | farthest-corner | sides'
+	},
+	CssSyntax{
+		name:   'rect()'
+		syntax: "rect( [ <length-percentage> | auto ]{4} [ round <'border-radius'> ]? )"
+	},
+	CssSyntax{
+		name:   'rectangular-color-space'
+		syntax: 'srgb | srgb-linear | display-p3 | display-p3-linear | a98-rgb | prophoto-rgb | rec2020 | lab | oklab | xyz | xyz-d50 | xyz-d65'
+	},
+	CssSyntax{
+		name:   'relative-selector'
+		syntax: '<combinator>? <complex-selector>'
+	},
+	CssSyntax{
+		name:   'relative-selector-list'
+		syntax: '<relative-selector>#'
+	},
+	CssSyntax{
+		name:   'relative-size'
+		syntax: 'larger | smaller'
+	},
+	CssSyntax{
+		name:   'rem()'
+		syntax: 'rem( <calc-sum>, <calc-sum> )'
+	},
+	CssSyntax{
+		name:   'repeat-style'
+		syntax: 'repeat-x | repeat-y | [ repeat | space | round | no-repeat ]{1,2}'
+	},
+	CssSyntax{
+		name:   'repeating-conic-gradient()'
+		syntax: 'repeating-conic-gradient( [ <conic-gradient-syntax> ] )'
+	},
+	CssSyntax{
+		name:   'repeating-linear-gradient()'
+		syntax: 'repeating-linear-gradient( [ <linear-gradient-syntax> ] )'
+	},
+	CssSyntax{
+		name:   'repeating-radial-gradient()'
+		syntax: 'repeating-radial-gradient( [ <radial-gradient-syntax> ] )'
+	},
+	CssSyntax{
+		name:   'reversed-counter-name'
+		syntax: 'reversed( <counter-name> )'
+	},
+	CssSyntax{
+		name:   'rgb()'
+		syntax: 'rgb( <percentage>#{3} , <alpha-value>? ) | rgb( <number>#{3} , <alpha-value>? ) | rgb( [ <number> | <percentage> | none ]{3} [ / [ <alpha-value> | none ] ]? )'
+	},
+	CssSyntax{
+		name:   'rgba()'
+		syntax: 'rgba( <percentage>#{3} , <alpha-value>? ) | rgba( <number>#{3} , <alpha-value>? ) | rgba( [ <number> | <percentage> | none ]{3} [ / [ <alpha-value> | none ] ]? )'
+	},
+	CssSyntax{
+		name:   'rotate()'
+		syntax: 'rotate( [ <angle> | <zero> ] )'
+	},
+	CssSyntax{
+		name:   'rotate3d()'
+		syntax: 'rotate3d( <number> , <number> , <number> , [ <angle> | <zero> ] )'
+	},
+	CssSyntax{
+		name:   'rotateX()'
+		syntax: 'rotateX( [ <angle> | <zero> ] )'
+	},
+	CssSyntax{
+		name:   'rotateY()'
+		syntax: 'rotateY( [ <angle> | <zero> ] )'
+	},
+	CssSyntax{
+		name:   'rotateZ()'
+		syntax: 'rotateZ( [ <angle> | <zero> ] )'
+	},
+	CssSyntax{
+		name:   'round()'
+		syntax: 'round( <rounding-strategy>?, <calc-sum>, <calc-sum> )'
+	},
+	CssSyntax{
+		name:   'rounding-strategy'
+		syntax: 'nearest | up | down | to-zero'
+	},
+	CssSyntax{
+		name:   'saturate()'
+		syntax: 'saturate( [ <number> | <percentage> ]? )'
+	},
+	CssSyntax{
+		name:   'scale()'
+		syntax: 'scale( [ <number> | <percentage> ]#{1,2} )'
+	},
+	CssSyntax{
+		name:   'scale3d()'
+		syntax: 'scale3d( [ <number> | <percentage> ]#{3} )'
+	},
+	CssSyntax{
+		name:   'scaleX()'
+		syntax: 'scaleX( [ <number> | <percentage> ] )'
+	},
+	CssSyntax{
+		name:   'scaleY()'
+		syntax: 'scaleY( [ <number> | <percentage> ] )'
+	},
+	CssSyntax{
+		name:   'scaleZ()'
+		syntax: 'scaleZ( [ <number> | <percentage> ] )'
+	},
+	CssSyntax{
+		name:   'scope-end'
+		syntax: '<selector-list>'
+	},
+	CssSyntax{
+		name:   'scope-start'
+		syntax: '<selector-list>'
+	},
+	CssSyntax{
+		name:   'scroll()'
+		syntax: 'scroll( [ <scroller> || <axis> ]? )'
+	},
+	CssSyntax{
+		name:   'scroll-state-feature'
+		syntax: '<media-query-list>'
+	},
+	CssSyntax{
+		name:   'scroll-state-in-parens'
+		syntax: '( <scroll-state-query> ) | ( <scroll-state-feature> ) | <general-enclosed>'
+	},
+	CssSyntax{
+		name:   'scroll-state-query'
+		syntax: 'not <scroll-state-in-parens> | <scroll-state-in-parens> [ [ and <scroll-state-in-parens> ]* | [ or <scroll-state-in-parens> ]* ] | <scroll-state-feature>'
+	},
+	CssSyntax{
+		name:   'scroller'
+		syntax: 'root | nearest | self'
+	},
+	CssSyntax{
+		name:   'selector-list'
+		syntax: '<complex-selector-list>'
+	},
+	CssSyntax{
+		name:   'self-position'
+		syntax: 'center | start | end | self-start | self-end | flex-start | flex-end'
+	},
+	CssSyntax{
+		name:   'sepia()'
+		syntax: 'sepia( [ <number> | <percentage> ]? )'
+	},
+	CssSyntax{
+		name:   'shadow'
+		syntax: 'inset? && <length>{2,4} && <color>?'
+	},
+	CssSyntax{
+		name:   'shadow-t'
+		syntax: '[ <length>{2,3} && <color>? ]'
+	},
+	CssSyntax{
+		name:   'shape'
+		syntax: 'rect(<top>, <right>, <bottom>, <left>)'
+	},
+	CssSyntax{
+		name:   'shape-box'
+		syntax: '<visual-box> | margin-box'
+	},
+	CssSyntax{
+		name:   'side-or-corner'
+		syntax: '[ left | right ] || [ top | bottom ]'
+	},
+	CssSyntax{
+		name:   'sign()'
+		syntax: 'sign( <calc-sum> )'
+	},
+	CssSyntax{
+		name:   'signed-integer'
+		syntax: '<number-token>'
+	},
+	CssSyntax{
+		name:   'signless-integer'
+		syntax: '<number-token>'
+	},
+	CssSyntax{
+		name:   'sin()'
+		syntax: 'sin( <calc-sum> )'
+	},
+	CssSyntax{
+		name:   'single-animation'
+		syntax: "<'animation-duration'> || <easing-function> || <'animation-delay'> || <single-animation-iteration-count> || <single-animation-direction> || <single-animation-fill-mode> || <single-animation-play-state> || [ none | <keyframes-name> ] || <single-animation-timeline>"
+	},
+	CssSyntax{
+		name:   'single-animation-composition'
+		syntax: 'replace | add | accumulate'
+	},
+	CssSyntax{
+		name:   'single-animation-direction'
+		syntax: 'normal | reverse | alternate | alternate-reverse'
+	},
+	CssSyntax{
+		name:   'single-animation-fill-mode'
+		syntax: 'none | forwards | backwards | both'
+	},
+	CssSyntax{
+		name:   'single-animation-iteration-count'
+		syntax: 'infinite | <number>'
+	},
+	CssSyntax{
+		name:   'single-animation-play-state'
+		syntax: 'running | paused'
+	},
+	CssSyntax{
+		name:   'single-animation-timeline'
+		syntax: 'auto | none | <dashed-ident> | <scroll()> | <view()>'
+	},
+	CssSyntax{
+		name:   'single-transition'
+		syntax: '[ none | <single-transition-property> ] || <time> || <easing-function> || <time> || <transition-behavior-value>'
+	},
+	CssSyntax{
+		name:   'single-transition-property'
+		syntax: 'all | <custom-ident>'
+	},
+	CssSyntax{
+		name:   'size'
+		syntax: 'closest-side | farthest-side | closest-corner | farthest-corner | <length> | <length-percentage>{2}'
+	},
+	CssSyntax{
+		name:   'size-feature'
+		syntax: '<media-query-list>'
+	},
+	CssSyntax{
+		name:   'skew()'
+		syntax: 'skew( [ <angle> | <zero> ] , [ <angle> | <zero> ]? )'
+	},
+	CssSyntax{
+		name:   'skewX()'
+		syntax: 'skewX( [ <angle> | <zero> ] )'
+	},
+	CssSyntax{
+		name:   'skewY()'
+		syntax: 'skewY( [ <angle> | <zero> ] )'
+	},
+	CssSyntax{
+		name:   'sqrt()'
+		syntax: 'sqrt( <calc-sum> )'
+	},
+	CssSyntax{
+		name:   'step-easing-function'
+		syntax: 'step-start | step-end | <steps()>'
+	},
+	CssSyntax{
+		name:   'step-position'
+		syntax: 'jump-start | jump-end | jump-none | jump-both | start | end'
+	},
+	CssSyntax{
+		name:   'steps()'
+		syntax: 'steps( <integer>, <step-position>? )'
+	},
+	CssSyntax{
+		name:   'style-feature'
+		syntax: '<declaration>'
+	},
+	CssSyntax{
+		name:   'style-in-parens'
+		syntax: '( <style-query> ) | ( <style-feature> ) | <general-enclosed>'
+	},
+	CssSyntax{
+		name:   'style-query'
+		syntax: 'not <style-in-parens> | <style-in-parens> [ [ and <style-in-parens> ]* | [ or <style-in-parens> ]* ] | <style-feature>'
+	},
+	CssSyntax{
+		name:   'subclass-selector'
+		syntax: '<id-selector> | <class-selector> | <attribute-selector> | <pseudo-class-selector>'
+	},
+	CssSyntax{
+		name:   'superellipse()'
+		syntax: 'superellipse( [ <number> | infinity | -infinity ] )'
+	},
+	CssSyntax{
+		name:   'supports-condition'
+		syntax: 'not <supports-in-parens> | <supports-in-parens> [ and <supports-in-parens> ]* | <supports-in-parens> [ or <supports-in-parens> ]*'
+	},
+	CssSyntax{
+		name:   'supports-decl'
+		syntax: '( <declaration> )'
+	},
+	CssSyntax{
+		name:   'supports-feature'
+		syntax: '<supports-decl> | <supports-selector-fn>'
+	},
+	CssSyntax{
+		name:   'supports-in-parens'
+		syntax: '( <supports-condition> ) | <supports-feature> | <general-enclosed>'
+	},
+	CssSyntax{
+		name:   'supports-selector-fn'
+		syntax: 'selector( <complex-selector> )'
+	},
+	CssSyntax{
+		name:   'symbol'
+		syntax: '<string> | <image> | <custom-ident>'
+	},
+	CssSyntax{
+		name:   'symbols()'
+		syntax: 'symbols( <symbols-type>? [ <string> | <image> ]+ )'
+	},
+	CssSyntax{
+		name:   'symbols-type'
+		syntax: 'cyclic | numeric | alphabetic | symbolic | fixed'
+	},
+	CssSyntax{
+		name:   'system-color'
+		syntax: 'AccentColor | AccentColorText | ActiveText | ButtonBorder | ButtonFace | ButtonText | Canvas | CanvasText | Field | FieldText | GrayText | Highlight | HighlightText | LinkText | Mark | MarkText | SelectedItem | SelectedItemText | VisitedText'
+	},
+	CssSyntax{
+		name:   'system-family-name'
+		syntax: 'caption | icon | menu | message-box | small-caption | status-bar'
+	},
+	CssSyntax{
+		name:   'tan()'
+		syntax: 'tan( <calc-sum> )'
+	},
+	CssSyntax{
+		name:   'target'
+		syntax: '<target-counter()> | <target-counters()> | <target-text()>'
+	},
+	CssSyntax{
+		name:   'target-counter()'
+		syntax: 'target-counter( [ <string> | <url> ] , <custom-ident> , <counter-style>? )'
+	},
+	CssSyntax{
+		name:   'target-counters()'
+		syntax: 'target-counters( [ <string> | <url> ] , <custom-ident> , <string> , <counter-style>? )'
+	},
+	CssSyntax{
+		name:   'target-text()'
+		syntax: 'target-text( [ <string> | <url> ] , [ content | before | after | first-letter ]? )'
+	},
+	CssSyntax{
+		name:   'text-edge'
+		syntax: '[ text | cap | ex | ideographic | ideographic-ink ] [ text | alphabetic | ideographic | ideographic-ink ]?'
+	},
+	CssSyntax{
+		name:   'time-percentage'
+		syntax: '<time> | <percentage>'
+	},
+	CssSyntax{
+		name:   'timeline-range-name'
+		syntax: 'cover | contain | entry | exit | entry-crossing | exit-crossing'
+	},
+	CssSyntax{
+		name:   'track-breadth'
+		syntax: '<length-percentage> | <flex> | min-content | max-content | auto'
+	},
+	CssSyntax{
+		name:   'track-list'
+		syntax: '[ <line-names>? [ <track-size> | <track-repeat> ] ]+ <line-names>?'
+	},
+	CssSyntax{
+		name:   'track-repeat'
+		syntax: 'repeat( [ <integer [1,∞]> ] , [ <line-names>? <track-size> ]+ <line-names>? )'
+	},
+	CssSyntax{
+		name:   'track-size'
+		syntax: '<track-breadth> | minmax( <inflexible-breadth> , <track-breadth> ) | fit-content( <length-percentage> )'
+	},
+	CssSyntax{
+		name:   'transform-function'
+		syntax: '<matrix()> | <translate()> | <translateX()> | <translateY()> | <scale()> | <scaleX()> | <scaleY()> | <rotate()> | <skew()> | <skewX()> | <skewY()> | <matrix3d()> | <translate3d()> | <translateZ()> | <scale3d()> | <scaleZ()> | <rotate3d()> | <rotateX()> | <rotateY()> | <rotateZ()> | <perspective()>'
+	},
+	CssSyntax{
+		name:   'transform-list'
+		syntax: '<transform-function>+'
+	},
+	CssSyntax{
+		name:   'transition-behavior-value'
+		syntax: 'normal | allow-discrete'
+	},
+	CssSyntax{
+		name:   'translate()'
+		syntax: 'translate( <length-percentage> , <length-percentage>? )'
+	},
+	CssSyntax{
+		name:   'translate3d()'
+		syntax: 'translate3d( <length-percentage> , <length-percentage> , <length> )'
+	},
+	CssSyntax{
+		name:   'translateX()'
+		syntax: 'translateX( <length-percentage> )'
+	},
+	CssSyntax{
+		name:   'translateY()'
+		syntax: 'translateY( <length-percentage> )'
+	},
+	CssSyntax{
+		name:   'translateZ()'
+		syntax: 'translateZ( <length> )'
+	},
+	CssSyntax{
+		name:   'try-size'
+		syntax: 'most-width | most-height | most-block-size | most-inline-size'
+	},
+	CssSyntax{
+		name:   'try-tactic'
+		syntax: 'flip-block || flip-inline || flip-start'
+	},
+	CssSyntax{
+		name:   'type-or-unit'
+		syntax: 'string | color | url | integer | number | length | angle | time | frequency | cap | ch | em | ex | ic | lh | rlh | rem | vb | vi | vw | vh | vmin | vmax | mm | Q | cm | in | pt | pc | px | deg | grad | rad | turn | ms | s | Hz | kHz | %'
+	},
+	CssSyntax{
+		name:   'type-selector'
+		syntax: "<wq-name> | <ns-prefix>? '*'"
+	},
+	CssSyntax{
+		name:   'var()'
+		syntax: 'var( <custom-property-name> , <declaration-value>? )'
+	},
+	CssSyntax{
+		name:   'view()'
+		syntax: "view([<axis> || <'view-timeline-inset'>]?)"
+	},
+	CssSyntax{
+		name:   'viewport-length'
+		syntax: 'auto | <length-percentage>'
+	},
+	CssSyntax{
+		name:   'visual-box'
+		syntax: 'content-box | padding-box | border-box'
+	},
+	CssSyntax{
+		name:   'wq-name'
+		syntax: '<ns-prefix>? <ident-token>'
+	},
+	CssSyntax{
+		name:   'xywh()'
+		syntax: "xywh( <length-percentage>{2} <length-percentage [0,∞]>{2} [ round <'border-radius'> ]? )"
+	},
+	CssSyntax{
+		name:   'xyz'
+		syntax: 'xyz | xyz-d50 | xyz-d65'
+	},
+	CssSyntax{
+		name:   'xyz-params'
+		syntax: '<xyz> [ <number> | <percentage> | none ]{3}'
 	},
 ]
