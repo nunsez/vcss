@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vcss.dev/schema/lint-report-v1.schema.json",
+  "title": "vcss lint JSON report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "diagnostic_count", "diagnostics"],
+  "properties": {
+    "version": { "const": 1 },
+    "diagnostic_count": { "type": "integer", "minimum": 0 },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["rule", "severity", "path", "line", "column", "message"],
+        "properties": {
+          "rule": { "$ref": "lint-config-v1.schema.json#/$defs/rule" },
+          "severity": { "enum": ["hint", "warning", "error"] },
+          "path": { "type": "string" },
+          "line": { "type": "integer", "minimum": 1 },
+          "column": { "type": "integer", "minimum": 1 },
+          "message": { "type": "string" }
+        }
+      }
+    }
+  }
+}

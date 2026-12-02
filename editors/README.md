@@ -55,6 +55,12 @@ The same settings work in every editor. VS Code exposes them under
 | `vcss.lint.severity` | object: rule -> `off`/`hint`/`warning`/`error` | `{}` | per-rule severity |
 | `vcss.lint.config` | path | `""` (discover) | explicit `vcss-lint.json` |
 
+Lint rules: `unknown-property`, `duplicate-property`, `empty-rule`,
+`important`, `unused-variable`, `unknown-at-rule`,
+`undefined-custom-property`, `unused-custom-property`. Inline
+`// vcss-lint-disable-next-line` and `// vcss-lint-disable-line` comments are
+honoured by both the CLI and the LSP.
+
 Zed `settings.json`:
 
 ```json

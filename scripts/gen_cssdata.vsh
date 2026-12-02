@@ -8,6 +8,7 @@
 // The input is the `css` directory of a pinned mdn-data release. mdn-data is
 // CC0-1.0; the generated file keeps the version and source URL in its header.
 
+import crypto.sha256
 import json2
 import os
 import strings
@@ -332,8 +333,14 @@ fn main() {
 		eprintln('cannot create ${os.dir(path)}: ${err.msg()}')
 		exit(1)
 	}
-	os.write_file(path, b.str()) or {
+	generated := b.str()
+	os.write_file(path, generated) or {
 		eprintln('cannot write ${path}: ${err.msg()}')
+		exit(1)
+	}
+	hash_path := os.join_path(root, 'cssdata/data.sha256')
+	os.write_file(hash_path, sha256.hexhash(generated) + '\n') or {
+		eprintln('cannot write ${hash_path}: ${err.msg()}')
 		exit(1)
 	}
 	println('wrote ${path}')

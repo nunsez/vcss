@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vcss.dev/schema/lint-config-v1.schema.json",
+  "title": "vcss lint configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "rules": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/rule" }
+    },
+    "ignore": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/rule" }
+    },
+    "severity": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/rule" },
+      "additionalProperties": {
+        "enum": ["off", "hint", "warning", "error"]
+      }
+    }
+  },
+  "$defs": {
+    "rule": {
+      "enum": [
+        "unknown-property",
+        "duplicate-property",
+        "empty-rule",
+        "important",
+        "unused-variable",
+        "unknown-at-rule",
+        "undefined-custom-property",
+        "unused-custom-property"
+      ]
+    }
+  }
+}

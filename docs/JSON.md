@@ -44,4 +44,6 @@ item has:
 | `message` | Human-readable text |
 
 Lint JSON is separate from compiler diagnostics: lint is opt-in and never
-changes `--diagnostics=json`.
+changes `--diagnostics=json`. Schemas:
+[`schema/lint-report-v1.schema.json`](schema/lint-report-v1.schema.json) and
+[`schema/lint-config-v1.schema.json`](schema/lint-config-v1.schema.json).

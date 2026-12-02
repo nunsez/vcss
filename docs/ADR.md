@@ -244,7 +244,9 @@ that runs the evaluator in silent mode and records `span -> resolved selectors`;
 `compile`, the CLI and golden tests do not run it. When evaluation fails or the
 document is incomplete, hover falls back to the lexical
 `resolve_selector_context` chain. `vcss lint` is a separate opt-in consumer of
-`cssdata` and the parser; builds never run it.
+`cssdata` and the parser; builds never run it. At-rule contexts, the color
+provider and CSS function-argument completion are LSP-only; colors are parsed
+from declaration values, never validated by the compiler.
 
 **Consequences.**
 
@@ -259,3 +261,9 @@ document is incomplete, hover falls back to the lexical
   from the old `vcss.css.unknownProperties` path when the lint rule owns it.
 - The selector map is bounded per file and by a file-count limit, and is cached
   per document version by the LSP compiler.
+- Custom-property references and rename reuse the bounded workspace scan; the
+  fallback argument of `var()` is not treated as a property name.
+- Lint suppression comments are applied by the lint module, so the CLI and LSP
+  agree. Lint quick fixes are editor-only; the CLI still has no `--fix`.
+- `scripts/check_cssdata.vsh` verifies the committed `cssdata/data.v` against
+  `cssdata/data.sha256`; changing the mdn-data pin requires regenerating both.

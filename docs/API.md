@@ -569,6 +569,30 @@ authored fragments with `combine_selector_text`. `selector_specificity` returns
 a `Specificity{ids, classes, elements}` triple and implements `:where`,
 `:is`, `:not`, `:has` and the `of S` form of `:nth-child`/`:nth-last-child`.
 
+## CSS custom property tooling
+
+`SourceIndex.css_decls` contains every CSS declaration, including `--name`
+custom properties. `SourceIndex.css_custom_refs` contains the first argument of
+each `var(--name, ...)` call; fallbacks, strings and comments are not indexed.
+
+```v
+index := vcss.source_index(src, 'app.vcss')
+for ref in index.css_custom_refs {
+	println('${ref.name} at ${ref.name_span.line}:${ref.name_span.col}')
+}
+
+name := vcss.css_custom_property_name_at('app.vcss', src, line, col)?
+refs := vcss.find_css_custom_property_references('app.vcss', src, line, col,
+	roots: ['.'])
+renamed := vcss.rename_css_custom_property('app.vcss', src, line, col, '--accent',
+	roots: ['.'])
+spans := vcss.document_css_custom_property_highlights(index, line, col)
+```
+
+`prepare_css_custom_property_rename` validates a target without scanning the
+workspace. Rename edits cover declarations and `var()` references; the LSP uses
+the same functions for workspace references, rename and document highlights.
+
 ## CSS data (tooling)
 
 The `cssdata` module carries the CSS metadata used by the language server and
@@ -604,7 +628,8 @@ the full tables in name order.
 
 The tables are generated from pinned `mdn-data` (CC0-1.0) by
 `scripts/gen_cssdata.vsh`; run it against an `mdn-data/css` checkout to refresh
-them. The data is tooling-only: the compiler never validates CSS properties,
+them. It also writes `cssdata/data.sha256`; `scripts/check_cssdata.vsh` verifies
+that checksum in CI. The data is tooling-only: the compiler never validates CSS properties,
 functions, at-rules, selectors or units, so unknown and future CSS still passes
 through untouched.
 
@@ -619,7 +644,8 @@ import lint
 
 diagnostics := lint.lint_source(src, 'app.vcss',
 	rules: ['unknown-property', 'duplicate-property', 'empty-rule', 'important',
-		'unused-variable', 'unknown-at-rule'])
+		'unused-variable', 'unknown-at-rule', 'undefined-custom-property',
+		'unused-custom-property'])
 for d in diagnostics {
 	println('${d.path}:${d.span.line}:${d.span.col}: ${d.message} [${d.rule}]')
 }
@@ -630,7 +656,9 @@ for d in diagnostics {
 lets a CLI validate user input. `LintOptions.severity` maps rule names to
 `LintSeverity` (`off`, `hint`, `warning`, `error`); `off` drops the finding.
 `parse_severity()` decodes the config spelling. `LintDiagnostic` carries
-`rule`, `severity`, `path`, `span` and `message`.
+`rule`, `severity`, `path`, `span` and `message`. Lint comments
+`// vcss-lint-disable-next-line` and `// vcss-lint-disable-line` are applied by
+`lint_parsed` before severity overrides.
 
 `LintConfig` is the JSON shape used by `vcss lint`:
 

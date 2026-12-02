@@ -65,7 +65,9 @@
               "empty-rule",
               "important",
               "unused-variable",
-              "unknown-at-rule"
+              "unknown-at-rule",
+              "undefined-custom-property",
+              "unused-custom-property"
             ]
           },
           "default": [],
@@ -81,7 +83,9 @@
               "empty-rule",
               "important",
               "unused-variable",
-              "unknown-at-rule"
+              "unknown-at-rule",
+              "undefined-custom-property",
+              "unused-custom-property"
             ]
           },
           "default": [],
@@ -107,7 +111,13 @@
           "description": "Path to vcss-lint.json; empty discovers it from the workspace root."
         }
       }
-    }
+    },
+    "jsonValidation": [
+      {
+        "fileMatch": "vcss-lint.json",
+        "url": "./schema/lint-config-v1.schema.json"
+      }
+    ]
   },
   "activationEvents": [
     "onLanguage:vcss"

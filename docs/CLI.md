@@ -94,7 +94,7 @@ to map the result back to them.
 ## Lint
 
 `vcss lint` is opt-in: `vcss build`, `--check` and `--warnings-as-errors`
-never run it. Lint v2 has six rules:
+never run it. Lint has eight rules:
 
 | rule | finding |
 |---|---|
@@ -104,6 +104,8 @@ never run it. Lint v2 has six rules:
 | `important` | a declaration uses `!important` |
 | `unused-variable` | a local variable or loop variable is never referenced; top-level variables and `_` names are ignored |
 | `unknown-at-rule` | a static CSS at-rule name is absent from the MDN tables |
+| `undefined-custom-property` | a `var(--name)` reference has no declaration in the file |
+| `unused-custom-property` | a nested `--name` declaration is never referenced in its scope |
 
 ```sh
 vcss lint src/app.vcss
@@ -147,6 +149,18 @@ accepts `off`, `hint`, `warning` or `error`; `off` suppresses the rule. Unknown
 rule names or severities are a usage error. The config is deliberately small:
 it is not a general `vcss.config` and does not affect builds.
 
+Inline suppression comments apply to lint output and the LSP:
+
+```vcss
+// vcss-lint-disable-next-line important
+.a { color: red !important; }
+
+.b { color: red !important; } // vcss-lint-disable-line important
+```
+
+An empty rule list disables every rule on that line. Schema:
+[`schema/lint-config-v1.schema.json`](schema/lint-config-v1.schema.json).
+
 The LSP reads the same `vcss-lint.json` from workspace roots when lint is
 enabled. Its settings are `vcss.lint.enabled`, `vcss.lint.rules`,
 `vcss.lint.ignore`, `vcss.lint.severity` and `vcss.lint.config`.
@@ -171,8 +185,10 @@ JSON output is one document:
 ```
 
 Custom properties (`--*`), vendor-prefixed names and interpolated property
-names are skipped by `unknown-property`, matching the LSP. `--fix` is not
-implemented: safe fixes need a separate design.
+names are skipped by `unknown-property`, matching the LSP. The CLI has no
+`--fix`; the LSP offers quick fixes for duplicate declarations, `!important`
+and lint suppression. Schema for JSON output:
+[`schema/lint-report-v1.schema.json`](schema/lint-report-v1.schema.json).
 
 ## Diagnostics JSON
 

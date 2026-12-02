@@ -15,6 +15,11 @@ fn main() {
 		flow: cmd('v', 'run', 'scripts/check_versions.vsh')
 	)
 	ctx.add_flow(
+		id:   'cssdata'
+		help: 'check generated CSS data against the pinned mdn-data release'
+		flow: cmd('v', 'run', 'scripts/check_cssdata.vsh')
+	)
+	ctx.add_flow(
 		id:   'fmt'
 		help: 'fail if anything is unformatted'
 		flow: cmd('v', 'fmt', '-verify', '.')
@@ -58,6 +63,7 @@ fn main() {
 		help: 'the fast gate: versions, fmt, vet, test'
 		pre:  [
 			imp.FlowDep{ id: 'versions' },
+			imp.FlowDep{ id: 'cssdata' },
 			imp.FlowDep{ id: 'fmt' },
 			imp.FlowDep{ id: 'fmt-vcss' },
 			imp.FlowDep{ id: 'vet' },
@@ -70,6 +76,7 @@ fn main() {
 		help: 'the full gate: versions, fmt, vet, test, build'
 		pre:  [
 			imp.FlowDep{ id: 'versions' },
+			imp.FlowDep{ id: 'cssdata' },
 			imp.FlowDep{ id: 'fmt' },
 			imp.FlowDep{ id: 'fmt-vcss' },
 			imp.FlowDep{ id: 'vet' },
