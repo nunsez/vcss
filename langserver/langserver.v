@@ -213,6 +213,20 @@ fn (mut r LspInput) read_exact(n int) !string {
 	return out
 }
 
+// discard_exact drains an oversized message without allocating its body.
+fn (mut r LspInput) discard_exact(n int) ! {
+	mut left := n
+	for left > 0 {
+		if r.available() == 0 {
+			r.fill()!
+		}
+		take := if left < r.available() { left } else { r.available() }
+		r.start += take
+		left -= take
+		r.compact()
+	}
+}
+
 fn find_header_end(buf []u8, start int) ?int {
 	mut i := start
 	for i + 3 < buf.len {
@@ -247,8 +261,14 @@ fn read_message(mut input LspInput) ?string {
 			length = line[15..].trim_space().int()
 		}
 	}
-	if length < 0 || length > max_lsp_message_body {
+	if length < 0 {
 		return none
+	}
+	if length > max_lsp_message_body {
+		// Drain the body and return a valid no-op message. Exiting here would
+		// silently kill the server on one oversized request.
+		input.discard_exact(length) or { return none }
+		return '{}'
 	}
 	return input.read_exact(length) or { none }
 }
@@ -341,6 +361,13 @@ fn heavy_error(task HeavyTask, message string) HeavyResult {
 fn send_raw_notification(method string, params_json string) {
 	body := '{"jsonrpc":"2.0","method":"${method}","params":${params_json}}'
 	send_body(body)
+}
+
+fn notify_document_too_large(uri string) {
+	send_raw_notification('window/showMessage', json2.encode(map[string]json2.Any{
+		'type':    json2.Any(1)
+		'message': json2.Any('vcss: document is too large (max ${vcss.max_source_bytes} bytes): ${uri}')
+	}))
 }
 
 fn send_raw_response(id_json string, result_json string) {
@@ -814,6 +841,10 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			td := any_map(any_get(params, 'textDocument'))
 			uri := any_str(any_mget(td, 'uri'))
 			text := any_str(any_mget(td, 'text'))
+			if text.len > vcss.max_source_bytes {
+				notify_document_too_large(uri)
+				return false
+			}
 			docs[uri] = text
 			version := any_int(any_mget(td, 'version'))
 			versions[uri] = version
@@ -831,7 +862,12 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			uri := any_str(any_mget(td, 'uri'))
 			changes := any_get(params, 'contentChanges')
 			if changes is []json2.Any && changes.len > 0 {
-				docs[uri] = apply_lsp_changes(docs[uri] or { '' }, changes)
+				new_text := apply_lsp_changes(docs[uri] or { '' }, changes)
+				if new_text.len > vcss.max_source_bytes {
+					notify_document_too_large(uri)
+					return false
+				}
+				docs[uri] = new_text
 			}
 			mut version := any_int(any_mget(td, 'version'))
 			if version == 0 {

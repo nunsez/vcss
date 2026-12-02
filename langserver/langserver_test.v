@@ -706,14 +706,26 @@ fn test_document_decl_cache_by_version_and_hash() {
 	second := cache.document(uri, '$a := 1;\n', 1).parsed.index.declarations
 	assert second.len == 1
 	assert second[0].name == 'a'
-	changed := cache.document(uri, '$b := 2;\n', 1).parsed.index.declarations
+	changed := cache.document(uri, '$b := 2;\n', 2).parsed.index.declarations
 	assert changed.len == 1
 	assert changed[0].name == 'b'
-	bumped := cache.document(uri, '$c := 3;\n', 2).parsed.index.declarations
+	bumped := cache.document(uri, '$c := 3;\n', 3).parsed.index.declarations
 	assert bumped.len == 1
 	assert bumped[0].name == 'c'
 	cache.remove(uri)
-	assert cache.document(uri, '$d := 4;\n', 3).parsed.index.declarations.len == 1
+	assert cache.document(uri, '$d := 4;\n', 4).parsed.index.declarations.len == 1
+}
+
+fn test_oversized_document_skips_line_caches() {
+	uri := 'file:///tmp/vcss-too-large.vcss'
+	text := 'a'.repeat(vcss.max_source_bytes + 1)
+	doc := new_document(uri, text, 1, text.hash())
+	assert doc.lines.len == 0
+	assert doc.runes.len == 0
+	assert doc.code_mask.len == 0
+	assert doc.parsed.errors.len == 1
+	assert doc.parsed.errors[0].category == .limit
+	assert doc.parsed.errors[0].message.contains('too large')
 }
 
 fn test_lsp_hover_and_definition_for_include_using() {

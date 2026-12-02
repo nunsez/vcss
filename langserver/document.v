@@ -6,7 +6,8 @@ import vcss
 // parsed representation shared by diagnostics, hover, definition and
 // completion.
 struct Document {
-	uri       string
+	uri string
+mut:
 	version   int
 	hash      int
 	text      string
@@ -28,6 +29,28 @@ fn new_document_cache() DocumentCache {
 }
 
 fn new_document(uri string, text string, version int, hash int) Document {
+	if text.len > vcss.max_source_bytes {
+		path := uri_path(uri)
+		parsed := vcss.ParsedSource{
+			filename: path
+			errors:   [vcss.CompileError{
+				path:     path
+				span:     vcss.Span{
+					line: 1
+					col:  1
+				}
+				category: .limit
+				message:  'document is too large (max ${vcss.max_source_bytes} bytes)'
+			}]
+		}
+		return Document{
+			uri:     uri
+			version: version
+			hash:    hash
+			text:    text
+			parsed:  parsed
+		}
+	}
 	parsed := vcss.parse_source(text, uri_path(uri))
 	lines := if parsed.lines.len > 0 { parsed.lines } else { text.split_into_lines() }
 	mut runes := [][]rune{cap: lines.len}
@@ -48,10 +71,18 @@ fn new_document(uri string, text string, version int, hash int) Document {
 }
 
 fn (mut c DocumentCache) document(uri string, text string, version int) Document {
+	if entry := c.entries[uri] {
+		if entry.version == version {
+			return entry
+		}
+	}
 	hash := text.hash()
 	if entry := c.entries[uri] {
-		if entry.version == version && entry.hash == hash {
-			return entry
+		if entry.hash == hash {
+			mut updated := entry
+			updated.version = version
+			c.entries[uri] = updated
+			return updated
 		}
 	}
 	doc := new_document(uri, text, version, hash)
