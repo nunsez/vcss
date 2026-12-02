@@ -3469,6 +3469,50 @@ fn test_lsp_property_value_completion_and_hover() {
 	assert property_value_candidates('color').len > 0
 }
 
+fn test_lsp_completion_property_value_adds_space_after_colon() {
+	uri := 'file:///tmp/vcss-value-space.vcss'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+
+	// Nothing typed after the colon: the value must carry the leading space.
+	mut empty_exports := map[string]LspExportEntry{}
+	empty_payload := completion_payload(doc_for('.a {\n  display:\n}\n', uri), uri, 1, 10,
+		mut comp, mut empty_exports, []string{}, false)
+	empty_items := json2.decode[[]json2.Any](empty_payload) or {
+		panic('invalid completion JSON')
+	}
+	flex := item_by_label(empty_items, 'flex')
+	assert any_str(any_mget(flex, 'insertText')) == ' flex'
+
+	// A partial value glued to the colon is replaced with a spaced one.
+	mut glued_exports := map[string]LspExportEntry{}
+	glued_payload := completion_payload(doc_for('.a {\n  display:fl\n}\n', uri), uri, 1, 12,
+		mut comp, mut glued_exports, []string{}, false)
+	glued_items := json2.decode[[]json2.Any](glued_payload) or {
+		panic('invalid completion JSON')
+	}
+	glued := any_map(any_mget(item_by_label(glued_items, 'flex'), 'textEdit'))
+	assert any_str(any_mget(glued, 'newText')) == ' flex'
+
+	// An existing space is kept as-is, without a second one.
+	mut spaced_exports := map[string]LspExportEntry{}
+	spaced_payload := completion_payload(doc_for('.a {\n  display: fl\n}\n', uri), uri, 1, 13,
+		mut comp, mut spaced_exports, []string{}, false)
+	spaced_items := json2.decode[[]json2.Any](spaced_payload) or {
+		panic('invalid completion JSON')
+	}
+	spaced := any_map(any_mget(item_by_label(spaced_items, 'flex'), 'textEdit'))
+	assert any_str(any_mget(spaced, 'newText')) == 'flex'
+
+	// CSS functions follow the same rule.
+	mut fn_exports := map[string]LspExportEntry{}
+	fn_payload := completion_payload(doc_for('.a {\n  color:rg\n}\n', uri), uri, 1, 10,
+		mut comp, mut fn_exports, []string{}, false)
+	fn_items := json2.decode[[]json2.Any](fn_payload) or { panic('invalid completion JSON') }
+	fn_edit := any_map(any_mget(item_by_label(fn_items, 'rgb('), 'textEdit'))
+	assert any_str(any_mget(fn_edit, 'newText')) == ' rgb('
+}
+
 fn test_lsp_css_custom_properties() {
 	dir := os.join_path(os.temp_dir(), 'vcss-custom-props-${os.getpid()}')
 	os.mkdir_all(dir, os.MkdirParams{}) or { panic(err.msg()) }

@@ -205,6 +205,7 @@ fn completion_css_function_items(doc Document, line int, character int, token_st
 	if typed.starts_with('$') || typed.starts_with('@') {
 		return []
 	}
+	space := if completion_value_needs_leading_space(doc, line, token_start) { ' ' } else { '' }
 	mut items := []json2.Any{cap: cssdata.functions().len}
 	for f in cssdata.functions() {
 		label := '${f.name}('
@@ -215,8 +216,10 @@ fn completion_css_function_items(doc Document, line int, character int, token_st
 		item['sortText'] = completion_sort_text(.css_function, label)
 		item['data'] = completion_css_data('cssFunction', f.name)
 		if snippets {
-			item['insertText'] = label + '\${1})'
+			item['insertText'] = space + label + '\${1})'
 			item['insertTextFormat'] = 2
+		} else if space != '' {
+			item['insertText'] = space + label
 		}
 		items << completion_item(doc, line, character, token_start, item)
 	}

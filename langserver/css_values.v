@@ -169,12 +169,27 @@ fn declaration_property_at(doc Document, line int, character int) ?string {
 	return name
 }
 
+// completion_value_needs_leading_space reports whether a value is inserted
+// directly after `:` with no whitespace, so the completion must add one to
+// avoid `font:bold`.
+fn completion_value_needs_leading_space(doc Document, line int, token_start int) bool {
+	if line < 0 || line >= doc.lines.len || token_start <= 0 {
+		return false
+	}
+	line_text := doc.lines[line]
+	if token_start > line_text.len {
+		return false
+	}
+	return line_text[token_start - 1] == `:`
+}
+
 fn completion_property_value_items(doc Document, line int, character int, token_start int, prefix string, property string, snippets bool) []json2.Any {
 	typed := prefix[token_start..].to_lower()
 	if typed.starts_with('$') || typed.starts_with('@') || typed.starts_with('#')
 		|| typed.contains('(') {
 		return []
 	}
+	space := if completion_value_needs_leading_space(doc, line, token_start) { ' ' } else { '' }
 	mut items := []json2.Any{}
 	for candidate in property_value_candidates(property) {
 		if typed != '' && !candidate.text.to_lower().starts_with(typed) {
@@ -185,11 +200,11 @@ fn completion_property_value_items(doc Document, line int, character int, token_
 		item['kind'] = 14
 		item['detail'] = candidate.detail
 		item['sortText'] = completion_sort_text(.value_keyword, candidate.text)
-		if candidate.kind == .function {
-			if snippets {
-				item['insertText'] = candidate.text + '\${1})'
-				item['insertTextFormat'] = 2
-			}
+		if candidate.kind == .function && snippets {
+			item['insertText'] = space + candidate.text + '\${1})'
+			item['insertTextFormat'] = 2
+		} else if space != '' {
+			item['insertText'] = space + candidate.text
 		}
 		items << completion_item(doc, line, character, token_start, item)
 	}
@@ -203,6 +218,9 @@ fn completion_property_value_items(doc Document, line int, character int, token_
 			item['kind'] = 16
 			item['detail'] = 'CSS color ${hex}'
 			item['sortText'] = completion_sort_text(.value_keyword, name)
+			if space != '' {
+				item['insertText'] = space + name
+			}
 			items << completion_item(doc, line, character, token_start, item)
 		}
 	}
