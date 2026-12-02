@@ -91,9 +91,10 @@ file that only `@forward`s other modules still produces one stylesheet. Raw
 resolved. Use `--deps` to list the files a bundle pulls in and `--source-map`
 to map the result back to them.
 
-`.css` files are not lint targets: `vcss lint file.css` is rejected, and a
-directory lint only reads `.css` modules to make custom properties from
-`@use "file.css"` visible to the `.vcss` files that include them.
+`.css` files are not lint or format targets: `vcss lint file.css` and
+`vcss fmt file.css` are rejected, and a directory lint only reads `.css`
+modules to make custom properties from `@use "file.css"` visible to the
+`.vcss` files that include them.
 
 ## Lint
 

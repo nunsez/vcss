@@ -358,6 +358,19 @@ fn wait_for_output(mut p os.Process, needle string) string {
 	return out
 }
 
+fn wait_for_output_count(mut p os.Process, needle string, count int) string {
+	mut out := ''
+	deadline := time.now().add(8 * time.second)
+	for time.now() < deadline {
+		out += p.stdout_read()
+		if out.count(needle) >= count {
+			return out
+		}
+		time.sleep(20 * time.millisecond)
+	}
+	return out
+}
+
 fn test_lsp_background_diagnostics_and_completion() {
 	if skip_posix_tests() {
 		return
@@ -3835,4 +3848,67 @@ fn test_lsp_ignores_pure_css_documents() {
 			enabled: true
 		})
 	assert diagnostic_codes(payload).len == 0
+}
+
+fn test_lsp_diagnostics_coalesce_per_uri() {
+	if skip_posix_tests() {
+		return
+	}
+	dir := temp_test_dir('coalesce')
+	defer { remove_test_dir(dir) }
+	bin := os.join_path(dir, 'vcss')
+	build := sh('${@VEXE} -d langserver -o "${bin}" "${cli_src_dir()}"')
+	assert build.exit_code == 0, build.output
+	a_file := os.join_path(dir, 'a.vcss')
+	b_file := os.join_path(dir, 'b.vcss')
+	a_uri := path_to_uri(a_file)
+	b_uri := path_to_uri(b_file)
+	mut p := os.new_process(bin)
+	p.set_args(['lsp'])
+	p.set_redirect_stdio()
+	p.run()
+	defer {
+		p.signal_kill()
+	}
+	p.stdin_write(lsp_frame({
+		'jsonrpc': '2.0'
+		'id':      1
+		'method':  'initialize'
+		'params':  map[string]json2.Any{
+			'capabilities': map[string]json2.Any{}
+		}
+	}))
+	assert wait_for_output(mut p, 'capabilities').contains('capabilities')
+	for item in [a_uri, b_uri] {
+		p.stdin_write(lsp_frame({
+			'jsonrpc': '2.0'
+			'method':  'textDocument/didOpen'
+			'params':  map[string]json2.Any{
+				'textDocument': map[string]json2.Any{
+					'uri':        item
+					'languageId': 'vcss'
+					'version':    1
+					'text':       '.x { color: red; }\n'
+				}
+			}
+		}))
+	}
+	wait_for_output(mut p, 'publishDiagnostics')
+	for item in [a_uri, b_uri] {
+		p.stdin_write(lsp_frame({
+			'jsonrpc': '2.0'
+			'method':  'textDocument/didChange'
+			'params':  map[string]json2.Any{
+				'textDocument':   map[string]json2.Any{
+					'uri':     item
+					'version': 2
+				}
+				'contentChanges': [map[string]json2.Any{
+					'text': '.x { colr-coalesce: red; }\n'
+				}]
+			}
+		}))
+	}
+	out := wait_for_output_count(mut p, 'colr-coalesce', 2)
+	assert out.count('colr-coalesce') >= 2, out
 }

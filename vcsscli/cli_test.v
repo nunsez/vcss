@@ -327,6 +327,14 @@ fn test_cli() {
 	r_fmt_usage := sh('"${bin}" fmt --nope')
 	assert r_fmt_usage.exit_code == 2
 	assert r_fmt_usage.output.contains('usage: vcss fmt')
+	fmt_css := os.join_path(dir, 'fmt.css')
+	os.write_file(fmt_css, '.a{color:red;}\n') or { panic(err.msg()) }
+	r_fmt_css := sh('"${bin}" fmt "${fmt_css}"')
+	assert r_fmt_css.exit_code == 2
+	assert r_fmt_css.output.contains('.css files are included via @use, not formatted')
+	r_fmt_css_stdin := sh('echo \'.a{color:red;}\' | "${bin}" fmt - --filename app.css')
+	assert r_fmt_css_stdin.exit_code == 2
+	assert r_fmt_css_stdin.output.contains('.css files are included via @use, not formatted')
 
 	// source maps are optional when no CSS is written
 	r_sm_check := sh('"${bin}" --check --source-map "${inp}"')

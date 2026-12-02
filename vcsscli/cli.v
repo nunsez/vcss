@@ -360,6 +360,12 @@ fn run_fmt(args []string) !int {
 	if virtual_filename != '' && input != '-' {
 		fail_fmt_usage('--filename is only valid with stdin (-)')!
 	}
+	if input != '-' && vcss.is_css_path(input) {
+		fail_fmt_usage('input must be a .vcss file; .css files are included via @use, not formatted')!
+	}
+	if input == '-' && virtual_filename != '' && vcss.is_css_path(virtual_filename) {
+		fail_fmt_usage('input must be a .vcss file; .css files are included via @use, not formatted')!
+	}
 	src := if input == '-' {
 		read_stdin() or {
 			return report_error(CliError{

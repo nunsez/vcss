@@ -121,10 +121,18 @@ fn send_body(body string) {
 // longer deadlock the server: the enqueue times out, and request tasks get an
 // explicit error instead of leaving the client waiting forever.
 fn enqueue_lsp(tasks chan LspTask, task LspTask) {
+	// Diagnostics and cache invalidation are notifications: dropping them leaves
+	// the client with stale results, so they get a longer backpressure window.
+	// Request tasks still fail fast with a JSON-RPC error.
+	timeout := if task.kind == .diagnostics || task.kind == .invalidate {
+		2 * time.second
+	} else {
+		100 * time.millisecond
+	}
 	select {
 		tasks <- task {
 		}
-		100 * time.millisecond {
+		timeout {
 			if task.id_json != '' {
 				send_raw_error(task.id_json, -32603, 'server busy')
 			}
@@ -687,28 +695,33 @@ fn lsp_worker(tasks chan LspTask, results chan LspResult) {
 	mut workspace_cache := vcss.new_workspace_cache()
 	for {
 		task := <-tasks
-		if task.kind == .diagnostics && !task.closed {
-			mut latest := task
+		if task.kind == .diagnostics {
+			// Coalesce bursts per URI: keep the newest diagnostics task for each
+			// document, so editing one file cannot drop diagnostics for another.
+			// Closed tasks participate too, so the latest state wins.
+			mut pending := map[string]LspTask{}
+			pending[task.uri] = task
 			if task.debounce {
-				// Debounce bursts of didChange events, then keep only the newest
-				// diagnostics request. Completion requests are not dropped.
 				time.sleep(10 * time.millisecond)
-				for {
-					mut next := LspTask{}
-					if tasks.try_pop(mut next) == .success {
-						if next.kind == .diagnostics && !next.closed {
-							latest = next
-						} else {
-							process_task_cached(next, mut comp, mut overlay, mut export_cache, mut doc_cache,
-								workspace_cache, results)
-						}
-					} else {
-						break
-					}
+			}
+			mut drained := 0
+			for drained < 4096 {
+				mut next := LspTask{}
+				if tasks.try_pop(mut next) != .success {
+					break
+				}
+				drained++
+				if next.kind == .diagnostics {
+					pending[next.uri] = next
+				} else {
+					process_task_cached(next, mut comp, mut overlay, mut export_cache, mut doc_cache,
+						workspace_cache, results)
 				}
 			}
-			process_task_cached(latest, mut comp, mut overlay, mut export_cache, mut doc_cache,
-				workspace_cache, results)
+			for _, diag_task in pending {
+				process_task_cached(diag_task, mut comp, mut overlay, mut export_cache, mut doc_cache,
+					workspace_cache, results)
+			}
 		} else {
 			process_task_cached(task, mut comp, mut overlay, mut export_cache, mut doc_cache,
 				workspace_cache, results)
