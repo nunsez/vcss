@@ -663,7 +663,7 @@ fn (mut p Parser) parse_use(at Token) Node {
 			seen_with = true
 			p.advance()
 			p.skip_comments()
-			config = p.parse_config_entries()
+			config = p.parse_config_entries(false)
 			continue
 		}
 		break
@@ -764,7 +764,7 @@ fn (mut p Parser) parse_forward(at Token) Node {
 			seen_with = true
 			p.advance()
 			p.skip_comments()
-			config = p.parse_config_entries()
+			config = p.parse_config_entries(true)
 			continue
 		}
 		break
@@ -828,7 +828,7 @@ fn (mut p Parser) parse_forward_names() []ForwardName {
 	return out
 }
 
-fn (mut p Parser) parse_config_entries() []ConfigEntry {
+fn (mut p Parser) parse_config_entries(allow_default bool) []ConfigEntry {
 	mut out := []ConfigEntry{}
 	p.expect_punct('(')
 	for {
@@ -843,7 +843,7 @@ fn (mut p Parser) parse_config_entries() []ConfigEntry {
 		name := p.expect_ident()
 		p.skip_comments()
 		p.expect_punct(':')
-		value := p.parse_value([',', ')'], true, true, false)
+		value := p.parse_value([',', ')', ':'], true, true, false)
 		p.skip_comments()
 		mut is_default := false
 		if p.peek().kind == .punct && p.peek().text == '!' {
@@ -852,9 +852,12 @@ fn (mut p Parser) parse_config_entries() []ConfigEntry {
 				p.error(p.peek().span, 'expected "default" after "!" in configuration')
 				p.skip_to_delims([',', ')'])
 			} else if nt.text == 'default' {
+				if !allow_default {
+					p.error(nt.span, '!default is only allowed in @forward configuration')
+				}
 				p.advance()
 				p.advance()
-				is_default = true
+				is_default = allow_default
 			} else if nt.text == 'global' {
 				p.error(nt.span, 'only !default is allowed in configuration')
 				p.advance()
@@ -1737,8 +1740,7 @@ fn (mut p Parser) parse_css_value(delims []string, comma_is_delim bool) Expr {
 				&& p.tokens[i - 2].kind == .ident {
 				ns = p.tokens[i - 2].text
 			}
-			if i + 2 < end && p.tokens[i + 2].kind == .punct && p.tokens[i + 2].text == '['
-				&& p.tokens[i + 2].pre_ws == '' {
+			if i + 2 < end && p.tokens[i + 2].kind == .punct && p.tokens[i + 2].text == '[' {
 				p.error(p.tokens[i + 2].span,
 					'indexing in CSS text requires #{}; write ${p.css_index_hint(ns, name)}')
 			}
@@ -2260,7 +2262,7 @@ fn (mut p Parser) parse_map() Expr {
 				p.advance()
 			}
 		}
-		value := p.parse_value([',', '}'], true, false, false)
+		value := p.parse_value([',', '}', ':'], true, false, false)
 		entries << MapEntry{
 			key:   key
 			value: value

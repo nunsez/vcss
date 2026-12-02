@@ -1108,7 +1108,7 @@ fn (mut ctx EvalCtx) resolve_fragment_node(src &CssTree, id i32, next_id i32, ch
 			b := src.bridges[int(n.bridge)]
 			if check_value && next_id >= 0 {
 				next := src.node(next_id)
-				if next.kind == .simple_block && next.text == '[' && next.pre_ws == '' {
+				if next.kind == .simple_block && next.text == '[' {
 					mut hint := '#{'
 					if b.namespace != '' {
 						hint += '${b.namespace}.'
