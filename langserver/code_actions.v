@@ -266,8 +266,7 @@ fn directive_insert_line(index vcss.SourceIndex, text string) int {
 			}
 			continue
 		}
-		if trimmed.starts_with('@charset') || trimmed.starts_with('@namespace')
-			|| trimmed.starts_with('@import') {
+		if vcss.is_css_prelude_atrule(trimmed) {
 			i++
 			continue
 		}

@@ -442,7 +442,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 				continue
 			}
 			keyword := norm[t.start..t.end].to_lower()
-			if keyword == '@charset' || keyword == '@import' || keyword == '@namespace' {
+			if is_css_prelude_atrule(keyword) {
 				return ctx.err(span, .structure,
 					'raw CSS module "${resolved}" contains a placement-sensitive at-rule; the CSS prelude belongs to the entry file')
 			}

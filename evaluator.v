@@ -299,7 +299,7 @@ fn (mut e Emitter) emit_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad str
 
 fn (mut e Emitter) check_atrule_placement(mut ctx EvalCtx, n AtRule, opts EvalOpts) ! {
 	name := n.name.to_lower()
-	is_prelude := name == 'charset' || name == 'import' || name == 'namespace'
+	is_prelude := is_css_prelude_atrule(name)
 	if is_prelude {
 		if ctx.module_key != '' {
 			return ctx.err(n.span, .structure, '@${name} is only allowed in the entry file')
