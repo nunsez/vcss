@@ -62,24 +62,120 @@ fn rename_changes(edits []vcss.RenameEdit, docs map[string]string) map[string]js
 	return changes
 }
 
+// SymbolEntry is one outline node before the hierarchy is assembled.
+struct SymbolEntry {
+	kind      int
+	name      string
+	detail    string
+	range     map[string]json2.Any
+	selection map[string]json2.Any
+	depth     int
+	line      int
+	character int
+}
+
+// document_symbols_payload implements textDocument/documentSymbol. Variables and
+// mixins are nested by their scope depth, and every `@use`/`@forward` appears as
+// a module node so the outline shows the file's dependencies.
 fn document_symbols_payload(index vcss.SourceIndex, text string) []json2.Any {
 	mut runes := [][]rune{}
 	for line in text.split_into_lines() {
 		runes << line.runes()
 	}
-	mut out := []json2.Any{}
+	mut entries := []SymbolEntry{}
+	for use in index.uses {
+		entries << module_symbol(use.path, 'vcss @use', runes, use.span, use.path_span)
+	}
+	for forward in index.forwards {
+		entries << module_symbol(forward.path, 'vcss @forward', runes, forward.span,
+			forward.span)
+	}
 	for decl in index.declarations {
 		if decl.kind != .variable && decl.kind != .mixin {
 			continue
 		}
-		kind := if decl.kind == .variable { 13 } else { 12 }
-		out << json2.Any(map[string]json2.Any{
-			'name':           decl.name
-			'kind':           kind
-			'detail':         decl.signature
-			'range':          diagnostic_range(runes, decl.span)
-			'selectionRange': diagnostic_range(runes, decl.name_span)
-		})
+		range_ := diagnostic_range(runes, decl.span)
+		entries << SymbolEntry{
+			kind:      if decl.kind == .variable { 13 } else { 12 }
+			name:      decl.name
+			detail:    decl.signature
+			range:     range_
+			selection: diagnostic_range(runes, decl.name_span)
+			depth:     decl.scope.depth
+			line:      range_start(range_, 'line')
+			character: range_start(range_, 'character')
+		}
+	}
+	entries.sort_with_compare(fn (a &SymbolEntry, b &SymbolEntry) int {
+		if a.line != b.line {
+			return if a.line < b.line { -1 } else { 1 }
+		}
+		if a.character != b.character {
+			return if a.character < b.character { -1 } else { 1 }
+		}
+		return 0
+	})
+	return symbols_tree(entries)
+}
+
+fn module_symbol(path string, detail string, runes [][]rune, span vcss.Span, selection_span vcss.Span) SymbolEntry {
+	range_ := diagnostic_range(runes, span)
+	return SymbolEntry{
+		kind:      2
+		name:      path
+		detail:    detail
+		range:     range_
+		selection: diagnostic_range(runes, selection_span)
+		depth:     0
+		line:      range_start(range_, 'line')
+		character: range_start(range_, 'character')
+	}
+}
+
+fn range_start(range_ map[string]json2.Any, key string) int {
+	return any_int(any_mget(any_map(any_mget(range_, 'start')), key))
+}
+
+// symbols_tree nests the entries by their scope depth. Entries are already in
+// source order, so a stack of open parents is enough.
+fn symbols_tree(entries []SymbolEntry) []json2.Any {
+	mut items := []map[string]json2.Any{cap: entries.len}
+	mut parents := []int{cap: entries.len}
+	mut stack := []int{}
+	for i, entry in entries {
+		for stack.len > 0 && entries[stack.last()].depth >= entry.depth {
+			stack.pop()
+		}
+		parents << if stack.len > 0 { stack.last() } else { -1 }
+		items << map[string]json2.Any{
+			'name':           entry.name
+			'kind':           entry.kind
+			'detail':         entry.detail
+			'range':          entry.range
+			'selectionRange': entry.selection
+		}
+		stack << i
+	}
+	// Children have larger indexes than their parents, so a reverse pass collects
+	// every subtree before it is attached.
+	mut kids := [][]json2.Any{len: entries.len, init: []json2.Any{}}
+	for i := entries.len - 1; i >= 0; i-- {
+		parent := parents[i]
+		if parent >= 0 {
+			kids[parent] << json2.Any(items[i])
+		}
+	}
+	for i := entries.len - 1; i >= 0; i-- {
+		if kids[i].len > 0 {
+			kids[i].reverse_in_place()
+			items[i]['children'] = json2.Any(kids[i])
+		}
+	}
+	mut out := []json2.Any{cap: entries.len}
+	for i, parent in parents {
+		if parent < 0 {
+			out << json2.Any(items[i])
+		}
 	}
 	return out
 }

@@ -217,7 +217,8 @@ negative cases by error category, loader tests, and CLI tests.
   warnings, category codes), doc-comment hover, go-to-definition
   (including mixin parameters, `@each` variables, `@include using` content
   parameters, `@forward` chains, module namespaces and `@use`/`@forward` paths),
-  completion, formatting, document symbols,
+  completion, formatting, document symbols (nested by scope, including
+  `@use`/`@forward` modules),
   document highlights, workspace-wide references, workspace symbols, completion
   for `ns.` members, `@use` paths and `with (...)` keys, signature help for
   `@include` and built-in function calls, folding ranges, clickable module

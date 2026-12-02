@@ -707,6 +707,46 @@ fn test_lsp_document_symbols() {
 	assert 12 in kinds
 }
 
+fn test_lsp_document_symbols_include_modules() {
+	text := '@use "tokens.vcss";\n@forward "theme.vcss";\n$brand: red;\n'
+	uri := 'file:///tmp/vcss-lsp-symbols-modules.vcss'
+	index := vcss.source_index(text, uri_path(uri))
+	payload := document_symbols_payload(index, text)
+	assert payload.len == 3
+	first := any_map(payload[0])
+	assert any_str(any_mget(first, 'name')) == 'tokens.vcss'
+	assert any_int(any_mget(first, 'kind')) == 2
+	assert any_str(any_mget(first, 'detail')) == 'vcss @use'
+	second := any_map(payload[1])
+	assert any_str(any_mget(second, 'name')) == 'theme.vcss'
+	assert any_str(any_mget(second, 'detail')) == 'vcss @forward'
+	third := any_map(payload[2])
+	assert any_str(any_mget(third, 'name')) == 'brand'
+}
+
+fn test_lsp_document_symbols_nest_by_scope_depth() {
+	text := '$top: 1;\n.a {\n  $inner: 2;\n  @mixin nested() { x: y; }\n}\n'
+	uri := 'file:///tmp/vcss-lsp-symbols-nested.vcss'
+	index := vcss.source_index(text, uri_path(uri))
+	payload := document_symbols_payload(index, text)
+	mut top := map[string]json2.Any{}
+	for item in payload {
+		m := any_map(item)
+		if any_str(any_mget(m, 'name')) == 'top' {
+			top = m.clone()
+		}
+	}
+	assert top.len > 0
+	kids := any_mget(top, 'children')
+	assert kids is []json2.Any
+	if kids is []json2.Any {
+		assert kids.len == 2
+		names := [any_str(any_mget(any_map(kids[0]), 'name')),
+			any_str(any_mget(any_map(kids[1]), 'name'))]
+		assert names == ['inner', 'nested']
+	}
+}
+
 fn test_lsp_module_warning_points_at_include_site() {
 	dir := temp_test_dir('module-warning')
 	part := os.join_path(dir, 'part.vcss')
