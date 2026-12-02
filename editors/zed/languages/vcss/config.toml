@@ -1,7 +1,7 @@
 name = "vcss"
 grammar = "vcss"
 path_suffixes = ["vcss"]
-line_comments = ["//"]
+line_comments = ["// "]
 block_comment = ["/*", "*/"]
 tab_size = 2
 hard_tabs = true
