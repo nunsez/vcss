@@ -119,7 +119,7 @@ fn test_interp_selector_breaks_structure() {
 }
 
 fn test_interp_value_unclosed_comment() {
-	expect_err('$s: "/*";\n.a { x: $s; }\n', 'unclosed comment')
+	expect_err('$s: "/*";\n.a { x: #{$s}; }\n', 'unclosed comment')
 }
 
 fn test_interp_string_raw_newline() {
@@ -136,7 +136,8 @@ fn test_bare_var_map_rejected() {
 }
 
 fn test_bare_var_breaks_value() {
-	expect_err('$n: "a;b";\n.x { y: $n; }\n', 'breaks the surrounding structure')
+	out := compile('$n: "a;b";\n.x { y: $n; }\n', '<stdin>')!
+	assert out.contains('y: "a;b";')
 	expect_err('$n: "a;b";\n.x { y: #{$n}; }\n', 'breaks the surrounding structure')
 }
 
@@ -239,10 +240,46 @@ fn test_quoted_text_inside_css_value() {
 }
 
 fn test_quoted_css_text_is_valid() {
-	out := compile('$c: "red !important";\n.a { color: $c; }\n', '<stdin>')!
+	out := compile('$c: `red !important`;\n.a { color: $c; }\n', '<stdin>')!
 	assert out.contains('color: red !important;')
-	out2 := compile('$c: "1px solid red";\n.a { border: $c; }\n', '<stdin>')!
+	out2 := compile('$c: `1px solid red`;\n.a { border: $c; }\n', '<stdin>')!
 	assert out2.contains('border: 1px solid red;')
+}
+
+fn test_quoted_string_value_preserves_quotes() {
+	out := compile('$s: "Helvetica Neue";\n.a { font-family: $s; content: $s; }\n', '<stdin>')!
+	assert out.contains('font-family: "Helvetica Neue";')
+	assert out.contains('content: "Helvetica Neue";')
+}
+
+fn test_quoted_string_interpolation_is_unquoted() {
+	out := compile('$s: "Helvetica Neue";\n.a { content: #{$s}; }\n', '<stdin>')!
+	assert out.contains('content: Helvetica Neue;')
+}
+
+fn test_math_pow_non_finite_rejected() {
+	expect_err('@use "vcss:math";\n.a { x: #{math.pow(10, 1000)}; }\n', 'not finite')
+	expect_err('@use "vcss:math";\n.a { x: #{math.pow(-1, 0.5)}; }\n', 'not finite')
+}
+
+fn test_math_round_non_finite_rejected() {
+	expect_err('@use "vcss:math";\n.a { x: #{math.round(1e999)}; }\n', 'not finite')
+}
+
+fn test_math_percentage_rejects_units() {
+	expect_err('@use "vcss:math";\n.a { x: #{math.percentage(50%)}; }\n', 'unitless')
+}
+
+fn test_map_missing_comma_rejected() {
+	expect_err('$m: {a: 1 b: 2};\n', 'expected "," or "}" in map')
+}
+
+fn test_use_config_rejects_default_flag() {
+	expect_err('@use "vcss:math" with ($x: 1 !default);\n', 'only allowed in @forward configuration')
+}
+
+fn test_value_position_space_index_rejected() {
+	expect_err('$name: foo;\n.a { x: $name [attr]; }\n', 'indexing in a value position requires #{}')
 }
 
 fn test_error_executed() {

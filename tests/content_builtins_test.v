@@ -479,7 +479,7 @@ fn test_css_text_preserves_plain_string_escapes_next_to_substitution() {
 	assert out.contains('w: "a\\\"b" a;')
 }
 
-fn test_map_zero_units_follow_value_equality() {
+fn test_map_zero_units_are_canonical_keys() {
 	src := '@use "vcss:map";\n$m: { 0px: a, 0em: b };\n.a { x: #{map.get($m, 0px, nope)}; y: #{map.get($m, 0em, nope)}; z: #{map.get($m, 0, nope)}; }\n'
 	out := c2(src)
 	assert out.contains('x: a;')
@@ -515,4 +515,14 @@ fn test_list_index_and_contains() {
 	assert out.contains('j: 0;')
 	assert out.contains('c: 1;')
 	assert out.contains('d: 0;')
+}
+
+fn test_map_incompatible_unit_lookup_misses() {
+	src := '@use "vcss:map";\n$m: { 1px: a };\n.a { v: #{map.get($m, 1em, none)}; }\n'
+	assert c2(src).contains('v: none;')
+}
+
+fn test_string_builtin_preserves_quote() {
+	src := '@use "vcss:string";\n$s: "abc";\n$u: #{string.to-upper($s)};\n.a { content: $u; }\n'
+	assert c2(src).contains('content: "ABC";')
 }

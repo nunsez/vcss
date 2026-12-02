@@ -855,6 +855,15 @@ fn test_config_signature_does_not_collide() {
 	}
 }
 
+fn test_config_signature_canonicalizes_numbers() {
+	dir := temp_root('config-number-signature')
+	write(os.join_path(dir, 'm.vcss'), '$x: 1 !default;\n.m { x: $x; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "m.vcss" as a with ($x: 1);\n@use "m.vcss" as b with ($x: 1.0);\n.x { a: a.$x; b: b.$x; }\n')
+	res := compile_file_result(main) or { panic(err.msg()) }
+	assert res.css.contains('x: 1;')
+}
+
 fn test_cache_revalidates_dependency_configuration() {
 	dir := temp_root('cache-config')
 	write(os.join_path(dir, 'b.vcss'), '$x: 1 !default;\n.b { v: $x; }\n')

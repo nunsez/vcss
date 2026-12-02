@@ -200,6 +200,13 @@ fn test_format_preserves_raw_literal() {
 	assert vcss.format_source(src2, '<stdin>', '  ')! == src2
 }
 
+fn test_format_preserves_multiline_comment() {
+	src := '/* comment\n   trailing spaces   \n*/\n.a { x: y; }\n'
+	out := vcss.format_source(src, '<stdin>', '  ')!
+	assert out == src
+	assert vcss.format_source(out, '<stdin>', '  ')! == out
+}
+
 fn test_format_preserves_multiline_string() {
 	src := "$s: 'a\\\n    b';\n.a { content: $s; }\n"
 	out := vcss.format_source(src, '<stdin>', '\t')!
