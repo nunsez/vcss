@@ -26,7 +26,7 @@ fn doc_for(text string, uri string) Document {
 }
 
 fn diagnostics_for(doc Document, uri string, version int, mut comp vcss.Compiler) string {
-	return diagnostics_payload(doc, uri, version, mut comp)
+	return diagnostics_payload(doc, uri, version, mut comp, .off)
 }
 
 fn hover_at(text string, uri string, line int, character int, mut comp vcss.Compiler) string {
@@ -1141,7 +1141,7 @@ fn test_lsp_empty_overlay_replaces_previous_buffer() {
 		text:    ''
 	}, mut comp, mut overlay, mut cache, mut doc_cache, results)
 	_ := <-results
-	payload := diagnostics_payload(doc_for(main_text, main_uri), main_uri, 1, mut comp)
+	payload := diagnostics_payload(doc_for(main_text, main_uri), main_uri, 1, mut comp, .off)
 	assert payload.contains('not exported') || payload.contains('brand'), payload
 }
 
@@ -1155,7 +1155,7 @@ fn test_lsp_module_parse_error_points_at_later_include_site() {
 	os.write_file(main, text) or { panic(err.msg()) }
 	uri := path_to_uri(main)
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(vcss.new_disk_provider()) })
-	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp)
+	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp, .off)
 	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
 	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
 	assert diags is []json2.Any
@@ -2939,4 +2939,105 @@ fn test_lsp_unknown_property_setting() {
 	}
 	apply_lsp_settings(mut config, warning)
 	assert config.unknown_properties == .warning
+}
+
+fn test_lsp_completion_property_offers_css_properties_and_variables() {
+	uri := 'file:///tmp/vcss-css-property-completion.vcss'
+	doc := doc_for('$local := 1;\n.a {\n  col: red;\n}\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	labels := completion_labels(doc, uri, 2, 5, mut comp, false)
+	assert 'color' in labels
+	assert '$local' in labels
+	assert '@use' !in labels
+	assert 'calc(' !in labels
+}
+
+fn test_lsp_completion_selector_does_not_offer_css_properties() {
+	uri := 'file:///tmp/vcss-css-selector-completion.vcss'
+	doc := doc_for('$local := 1;\n.lib- {\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	labels := completion_labels(doc, uri, 1, 5, mut comp, false)
+	assert '$local' in labels
+	assert 'color' !in labels
+}
+
+fn test_lsp_completion_directive_offers_css_at_rules() {
+	uri := 'file:///tmp/vcss-css-at-rule-completion.vcss'
+	doc := doc_for('@\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	labels := completion_labels(doc, uri, 0, 1, mut comp, false)
+	assert '@use' in labels
+	assert '@media' in labels
+	assert '@supports' in labels
+}
+
+fn test_lsp_completion_value_offers_css_functions() {
+	uri := 'file:///tmp/vcss-css-function-completion.vcss'
+	doc := doc_for('$local := 1;\n.a { width: \n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	labels := completion_labels(doc, uri, 1, 12, mut comp, false)
+	assert '$local' in labels
+	assert 'calc(' in labels
+	assert 'var(' in labels
+}
+
+fn test_lsp_hover_css_property() {
+	uri := 'file:///tmp/vcss-css-property-hover.vcss'
+	text := '.a {\n  color: red;\n}\n'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	hover := hover_at(text, uri, 1, 3, mut comp)
+	assert hover.contains('CSS property `color`')
+	assert hover.contains('Inherited: yes')
+	assert hover.contains('developer.mozilla.org')
+}
+
+fn test_lsp_hover_css_at_rule_and_function() {
+	uri := 'file:///tmp/vcss-css-at-rule-hover.vcss'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	rule_hover := hover_at('@media (min-width: 1px) {}\n', uri, 0, 2, mut comp)
+	assert rule_hover.contains('CSS at-rule `@media`')
+	assert rule_hover.contains('developer.mozilla.org')
+	function_hover := hover_at('.a { width: calc(1px + 2px); }\n', uri, 0, 15, mut comp)
+	assert function_hover.contains('CSS function `calc()`')
+}
+
+fn test_lsp_unknown_property_diagnostics() {
+	uri := 'file:///tmp/vcss-css-unknown-property.vcss'
+	doc := doc_for('.a {\n  colr: red;\n  color: blue;\n  --brand: red;\n  -webkit-thing: 1;\n  $name: red;\n}\n',
+		uri)
+	warnings := unknown_property_diagnostics(doc, .warning)
+	assert warnings.len == 1
+	item := any_map(warnings[0])
+	assert any_str(any_mget(item, 'message')).contains('colr')
+	assert any_int(any_mget(item, 'severity')) == 2
+	assert any_str(any_mget(item, 'code')) == 'css-unknown-property'
+	hints := unknown_property_diagnostics(doc, .hint)
+	assert hints.len == 1
+	assert any_int(any_mget(any_map(hints[0]), 'severity')) == 4
+	assert unknown_property_diagnostics(doc, .off).len == 0
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	payload := diagnostics_payload(doc, uri, 1, mut comp, .warning)
+	assert payload.contains('css-unknown-property')
+	assert payload.contains('colr')
+}
+
+fn test_lsp_completion_resolve_css_property_documentation() {
+	uri := 'file:///tmp/vcss-css-resolve.vcss'
+	mut item := map[string]json2.Any{}
+	item['label'] = 'color'
+	item['kind'] = 10
+	item['data'] = completion_css_data('cssProperty', 'color')
+	item_json := json2.encode(item)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	resolved := completion_resolve_payload(item_json, mut comp)
+	assert resolved.contains('CSS property `color`')
+	assert resolved.contains('documentation')
 }

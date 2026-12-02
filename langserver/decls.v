@@ -274,6 +274,21 @@ fn hover_text(doc Document, uri string, line int, character int, mut comp vcss.C
 		}
 		return 'vcss variable `\$${name}`'
 	}
+	if property := css_property_at(doc, line, character) {
+		if markdown := css_property_markdown_by_name(property) {
+			return markdown
+		}
+	}
+	if rule := at_rule_at(doc, line, character) {
+		if markdown := css_at_rule_markdown_by_name(rule) {
+			return markdown
+		}
+	}
+	if function := css_function_at(doc, line, character) {
+		if markdown := css_function_markdown_by_name(function) {
+			return markdown
+		}
+	}
 	return module_hover(doc, line, character)
 }
 

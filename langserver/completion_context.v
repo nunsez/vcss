@@ -18,9 +18,11 @@ enum CompletionContextKind {
 	// value is an expression: a declaration value, an at-rule prelude, an
 	// interpolation, an assignment right-hand side or a mixin default.
 	value
-	// selector is a rule prelude or a declaration property, where only
-	// variables apply.
+	// selector is a rule prelude, where only variables apply.
 	selector
+	// property is a declaration header, where CSS properties and local
+	// variables apply.
+	property
 	// string is inside a quoted literal, where `#{}` is the only substitution.
 	string
 	// none is a position where the user defines a name: `@mixin name`,
@@ -106,8 +108,9 @@ fn completion_statement_context(st vcss.SourceStatement, src string, offset int)
 		}
 		.declaration {
 			if offset <= st.header_end {
-				// Property names take variables (`--bs-$name`) but not mixins.
-				return .selector
+				// Property names take CSS properties and variables
+				// (`--bs-$name`), but not mixins.
+				return .property
 			}
 			return .value
 		}
@@ -133,7 +136,13 @@ fn completion_statement_context(st vcss.SourceStatement, src string, offset int)
 			if completion_in_body(st, offset) {
 				return .statement
 			}
-			if offset <= st.name_end {
+			// Until at least one name is parsed the header still defines
+			// names (`@each $`), and before the `in` expression the cursor is
+			// still in the header, so nothing is offered.
+			if st.name_end <= st.start || offset <= st.name_end {
+				return .none
+			}
+			if st.args_start < 0 || offset < st.args_start {
 				return .none
 			}
 			return .value

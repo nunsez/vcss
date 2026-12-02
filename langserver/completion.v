@@ -124,6 +124,15 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 		.variable, .selector {
 			return json2.encode(completion_local_variable_items(doc, line, character, token_start))
 		}
+		.property {
+			typed := prefix[token_start..]
+			if typed.starts_with('$') {
+				return json2.encode(completion_local_variable_items(doc, line, character, token_start))
+			}
+			mut items := completion_css_property_items(doc, line, character, token_start)
+			items << completion_local_variable_items(doc, line, character, token_start)
+			return json2.encode(items)
+		}
 		.include_name {
 			mut items := completion_local_mixin_items(doc, line, character, prefix, token_start,
 				snippets)
@@ -135,6 +144,8 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 			mut items := completion_local_variable_items(doc, line, character, token_start)
 			items << completion_namespace_member_items(doc, uri, line, character, prefix,
 				token_start, .expression, mut comp, mut export_cache, snippets)
+			items << completion_css_function_items(doc, line, character, token_start, prefix,
+				snippets)
 			return json2.encode(items)
 		}
 		.none {
@@ -318,6 +329,7 @@ fn completion_directive_items(doc Document, line int, character int, token_start
 		}
 		items << completion_item(doc, line, character, token_start, item)
 	}
+	items << completion_css_at_rule_items(doc, line, character, token_start)
 	return items
 }
 
@@ -502,6 +514,27 @@ fn completion_resolve_data(path string, name string, kind string) map[string]jso
 fn completion_resolve_payload(item_json string, mut comp vcss.Compiler) string {
 	item := json2.decode[map[string]json2.Any](item_json) or { return item_json }
 	data := any_map(any_mget(item, 'data'))
+	css_name := any_str(any_mget(data, 'cssProperty'))
+	if css_name != '' {
+		if markdown := css_property_markdown_by_name(css_name) {
+			return completion_item_with_documentation(item_json, markdown)
+		}
+		return item_json
+	}
+	css_function := any_str(any_mget(data, 'cssFunction'))
+	if css_function != '' {
+		if markdown := css_function_markdown_by_name(css_function) {
+			return completion_item_with_documentation(item_json, markdown)
+		}
+		return item_json
+	}
+	css_at_rule := any_str(any_mget(data, 'cssAtRule'))
+	if css_at_rule != '' {
+		if markdown := css_at_rule_markdown_by_name(css_at_rule) {
+			return completion_item_with_documentation(item_json, markdown)
+		}
+		return item_json
+	}
 	path := any_str(any_mget(data, 'path'))
 	name := any_str(any_mget(data, 'name'))
 	if path == '' || name == '' {
@@ -511,7 +544,14 @@ fn completion_resolve_payload(item_json string, mut comp vcss.Compiler) string {
 	if markdown == '' {
 		return item_json
 	}
-	mut out := item.clone()
+	return completion_item_with_documentation(item_json, markdown)
+}
+
+// completion_item_with_documentation clones a completion item and attaches
+// markdown documentation. Decoding again avoids aliasing the map being
+// returned to the caller.
+fn completion_item_with_documentation(item_json string, markdown string) string {
+	mut out := json2.decode[map[string]json2.Any](item_json) or { return item_json }
 	out['documentation'] = completion_documentation(markdown)
 	return json2.encode(out)
 }
@@ -588,10 +628,22 @@ enum CompletionGroup {
 	namespace
 	mixin
 	variable
+	at_rule
+	property
+	css_function
 }
 
 fn completion_sort_text(group CompletionGroup, label string) string {
-	return '${int(group)}${label}'
+	prefix := match group {
+		.directive { '0' }
+		.at_rule { '0a' }
+		.namespace { '1' }
+		.mixin { '2' }
+		.variable { '3' }
+		.property { '0' }
+		.css_function { '4' }
+	}
+	return '${prefix}${label}'
 }
 
 // completion_item attaches a textEdit that replaces the partially typed token

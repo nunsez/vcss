@@ -463,7 +463,7 @@ fn diagnostic_item(doc Document, span vcss.Span, severity int, category vcss.Err
 	return json2.Any(item)
 }
 
-fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Compiler) string {
+fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Compiler, unknown_properties UnknownPropertySeverity) string {
 	mut out := []json2.Any{}
 	check := comp.check_parsed(doc.parsed)
 	doc_path := doc.parsed.filename
@@ -510,6 +510,7 @@ fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Comp
 			out << diagnostic_item(doc, span, 2, w.category, '${w.path}: ${w.message}', w.includes, comp.fs)
 		}
 	}
+	out << unknown_property_diagnostics(doc, unknown_properties)
 	return diagnostics_json(uri, version, out)
 }
 
@@ -548,7 +549,7 @@ fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, 
 	doc := doc_cache.document(task.uri, task.text, task.version)
 	match task.kind {
 		.diagnostics {
-			payload := diagnostics_payload(doc, task.uri, task.version, mut comp)
+			payload := diagnostics_payload(doc, task.uri, task.version, mut comp, task.unknown_properties)
 			results <- LspResult{
 				kind:    .diagnostics
 				uri:     task.uri

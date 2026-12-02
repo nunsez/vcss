@@ -627,12 +627,16 @@ fn (mut p Parser) record_statement(node Node, end int, closed bool) {
 			if node.dollar_spans.len > 0 {
 				name_start = node.dollar_spans[0].offset
 			}
-			if node.name_spans.len > 0 {
+			if node.name_spans.len > 0 && node.names[node.names.len - 1] != '' {
 				last := node.name_spans[node.name_spans.len - 1]
 				name_end = last.offset + node.names[node.names.len - 1].len
 			}
 			body_start := node.body_start.offset
 			header_end := if body_start > 0 { body_start } else { end }
+			source_start := match *node.source {
+				InvalidExpr { -1 }
+				else { expr_span(*node.source).offset }
+			}
 			p.add_statement(SourceStatement{
 				kind:         .each
 				closed:       closed
@@ -644,8 +648,8 @@ fn (mut p Parser) record_statement(node Node, end int, closed bool) {
 				body_end:     if node.end_span.offset > 0 { node.end_span.offset } else { end }
 				name_start:   name_start
 				name_end:     name_end
-				args_start:   -1
-				args_end:     -1
+				args_start:   source_start
+				args_end:     source_start
 				using_start:  -1
 				using_end:    -1
 			})
