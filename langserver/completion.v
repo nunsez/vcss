@@ -717,6 +717,18 @@ fn completion_use_builtin_names(typed string) []string {
 	return out
 }
 
+// use_path_needs_semicolon reports whether the completed path must terminate
+// the statement. A clause that follows the path (`as`, `with`, `show`, `hide`)
+// means the `;` belongs at the end of that clause, not right after the path.
+fn use_path_needs_semicolon(tail string) bool {
+	for stop in [';', 'with', 'as', 'show', 'hide'] {
+		if tail.starts_with(stop) {
+			return false
+		}
+	}
+	return true
+}
+
 fn completion_use_path_item(line int, start_col int, end_col int, ctx UsePathContext, name string, detail string, filter_text string, kind int, sort_text string, new_text string) json2.Any {
 	mut item := map[string]json2.Any{
 		'label':      name
@@ -752,7 +764,7 @@ fn completion_use_path_items(doc Document, uri string, line int, character int, 
 		end_byte++
 	}
 	tail := line_text[end_byte..].trim_left(' \t')
-	need_semicolon := !tail.starts_with(';') && !tail.starts_with('with')
+	need_semicolon := use_path_needs_semicolon(tail)
 	end_col := utf16_col_at_byte(line_text, end_byte)
 	typed := if ctx.quote_byte >= 0 && ctx.quote_byte + 1 <= cursor_byte {
 		line_text[ctx.quote_byte + 1..cursor_byte]
@@ -944,10 +956,10 @@ fn module_hover(doc Document, line int, character int) string {
 	word := word_at(doc, line, character)
 	qualified := qualified_at(doc, line, character)
 	for use in doc.parsed.index.uses {
-		if use.namespace == word {
+		if use.namespace == module_namespace_name(word) {
 			return 'vcss module `${use.namespace}`\n\npath: `${use.path}`'
 		}
-		if use.namespace == qualified.ns {
+		if use.namespace == module_namespace_name(qualified.ns) {
 			if use.path.starts_with('vcss:') {
 				builtin := use.path[5..]
 				sig := builtin_signature(builtin, qualified.member)

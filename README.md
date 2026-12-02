@@ -216,7 +216,8 @@ negative cases by error category, loader tests, and CLI tests.
 - `vcss lsp` / `vcss-lsp` — diagnostics (all syntax errors, `@warn` as
   warnings, category codes), doc-comment hover, go-to-definition
   (including mixin parameters, `@each` variables, `@include using` content
-  parameters and `@forward` chains), completion, formatting, document symbols,
+  parameters, `@forward` chains, module namespaces and `@use`/`@forward` paths),
+  completion, formatting, document symbols,
   document highlights, workspace-wide references, workspace symbols, completion
   for `ns.` members, `@use` paths and `with (...)` keys, live refresh when
   watched `.vcss`/`.css` files change, code actions (add an explicit namespace,

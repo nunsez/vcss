@@ -23,6 +23,12 @@ fn module_path_for_namespace(index vcss.SourceIndex, uri string, ns string) ?str
 	return none
 }
 
+// module_namespace_name normalises a namespace reference: the `$ns.$var` form
+// and the `ns.$var` form both name the module `ns`.
+fn module_namespace_name(ns string) string {
+	return if ns.starts_with('$') { ns[1..] } else { ns }
+}
+
 fn resolve_relative_path(base_path string, rel string) string {
 	if rel == '' || rel.starts_with('vcss:') {
 		return ''
@@ -213,7 +219,9 @@ fn qualified_hover(doc Document, uri string, q LspQualified, mut comp vcss.Compi
 	if q.ns == '' {
 		return none
 	}
-	path := module_path_for_namespace(doc.parsed.index, uri, q.ns) or { return none }
+	path := module_path_for_namespace(doc.parsed.index, uri, module_namespace_name(q.ns)) or {
+		return none
+	}
 	kind := if q.is_var { vcss.DeclarationKind.variable } else { vcss.DeclarationKind.mixin }
 	if res := vcss.resolve_module_member(path, q.member, kind, mut comp) {
 		return hover_markdown(res.decl, res.path)
@@ -240,7 +248,11 @@ fn hover_text(doc Document, uri string, line int, character int, mut comp vcss.C
 		return ''
 	}
 	q := qualified_at(doc, line, character)
-	if q.ns != '' && !cursor_on_namespace(doc, line, character, q) {
+	if q.ns != '' {
+		// A namespace alone shows the module; a member shows its declaration.
+		if cursor_on_namespace(doc, line, character, q) {
+			return module_hover(doc, line, character)
+		}
 		if hover := qualified_hover(doc, uri, q, mut comp) {
 			return hover
 		}
@@ -265,16 +277,101 @@ fn hover_text(doc Document, uri string, line int, character int, mut comp vcss.C
 	return module_hover(doc, line, character)
 }
 
+fn module_location(path string) ?map[string]json2.Any {
+	if path == '' || path.starts_with('vcss:') {
+		return none
+	}
+	return map[string]json2.Any{
+		'uri':   path_to_uri(path)
+		'range': lsp_range_map(0, 0, 0, 0)
+	}
+}
+
+// use_path_at returns the module path when the cursor sits inside the quoted
+// path of an `@use` or `@forward` statement.
+fn use_path_at(doc Document, line int, character int) ?string {
+	if line < 0 || line >= doc.runes.len {
+		return none
+	}
+	runes := doc.runes[line]
+	for use in doc.parsed.index.uses {
+		if use.path_span.line != line + 1 {
+			continue
+		}
+		if cursor_in_path_literal(runes, use.path_span.col - 1, character) {
+			return use.path
+		}
+	}
+	for forward in doc.parsed.index.forwards {
+		if forward.span.line != line + 1 {
+			continue
+		}
+		// `SourceForward` does not carry the path span, so the path is the first
+		// quoted literal after the directive keyword.
+		if start := quoted_start_after(runes, forward.span.col - 1) {
+			if cursor_in_path_literal(runes, start, character) {
+				return forward.path
+			}
+		}
+	}
+	return none
+}
+
+fn cursor_in_path_literal(runes []rune, start int, character int) bool {
+	if start < 0 || start >= runes.len || (runes[start] != `"` && runes[start] != `'`) {
+		return false
+	}
+	end := quoted_end(runes, start)
+	return character > start && character <= end
+}
+
+// quoted_start_after returns the index of the first quote at or after start.
+fn quoted_start_after(runes []rune, start int) ?int {
+	mut i := if start < 0 { 0 } else { start }
+	for i < runes.len {
+		if runes[i] == `"` || runes[i] == `'` {
+			return i
+		}
+		i++
+	}
+	return none
+}
+
+// quoted_end returns the index of the quote that closes the literal opening at
+// start, or the last index of the line when the literal is unterminated.
+fn quoted_end(runes []rune, start int) int {
+	quote := runes[start]
+	mut i := start + 1
+	for i < runes.len {
+		if runes[i] == `\\` {
+			i += 2
+			continue
+		}
+		if runes[i] == quote {
+			return i
+		}
+		i++
+	}
+	return runes.len - 1
+}
+
 fn definition_result(doc Document, uri string, line int, character int, mut comp vcss.Compiler) ?map[string]json2.Any {
+	// A module path is a string literal, so it is masked out as non-code.
+	if path := use_path_at(doc, line, character) {
+		return module_location(resolve_relative_path(uri_path(uri), path))
+	}
 	if !position_is_code(doc, line, character) {
 		return none
 	}
 	q := qualified_at(doc, line, character)
 	if q.ns != '' {
+		ns := module_namespace_name(q.ns)
 		if cursor_on_namespace(doc, line, character, q) {
-			return none
+			return module_location(module_path_for_namespace(doc.parsed.index, uri, ns) or {
+				return none
+			})
 		}
-		path := module_path_for_namespace(doc.parsed.index, uri, q.ns) or { return none }
+		path := module_path_for_namespace(doc.parsed.index, uri, ns) or { return none }
 		kind := if q.is_var { vcss.DeclarationKind.variable } else { vcss.DeclarationKind.mixin }
 		if res := vcss.resolve_module_member(path, q.member, kind, mut comp) {
 			return declaration_location_file(res.path, res.decl, comp.fs)

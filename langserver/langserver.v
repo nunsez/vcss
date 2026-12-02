@@ -100,6 +100,13 @@ fn uri_decode(s string) string {
 	return out.bytestr()
 }
 
+// lsp_completion_triggers lists the characters that open the completion list.
+// `"` starts a module path and `/` descends into a directory, so accepting a
+// directory item re-triggers the list.
+fn lsp_completion_triggers() []string {
+	return ['$', '@', '.', '"', '/']
+}
+
 fn send_body(body string) {
 	if body.len > max_lsp_message_body {
 		eprintln('vcss-lsp: dropping oversized message (${body.len} bytes)')
@@ -635,7 +642,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 							'codeActionKinds': ['quickfix', 'refactor.extract', 'refactor.rewrite']
 						}
 						'completionProvider':         map[string]json2.Any{
-							'triggerCharacters': ['$', '@', '.']
+							'triggerCharacters': lsp_completion_triggers()
 						}
 						'signatureHelpProvider':      map[string]json2.Any{
 							'triggerCharacters': ['(', ',']

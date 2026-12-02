@@ -148,6 +148,24 @@ fn test_lsp_hover_for_modules_and_builtins() {
 	assert q.member == 'length'
 }
 
+fn test_lsp_hover_for_dollar_namespace_form() {
+	dir := temp_test_dir('hover-dollar-ns')
+	defer {
+		remove_test_dir(dir)
+	}
+	base := os.join_path(dir, 'base.vcss')
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(base, '// Brand colour\n$brand: red;\n') or { panic(err.msg()) }
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	uri := path_to_uri(main)
+	text := '@use "base.vcss";\n.a { color: #{$base.$brand}; }\n'
+	// The `$ns.$var` form names the module `base` too: the namespace shows the
+	// module and the member shows its declaration.
+	assert hover_at(text, uri, 1, 15, mut comp).contains('vcss module `base`')
+	assert hover_at(text, uri, 1, 22, mut comp).contains('Brand colour')
+}
+
 fn test_lsp_exports_cache_invalidates_by_mtime() {
 	dir := temp_test_dir('cache')
 	defer { remove_test_dir(dir) }
@@ -1340,6 +1358,102 @@ fn test_lsp_completion_use_path_directory_keeps_cursor_inside_quotes() {
 	assert labels2 == ['vendor/vars.vcss']
 	edit2 := any_map(any_mget(any_map(items2[0]), 'textEdit'))
 	assert any_str(any_mget(edit2, 'newText')) == '"vendor/vars.vcss";'
+}
+
+fn test_lsp_completion_use_path_keeps_following_clause() {
+	dir := temp_test_dir('completion-path-clause')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or {
+		panic(err.msg())
+	}
+	uri := path_to_uri(main)
+	for src in ['@use "to" as t\n', '@use "to" show $brand\n', '@forward "to" hide $brand\n'] {
+		doc := doc_for(src, uri)
+		mut prov := vcss.new_disk_provider()
+		mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+		mut exports := map[string]LspExportEntry{}
+		quote := src.index('"') or { panic('no quote') }
+		payload := completion_payload(doc, uri, 0, quote + 3, mut comp, mut exports, []string{})
+		items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+		mut found := false
+		for it in items {
+			item := any_map(it)
+			if any_str(any_mget(item, 'label')) == 'tokens.vcss' {
+				found = true
+				edit := any_map(any_mget(item, 'textEdit'))
+				assert any_str(any_mget(edit, 'newText')) == '"tokens.vcss"'
+			}
+		}
+		assert found
+	}
+}
+
+fn test_lsp_completion_use_path_needs_semicolon() {
+	assert use_path_needs_semicolon('')
+	assert use_path_needs_semicolon(' ')
+	assert !use_path_needs_semicolon(';')
+	assert !use_path_needs_semicolon('with (')
+	assert !use_path_needs_semicolon('as t')
+	assert !use_path_needs_semicolon('show $a')
+	assert !use_path_needs_semicolon('hide $a')
+}
+
+fn test_lsp_definition_follows_use_and_forward_paths() {
+	dir := temp_test_dir('definition-path')
+	defer {
+		remove_test_dir(dir)
+	}
+	base := os.join_path(dir, 'base.vcss')
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(base, '$brand: red;\n') or { panic(err.msg()) }
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	uri := path_to_uri(main)
+	for src in ['@use "base.vcss";\n', "@use 'base.vcss';\n", '@forward "base.vcss";\n'] {
+		quote := src.index('"') or { src.index("'") or { panic('no quote') } }
+		// Cursor anywhere inside the quoted path resolves to the module file.
+		for offset in [1, 5, 9] {
+			loc := definition_at(src, uri, 0, quote + offset, mut comp) or {
+				panic('no definition for ${src.trim_space()} at ${quote + offset}')
+			}
+			assert any_str(any_mget(loc, 'uri')).ends_with('base.vcss')
+		}
+		// Past the closing quote the path no longer matches.
+		assert definition_at(src, uri, 0, quote + 11, mut comp) == none
+	}
+	// Built-in modules have no file to jump to.
+	assert definition_at('@use "vcss:list";\n', uri, 0, 10, mut comp) == none
+	// Outside the path nothing is resolved.
+	assert definition_at('@use "base.vcss";\n', uri, 0, 2, mut comp) == none
+}
+
+fn test_lsp_definition_on_namespace_opens_module() {
+	dir := temp_test_dir('definition-namespace')
+	defer {
+		remove_test_dir(dir)
+	}
+	base := os.join_path(dir, 'base.vcss')
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(base, '$brand: red;\n') or { panic(err.msg()) }
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	uri := path_to_uri(main)
+	text := '@use "base.vcss";\n.a { color: #{$base.$brand}; }\n'
+	col := text.split_into_lines()[1].index('$base') or { panic('no namespace') }
+	loc := definition_at(text, uri, 1, col + 1, mut comp) or { panic('no module definition') }
+	assert any_str(any_mget(loc, 'uri')).ends_with('base.vcss')
+	range_ := any_map(any_mget(loc, 'range'))
+	start := any_map(any_mget(range_, 'start'))
+	assert any_int(any_mget(start, 'line')) == 0
+	assert any_int(any_mget(start, 'character')) == 0
+}
+
+fn test_lsp_completion_trigger_characters_include_path_syntax() {
+	assert lsp_completion_triggers().contains('/')
+	assert lsp_completion_triggers().contains('"')
 }
 
 fn test_lsp_completion_use_path_consumes_auto_closed_quote() {
