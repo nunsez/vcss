@@ -748,6 +748,13 @@ fn (ctx &EvalCtx) common_unit(a VNumber, b VNumber, span Span) !string {
 	return if a.unit != '' { a.unit } else { b.unit }
 }
 
+fn (ctx &EvalCtx) math_number(value f64, unit string, span Span, what string) !Value {
+	if !math.is_finite(value) {
+		return ctx.err(span, .type_, '${what} result is not finite')
+	}
+	return number_value(value, unit)
+}
+
 fn (mut ctx EvalCtx) call_math(name string, args []Value, span Span) !Value {
 	match name {
 		'round', 'floor', 'ceil', 'abs' {
@@ -761,7 +768,7 @@ fn (mut ctx EvalCtx) call_math(name string, args []Value, span Span) !Value {
 				'ceil' { math.ceil(n.value) }
 				else { math.abs(n.value) }
 			}
-			return number_value(value, n.unit)
+			return ctx.math_number(value, n.unit, span, 'math.${name}')
 		}
 		'min', 'max' {
 			ctx.check_arity('math.${name}', args, 2, span)!
@@ -777,7 +784,7 @@ fn (mut ctx EvalCtx) call_math(name string, args []Value, span Span) !Value {
 			} else {
 				if a.value > b.value { a.value } else { b.value }
 			}
-			return number_value(value, unit)
+			return ctx.math_number(value, unit, span, 'math.${name}')
 		}
 		'clamp' {
 			ctx.check_arity('math.clamp', args, 3, span)!
@@ -811,7 +818,7 @@ fn (mut ctx EvalCtx) call_math(name string, args []Value, span Span) !Value {
 			} else {
 				v.value
 			}
-			return number_value(value, unit)
+			return ctx.math_number(value, unit, span, 'math.clamp')
 		}
 		'pow' {
 			ctx.check_arity('math.pow', args, 2, span)!
@@ -824,20 +831,17 @@ fn (mut ctx EvalCtx) call_math(name string, args []Value, span Span) !Value {
 			if base.unit != '' || exponent.unit != '' {
 				return ctx.err(span, .type_, 'math.pow expects unitless numbers')
 			}
-			return number_value(math.pow(base.value, exponent.value), '')
+			return ctx.math_number(math.pow(base.value, exponent.value), '', span, 'math.pow')
 		}
 		'percentage' {
 			ctx.check_arity('math.percentage', args, 1, span)!
 			n := value_as_number(args[0]) or {
 				return ctx.err(span, .type_, 'math.percentage expects a number')
 			}
-			if n.unit == '%' {
-				return number_value(n.value, '%')
-			}
 			if n.unit != '' {
 				return ctx.err(span, .type_, 'math.percentage expects a unitless number')
 			}
-			return number_value(n.value * 100, '%')
+			return ctx.math_number(n.value * 100, '%', span, 'math.percentage')
 		}
 		else {
 			return ctx.err(span, .name, 'unknown function "math.${name}"')
