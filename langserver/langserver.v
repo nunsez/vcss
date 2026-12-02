@@ -304,6 +304,7 @@ enum HeavyTaskKind {
 	code_action
 	prepare_rename
 	rename
+	format
 }
 
 // ServerConfig is the subset of client capabilities that changes the shape of
@@ -330,6 +331,7 @@ struct HeavyTask {
 	range     json2.Any
 	context   json2.Any
 	new_name  string
+	indent    string
 }
 
 struct HeavyResult {
@@ -408,6 +410,17 @@ fn result_is_stale(uri string, version int, versions map[string]int) bool {
 fn send_raw_request(id_json string, method string, params_json string) {
 	body := '{"jsonrpc":"2.0","id":${id_json},"method":"${method}","params":${params_json}}'
 	send_body(body)
+}
+
+// lsp_format_indent maps LSP formatting options to the formatter's indent
+// unit. Clients that do not negotiate options keep the vcss tab default.
+fn lsp_format_indent(options map[string]json2.Any) string {
+	if any_bool(any_mget(options, 'insertSpaces')) {
+		tab_size := any_int(any_mget(options, 'tabSize'))
+		n := if tab_size >= 1 && tab_size <= 16 { tab_size } else { 2 }
+		return ' '.repeat(n)
+	}
+	return '\t'
 }
 
 // file_watcher_registration_params is the client/registerCapability payload
@@ -678,7 +691,7 @@ fn lsp_reader(input chan string) {
 	}
 }
 
-fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut roots []string, mut cancelled map[string]bool, mut config ServerConfig, tasks chan LspTask, heavy chan HeavyTask, server_version string) bool {
+fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut roots []string, mut cancelled map[string]bool, mut config ServerConfig, mut doc_cache DocumentCache, tasks chan LspTask, heavy chan HeavyTask, server_version string) bool {
 	match msg.method or { '' } {
 		'initialize' {
 			if id := msg.id {
@@ -991,17 +1004,16 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				params := msg.params or { return false }
 				td := any_map(any_get(params, 'textDocument'))
 				uri := any_str(any_mget(td, 'uri'))
-				text := docs[uri] or { '' }
-				formatted := vcss.format_source(text, uri_path(uri), '\t') or {
-					send_error(id, -32603, err.msg())
-					return false
-				}
-				send_response(id, [
-					json2.Any(map[string]json2.Any{
-						'range':   whole_document(text)
-						'newText': formatted
-					}),
-				])
+				options := any_map(any_get(params, 'options'))
+				enqueue_heavy(heavy, HeavyTask{
+					kind:    .format
+					id_json: json2.encode(id)
+					path:    uri_path(uri)
+					text:    docs[uri] or { '' }
+					uri:     uri
+					version: versions[uri] or { 0 }
+					indent:  lsp_format_indent(options)
+				})
 			}
 		}
 		'textDocument/documentSymbol' {
@@ -1096,9 +1108,10 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				character := any_int(any_mget(pos, 'character'))
 				lines := source_lines(text)
 				rune_col := utf16_to_rune_col_at(lines, line, character) + 1
-				spans := vcss.document_highlights(path, text, line + 1, rune_col) or {
-					[]vcss.Span{}
-				}
+				version := versions[uri] or { 0 }
+				doc := doc_cache.document(uri, text, version)
+				spans := vcss.document_highlights_from_index(path, text, doc.parsed.index,
+					line + 1, rune_col) or { []vcss.Span{} }
 				mut out := []json2.Any{cap: spans.len}
 				for span in spans {
 					out << json2.Any(map[string]json2.Any{
@@ -1199,6 +1212,7 @@ fn heavy_worker(tasks chan HeavyTask, results chan HeavyResult) {
 		task := <-tasks
 		match task.kind {
 			.references {
+				mut location_cache := map[string][][]rune{}
 				lines := source_lines(task.text)
 				rune_col := utf16_to_rune_col_at(lines, task.line, task.character) + 1
 				refs := vcss.find_references(task.path, task.text, task.line + 1, rune_col,
@@ -1209,11 +1223,12 @@ fn heavy_worker(tasks chan HeavyTask, results chan HeavyResult) {
 				) or { []vcss.ReferenceLocation{} }
 				mut out := []json2.Any{cap: refs.len}
 				for r in refs {
-					out << location_json(r.path, r.span, task.docs)
+					out << location_json(r.path, r.span, task.docs, mut location_cache)
 				}
 				results <- heavy_ok(task, json2.encode(json2.Any(out)))
 			}
 			.workspace_symbol {
+				mut location_cache := map[string][][]rune{}
 				symbols := vcss.workspace_symbols(task.query,
 					roots:   task.roots
 					overlay: overlay_from_docs(task.docs)
@@ -1224,7 +1239,7 @@ fn heavy_worker(tasks chan HeavyTask, results chan HeavyResult) {
 					out << json2.Any(map[string]json2.Any{
 						'name':     symbol.name
 						'kind':     workspace_symbol_kind(symbol.kind)
-						'location': location_json(symbol.path, symbol.span, task.docs)
+						'location': location_json(symbol.path, symbol.span, task.docs, mut location_cache)
 					})
 				}
 				results <- heavy_ok(task, json2.encode(json2.Any(out)))
@@ -1234,6 +1249,20 @@ fn heavy_worker(tasks chan HeavyTask, results chan HeavyResult) {
 				actions := code_actions_payload(task.path, task.text, task.range, index,
 					task.context, task.roots, task.docs)
 				results <- heavy_ok(task, json2.encode(json2.Any(actions)))
+			}
+			.format {
+				indent := if task.indent != '' { task.indent } else { '\t' }
+				if formatted := vcss.format_source(task.text, task.path, indent) {
+					payload := json2.encode(json2.Any([
+						json2.Any(map[string]json2.Any{
+							'range':   whole_document(task.text)
+							'newText': formatted
+						}),
+					]))
+					results <- heavy_ok(task, payload)
+				} else {
+					results <- heavy_error(task, err.msg())
+				}
 			}
 			.prepare_rename {
 				payload := lsp_prepare_rename(task.path, task.text, task.line, task.character,
@@ -1272,14 +1301,15 @@ pub fn run(version string) {
 	spawn heavy_worker(heavy, heavy_results)
 	mut running := true
 	mut config := ServerConfig{}
+	mut doc_cache := new_document_cache()
 	for running {
 		select {
 			body := <-input {
 				if body == '' {
 					running = false
 				} else if msg := json2.decode[RpcIn](body) {
-					if handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
-						tasks, heavy, version)
+					if handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled,
+						mut config, mut doc_cache, tasks, heavy, version)
 					{
 						running = false
 					}

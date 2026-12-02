@@ -202,9 +202,13 @@ fn collect_workspace_files(roots []string, overlay map[string]string, max_files 
 }
 
 fn (mut w Workspace) set_current(path string, src string) {
+	w.set_current_index(path, src, source_index(src, os.norm_path(os.abs_path(path))))
+}
+
+fn (mut w Workspace) set_current_index(path string, src string, index SourceIndex) {
 	key := os.norm_path(os.abs_path(path))
 	w.texts[key] = src
-	w.indexes[key] = source_index(src, key)
+	w.indexes[key] = index
 	w.overlay.set(key, src)
 	if key !in w.paths {
 		w.paths << key
@@ -776,8 +780,14 @@ pub fn find_references(path string, src string, line int, col int, opts Referenc
 // document_highlights returns the occurrences of the symbol at the cursor in
 // the current file only. It does not scan the workspace.
 pub fn document_highlights(path string, src string, line int, col int) ![]Span {
+	return document_highlights_from_index(path, src, source_index(src, path), line, col)
+}
+
+// document_highlights_from_index reuses an index built by the caller (the LSP
+// document cache) instead of reparsing the current buffer.
+pub fn document_highlights_from_index(path string, src string, parsed_index SourceIndex, line int, col int) ![]Span {
 	mut w := new_workspace(RenameOptions{}, path, false)
-	w.set_current(path, src)
+	w.set_current_index(path, src, parsed_index)
 	target := symbol_at(path, line, col, mut w) or { return error('no symbol at the cursor') }
 	current := os.norm_path(os.abs_path(path))
 	index := w.load(current) or { return [] }

@@ -192,8 +192,12 @@ fn source_text_for_path(path string, docs map[string]string) string {
 	return os.read_file(path) or { '' }
 }
 
-fn location_json(path string, span vcss.Span, docs map[string]string) json2.Any {
-	lines := source_lines(source_text_for_path(path, docs))
+fn location_json(path string, span vcss.Span, docs map[string]string, mut cache map[string][][]rune) json2.Any {
+	lines := cache[path] or {
+		lines := source_lines(source_text_for_path(path, docs))
+		cache[path] = lines
+		lines
+	}
 	return json2.Any(map[string]json2.Any{
 		'uri':   path_to_uri(path)
 		'range': diagnostic_range(lines, span)

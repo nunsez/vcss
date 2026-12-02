@@ -92,7 +92,8 @@ fn test_lsp_completion_task_carries_document_version() {
 		})
 	}
 	mut config := ServerConfig{}
-	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
+	mut doc_cache := new_document_cache()
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config, mut doc_cache,
 		tasks, heavy, 'test')
 	task := <-tasks
 	assert task.version == 5
@@ -213,7 +214,8 @@ fn test_lsp_did_change_applies_incremental_edits() {
 			]
 		})
 	}
-	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
+	mut doc_cache := new_document_cache()
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config, mut doc_cache,
 		tasks, heavy, 'test')
 	assert docs[uri] == '.a { color: blue; }\n'
 	task := <-tasks
@@ -247,7 +249,8 @@ fn test_lsp_cancel_request_records_id() {
 		})
 	}
 	mut config := ServerConfig{}
-	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
+	mut doc_cache := new_document_cache()
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config, mut doc_cache,
 		tasks, heavy, 'test')
 	assert cancelled['7']
 }
@@ -951,6 +954,18 @@ fn test_lsp_diagnostic_related_information() {
 		location := any_map(any_mget(any_map(related[0]), 'location'))
 		assert any_str(any_mget(location, 'uri')).contains('base.vcss')
 	}
+}
+
+fn test_lsp_format_indent_options() {
+	assert lsp_format_indent(map[string]json2.Any{}) == '\t'
+	assert lsp_format_indent(map[string]json2.Any{
+		'insertSpaces': true
+		'tabSize':      4
+	}) == '    '
+	assert lsp_format_indent(map[string]json2.Any{
+		'insertSpaces': true
+		'tabSize':      0
+	}) == '  '
 }
 
 fn test_lsp_completion_uses_parsed_declarations() {
@@ -1707,7 +1722,8 @@ fn test_lsp_snippet_support_is_negotiated() {
 			}
 		})
 	}
-	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
+	mut doc_cache := new_document_cache()
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config, mut doc_cache,
 		tasks, heavy, 'test')
 	assert config.snippets
 	assert !config.dynamic_file_watchers
@@ -1726,7 +1742,7 @@ fn test_lsp_snippet_support_is_negotiated() {
 		})
 	}
 	assert !handle_lsp_message(completion, mut docs, mut versions, mut roots, mut cancelled,
-		mut config, tasks, heavy, 'test')
+		mut config, mut doc_cache, tasks, heavy, 'test')
 	task := <-tasks
 	assert task.snippets
 }
@@ -1752,7 +1768,8 @@ fn test_lsp_capabilities_advertise_utf16_and_incremental_sync() {
 			}
 		})
 	}
-	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
+	mut doc_cache := new_document_cache()
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config, mut doc_cache,
 		tasks, heavy, 'test')
 	assert config.dynamic_file_watchers
 }
@@ -1796,7 +1813,8 @@ fn test_lsp_did_save_revalidates_the_buffer() {
 			}
 		})
 	}
-	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
+	mut doc_cache := new_document_cache()
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config, mut doc_cache,
 		tasks, heavy, 'test')
 	task := <-tasks
 	assert task.kind == .diagnostics
@@ -1917,7 +1935,8 @@ fn test_lsp_completion_resolve_task_has_no_document() {
 			}
 		})
 	}
-	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
+	mut doc_cache := new_document_cache()
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config, mut doc_cache,
 		tasks, heavy, 'test')
 	task := <-tasks
 	assert task.kind == .completion_resolve
