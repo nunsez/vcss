@@ -3357,3 +3357,29 @@ fn test_lsp_property_value_completion_and_hover() {
 	assert 'block' in candidates.map(it.text)
 	assert property_value_candidates('color').len > 0
 }
+
+fn test_lsp_css_custom_properties() {
+	uri := 'file:///tmp/vcss-custom-props.vcss'
+	text := '.a {\n  --brand: #06c;\n  color: var(--br);\n  border-color: var(--brand);\n}\n'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	doc := doc_for(text, uri)
+	labels := completion_labels(doc, uri, 2, 17, mut comp, false)
+	assert '--brand' in labels
+	assert css_custom_completion_context('var(--x, ') == none
+	assert css_custom_completion_context('var(--x)') == none
+	decl_hover := hover_at(text, uri, 1, 4, mut comp)
+	assert decl_hover.contains('CSS custom property `--brand`')
+	assert decl_hover.contains('#06c')
+	ref_hover := hover_at(text, uri, 3, 21, mut comp)
+	assert ref_hover.contains('CSS custom property `--brand`')
+	missing := hover_at('.a { color: var(--missing, red); }\n', uri, 0, 22, mut comp)
+	assert missing.contains('Not declared in this document')
+	location := definition_at(text, uri, 3, 21, mut comp) or {
+		panic('missing custom property definition')
+	}
+	assert any_str(any_mget(location, 'uri')) == uri
+	range := any_map(any_mget(location, 'range'))
+	start := any_map(any_mget(range, 'start'))
+	assert any_int(any_mget(start, 'line')) == 1
+}

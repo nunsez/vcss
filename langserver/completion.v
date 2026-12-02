@@ -145,6 +145,9 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 			return json2.encode(items)
 		}
 		.value {
+			if custom := css_custom_completion_context(prefix) {
+				return json2.encode(css_custom_property_items(doc, line, character, custom))
+			}
 			mut items := completion_local_variable_items(doc, line, character, token_start)
 			items << completion_namespace_member_items(doc, uri, line, character, prefix,
 				token_start, .expression, mut comp, mut export_cache, snippets)

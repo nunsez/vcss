@@ -283,6 +283,9 @@ fn hover_text(doc Document, uri string, line int, character int, mut comp vcss.C
 	if selector := selector_hover_text(doc, line, character, mut comp) {
 		return selector
 	}
+	if custom := css_custom_property_at(doc, line, character) {
+		return css_custom_property_markdown(doc, custom)
+	}
 	if property := css_property_at(doc, line, character) {
 		if markdown := css_property_markdown_by_name(property) {
 			return markdown
@@ -435,6 +438,11 @@ fn definition_result(doc Document, uri string, line int, character int, mut comp
 		}
 		if decl := vcss.find_variable_at(doc.parsed.index.declarations, name, at) {
 			return declaration_location(uri_path(uri), decl, doc.lines)
+		}
+	}
+	if custom := css_custom_property_at(doc, line, character) {
+		if decl := css_custom_property_declaration(doc, custom) {
+			return css_custom_property_location(doc, uri, decl)
 		}
 	}
 	return none
