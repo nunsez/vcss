@@ -1458,3 +1458,139 @@ fn test_lsp_code_action_adds_use_for_unknown_namespace() {
 	titles := action_titles(actions)
 	assert titles.any(it.contains('Add @use "tokens.vcss"'))
 }
+
+fn test_lsp_completion_use_clause_after_path() {
+	dir := temp_test_dir('completion-clause')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or {
+		panic(err.msg())
+	}
+	uri := path_to_uri(main)
+	doc := doc_for('@use "tokens.vcss" w\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 0, 20, mut comp, mut exports, []string{})
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	mut labels := []string{}
+	for item in items {
+		labels << any_str(any_mget(any_map(item), 'label'))
+	}
+	assert 'with' in labels
+	assert 'as' in labels
+	assert '@warn' !in labels
+	assert '@forward' !in labels
+	mut with_item := map[string]json2.Any{}
+	for item in items {
+		m := any_map(item)
+		if any_str(any_mget(m, 'label')) == 'with' {
+			with_item = m.clone()
+		}
+	}
+	edit := any_map(any_mget(with_item, 'textEdit'))
+	assert any_str(any_mget(edit, 'newText')) == 'with ('
+	start := any_map(any_mget(any_map(any_mget(edit, 'range')), 'start'))
+	assert any_int(any_mget(start, 'character')) == 19
+}
+
+fn test_lsp_completion_forward_clauses() {
+	dir := temp_test_dir('completion-forward-clause')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or {
+		panic(err.msg())
+	}
+	uri := path_to_uri(main)
+	doc := doc_for('@forward "tokens.vcss" sh\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 0, 25, mut comp, mut exports, []string{})
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	mut labels := []string{}
+	for item in items {
+		labels << any_str(any_mget(any_map(item), 'label'))
+	}
+	assert 'show' in labels
+	assert 'hide' in labels
+	assert '@use' !in labels
+	mut show_item := map[string]json2.Any{}
+	for item in items {
+		m := any_map(item)
+		if any_str(any_mget(m, 'label')) == 'show' {
+			show_item = m.clone()
+		}
+	}
+	edit := any_map(any_mget(show_item, 'textEdit'))
+	assert any_str(any_mget(edit, 'newText')) == 'show '
+	start := any_map(any_mget(any_map(any_mget(edit, 'range')), 'start'))
+	assert any_int(any_mget(start, 'character')) == 23
+}
+
+fn test_lsp_completion_use_as_argument_offers_no_clauses() {
+	uri := 'file:///tmp/vcss-lsp-clause-as.vcss'
+	doc := doc_for('@use "tokens.vcss" as t\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 0, 23, mut comp, mut exports, []string{})
+	assert payload == '[]'
+}
+
+fn test_lsp_completion_use_with_offers_config_keys() {
+	dir := temp_test_dir('completion-clause-with')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or {
+		panic(err.msg())
+	}
+	uri := path_to_uri(main)
+	doc := doc_for('@use "tokens.vcss" with (\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 0, 25, mut comp, mut exports, []string{})
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	mut labels := []string{}
+	for item in items {
+		labels << any_str(any_mget(any_map(item), 'label'))
+	}
+	assert '$brand' in labels
+}
+
+fn test_lsp_completion_config_key_replaces_partial() {
+	dir := temp_test_dir('completion-clause-config-partial')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or {
+		panic(err.msg())
+	}
+	uri := path_to_uri(main)
+	doc := doc_for('@use "tokens.vcss" with ($b\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 0, 27, mut comp, mut exports, []string{})
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	mut brand_item := map[string]json2.Any{}
+	for item in items {
+		m := any_map(item)
+		if any_str(any_mget(m, 'label')) == '$brand' {
+			brand_item = m.clone()
+		}
+	}
+	assert brand_item.len > 0
+	edit := any_map(any_mget(brand_item, 'textEdit'))
+	assert any_str(any_mget(edit, 'newText')) == '$brand: '
+	start := any_map(any_mget(any_map(any_mget(edit, 'range')), 'start'))
+	assert any_int(any_mget(start, 'character')) == 25
+}

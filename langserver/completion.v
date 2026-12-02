@@ -31,6 +31,21 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 	if use_path.found {
 		return json2.encode(completion_use_path_items(doc, uri, line, character, use_path, roots))
 	}
+	if clause := use_clause_statement(prefix) {
+		at := vcss.Span{
+			line: line + 1
+			col:  character + 1
+		}
+		if in_use_with(clause.rest) {
+			token_start := completion_token_start(prefix)
+			mut items := []json2.Any{}
+			for item in completion_config_keys(doc, uri, at, mut comp, mut export_cache) {
+				items << completion_item(doc, line, character, token_start, any_map(item))
+			}
+			return json2.encode(items)
+		}
+		return json2.encode(completion_use_clause_items(doc, line, character, clause))
+	}
 	if !position_is_code(doc, line, character) {
 		return '[]'
 	}
@@ -126,11 +141,6 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 			'detail': 'vcss directive'
 		})
 	}
-	if in_use_with(prefix) {
-		for item in completion_config_keys(doc, uri, at, mut comp, mut export_cache) {
-			items << completion_item(doc, line, character, token_start, any_map(item))
-		}
-	}
 	return json2.encode(items)
 }
 
@@ -157,9 +167,14 @@ fn completion_item(doc Document, line int, character int, token_start int, item 
 	mut out := item.clone()
 	if token_start >= 0 && token_start < cursor_byte && 'textEdit' !in out {
 		start := utf16_col_at_byte(line_text, token_start)
+		new_text := if 'insertText' in out {
+			any_str(any_mget(out, 'insertText'))
+		} else {
+			any_str(any_mget(out, 'label'))
+		}
 		out['textEdit'] = map[string]json2.Any{
 			'range':   lsp_range_map(line, start, line, character)
-			'newText': any_str(any_mget(out, 'label'))
+			'newText': new_text
 		}
 	}
 	return json2.Any(out)
@@ -281,6 +296,167 @@ fn use_path_context(prefix string) UsePathContext {
 		}
 	}
 	return UsePathContext{}
+}
+
+struct UseClause {
+	forward    bool
+	rest       string
+	rest_start int
+}
+
+// use_clause_statement recognises a cursor that sits after a closed path in an
+// `@use` or `@forward` statement, i.e. in the clause area (`as`, `with`,
+// `show`, `hide`). An unterminated path is handled by use_path_context.
+fn use_clause_statement(prefix string) ?UseClause {
+	mut best := -1
+	mut forward := false
+	for kw in ['@use', '@forward'] {
+		idx := prefix.last_index(kw) or { continue }
+		if idx <= best {
+			continue
+		}
+		if idx > 0 && vcss.is_css_ident_char(prefix[idx - 1]) {
+			continue
+		}
+		end := idx + kw.len
+		if end < prefix.len && vcss.is_css_ident_char(prefix[end]) {
+			continue
+		}
+		best = idx
+		forward = kw == '@forward'
+	}
+	if best < 0 {
+		return none
+	}
+	mut i := best + if forward { '@forward'.len } else { '@use'.len }
+	for i < prefix.len && (prefix[i] == ` ` || prefix[i] == `\t`) {
+		i++
+	}
+	if i >= prefix.len {
+		return none
+	}
+	quote := prefix[i]
+	if quote != `"` && quote != `'` {
+		return none
+	}
+	i++
+	mut closed := -1
+	for i < prefix.len {
+		c := prefix[i]
+		if c == `\\` {
+			i += 2
+			continue
+		}
+		if c == quote {
+			closed = i
+			break
+		}
+		i++
+	}
+	if closed < 0 {
+		return none
+	}
+	rest_start := closed + 1
+	rest := prefix[rest_start..]
+	if rest.contains(';') {
+		return none
+	}
+	return UseClause{
+		forward:    forward
+		rest:       rest
+		rest_start: rest_start
+	}
+}
+
+// completion_use_clause_items offers the clauses that may follow a module path.
+// Inside a clause argument (after `as`, `show` or `hide`) nothing is offered:
+// the namespace, prefix or name is user-defined.
+fn completion_use_clause_items(doc Document, line int, character int, clause UseClause) []json2.Any {
+	rest := clause.rest
+	mut token_start := rest.len
+	for token_start > 0 && vcss.is_css_ident_char(rest[token_start - 1]) {
+		token_start--
+	}
+	before := rest[..token_start]
+	words := use_clause_words(before)
+	if words.len > 0 && words[words.len - 1] in ['as', 'show', 'hide'] {
+		return []
+	}
+	line_text := if line >= 0 && line < doc.lines.len { doc.lines[line] } else { '' }
+	start := utf16_col_at_byte(line_text, clause.rest_start + token_start)
+	keywords := if clause.forward {
+		['show', 'hide', 'as', 'with']
+	} else {
+		['as', 'with']
+	}
+	detail := if clause.forward { 'vcss @forward clause' } else { 'vcss @use clause' }
+	mut items := []json2.Any{}
+	for kw in keywords {
+		if kw in words {
+			continue
+		}
+		new_text := if kw == 'with' { 'with (' } else { kw + ' ' }
+		items << json2.Any(map[string]json2.Any{
+			'label':    kw
+			'kind':     14
+			'detail':   detail
+			'textEdit': map[string]json2.Any{
+				'range':   lsp_range_map(line, start, line, character)
+				'newText': new_text
+			}
+		})
+	}
+	return items
+}
+
+// use_clause_words returns the top-level identifiers in text, ignoring strings
+// and parenthesised argument lists.
+fn use_clause_words(text string) []string {
+	mut out := []string{}
+	mut depth := 0
+	mut i := 0
+	for i < text.len {
+		c := text[i]
+		if c == `(` || c == `[` {
+			depth++
+			i++
+			continue
+		}
+		if c == `)` || c == `]` {
+			if depth > 0 {
+				depth--
+			}
+			i++
+			continue
+		}
+		if c == `"` || c == `'` {
+			quote := c
+			i++
+			for i < text.len {
+				if text[i] == `\\` {
+					i += 2
+					continue
+				}
+				if text[i] == quote {
+					i++
+					break
+				}
+				i++
+			}
+			continue
+		}
+		if depth == 0 && vcss.is_css_ident_char(c) && (i == 0 || !vcss.is_css_ident_char(text[i - 1])) {
+			mut end := i
+			for end < text.len && vcss.is_css_ident_char(text[end]) {
+				end++
+			}
+			out << text[i..end]
+			i = end
+			continue
+		}
+		i++
+	}
+	return out
 }
 
 fn in_use_path(prefix string) bool {
