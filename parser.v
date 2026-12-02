@@ -907,11 +907,13 @@ fn (mut p Parser) parse_dangling_else(at Token) []Node {
 fn (mut p Parser) parse_if(at Token) []Node {
 	mut branches := []IfBranch{}
 	cond := p.parse_condition()
-	body := p.parse_block().body
+	first := p.parse_block()
 	branches << IfBranch{
-		span: at.span
-		cond: cond
-		body: body
+		span:       at.span
+		cond:       cond
+		body:       first.body
+		body_start: first.open
+		end_span:   first.close
 	}
 	mut extra := []Node{}
 	mut saw_else := false
@@ -945,22 +947,26 @@ fn (mut p Parser) parse_if(at Token) []Node {
 			}
 			p.advance()
 			c := p.parse_condition()
-			b := p.parse_block().body
+			b := p.parse_block()
 			mut bb := pending
-			bb << b
+			bb << b.body
 			branches << IfBranch{
-				span: else_tok.span
-				cond: c
-				body: bb
+				span:       else_tok.span
+				cond:       c
+				body:       bb
+				body_start: b.open
+				end_span:   b.close
 			}
 		} else {
 			saw_else = true
-			b := p.parse_block().body
+			b := p.parse_block()
 			mut bb := pending
-			bb << b
+			bb << b.body
 			branches << IfBranch{
-				span: else_tok.span
-				body: bb
+				span:       else_tok.span
+				body:       bb
+				body_start: b.open
+				end_span:   b.close
 			}
 		}
 	}

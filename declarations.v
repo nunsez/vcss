@@ -545,8 +545,18 @@ fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope,
 					if cond := branch.cond {
 						collect_condition_refs(cond, scope, mut out)
 					}
-					collect_source_index(branch.body, scope, root_scope, filename, lines, offsets,
-						line_docs, mut out)
+					if branch.body_start.line > 0 {
+						branch_scope := SourceScope{
+							start: branch.body_start
+							end:   scope_end(branch.end_span, scope)
+							depth: scope.depth + 1
+						}
+						collect_source_index(branch.body, branch_scope, root_scope,
+							filename, lines, offsets, line_docs, mut out)
+					} else {
+						collect_source_index(branch.body, scope, root_scope, filename, lines,
+							offsets, line_docs, mut out)
+					}
 				}
 			}
 			EachDir {

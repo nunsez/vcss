@@ -163,6 +163,33 @@ fn test_find_variable_at_each_scope() {
 	}) == none
 }
 
+fn test_find_variable_at_if_scope() {
+	src := '@if true {\n  $x := 1;\n  .a { color: $x; }\n}\n.b { color: $x; }\n'
+	decls := source_declarations(src, 'test.vcss')
+	lines := src.split_into_lines()
+	inside := find_variable_at(decls, 'x', Span{
+		line: 3
+		col:  (lines[2].index('$x') or { panic('no inner x') }) + 1
+	}) or { panic('no @if-local x') }
+	assert inside.span.line == 2
+	assert inside.scope.depth == 1
+	assert find_variable_at(decls, 'x', Span{
+		line: 5
+		col:  (lines[4].index('$x') or { panic('no outer x') }) + 1
+	}) == none
+	assert find_export_declaration(decls, .variable, 'x') == none
+}
+
+fn test_find_variable_at_else_scope() {
+	src := '@if false {\n  $a := 1;\n} @else {\n  $b := 2;\n}\n.x { color: $b; }\n'
+	decls := source_declarations(src, 'test.vcss')
+	assert find_variable_at(decls, 'b', Span{
+		line: 6
+		col:  15
+	}) == none
+	assert find_export_declaration(decls, .variable, 'b') == none
+}
+
 fn test_parameter_signature_handles_map_defaults() {
 	decls := source_declarations('@mixin m($x: (a: 1, b: 2), $y: red) {\n}\n', 'test.vcss')
 	mut params := []SourceDeclaration{}

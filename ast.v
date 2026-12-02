@@ -357,9 +357,11 @@ pub:
 
 struct IfBranch {
 pub:
-	span Span
-	cond ?Condition
-	body []Node
+	span       Span
+	cond       ?Condition
+	body       []Node
+	body_start Span
+	end_span   Span
 }
 
 struct IfDir {
