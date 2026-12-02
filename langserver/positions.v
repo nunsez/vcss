@@ -183,6 +183,7 @@ enum LspTaskKind {
 	document_symbol
 	folding_range
 	document_link
+	completion_resolve
 	invalidate
 }
 

@@ -1761,6 +1761,127 @@ fn test_lsp_did_save_revalidates_the_buffer() {
 	assert task.version == 3
 }
 
+fn test_lsp_completion_documents_local_symbols_inline() {
+	uri := 'file:///tmp/vcss-completion-local-docs.vcss'
+	text := '// Brand colour\n$brand: red;\n// Draws the button\n@mixin button($c) { color: $c; }\n.a { x: \n'
+	doc := doc_for(text, uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 4, 8, mut comp, mut exports, []string{}, false)
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	variable := item_by_label(items, '$brand')
+	assert variable.len > 0
+	assert any_str(any_mget(any_map(any_mget(variable, 'documentation')), 'value')).contains('Brand colour')
+	mixin := item_by_label(items, '@include button')
+	assert mixin.len > 0
+	mixin_docs := any_str(any_mget(any_map(any_mget(mixin, 'documentation')), 'value'))
+	assert mixin_docs.contains('Draws the button')
+	assert mixin_docs.contains('button($c)')
+	// Local symbols need no resolve round trip.
+	assert 'data' !in variable
+}
+
+fn test_lsp_completion_resolve_documents_module_variables() {
+	dir := temp_test_dir('completion-resolve-var')
+	defer {
+		remove_test_dir(dir)
+	}
+	lib := os.join_path(dir, 'lib.vcss')
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(lib, '// Brand colour\n$brand: red;\n') or { panic(err.msg()) }
+	uri := path_to_uri(main)
+	text := '@use "lib.vcss";\n.a { x: \n'
+	doc := doc_for(text, uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 1, 8, mut comp, mut exports, []string{}, false)
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	item := item_by_label(items, 'lib.$brand')
+	assert item.len > 0
+	// The item itself stays cheap: only resolve data, no documentation.
+	assert 'documentation' !in item
+	data := any_map(any_mget(item, 'data'))
+	assert any_str(any_mget(data, 'name')) == 'brand'
+	assert any_str(any_mget(data, 'kind')) == 'variable'
+	resolved := any_map(json2.decode[json2.Any](completion_resolve_payload(json2.encode(item), mut comp)) or {
+		panic('invalid resolved JSON')
+	})
+	docs := any_map(any_mget(resolved, 'documentation'))
+	assert any_str(any_mget(docs, 'kind')) == 'markdown'
+	value := any_str(any_mget(docs, 'value'))
+	assert value.contains('Brand colour')
+	assert value.contains('$brand')
+	// The label survives the round trip.
+	assert any_str(any_mget(resolved, 'label')) == 'lib.$brand'
+}
+
+fn test_lsp_completion_resolve_documents_builtin_functions() {
+	uri := 'file:///tmp/vcss-resolve-builtin.vcss'
+	text := '@use "vcss:list";\n.a { x: \n'
+	doc := doc_for(text, uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 1, 8, mut comp, mut exports, []string{}, false)
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	item := item_by_label(items, 'list.get(')
+	assert item.len > 0
+	resolved := any_map(json2.decode[json2.Any](completion_resolve_payload(json2.encode(item), mut comp)) or {
+		panic('invalid resolved JSON')
+	})
+	value := any_str(any_mget(any_map(any_mget(resolved, 'documentation')), 'value'))
+	assert value.contains('get($list, $index, $default)')
+	assert value.contains('vcss:list')
+}
+
+fn test_lsp_completion_resolve_leaves_plain_items_alone() {
+	uri := 'file:///tmp/vcss-resolve-plain.vcss'
+	text := '@mixin m() { x: y; }\n.a { x: \n'
+	doc := doc_for(text, uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 1, 8, mut comp, mut exports, []string{}, false)
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	directive := item_by_label(items, '@use')
+	assert directive.len > 0
+	assert 'data' !in directive
+	// No data means nothing to resolve: the item is returned unchanged.
+	encoded := json2.encode(directive)
+	assert completion_resolve_payload(encoded, mut comp) == encoded
+}
+
+fn test_lsp_completion_resolve_task_has_no_document() {
+	uri := 'file:///tmp/vcss-resolve-task.vcss'
+	mut docs := map[string]string{}
+	mut versions := map[string]int{}
+	mut roots := []string{}
+	mut cancelled := map[string]bool{}
+	mut config := ServerConfig{}
+	tasks := chan LspTask{cap: 1}
+	heavy := chan HeavyTask{cap: 1}
+	msg := RpcIn{
+		id:     json2.Any(5)
+		method: 'completionItem/resolve'
+		params: json2.Any(map[string]json2.Any{
+			'label': 'list.get('
+			'data':  map[string]json2.Any{
+				'path': 'vcss:list'
+				'name': 'get'
+				'kind': 'function'
+			}
+		})
+	}
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
+		tasks, heavy, 'test')
+	task := <-tasks
+	assert task.kind == .completion_resolve
+	assert task.uri == ''
+	assert task.item.contains('vcss:list')
+}
+
 fn test_lsp_completion_mixin_snippets() {
 	dir := temp_test_dir('completion-snippets')
 	defer {

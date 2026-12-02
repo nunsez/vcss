@@ -75,12 +75,16 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 		}
 		seen_vars[decl.name] = true
 		label := '\$${decl.name}'
-		items << completion_item(doc, line, character, token_start, map[string]json2.Any{
+		mut item := map[string]json2.Any{
 			'label':    label
 			'kind':     6
 			'detail':   'vcss variable'
 			'sortText': completion_sort_text(.variable, label)
-		})
+		}
+		if decl.doc != '' {
+			item['documentation'] = completion_documentation(hover_markdown(decl, ''))
+		}
+		items << completion_item(doc, line, character, token_start, item)
 	}
 	mut seen_mixins := map[string]bool{}
 	for decl in doc.parsed.index.declarations {
@@ -98,6 +102,9 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 		if text := mixin_call_snippet(label, decl.signature, snippets) {
 			item['insertText'] = text
 			item['insertTextFormat'] = 2
+		}
+		if decl.doc != '' {
+			item['documentation'] = completion_documentation(hover_markdown(decl, ''))
 		}
 		items << completion_item(doc, line, character, token_start, item)
 	}
@@ -130,6 +137,7 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 					'kind':     6
 					'detail':   'vcss module variable'
 					'sortText': completion_sort_text(.namespace, label)
+					'data':     completion_resolve_data(resolved, name, 'variable')
 				})
 			}
 			for name in exports.mixins {
@@ -139,6 +147,7 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 					'kind':     3
 					'detail':   'vcss module mixin'
 					'sortText': completion_sort_text(.namespace, label)
+					'data':     completion_resolve_data(resolved, name, 'mixin')
 				}
 				if text := mixin_call_snippet(label, '', snippets) {
 					item['insertText'] = text
@@ -149,13 +158,13 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 			for name in exports.functions {
 				label := '${ns}.${name}('
 				items << completion_item(doc, line, character, token_start,
-					call_completion_item(label, 'vcss module function', snippets))
+					call_completion_item(label, 'vcss module function', snippets, resolved, name))
 			}
 		} else {
 			for func in builtin_functions(ns) {
 				label := '${ns}.${func}('
 				items << completion_item(doc, line, character, token_start,
-					call_completion_item(label, 'vcss builtin function', snippets))
+					call_completion_item(label, 'vcss builtin function', snippets, resolved, func))
 			}
 		}
 	}
@@ -189,6 +198,63 @@ fn completion_token_start(prefix string) int {
 	return i
 }
 
+// completion_documentation wraps markdown text in the LSP documentation shape.
+fn completion_documentation(markdown string) map[string]json2.Any {
+	return {
+		'kind':  'markdown'
+		'value': markdown
+	}
+}
+
+// completion_resolve_data records what `completionItem/resolve` needs to build
+// the documentation for a module member. Local symbols carry their docs
+// directly, so only module members use this.
+fn completion_resolve_data(path string, name string, kind string) map[string]json2.Any {
+	return {
+		'path': path
+		'name': name
+		'kind': kind
+	}
+}
+
+// completion_resolve_payload implements completionItem/resolve. Documentation is
+// resolved lazily, so a completion request never walks @forward chains for every
+// member: only the highlighted item is resolved.
+fn completion_resolve_payload(item_json string, mut comp vcss.Compiler) string {
+	item := json2.decode[map[string]json2.Any](item_json) or { return item_json }
+	data := any_map(any_mget(item, 'data'))
+	path := any_str(any_mget(data, 'path'))
+	name := any_str(any_mget(data, 'name'))
+	if path == '' || name == '' {
+		return item_json
+	}
+	markdown := member_documentation(path, name, any_str(any_mget(data, 'kind')), mut comp)
+	if markdown == '' {
+		return item_json
+	}
+	mut out := item.clone()
+	out['documentation'] = completion_documentation(markdown)
+	return json2.encode(out)
+}
+
+// member_documentation renders the hover text of one module member.
+fn member_documentation(path string, name string, kind string, mut comp vcss.Compiler) string {
+	if path.starts_with('vcss:') {
+		sig := vcss.builtin_signature(path, name)
+		if sig == '' {
+			return ''
+		}
+		return 'vcss builtin function\n\n```vcss\n${sig}\n```\n\npath: `${path}`'
+	}
+	decl_kind := if kind == 'variable' {
+		vcss.DeclarationKind.variable
+	} else {
+		vcss.DeclarationKind.mixin
+	}
+	res := vcss.resolve_module_member(path, name, decl_kind, mut comp) or { return '' }
+	return hover_markdown(res.decl, res.path)
+}
+
 // mixin_call_snippet builds `@include name($1, $2)` placeholders from a mixin
 // signature. An empty signature means the parameters are unknown (a module
 // mixin), so a single generic placeholder is offered. It returns none when the
@@ -219,12 +285,13 @@ fn mixin_call_snippet(label string, signature string, snippets bool) ?string {
 
 // call_completion_item builds the item for a function call, adding a single
 // argument placeholder when snippets are supported.
-fn call_completion_item(label string, detail string, snippets bool) map[string]json2.Any {
+fn call_completion_item(label string, detail string, snippets bool, path string, name string) map[string]json2.Any {
 	mut item := map[string]json2.Any{
 		'label':    label
 		'kind':     3
 		'detail':   detail
 		'sortText': completion_sort_text(.namespace, label)
+		'data':     completion_resolve_data(path, name, 'function')
 	}
 	if snippets {
 		item['insertText'] = label + '\${1})'

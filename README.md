@@ -220,7 +220,8 @@ negative cases by error category, loader tests, and CLI tests.
   completion, formatting, document symbols (nested by scope, including
   `@use`/`@forward` modules),
   document highlights, workspace-wide references, workspace symbols, completion
-  for `ns.` members, `@use` paths and `with (...)` keys, signature help for
+  for `ns.` members (with lazily resolved documentation), `@use` paths and
+  `with (...)` keys, signature help for
   `@include` and built-in function calls, folding ranges, clickable module
   links, incremental document sync, live refresh when
   watched `.vcss`/`.css` files change, code actions (add an explicit namespace,

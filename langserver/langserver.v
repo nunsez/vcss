@@ -266,6 +266,8 @@ struct LspTask {
 	closed    bool
 	paths     []string
 	snippets  bool
+	// item is the raw CompletionItem JSON for completionItem/resolve.
+	item string
 }
 
 struct LspResult {
@@ -469,6 +471,14 @@ fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, 
 			comp.invalidate(path)
 		}
 		export_cache.clear()
+		return
+	}
+	if task.kind == .completion_resolve {
+		results <- LspResult{
+			kind:    .completion_resolve
+			id_json: task.id_json
+			payload: completion_resolve_payload(task.item, mut comp)
+		}
 		return
 	}
 	if task.closed {
@@ -690,6 +700,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 						}
 						'completionProvider':         map[string]json2.Any{
 							'triggerCharacters': lsp_completion_triggers()
+							'resolveProvider':   true
 						}
 						'signatureHelpProvider':      map[string]json2.Any{
 							'triggerCharacters': ['(', ',']
@@ -967,6 +978,15 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				})
 			}
 		}
+		'completionItem/resolve' {
+			if id := msg.id {
+				enqueue_lsp(tasks, LspTask{
+					kind:    .completion_resolve
+					id_json: json2.encode(id)
+					item:    json2.encode(msg.params or { json2.Any(json2.Null{}) })
+				})
+			}
+		}
 		'textDocument/foldingRange' {
 			if id := msg.id {
 				params := msg.params or { return false }
@@ -1231,7 +1251,7 @@ pub fn run(version string) {
 						}
 					}
 					.completion, .hover, .definition, .signature_help, .document_symbol,
-					.folding_range, .document_link {
+					.folding_range, .document_link, .completion_resolve {
 						if cancelled[res.id_json] {
 							cancelled.delete(res.id_json)
 							send_raw_cancelled(res.id_json)
