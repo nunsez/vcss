@@ -59,9 +59,9 @@ untouched.
 ## Example
 
 ```vcss
-$brand: #06c;
-$names: [sm, md, lg];
-$sizes: [4px, 8px, 16px];
+$brand := #06c;
+$names := [sm, md, lg];
+$sizes := [4px, 8px, 16px];
 
 @each $i, $name in $names {
 	.m-$name { margin: #{$sizes[$i]}; }
@@ -115,7 +115,7 @@ flag, so the language server and the build agree:
   functions are reachable only through a namespace: `x.$brand`,
   `@include x.button`, `list.length($items)`. Unqualified access is an error.
 - `@use "x.vcss" as t` sets an explicit namespace.
-- `@use "x.vcss" with ($brand: #06c)` configures top-level `!default` variables;
+- `@use "x.vcss" with ($brand: #06c)` configures top-level `:=` variables;
   values may be numbers, text, lists, or maps.
 - `@use "reset.css"` is a raw CSS module, inserted once without parsing.
 - `@forward "x.vcss"` re-exports a module for barrel files.
@@ -127,7 +127,7 @@ flag, so the language server and the build agree:
 
 ```vcss
 /* tokens.vcss */
-$brand: #06c !default;
+$brand := #06c;
 @mixin button { color: $brand; }
 
 /* app.vcss */
@@ -173,11 +173,12 @@ Check exact versions on caniuse for your project.
 - Empty blocks are preserved in both nested and flattened output.
 - `@charset`, `@import` and `@namespace` are accepted only in the entry file
   and before style rules.
-- `@use ... with` accepts numbers, strings, lists and maps; `!default` is only
-  valid in `@forward ... with`. Quoted and unquoted text are distinct
-  configuration values.
-- Map keys are canonical values: `1` and `1.0` are the same key, while `1px`
-  and `1em` are different keys.
+- `@use ... with` accepts numbers, strings, lists and maps. `@forward ... with`
+  values are defaults; an explicit `@use ... with` wins. Quoted and unquoted
+  text are distinct configuration values.
+- Map literals use parentheses: `(a: 1, b: 2)`, and `()` is the empty map. Map
+  keys are canonical values: `1` and `1.0` are the same key, while `1px`,
+  `1em`, `0` and `0px` are different keys.
 - The tooling API now exposes `SourceForwardName` in `SourceForward.show` and
   `SourceForward.hide`; code that expected `[]string` must read `.name` and
   `.is_var`.

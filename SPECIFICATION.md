@@ -74,8 +74,9 @@ syntax pass through untouched. That boundary is deliberate and is recorded in
   paths.
 - Numbers: integers/fractions, units (`px`, `%`, `rem`, ...).
 - Lists: `[a, b, c]`, strictly comma-separated. Empty list: `[]`.
-- Maps: `{ key: value, ... }`; keys are numbers or text. A key may be a
-  variable or an interpolation when it evaluates to a number or text.
+- Maps: `(key: value, ...)`; `()` is the empty map. Keys are numbers or text.
+  A key may be a variable or an interpolation when it evaluates to a number or
+  text. `{ ... }` is always a block.
 - Ranges: `[1..3]` (inclusive ranges `[1..=3]` are not supported).
 
 ---
@@ -83,10 +84,10 @@ syntax pass through untouched. That boundary is deliberate and is recorded in
 ## 4. Grammar (abridged)
 
 ```ebnf
-stylesheet   = { item } EOF ;
+stylesheet   = ( item ) EOF ;
 item         = var-decl | directive | at-rule | rule | declaration | comment ;
 
-var-decl     = "$" ident ":" value [ "!" ( "default" | "global" ) ] ";" ;
+var-decl     = "$" ident ( ":=" | "=" ) value ";" ;
 declaration  = prelude ":" value ";" ;
 value        = atom | css-text ;
 rule         = prelude block ;
@@ -97,9 +98,9 @@ use          = "@use" string [ "as" ident ] [ "with" "(" config ")" ] ";" ;
 forward      = "@forward" string [ "as" ident "-*" ]
                [ "show" names | "hide" names ] [ "with" "(" config ")" ] ";" ;
 mixin        = "@mixin" ident [ "(" params ")" ] block ;
-include      = "@include" [ ident "." ] ident [ "(" args ")" ]
+include      = "@include" [ ident "." ] ident [ "(" [ args ] ")" ]
                [ "using" "(" params ")" ] [ block ] ";" ;
-content      = "@content" [ "(" args ")" ] ";" ;
+content      = "@content" [ "(" [ args ] ")" ] ";" ;
 warn-dir     = "@warn" string ";" ;
 error-dir    = "@error" string ";" ;
 
@@ -120,7 +121,7 @@ The final `;` before `}` may be omitted.
 | number | `8px`, `1.5`, `50%` | the unit is stored separately |
 | text | `dark`, `"Helvetica Neue"` | direct substitution keeps quotes; `#{}` inserts text |
 | list | `[sm, md, lg]` | comma only |
-| map | `{ primary: #06c }` | number/text keys |
+| map | `(primary: #06c)` | number/text keys; `()` is empty |
 | hash | `#06c` | scalar |
 
 `$name` and `#{expr}` substitute only a scalar. A list or map is an error in
@@ -148,24 +149,24 @@ number (including `-1px`), a string, a raw literal, a reference without an
 index, a list, a map, or `#{}`. Everything else is CSS text, emitted verbatim:
 
 ```vcss
-$x: 8px;                                  /* number */
-$x: -1px;                                 /* negative number */
-$x: 0 1px 2px rgb(0 0 0 / 20%);           /* CSS text */
-$x: Inter, system-ui, sans-serif;         /* CSS text */
-$x: 12px/1.5;                             /* CSS text, not arithmetic */
-$x: red !important;                       /* CSS text */
+$x := 8px;                                  /* number */
+$x := -1px;                                 /* negative number */
+$x := 0 1px 2px rgb(0 0 0 / 20%);           /* CSS text */
+$x := Inter, system-ui, sans-serif;         /* CSS text */
+$x := 12px/1.5;                             /* CSS text, not arithmetic */
+$x := red !important;                       /* CSS text */
 ```
 
 Computed values in a value position are written with `#{}`:
 
 ```vcss
-$gap: #{1px + 2px};        /* 3px */
-$ratio: #{16px / 8px};     /* 2 */
-$x: #{($a + $b) * 2};
-$item: #{$list[2]};
-$slice: #{$list[2..4]};
-$v: #{map.get($m, a, none)};
-$neg: #{-$a};
+$gap := #{1px + 2px};        /* 3px */
+$ratio := #{16px / 8px};     /* 2 */
+$x := #{($a + $b) * 2};
+$item := #{$list[2]};
+$slice := #{$list[2..4]};
+$v := #{map.get($m, a, none)};
+$neg := #{-$a};
 ```
 
 An indexed reference, a slice, a function call, unary minus on a reference and
@@ -175,23 +176,19 @@ In expression positions (conditions, indexes, range bounds, map keys, inside
 also an error; write `#{...}` instead. Parentheses still group inside an
 expression.
 
-`!important` is part of the value. The value parser stops at any top-level
-`!ident` except `!important`; the flag parser then accepts only `!default` /
-`!global` in a variable declaration, and only `!default` in
-`@forward ... with`.
-Outside a variable declaration and `@forward ... with`, `!ident` is ordinary
-CSS text: declarations such as `x: red !default;` are passthrough. Flags must
-come last and are mutually exclusive:
+`!important` is part of the value. Language flags such as `!default` and
+`!global` no longer exist; a top-level `!ident` other than `!important` is an
+error in a value position. In ordinary CSS declarations, `!ident` is passthrough
+text:
 
 ```vcss
-$shadow: 0 1px 2px rgb(0 0 0 / 20%) !important;   /* CSS text */
-$brand: red !default;                              /* value "red", flag default */
-$count: 0 !global;                                 /* value "0", flag global */
-$a: red !important !default;                       /* value "red !important", flag default */
-$a: red !default !important;                       /* error: flags come last */
-$a: red !foo;                                      /* error: unknown flag */
-$a: `red !foo`;                                    /* literal CSS text */
+$shadow := 0 1px 2px rgb(0 0 0 / 20%) !important;   /* CSS text */
+$x := red !default;                                  /* error: flag removed */
+.a { x: red !default; }                              /* CSS passthrough */
 ```
+
+Module configuration is expressed by `@use ... with` and `@forward ... with`,
+not by flags on the initializer.
 
 Value positions are: variable declarations, map values, list items, mixin
 arguments and `@use ... with` configuration values. Expression positions are:
@@ -205,9 +202,9 @@ A text value never takes part in arithmetic (`$theme-derived[primary-bg-subtle]
 Raw CSS text is written with backticks:
 
 ```vcss
-$shadow: `0 1px 2px rgb(0 0 0 / 20%)`;
-$icon: `url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'></svg>")`;
-$content: `"\2014"`;
+$shadow := `0 1px 2px rgb(0 0 0 / 20%)`;
+$icon := `url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'></svg>")`;
+$content := `"\2014"`;
 ```
 
 A raw literal is a text value emitted verbatim: no surrounding quotes are
@@ -221,20 +218,22 @@ for data and escaped text, a raw literal for verbatim CSS text.
 ## 6. Variables
 
 ```vcss
-$brand: #06c;
-$gap: 8px;
-$brand: red !default;   /* only if not defined yet */
-$acc: [] !global;       /* write to the current module root */
+$brand := #06c;   /* declaration */
+$gap := 8px;
+$gap = 16px;      /* assignment to the nearest visible binding */
 ```
 
 - Variables are module-local. External modules are not visible without `@use`.
-- `!default` evaluates the RHS only if the name is not yet defined in visible
-  scopes.
-- `!global` writes to `scopes[0]` of the current module. In a mixin this is the
-  definition module root; in `@content` it is the caller module root.
-- `!default` and `!global` are mutually exclusive.
-- `@if` does not create a scope. Rules, at-rules, `@mixin`, and `@each` do.
-- Private names (starting with `_` or `-`) are not exported from a module.
+- `:=` declares a new binding in the current lexical scope. Declaring the same
+  name twice in one scope is an error; a nested block may shadow an outer name.
+- `=` assigns the nearest visible binding. If the name is not defined, it is an
+  error; use `:=` to declare it.
+- Every block is a lexical scope: `@if`/`@else`, `@each`, rules, at-rules and
+  mixins. A variable declared inside a block is not visible outside it.
+- Private names start with `_`. They are not exported and cannot be configured.
+  `-` is an ordinary identifier character, not a privacy marker.
+- `$name: value` is not a variable declaration; `:` is reserved for maps,
+  named arguments, parameter defaults and module configuration.
 
 ---
 
@@ -264,8 +263,10 @@ $acc: [] !global;       /* write to the current module root */
   reachable only through the namespace: `t.$brand`, `@include t.button`,
   `list.length($items)`. Unqualified access is an error; nothing is imported
   into the caller's scope.
-- `with` configures only top-level `!default` variables; an unknown name or a
-  non-default variable is an error. Configuration values may be numbers, text,
+- `with` configures only top-level non-private `:=` variables; an unknown name,
+  a private name, a nested declaration or a `=` assignment is an error. The
+  configured value replaces the matching top-level initializer before the
+  module is evaluated. Configuration values may be numbers, text,
   lists, or maps. Quoted and unquoted text are different configuration values:
   direct substitution preserves the quote, so `"x"` and `x` can emit
   different CSS and are not merged into one module load.
@@ -294,14 +295,13 @@ $acc: [] !global;       /* write to the current module root */
 @forward "tokens.vcss" hide $internal;
 @forward "tokens.vcss" as t-*;
 @forward "tokens.vcss" with ($brand: #06c);
-@forward "tokens.vcss" with ($brand: #06c !default);
 ```
 
 - Re-exports for barrel files. `show`/`hide` filter variables, mixins, and
   functions; `as prefix-*` adds a prefix; `with` forwards configuration.
-  A `!default` in a `@forward ... with` value applies only when the forwarded
-  module is not configured by the importing module; `@use ... with` does not
-  accept `!default`.
+  Values in `@forward ... with` are defaults: they apply only when the
+  forwarded module is not configured by the importing module. An explicit
+  `@use ... with` wins. `@use ... with` does not accept default markers.
 - Transitive `@forward` is supported.
 - CSS from forwarded modules is emitted once, dependencies first.
 - `show` and `hide` together are an error. Export collisions are an error.
@@ -319,15 +319,20 @@ $acc: [] !global;       /* write to the current module root */
 
 .btn { @include button; }
 .btn-primary { @include button(#06c); }
+.btn-named { @include button($fg: #fff, $bg: #333); }
 ```
 
-- Positional arguments and defaults only. Arity is checked.
+- Positional and named arguments are supported. Positional arguments must come
+  first; named arguments use `$name: value`, may appear in any order, and bind
+  by parameter name. Duplicate, unknown or missing required arguments are
+  errors. Builtin functions are positional-only.
 - Arguments are evaluated in the call scope; defaults in the definition scope.
 - The mixin body runs in the definition module root; `@content` runs in the
   caller's scope and file.
 - `@content(args)` + `@include ... using ($a, $b) { ... }`:
   - `@content` arguments are evaluated in the mixin scope;
-  - `using` parameters are bound to them;
+  - positional and named `@content($name: value)` arguments are supported;
+  - `using` parameters are bound by position or name;
   - the `@content` body runs in the caller's scope;
   - arity must match; `using` without a block is an error.
 - A `@content` block passed to a mixin without `@content` is an error.
@@ -345,7 +350,7 @@ $acc: [] !global;       /* write to the current module root */
 ```
 
 Operators: `== != < > <= >= and or not`. Mixing `and`/`or` without parentheses
-is not allowed. `@if` does not create a scope.
+is not allowed. `@if` and `@else` create a normal lexical scope.
 
 ### 7.5 `@each`
 
@@ -402,7 +407,8 @@ the CLI to stderr. `@error` stops compilation with a source position.
   numbers compare by value and exact unit, so `1` and `1.0` are one key, while
   `1px` and `1em` are different keys. A lookup with an incompatible key is not
   an equality error: it simply misses and `map.get` returns its default.
-  Unitless zero matches zero-valued keys.
+  Unitless zero does not match a zero with a unit: `0` and `0px` are different
+  keys.
 - `string.replace` replaces every occurrence and rejects an empty pattern.
   `string.slice` is 1-based and inclusive; `$end` may be omitted; negative
   indexes count from the end. `string.length` counts Unicode code points.
@@ -549,8 +555,7 @@ warnings are non-fatal diagnostics; all other categories are errors.
 The total collection limit counts every produced value, so a loop that appends
 thousands of items can hit the limit before the final collection itself is
 large. Use literals for large collections and incremental append for small
-updates; `!global` only changes where the result is stored, not the cost of the
-copy.
+updates; `=` only changes where the result is stored, not the cost of the copy.
 
 ---
 
@@ -562,9 +567,9 @@ Explicit errors, not silent passthrough:
 - user-defined `@function`, `@while`, `@for`;
 - `@use ... as *`;
 - `boolean`/`null` as separate types;
-- named/variadic arguments;
+- variadic arguments;
 - `%placeholder` selectors and nested property blocks;
-- assigning to a module variable (`ns.$var: value`);
+- assigning to a module variable (`ns.$var = value`);
 - mixin definitions outside the top level and duplicate mixin parameters;
 - `@warn`/`@error` with a non-string expression;
 - merging nested `@media` (left to lightningcss/cssnano);

@@ -21,8 +21,8 @@ v build -prod -o vcss ./cmd/cli
 Quick start:
 
 ```vcss
-$brand: #06c;
-$sizes: [4px, 8px, 16px];
+$brand := #06c;
+$sizes := [4px, 8px, 16px];
 
 .btn {
 	color: #{$brand};

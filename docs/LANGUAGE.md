@@ -3,15 +3,17 @@
 ## Variables
 
 ```vcss
-$brand: #06c;
-$gap: 8px;
-$names: [sm, md, lg];
-$colors: { primary: #06c, danger: #c00 };
+$brand := #06c;
+$gap := 8px;
+$names := [sm, md, lg];
+$colors := (primary: #06c, danger: #c00);
 ```
 
-Variables are module-scoped. `$x: value !default` assigns only when `$x` is not
-defined yet. `$x: value !global` writes to the current module root, which is
-useful for accumulators inside `@each` or a mixin.
+Variables are module-scoped. `$x := value` declares a new variable in the
+current lexical scope; declaring the same name twice in one scope is an error.
+`$x = value` assigns the nearest visible binding and is an error when the name
+is not defined. Every block (`@if`, `@each`, a rule, an at-rule, a mixin) is a
+scope. Private names start with `_` and are not exported from a module.
 
 ## Comments
 
@@ -38,8 +40,8 @@ A plain variable is substituted with `$name` — no wrapper. It works in values,
 selectors, property names and at-rule preludes:
 
 ```vcss
-$name: primary;
-$gap: 8px;
+$name := primary;
+$gap := 8px;
 .text-$name { color: $gap; }
 :root { --bs-$name: $gap; }
 @media (min-width: $gap) { .a { x: y; } }
@@ -81,25 +83,25 @@ without an index, a list, a map, or `#{}`. Everything else is CSS text, emitted
 verbatim:
 
 ```vcss
-$shadow: 0 1px 2px rgb(0 0 0 / 20%);
-$font: Inter, system-ui, sans-serif;
-$size: 12px/1.5;
-$important: red !important;
-$gap: 8px;                 /* a literal atom: a number */
-$name: Inter;              /* a literal atom: text */
-$neg: -1px;                /* a literal atom: a negative number */
+$shadow := 0 1px 2px rgb(0 0 0 / 20%);
+$font := Inter, system-ui, sans-serif;
+$size := 12px/1.5;
+$important := red !important;
+$gap := 8px;                 /* a literal atom: a number */
+$name := Inter;              /* a literal atom: text */
+$neg := -1px;                /* a literal atom: a negative number */
 ```
 
 Computed values in a value position are written with `#{}`:
 
 ```vcss
-$gap: #{1px + 2px};        /* 3px */
-$ratio: #{16px / 8px};     /* 2 */
-$x: #{($a + $b) * 2};
-$item: #{$list[2]};
-$slice: #{$list[2..4]};
-$v: #{map.get($m, a, none)};
-$neg: #{-$a};
+$gap := #{1px + 2px};        /* 3px */
+$ratio := #{16px / 8px};     /* 2 */
+$x := #{($a + $b) * 2};
+$item := #{$list[2]};
+$slice := #{$list[2..4]};
+$v := #{map.get($m, a, none)};
+$neg := #{-$a};
 ```
 
 An indexed reference, a slice, a function call, unary minus on a reference and
@@ -112,10 +114,10 @@ inside an expression.
 CSS text may contain `$name`, `ns.$name` and `#{}`:
 
 ```vcss
-$theme-derived: {
+$theme-derived := (
 	primary-bg-subtle: color-mix(in srgb, white 80%, var(--bs-primary)),
 	primary-border-subtle: color-mix(in srgb, white 60%, var(--bs-primary))
-};
+);
 
 :root {
 	@each $name, $value in $theme-derived {
@@ -134,28 +136,22 @@ position `$name[attr]` / `$name [attr]` is parsed as an index and rejected with
 a hint to use `#{}`; put literal brackets in a string or raw literal. A list or
 map cannot be substituted as a scalar; select a member or use `#{...}`.
 
-`!important` is part of the value. `!default` and `!global` are flags, not
-value text: the value parser stops at any top-level `!ident` except
-`!important`, and the flag parser accepts only `!default` / `!global` in a
-variable declaration (and only `!default` in `@forward ... with`). Outside
-those positions `!ident` is ordinary CSS text, so `x: red !default;` is
-passthrough:
+`!important` is part of the value. Language flags such as `!default` and
+`!global` no longer exist. In a variable value, a top-level `!ident` other than
+`!important` is an error; in an ordinary CSS declaration it is passthrough
+text:
 
 ```vcss
-$shadow: 0 1px 2px rgb(0 0 0 / 20%) !important;   /* CSS text */
-$brand: red !default;                              /* value "red", flag default */
-$count: 0 !global;                                 /* value "0", flag global */
-$a: red !important !default;                       /* value "red !important", flag default */
-$a: red !default !important;                       /* error: flags come last */
-$a: red !foo;                                      /* error: unknown flag */
-$a: `red !foo`;                                    /* literal CSS text */
+$shadow := 0 1px 2px rgb(0 0 0 / 20%) !important;   /* CSS text */
+$x := red !default;                                  /* error: flag removed */
+.a { x: red !default; }                              /* CSS passthrough */
 ```
 
 Strings are never concatenated. `'a' 'b'`, `` `a``b` `` and `'a' \`b\`` are
 errors. Multi-line text is one raw literal with a newline inside:
 
 ```vcss
-$font: `system-ui,
+$font := `system-ui,
   "Segoe UI", sans-serif`;
 ```
 
@@ -199,10 +195,10 @@ numbers are rounded to 10 decimal places before serialization; number literals
 are emitted as written.
 
 ```vcss
-$base: 4px;
-$gap: #{1px + 2px};      /* 3px */
-$ratio: #{16px / 8px};   /* 2 */
-$mod: #{7 % 3};          /* 1 */
+$base := 4px;
+$gap := #{1px + 2px};      /* 3px */
+$ratio := #{16px / 8px};   /* 2 */
+$mod := #{7 % 3};          /* 1 */
 @if $base * 2 == 8px { .a { x: y; } }
 ```
 
@@ -229,8 +225,11 @@ In a CSS declaration, `12px/1.5` is CSS text, not arithmetic. Use `#{}` or
 .btn-primary { @include button(#06c); }
 ```
 
-Only positional arguments and defaults are supported. Arity is checked.
-Mixin bodies get their own scope and do not see caller-local variables.
+Positional and named arguments are supported. Positional arguments come first;
+named arguments use `$name: value`, may appear in any order, and bind by
+parameter name. Duplicate, unknown or missing required arguments are errors.
+Builtin functions are positional-only. Mixin bodies get their own scope and do
+not see caller-local variables.
 `@content` and `@content(args)` with `using (...)` are supported. A content
 block may forward `@content` through another `@include`; it resolves lexically
 to the enclosing mixin's caller. Return values, dynamic names and nested mixin
@@ -331,18 +330,21 @@ may appear at most once. A `show`/`hide` name that does not exist is an error.
 ```
 
 `@forward` supports `show`, `hide`, `as prefix-*`, `with (...)`, transitive
-forwards and load-once CSS. A `!default` in `@forward ... with` applies only
-when the importing module does not configure the value; `@use ... with` does
-not accept `!default`. `--root <dir>` restricts file modules. Builtin `vcss:*`
-modules do not read the disk.
+forwards and load-once CSS. A value in `@forward ... with` is a default: an
+explicit `@use ... with` from the importing module wins. `@use ... with` is an
+explicit configuration and is not allowed to use a default marker.
+`--root <dir>` restricts file modules. Builtin `vcss:*` modules do not read the
+disk.
 
 Builtin modules: `vcss:list`, `vcss:map`, `vcss:string`, `vcss:math`.
 
 - `vcss:list`: `length`, `get`, `join`, `append`, `to-text`, `index`, `contains`.
   `index` returns a 1-based position or `0`; `contains` returns `1` or `0`.
-- `vcss:map`: `get`, `set`, `merge`, `keys`, `values`. Map keys are canonical
+- `vcss:map`: `get`, `set`, `merge`, `keys`, `values`. Map literals use
+  parentheses: `(a: 1, b: 2)`, and `()` is the empty map. Map keys are canonical
   values: `1` and `1.0` are one key, while `1px` and `1em` are different keys.
-  An incompatible lookup key misses and `map.get` returns its default.
+  `0` and `0px` are different keys. An incompatible lookup key misses and
+  `map.get` returns its default.
 - `vcss:string`: `replace`, `slice`, `length`, `encode-url`, `to-upper`,
   `to-lower`, `split`, `starts-with`, `ends-with`. `starts-with` and `ends-with`
   return `1` or `0`, so use them in comparisons (`@if string.starts-with(...) == 1`).
@@ -386,8 +388,9 @@ The formatter re-indents structural blocks, collapses consecutive blank lines
 to one and normalizes separators in vcss statements (`$name`, `@use`,
 `@forward`, `@mixin`, `@include`, `@content`, `@if`, `@else`, `@each`, `@warn`,
 `@error`). In those statements it removes whitespace before `;`, `,`, `)` and
-`]`, after `(` and `[`, and before the declaration colon of a variable,
-parameter or config key. Ordinary CSS keeps its internal spacing. Multiline block comments, strings and
+`]`, after `(` and `[`, and before the colon of a parameter or config key. It
+keeps the spaces around `:=` and `=`. Ordinary CSS keeps its internal spacing.
+Multiline block comments, strings and
 raw literals are preserved verbatim; single-line comments are re-indented like
 ordinary lines. Braces, brackets and parentheses
 open a continuation level, so multi-line maps, lists and wrapped arguments stay

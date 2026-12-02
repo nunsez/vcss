@@ -64,7 +64,7 @@ For an editor, wrap the disk provider in an overlay of unsaved buffers:
 
 ```v
 mut overlay := vcss.new_overlay(vcss.new_disk_provider())
-overlay.set('/abs/tokens.vcss', '$brand: blue;\n')
+overlay.set('/abs/tokens.vcss', '$brand := blue;\n')
 mut compiler := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(overlay) })
 ```
 
@@ -249,7 +249,7 @@ in that mode the result uses `/` as the separator on every platform.
 ```v
 mut overlay := vcss.new_overlay(vcss.new_disk_provider())
 mut compiler := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(overlay) })
-overlay.set('tokens.vcss', '$brand: blue;\n')
+overlay.set('tokens.vcss', '$brand := blue;\n')
 first := compiler.compile_file('app.vcss')!
 second := compiler.compile_file('app.vcss')!
 println(compiler.cache_hits())
@@ -294,8 +294,8 @@ by emitter options (`flatten`, `source_map`, `root`). The flatten
 part of the key is the module's effective mode after its header directive, so
 a module with `// @vcss flatten` is reused from nested and flat callers.
 Raw CSS is mode-independent and is reused across flatten modes. Modules that
-use `!global`, and modules that produced warnings, are not cached, because their
-state or diagnostic include site is caller-dependent. `clear()` drops all
+contain `=` assignments, and modules that produced warnings, are not cached,
+because their state or diagnostic include site is caller-dependent. `clear()` drops all
 entries and resets the counters; `invalidate(path)` drops every entry for one
 file, including inspect-only variants. A cache hit also validates the
 transitive dependency closure: if a dependency was cached with a different
@@ -516,7 +516,7 @@ formatted := vcss.format_source(src, 'app.vcss', '\t')!
 ```
 
 `format_source` changes structural indentation and normalizes separators in vcss
-statements; multiline block comments, strings and raw literals are preserved
+statements, including `:=` and `=` spacing; multiline block comments, strings and raw literals are preserved
 verbatim. The CLI and the LSP both use tabs.
 
 ## Version
