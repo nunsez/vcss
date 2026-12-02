@@ -189,6 +189,9 @@ fn css_text_hint(value string) string {
 
 // skip_to_delims advances up to the next top-level delimiter without consuming
 // it. Parentheses and brackets are tracked so a nested call keeps its commas.
+// A top-level `@` also stops recovery: it starts the next statement, and
+// swallowing it would turn one missing semicolon into a bogus error inside a
+// later at-rule.
 fn (mut p Parser) skip_to_delims(delims []string) {
 	mut paren := 0
 	mut brack := 0
@@ -222,7 +225,7 @@ fn (mut p Parser) skip_to_delims(delims []string) {
 				continue
 			}
 			if paren == 0 && brack == 0 {
-				if t.text == '}' {
+				if t.text == '}' || t.text == '@' {
 					return
 				}
 				for d in delims {
@@ -1297,8 +1300,11 @@ struct PreludeScan {
 
 // scan_prelude consumes a statement prelude up to a top-level block, semicolon
 // or closing brace. custom_props enables CSS custom-property brace tracking.
-fn (mut p Parser) scan_prelude(custom_props bool, eof_msg string) PreludeScan {
+// stop_at_rule ends the prelude before a top-level `@`, so a selector cannot
+// swallow a following at-rule; at-rule preludes pass false.
+fn (mut p Parser) scan_prelude(custom_props bool, eof_msg string, stop_at_rule bool) PreludeScan {
 	first := p.peek()
+	start_i := p.i
 	mut depth_paren := 0
 	mut depth_brack := 0
 	mut depth_brace := 0
@@ -1319,6 +1325,11 @@ fn (mut p Parser) scan_prelude(custom_props bool, eof_msg string) PreludeScan {
 			break
 		}
 		if t.kind == .punct {
+			if stop_at_rule && t.text == '@' && p.i > start_i && depth_paren == 0
+				&& depth_brack == 0 && depth_brace == 0 && !(is_custom && has_colon) {
+				ended = 'at'
+				break
+			}
 			match t.text {
 				'(' {
 					depth_paren++
@@ -1399,7 +1410,7 @@ fn (mut p Parser) scan_prelude(custom_props bool, eof_msg string) PreludeScan {
 
 fn (mut p Parser) parse_generic_at(at Token, name string) Node {
 	start_idx := p.i
-	scan := p.scan_prelude(false, 'unexpected end of file in at-rule')
+	scan := p.scan_prelude(false, 'unexpected end of file in at-rule', false)
 	// p.tokens is immutable while parsing and fragment_from_tokens copies the
 	// text it needs, so the slice does not need an implicit defensive clone.
 	prelude_tokens := unsafe { p.tokens[start_idx..scan.end_idx] }
@@ -1429,7 +1440,7 @@ fn (mut p Parser) parse_generic_at(at Token, name string) Node {
 fn (mut p Parser) parse_prelude_item() Node {
 	first := p.peek()
 	start_idx := p.i
-	scan := p.scan_prelude(true, '')
+	scan := p.scan_prelude(true, '', true)
 	prelude_tokens := unsafe { p.tokens[start_idx..scan.end_idx] }
 	if scan.ended == 'block' {
 		p.check_rule_prelude(prelude_tokens)
@@ -1452,7 +1463,7 @@ fn (mut p Parser) parse_prelude_item() Node {
 			body:       body
 		}
 	}
-	if scan.ended == 'rbrace' && !scan.has_colon {
+	if (scan.ended == 'rbrace' || scan.ended == 'at') && !scan.has_colon {
 		p.error(first.span, 'rule without body')
 		return Rule{
 			span:    first.span
@@ -1669,6 +1680,14 @@ fn (mut p Parser) scan_value_end(delims []string, comma_is_delim bool) int {
 						if !(nt.kind == .ident && nt.text == 'important') {
 							return i
 						}
+					}
+				}
+				'@' {
+					// A top-level `@` at the start of a line starts the next
+					// statement: without this, a value missing its `;` swallows a
+					// following at-rule. A same-line `@` stays part of the value.
+					if paren == 0 && brack == 0 && brace == 0 && t.pre_ws.contains('\n') {
+						return i
 					}
 				}
 				else {

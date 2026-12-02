@@ -574,3 +574,29 @@ fn test_placeholder_in_selector_list_is_rejected() {
 fn test_nested_property_block_is_rejected() {
 	expect_err('.a { font: { family: x; } }\n', 'nested property blocks are not supported')
 }
+
+fn test_stray_selector_does_not_swallow_at_rule() {
+	// A bare selector without a body must end before the following at-rule
+	// instead of absorbing `@each $i, ...` into its selector text.
+	msg := cerr('foo\n@each $i in [1, 2] { .m-$i { x: $i; } }\n')
+	assert msg.contains('rule without body')
+	assert !msg.contains('variable $i is not defined')
+}
+
+fn test_missing_semicolon_before_at_rule_ends_declaration() {
+	out := compile('.x { color: red\n@each $i in [1, 2] { .m-$i { y: $i; } } }\n', '<stdin>')!
+	assert out.contains('.m-1')
+	assert out.contains('color: red;')
+}
+
+fn test_missing_semicolon_before_at_rule_reports_once() {
+	msg := cerr('$a: 1\n@each $i in [1, 2] { .m-$i { y: $i; } }\n')
+	assert msg.contains('expected ";"')
+	assert !msg.contains('variable $i is not defined')
+}
+
+fn test_missing_semicolon_after_use_does_not_swallow_at_rule() {
+	msg := cerr('@use "vcss:list"\n@each $i in [1, 2] { .m-$i { y: $i; } }\n')
+	assert msg.contains('expected ";"')
+	assert !msg.contains('variable $i is not defined')
+}

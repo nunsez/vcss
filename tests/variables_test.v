@@ -98,3 +98,15 @@ fn test_interp_value_with_comment() {
 	src := '$v: "a /* ) */";\n.x { y: #{$v}; }\n'
 	assert vars_cc(src).contains('y: a /* ) */;')
 }
+
+fn test_value_at_sign_same_line_is_preserved() {
+	// A same-line `@` is part of the value, not a new at-rule.
+	assert vars_cc('$a: @foo;\n.x { x: $a; }\n').contains('x: @foo;')
+}
+
+fn test_nested_control_directives_in_rule() {
+	src := '.x {\n  $v: 2;\n  @if $v == 2 { color: red; }\n  @each $i in [1, 2] { .m-#{$i} { y: $i; } }\n}\n'
+	out := vars_cc(src)
+	assert out.contains('color: red;')
+	assert out.contains('.m-1 { y: 1; }')
+}
