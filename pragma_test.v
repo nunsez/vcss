@@ -35,6 +35,8 @@ fn test_pragma_explicit_values() {
 	assert compile(off, '<stdin>')!.contains('.a { color: red; }')
 	quoted := '// @vcss flatten = "true"\n.a { &__b { x: y; } }\n'
 	assert compile(quoted, '<stdin>')!.contains('.a__b')
+	single := "// @vcss flatten = 'true'\n.a { &__b { x: y; } }\n"
+	assert compile(single, '<stdin>')!.contains('.a__b')
 }
 
 fn test_pragma_is_not_emitted() {

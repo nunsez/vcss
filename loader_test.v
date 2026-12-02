@@ -864,6 +864,27 @@ fn test_config_signature_canonicalizes_numbers() {
 	assert res.css.contains('x: 1;')
 }
 
+fn test_uppercase_vcss_extension_is_a_module() {
+	dir := temp_root('uppercase-extension')
+	write(os.join_path(dir, 'm.VCSS'), '.m { x: y; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "m.VCSS";\n.a { x: y; }\n')
+	res := compile_file_result(main) or { panic(err.msg()) }
+	assert res.css.contains('.m { x: y; }')
+}
+
+fn test_config_signature_distinguishes_quotes() {
+	dir := temp_root('config-quote-signature')
+	write(os.join_path(dir, 'm.vcss'), '$x: 1 !default;\n.m { x: $x; }\n')
+	main := os.join_path(dir, 'main.vcss')
+	write(main, '@use "m.vcss" as a with ($x: "x");\n@use "m.vcss" as b with ($x: x);\n.x { a: a.$x; b: b.$x; }\n')
+	if _ := compile_file_result(main) {
+		assert false, 'expected quoted and unquoted configuration to differ'
+	} else {
+		assert err.msg().contains('already loaded with a different configuration')
+	}
+}
+
 fn test_cache_revalidates_dependency_configuration() {
 	dir := temp_root('cache-config')
 	write(os.join_path(dir, 'b.vcss'), '$x: 1 !default;\n.b { v: $x; }\n')
