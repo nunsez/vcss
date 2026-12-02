@@ -1,6 +1,7 @@
 module langserver
 
 import json2
+import lint
 import strconv
 import time
 import vcss
@@ -318,6 +319,9 @@ mut:
 	unknown_properties    UnknownPropertySeverity = .warning
 	lint_enabled          bool
 	lint_rules            []string
+	lint_ignore           []string
+	lint_severity         map[string]lint.LintSeverity
+	lint_config_path      string
 }
 
 struct HeavyTask {
@@ -824,7 +828,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				enqueue_lsp(tasks, LspTask{
 					kind:               .diagnostics
 					unknown_properties: config.unknown_properties
-					lint_settings:      config.lint_settings()
+					lint_settings:      config.lint_settings(roots)
 					uri:                uri
 					version:            version
 					text:               text
@@ -840,7 +844,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				enqueue_lsp(tasks, LspTask{
 					kind:               .diagnostics
 					unknown_properties: config.unknown_properties
-					lint_settings:      config.lint_settings()
+					lint_settings:      config.lint_settings(roots)
 					uri:                uri
 					version:            version
 					text:               text
@@ -871,7 +875,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				enqueue_lsp(tasks, LspTask{
 					kind:               .diagnostics
 					unknown_properties: config.unknown_properties
-					lint_settings:      config.lint_settings()
+					lint_settings:      config.lint_settings(roots)
 					uri:                uri
 					version:            version
 					text:               text
@@ -894,7 +898,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			enqueue_lsp(tasks, LspTask{
 				kind:               .diagnostics
 				unknown_properties: config.unknown_properties
-				lint_settings:      config.lint_settings()
+				lint_settings:      config.lint_settings(roots)
 				uri:                uri
 				version:            version
 				text:               text
@@ -923,7 +927,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			enqueue_lsp(tasks, LspTask{
 				kind:               .diagnostics
 				unknown_properties: config.unknown_properties
-				lint_settings:      config.lint_settings()
+				lint_settings:      config.lint_settings(roots)
 				uri:                uri
 				version:            version
 				debounce:           true
@@ -939,7 +943,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			enqueue_lsp(tasks, LspTask{
 				kind:               .diagnostics
 				unknown_properties: config.unknown_properties
-				lint_settings:      config.lint_settings()
+				lint_settings:      config.lint_settings(roots)
 				uri:                uri
 				version:            version
 				text:               docs[uri] or { '' }
@@ -955,7 +959,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			enqueue_lsp(tasks, LspTask{
 				kind:               .diagnostics
 				unknown_properties: config.unknown_properties
-				lint_settings:      config.lint_settings()
+				lint_settings:      config.lint_settings(roots)
 				uri:                uri
 				closed:             true
 			})

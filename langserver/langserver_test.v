@@ -2976,6 +2976,79 @@ fn diagnostic_codes(payload string) []string {
 	return codes
 }
 
+fn test_lsp_lint_settings_severity_and_config() {
+	mut config := ServerConfig{}
+	settings := json2.decode[json2.Any]('{"vcss":{"lint":{"enabled":true,"rules":["important"],"ignore":["unused-variable"],"severity":{"important":"hint"}}}}') or {
+		panic('invalid settings JSON')
+	}
+	apply_lsp_settings(mut config, settings)
+	assert config.lint_enabled
+	assert config.lint_rules == ['important']
+	assert config.lint_ignore == ['unused-variable']
+	if level := config.lint_severity['important'] {
+		assert level == .hint
+	} else {
+		assert false
+	}
+
+	dir := temp_test_dir('lint-config')
+	defer {
+		remove_test_dir(dir)
+	}
+	os.write_file(os.join_path(dir, 'vcss-lint.json'), '{"rules":["important"],"ignore":["empty-rule"],"severity":{"important":"error"}}') or {
+		panic(err.msg())
+	}
+	discovered := config.lint_settings([dir])
+	assert discovered.rules == ['important']
+	assert 'empty-rule' in discovered.ignore
+	if level := discovered.severity['important'] {
+		assert level == .error
+	} else {
+		assert false
+	}
+}
+
+fn test_lsp_lint_diagnostics_severity_and_ignore() {
+	uri := 'file:///tmp/vcss-lint-severity.vcss'
+	text := 'a { color: red !important; }\n'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	settings := LintSettings{
+		enabled:  true
+		rules:    ['important']
+		severity: {
+			'important': lint.LintSeverity.hint
+		}
+	}
+	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp, .warning, settings)
+	root := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
+	items := any_mget(root, 'diagnostics')
+	assert items is []json2.Any
+	if items is []json2.Any {
+		assert items.len == 1
+		first := any_map(items[0])
+		assert any_int(any_mget(first, 'severity')) == 4
+	}
+	off := LintSettings{
+		enabled:  true
+		rules:    ['important']
+		severity: {
+			'important': lint.LintSeverity.off
+		}
+	}
+	off_payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp, .warning, off)
+	off_codes := diagnostic_codes(off_payload)
+	assert 'lint/important' !in off_codes
+	ignored := LintSettings{
+		enabled: true
+		rules:   ['important']
+		ignore:  ['important']
+	}
+	ignored_codes := diagnostic_codes(diagnostics_payload(doc_for(text, uri), uri, 1, mut comp,
+		.warning, ignored))
+	assert 'lint/important' !in ignored_codes
+}
+
 fn test_lsp_lint_diagnostics_and_unknown_property_suppression() {
 	uri := 'file:///tmp/vcss-lint-lsp.vcss'
 	text := 'a {\n  color: red;\n  color: blue;\n  colr: red;\n}\nb { }\n'

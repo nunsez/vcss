@@ -214,11 +214,20 @@ fn validate_lint_config(cfg lint.LintConfig, path string) ! {
 			return lint_usage_error('unknown lint rule "${rule}" in ${path}')
 		}
 	}
+	for rule, value in cfg.severity {
+		if rule != 'all' && !lint.is_known_rule(rule) {
+			return lint_usage_error('unknown lint rule "${rule}" in ${path}')
+		}
+		if lint.parse_severity(value) == none {
+			return lint_usage_error('unknown severity "${value}" for "${rule}" in ${path}')
+		}
+	}
 }
 
-fn resolve_lint_rules(o LintCliOptions) !([]string, []string) {
+fn resolve_lint_rules(o LintCliOptions) !([]string, []string, map[string]lint.LintSeverity) {
 	mut rules := o.rules.clone()
 	mut ignore := o.ignore.clone()
+	mut severity := map[string]lint.LintSeverity{}
 	if path := lint_config_path(o) {
 		cfg := lint.load_config(path) or { return lint_usage_error(err.msg()) }
 		validate_lint_config(cfg, path)!
@@ -230,6 +239,11 @@ fn resolve_lint_rules(o LintCliOptions) !([]string, []string) {
 				ignore << rule
 			}
 		}
+		for rule, value in cfg.severity {
+			if level := lint.parse_severity(value) {
+				severity[rule] = level
+			}
+		}
 	}
 	mut deduped := []string{}
 	for rule in rules {
@@ -237,7 +251,7 @@ fn resolve_lint_rules(o LintCliOptions) !([]string, []string) {
 			deduped << rule
 		}
 	}
-	return deduped, ignore
+	return deduped, ignore, severity
 }
 
 fn collect_lint_files(dir string) ![]string {
@@ -258,7 +272,7 @@ fn collect_lint_files(dir string) ![]string {
 	return out
 }
 
-fn lint_into(mut acc LintAccumulator, source string, filename string, rules []string, ignore []string) {
+fn lint_into(mut acc LintAccumulator, source string, filename string, rules []string, ignore []string, severity map[string]lint.LintSeverity) {
 	tune_gc(source.len)
 	parsed := vcss.parse_source(source, filename)
 	if parsed.errors.len > 0 {
@@ -268,7 +282,7 @@ fn lint_into(mut acc LintAccumulator, source string, filename string, rules []st
 		acc.had_error = true
 		return
 	}
-	for d in lint.lint_parsed(parsed, rules: rules) {
+	for d in lint.lint_parsed(parsed, rules: rules, severity: severity) {
 		if d.rule in ignore {
 			continue
 		}
@@ -276,13 +290,13 @@ fn lint_into(mut acc LintAccumulator, source string, filename string, rules []st
 	}
 }
 
-fn lint_path_into(mut acc LintAccumulator, path string, rules []string, ignore []string) {
+fn lint_path_into(mut acc LintAccumulator, path string, rules []string, ignore []string, severity map[string]lint.LintSeverity) {
 	source := read_source_file(path) or {
 		eprintln('vcss: ${err.msg()}')
 		acc.had_error = true
 		return
 	}
-	lint_into(mut acc, source, path, rules, ignore)
+	lint_into(mut acc, source, path, rules, ignore, severity)
 }
 
 fn print_lint_findings(findings []lint.LintDiagnostic, format string) {
@@ -317,19 +331,19 @@ fn run_lint(args []string) !int {
 		print(lint_help_text)
 		return 0
 	}
-	rules, ignore := resolve_lint_rules(o)!
+	rules, ignore, severity := resolve_lint_rules(o)!
 	mut acc := LintAccumulator{}
 	if o.input == '-' {
 		source := read_stdin() or { return error(err.msg()) }
 		filename := if o.filename != '' { o.filename } else { '<stdin>' }
-		lint_into(mut acc, source, filename, rules, ignore)
+		lint_into(mut acc, source, filename, rules, ignore, severity)
 	} else if os.is_dir(o.input) {
 		files := collect_lint_files(o.input)!
 		for file in files {
-			lint_path_into(mut acc, file, rules, ignore)
+			lint_path_into(mut acc, file, rules, ignore, severity)
 		}
 	} else {
-		lint_path_into(mut acc, o.input, rules, ignore)
+		lint_path_into(mut acc, o.input, rules, ignore, severity)
 	}
 	print_lint_findings(acc.findings, o.format)
 	if acc.had_error {

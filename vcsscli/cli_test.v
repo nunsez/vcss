@@ -422,6 +422,32 @@ fn test_cli() {
 	os.write_file(lint_bad_cfg, '{"rules":["nope"]}') or { panic(err.msg()) }
 	r_lint_bad_cfg := sh('"${bin}" lint --config "${lint_bad_cfg}" "${lint_v2}"')
 	assert r_lint_bad_cfg.exit_code == 2
+	lint_sev_cfg := os.join_path(dir, 'severity-config.json')
+	os.write_file(lint_sev_cfg, '{"rules":["important"],"severity":{"important":"error"}}') or {
+		panic(err.msg())
+	}
+	r_lint_sev := sh('"${bin}" lint --config "${lint_sev_cfg}" "${lint_v2}"')
+	assert r_lint_sev.exit_code == 1
+	assert r_lint_sev.output.contains('error:')
+	lint_hint_cfg := os.join_path(dir, 'hint-config.json')
+	os.write_file(lint_hint_cfg, '{"rules":["important"],"severity":{"important":"hint"}}') or {
+		panic(err.msg())
+	}
+	r_lint_hint := sh('"${bin}" lint --config "${lint_hint_cfg}" "${lint_v2}"')
+	assert r_lint_hint.exit_code == 1
+	assert r_lint_hint.output.contains('hint:')
+	lint_off_cfg := os.join_path(dir, 'off-config.json')
+	os.write_file(lint_off_cfg, '{"rules":["important"],"severity":{"important":"off"}}') or {
+		panic(err.msg())
+	}
+	r_lint_off := sh('"${bin}" lint --config "${lint_off_cfg}" "${lint_v2}"')
+	assert r_lint_off.exit_code == 0
+	lint_bad_sev := os.join_path(dir, 'bad-severity.json')
+	os.write_file(lint_bad_sev, '{"rules":["important"],"severity":{"important":"nope"}}') or {
+		panic(err.msg())
+	}
+	r_lint_bad_sev := sh('"${bin}" lint --config "${lint_bad_sev}" "${lint_v2}"')
+	assert r_lint_bad_sev.exit_code == 2
 	lint_dir := os.join_path(dir, 'lint-dir')
 	os.mkdir_all(os.join_path(lint_dir, 'nested'), os.MkdirParams{}) or { panic(err.msg()) }
 	os.write_file(os.join_path(lint_dir, 'a.vcss'), 'a { color: red !important; }\n') or {

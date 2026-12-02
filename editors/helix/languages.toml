@@ -25,6 +25,11 @@ unknownProperties = "warning"
 [language-server.vcss-lsp.config.vcss.lint]
 enabled = false
 rules = []
+ignore = []
+
+[language-server.vcss-lsp.config.vcss.lint.severity]
+important = "warning"
+unused-variable = "hint"
 
 [[language]]
 name = "vcss"

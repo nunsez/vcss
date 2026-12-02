@@ -8,6 +8,8 @@ import vcss
 // LintSeverity is the severity of one lint finding. Lint v2 only emits
 // warnings; the enum keeps the JSON shape stable for future error rules.
 pub enum LintSeverity {
+	off
+	hint
 	warning
 	error
 }
@@ -15,6 +17,8 @@ pub enum LintSeverity {
 // str returns the wire spelling used by text and JSON output.
 pub fn (s LintSeverity) str() string {
 	return match s {
+		.off { 'off' }
+		.hint { 'hint' }
 		.warning { 'warning' }
 		.error { 'error' }
 	}
@@ -35,7 +39,8 @@ pub:
 @[params]
 pub struct LintOptions {
 pub:
-	rules []string
+	rules    []string
+	severity map[string]LintSeverity
 }
 
 pub const default_lint_rules = ['unknown-property', 'duplicate-property', 'empty-rule']
@@ -89,6 +94,23 @@ pub fn lint_parsed(parsed vcss.ParsedSource, opts LintOptions) []LintDiagnostic 
 			'unknown-at-rule' { out << unknown_at_rule_diagnostics(parsed) }
 			else {}
 		}
+	}
+	if opts.severity.len > 0 {
+		mut adjusted := []LintDiagnostic{cap: out.len}
+		for d in out {
+			severity := opts.severity[d.rule] or { d.severity }
+			if severity == .off {
+				continue
+			}
+			adjusted << LintDiagnostic{
+				rule:     d.rule
+				severity: severity
+				path:     d.path
+				span:     d.span
+				message:  d.message
+			}
+		}
+		out = adjusted.clone()
 	}
 	out.sort_with_compare(fn (a &LintDiagnostic, b &LintDiagnostic) int {
 		if a.span.line != b.span.line {
@@ -346,8 +368,20 @@ fn unused_variable_diagnostics(parsed vcss.ParsedSource) []LintDiagnostic {
 // caller so the file format stays a thin data container.
 pub struct LintConfig {
 pub:
-	rules  []string
-	ignore []string
+	rules    []string
+	ignore   []string
+	severity map[string]string
+}
+
+// parse_severity decodes one config severity spelling.
+pub fn parse_severity(value string) ?LintSeverity {
+	return match value {
+		'off' { .off }
+		'hint' { .hint }
+		'warning' { .warning }
+		'error' { .error }
+		else { none }
+	}
 }
 
 // parse_config decodes a lint config document.

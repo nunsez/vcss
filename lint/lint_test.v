@@ -89,3 +89,25 @@ fn test_lint_config_parse() {
 	assert cfg.ignore == ['empty-rule']
 	assert parse_config('{"rules":["nope"]}') or { LintConfig{} }.rules == ['nope']
 }
+
+fn test_severity_override_and_off() {
+	src := 'a { color: red !important; }\n'
+	hint := lint_source(src, 'test.vcss',
+		rules:    ['important']
+		severity: {
+			'important': .hint
+		}
+	)
+	assert hint.len == 1
+	assert hint[0].severity == .hint
+	off := lint_source(src, 'test.vcss',
+		rules:    ['important']
+		severity: {
+			'important': .off
+		}
+	)
+	assert off.len == 0
+	cfg := parse_config('{"severity":{"important":"error"}}') or { panic('invalid config') }
+	assert cfg.severity['important'] == 'error'
+	assert parse_severity('nope') == none
+}
