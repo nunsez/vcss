@@ -1734,6 +1734,26 @@ fn test_lsp_capabilities_advertise_utf16_and_incremental_sync() {
 	assert config.dynamic_file_watchers
 }
 
+fn test_lsp_file_watcher_registration_is_valid_json() {
+	params := file_watcher_registration_params()
+	decoded := json2.decode[json2.Any](params) or { panic('invalid registration JSON') }
+	root := any_map(decoded)
+	registrations := any_mget(root, 'registrations')
+	assert registrations is []json2.Any
+	if registrations is []json2.Any {
+		assert registrations.len == 1
+		registration := any_map(registrations[0])
+		assert any_str(any_mget(registration, 'id')) == 'vcss-file-watch'
+		assert any_str(any_mget(registration, 'method')) == 'workspace/didChangeWatchedFiles'
+		options := any_map(any_mget(registration, 'registerOptions'))
+		watchers := any_mget(options, 'watchers')
+		assert watchers is []json2.Any
+		if watchers is []json2.Any {
+			assert watchers.len == 2
+		}
+	}
+}
+
 fn test_lsp_did_save_revalidates_the_buffer() {
 	uri := 'file:///tmp/vcss-did-save.vcss'
 	mut docs := map[string]string{}

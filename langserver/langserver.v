@@ -383,6 +383,12 @@ fn send_raw_request(id_json string, method string, params_json string) {
 	send_body(body)
 }
 
+// file_watcher_registration_params is the client/registerCapability payload
+// for dynamic workspace/didChangeWatchedFiles registration.
+fn file_watcher_registration_params() string {
+	return '{"registrations":[{"id":"vcss-file-watch","method":"workspace/didChangeWatchedFiles","registerOptions":{"watchers":[{"globPattern":"**/*.vcss"},{"globPattern":"**/*.css"}]}}]}'
+}
+
 fn diagnostics_json(uri string, version int, diagnostics []json2.Any) string {
 	mut params := map[string]json2.Any{}
 	params['uri'] = uri
@@ -736,7 +742,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				return false
 			}
 			send_raw_request('"vcss-file-watch"', 'client/registerCapability',
-				'{"registrations":[{"id":"vcss-file-watch","method":"workspace/didChangeWatchedFiles","registerOptions":{"watchers":[("globPattern":"**/*.vcss"),("globPattern":"**/*.css")("watchers":[{"globPattern":"**/*.vcss"},{"globPattern":"**/*.css"}])("id":"vcss-file-watch","method":"workspace/didChangeWatchedFiles","registerOptions":{"watchers":[{"globPattern":"**/*.vcss"},{"globPattern":"**/*.css"}]})]}')
+				file_watcher_registration_params())
 		}
 		'workspace/didChangeWorkspaceFolders' {
 			params := msg.params or { return false }
