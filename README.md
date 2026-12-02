@@ -142,14 +142,9 @@ One entry file plus `@use`/`@forward` is the bundle:
 `vcss src/index.vcss -o dist/bundle.css`. See
 [Bundling](docs/CLI.md#bundling) and [examples/index.vcss](examples/index.vcss).
 
-Built-in modules:
-
-```vcss
-@use "vcss:list";   /* list.length/get/join/append/to-text */
-@use "vcss:map";    /* map.get/set/merge/keys/values */
-@use "vcss:string"; /* string.replace/slice/length/encode-url */
-@use "vcss:math";   /* math.round/floor/ceil/abs */
-```
+Built-in modules are `vcss:list`, `vcss:map`, `vcss:string` and `vcss:math`.
+See [SPECIFICATION §7.7](SPECIFICATION.md#77-built-in-modules) for the complete
+function list and signatures.
 
 ## Target browsers
 

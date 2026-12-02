@@ -6,6 +6,9 @@ modules, and interpolation. One binary, zero dependencies, no Node.
 Status: **0.1.0, implemented**. This document describes current behavior, not
 a plan.
 
+This is the **normative reference**. The examples-first guide is
+[`docs/LANGUAGE.md`](docs/LANGUAGE.md); if the two disagree, this file wins.
+
 ---
 
 ## 1. Goals and principles
@@ -17,7 +20,8 @@ a plan.
 4. **Transparency.** The output is readable CSS; golden tests pin its shape.
 5. **Compactness.** One binary, instant startup.
 
-Non-goals: minifier, autoprefixer, CSS validator, full Sass replacement.
+Non-goals: minifier, autoprefixer, CSS validator, full Sass replacement,
+user-defined functions, and a language-plugin API.
 The compiler validates its own language and CSS **structure** — balanced
 blocks, safe interpolation, selector shape. It never validates CSS property
 grammar or browser support: unknown properties, vendor prefixes and future
@@ -404,8 +408,9 @@ the CLI to stderr. `@error` stops compilation with a source position.
 - `map.set` returns a new map; an existing key keeps its position, a new key is
   appended. `map.merge` lets `overrides` win and keeps insertion order.
   `map.get`, `map.set`, `map.merge`, and `$map[$key]` use canonical map keys:
-  numbers compare by value and exact unit, so `1` and `1.0` are one key, while
-  `1px` and `1em` are different keys. A lookup with an incompatible key is not
+  numbers compare by value and exact unit, so `1` and `1.0` are one key and
+  `0` and `-0` are one key, while `1px` and `1em` are different keys. A lookup
+  with an incompatible key is not
   an equality error: it simply misses and `map.get` returns its default.
   Unitless zero does not match a zero with a unit: `0` and `0px` are different
   keys.
@@ -609,8 +614,8 @@ The compiler is a pipeline of small modules with one job each:
    never depends on the CLI or the LSP. The source index records declarations
    and references with exact name spans and lexical scopes; the LSP uses it for
    hover, definition, document symbols, document highlights,
-   workspace-wide references, workspace symbols, completion, code actions and
-   workspace-wide rename. Rename
+   workspace-wide references, workspace symbols, completion, quick-fix code
+   actions and workspace-wide rename. Rename
    resolves names with the same scope and `@forward` rules as evaluation, so a
    namespaced `ns.$var`, a `with` config key and a `show`/`hide` list all move
    together.

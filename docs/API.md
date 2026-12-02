@@ -488,7 +488,9 @@ refs = vcss.find_references('src/app.vcss', src, line, col,
 `find_references` follows the compiler's own scope and `@forward` rules, so a
 namespaced reference, a config key and a `show`/`hide` member resolve to the
 same declaration as a build. A workspace larger than `max_files` is an error,
-not a partial list. `document_highlights` never scans the workspace.
+not a partial list. `document_highlights` never scans the workspace; if you
+already have a `ParsedSource`, `document_highlights_from_index` reuses its
+index.
 `workspace_symbols` returns top-level variables and mixins only.
 `WorkspaceCache` reuses parsed indexes between requests and invalidates
 an entry when the source signature changes; it is not thread-safe, so use one

@@ -1,5 +1,10 @@
 # Language guide
 
+This is an **examples-first guide**. Normative rules, grammar, limits and the
+complete builtin list live in [`SPECIFICATION.md`](../SPECIFICATION.md); if the
+two disagree, the specification wins. This guide intentionally does not
+duplicate normative lists.
+
 ## Variables
 
 ```vcss
@@ -313,7 +318,7 @@ Paths are exact: no extension guessing, partials or index files; extension
 matching is case-insensitive (`.VCSS` is a module too). `@use` and
 `@forward` must be at the top level before other rules, except the CSS prelude
 (`@charset`/`@import`/`@namespace`) in the entry file. Private members start
-with `_` or `-` and are not exported.
+with `_` and are not exported.
 
 A module's variables, mixins, and (builtin) functions are reachable only
 through its namespace — `t.$brand`, `@include t.button`, `list.length($items)`.
@@ -339,21 +344,9 @@ explicit configuration and is not allowed to use a default marker.
 `--root <dir>` restricts file modules. Builtin `vcss:*` modules do not read the
 disk.
 
-Builtin modules: `vcss:list`, `vcss:map`, `vcss:string`, `vcss:math`.
-
-- `vcss:list`: `length`, `get`, `join`, `append`, `to-text`, `index`, `contains`.
-  `index` returns a 1-based position or `0`; `contains` returns `1` or `0`.
-- `vcss:map`: `get`, `set`, `merge`, `keys`, `values`. Map literals use
-  parentheses: `(a: 1, b: 2)`, and `()` is the empty map. Map keys are canonical
-  values: `1` and `1.0` are one key, while `1px` and `1em` are different keys.
-  `0` and `0px` are different keys. An incompatible lookup key misses and
-  `map.get` returns its default.
-- `vcss:string`: `replace`, `slice`, `length`, `encode-url`, `to-upper`,
-  `to-lower`, `split`, `starts-with`, `ends-with`. `starts-with` and `ends-with`
-  return `1` or `0`, so use them in comparisons (`@if string.starts-with(...) == 1`).
-- `vcss:math`: `round`, `floor`, `ceil`, `abs`, `min`, `max`, `clamp`, `pow`,
-  `percentage`. `min`/`max`/`clamp` keep compatible units; `pow` and
-  `percentage` take unitless numbers.
+Builtin modules are `vcss:list`, `vcss:map`, `vcss:string` and `vcss:math`.
+See [SPECIFICATION §7.7](../SPECIFICATION.md#77-built-in-modules) for the
+complete function list and signatures.
 
 `@import` is CSS passthrough and never reads the disk. `@charset`, `@import`,
 and `@namespace` are allowed only in the entry file, before `@use`/`@forward`
@@ -398,7 +391,8 @@ raw literals are preserved verbatim; single-line comments are re-indented like
 ordinary lines. Braces, brackets and parentheses
 open a continuation level, so multi-line maps, lists and wrapped arguments stay
 aligned. A raw literal keeps its own newlines; the formatter never joins
-literals. The formatter always uses tabs.
+literals. The CLI formatter always uses tabs; LSP formatting maps the client's
+`insertSpaces`/`tabSize` options to the indent unit.
 
 
 ## Output formatting
