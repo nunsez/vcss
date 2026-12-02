@@ -80,6 +80,9 @@ fn parse_color_number(text string) ?f64 {
 	if value.ends_with('%') {
 		return value[..value.len - 1].f64() / 100.0
 	}
+	if value.ends_with('deg') {
+		return value[..value.len - 3].f64()
+	}
 	return value.f64()
 }
 
