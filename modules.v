@@ -54,11 +54,13 @@ fn signature_part(s string) string {
 fn value_signature(v Value) string {
 	match v {
 		VNumber {
-			return 'n' + signature_part(v.text) + signature_part(v.unit)
+			// Equality is by numeric value, not by spelling: `1` and `1.0`
+			// must produce the same configuration signature.
+			return 'n' + signature_part(v.value.str()) + signature_part(v.unit)
 		}
 		VText {
 			raw := if v.raw { '1' } else { '0' }
-			return 't' + raw + signature_part(v.text)
+			return 't' + raw + signature_part(v.quote.str()) + signature_part(v.text)
 		}
 		VList {
 			mut out := strings.Builder{}
