@@ -3,9 +3,9 @@
 import os
 import time
 
-fn run(bin string, input string) int {
+fn run(bin string, input string, out string) int {
 	start := time.sys_mono_now()
-	res := os.exec([bin, input, '-o', '/tmp/vcss-bench.css'])
+	res := os.exec([bin, input, '-o', out])
 	if res.exit_code != 0 {
 		eprintln(res.output)
 		exit(1)
@@ -21,14 +21,21 @@ fn median(values []int) int {
 
 fn main() {
 	os.chdir(@VMODROOT) or { panic(err) }
-	bin := os.join_path(os.temp_dir(), 'vcss-bench')
+	work := os.join_path(os.temp_dir(), 'vcss-bench-check-${os.getpid()}')
+	os.rmdir_all(work) or {}
+	os.mkdir_all(work, os.MkdirParams{}) or { panic(err) }
+	defer {
+		os.rmdir_all(work) or {}
+	}
+	bin := os.join_path(work, 'vcss-bench')
 	build := os.exec([@VEXE, 'build', '-prod', '-o', bin, './cmd/cli'])
 	if build.exit_code != 0 {
 		eprintln(build.output)
 		exit(1)
 	}
-	one := os.join_path(os.temp_dir(), 'vcss-bench-1.vcss')
-	two := os.join_path(os.temp_dir(), 'vcss-bench-2.vcss')
+	one := os.join_path(work, 'one.vcss')
+	two := os.join_path(work, 'two.vcss')
+	out := os.join_path(work, 'out.css')
 	gen_one := os.exec([@VEXE, 'run', 'bench/gen.vsh', one, '2000'])
 	if gen_one.exit_code != 0 {
 		eprintln(gen_one.output)
@@ -42,8 +49,8 @@ fn main() {
 	mut t1 := []int{}
 	mut t2 := []int{}
 	for _ in 0 .. 3 {
-		t1 << run(bin, one)
-		t2 << run(bin, two)
+		t1 << run(bin, one, out)
+		t2 << run(bin, two, out)
 	}
 	m1 := median(t1)
 	m2 := median(t2)

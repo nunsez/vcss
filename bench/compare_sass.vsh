@@ -4,13 +4,16 @@ import os
 import strings
 import time
 
+const workloads = ['flat', 'nested', 'mixins', 'loops', 'decls']
+const sizes = [2000, 10000]
+
 struct Case {
 	name string
 	cmd  []string
 }
 
-fn vcss_source(kind string, n int) string {
-	mut b := strings.Builder{}
+fn source(kind string, n int, sass bool) string {
+	mut b := strings.new_builder(1024 + n * 128)
 	match kind {
 		'flat' {
 			for i in 0 .. n {
@@ -28,16 +31,30 @@ fn vcss_source(kind string, n int) string {
 		}
 		'mixins' {
 			b.writeln('@mixin card($pad) { padding: $pad; margin: $pad; }')
-			b.writeln('@each $i in [1..${n}] { .m-#{$i} { @include card(4px); } }')
+			if sass {
+				b.writeln('@for $i from 1 through ${n} { .m-#{$i} { @include card(4px); } }')
+			} else {
+				b.writeln('@each $i in [1..${n}] { .m-#{$i} { @include card(4px); } }')
+			}
 		}
 		'loops' {
-			b.writeln('$names: [a, b, c, d, e];')
-			b.writeln('$sizes: [4px, 8px, 12px, 16px, 20px];')
-			b.writeln('@each $i in [1..${n}] {')
-			b.writeln('  @each $j, $name in $names {')
-			b.writeln('    .c-#{$i}-#{$name} { margin: #{$sizes[$j]}; }')
-			b.writeln('  }')
-			b.writeln('}')
+			if sass {
+				b.writeln('$names: a, b, c, d, e;')
+				b.writeln('$sizes: 4px, 8px, 12px, 16px, 20px;')
+				b.writeln('@for $i from 1 through ${n} {')
+				b.writeln('  @each $name in $names {')
+				b.writeln('    .c-#{$i}-#{$name} { margin: nth($sizes, index($names, $name)); }')
+				b.writeln('  }')
+				b.writeln('}')
+			} else {
+				b.writeln('$names: [a, b, c, d, e];')
+				b.writeln('$sizes: [4px, 8px, 12px, 16px, 20px];')
+				b.writeln('@each $i in [1..${n}] {')
+				b.writeln('  @each $j, $name in $names {')
+				b.writeln('    .c-#{$i}-#{$name} { margin: #{$sizes[$j]}; }')
+				b.writeln('  }')
+				b.writeln('}')
+			}
 		}
 		'decls' {
 			for i in 0 .. n {
@@ -55,58 +72,9 @@ fn vcss_source(kind string, n int) string {
 				b.writeln('}')
 			}
 		}
-		else { panic('unknown workload ${kind}') }
-	}
-	return b.str()
-}
-
-fn sass_source(kind string, n int) string {
-	mut b := strings.Builder{}
-	match kind {
-		'flat' {
-			for i in 0 .. n {
-				b.writeln('.r-${i} { color: #06c; margin: ${i % 10}px; }')
-			}
+		else {
+			panic('unknown workload ${kind}')
 		}
-		'nested' {
-			for i in 0 .. n {
-				b.writeln('.c-${i} {')
-				b.writeln('  color: red;')
-				b.writeln('  &__title { font-weight: bold; }')
-				b.writeln('  &:hover { color: blue; }')
-				b.writeln('}')
-			}
-		}
-		'mixins' {
-			b.writeln('@mixin card($pad) { padding: $pad; margin: $pad; }')
-			b.writeln('@for $i from 1 through ${n} { .m-#{$i} { @include card(4px); } }')
-		}
-		'loops' {
-			b.writeln('$names: a, b, c, d, e;')
-			b.writeln('$sizes: 4px, 8px, 12px, 16px, 20px;')
-			b.writeln('@for $i from 1 through ${n} {')
-			b.writeln('  @each $name in $names {')
-			b.writeln('    .c-#{$i}-#{$name} { margin: nth($sizes, index($names, $name)); }')
-			b.writeln('  }')
-			b.writeln('}')
-		}
-		'decls' {
-			for i in 0 .. n {
-				b.writeln('.d-${i} {')
-				b.writeln('  display: block;')
-				b.writeln('  color: #06c;')
-				b.writeln('  margin: 4px;')
-				b.writeln('  padding: 4px;')
-				b.writeln('  border: 1px solid #ccc;')
-				b.writeln('  font-size: 14px;')
-				b.writeln('  line-height: 1.5;')
-				b.writeln('  width: 100%;')
-				b.writeln('  height: auto;')
-				b.writeln('  opacity: 1;')
-				b.writeln('}')
-			}
-		}
-		else { panic('unknown workload ${kind}') }
 	}
 	return b.str()
 }
@@ -158,12 +126,12 @@ fn main() {
 	}
 
 	mut cases := []Case{}
-	for kind in ['flat', 'nested', 'mixins', 'loops', 'decls'] {
-		for n in [2000, 10000] {
+	for kind in workloads {
+		for n in sizes {
 			v := os.join_path(tmp, 'v-${kind}-${n}.vcss')
 			s := os.join_path(tmp, 's-${kind}-${n}.scss')
-			os.write_file(v, vcss_source(kind, n)) or { panic(err) }
-			os.write_file(s, sass_source(kind, n)) or { panic(err) }
+			os.write_file(v, source(kind, n, false)) or { panic(err) }
+			os.write_file(s, source(kind, n, true)) or { panic(err) }
 			mut vcmd := [vcss]
 			if kind == 'nested' {
 				vcmd << '--flatten'
@@ -199,8 +167,8 @@ fn main() {
 
 	println('')
 	println('workload                 vcss ms   sass ms   sass/vcss')
-	for kind in ['flat', 'nested', 'mixins', 'loops', 'decls'] {
-		for n in [2000, 10000] {
+	for kind in workloads {
+		for n in sizes {
 			mut v := results['${kind} ${n} vcss'] or { []f64{} }
 			mut s := results['${kind} ${n} sass'] or { []f64{} }
 			if v.len == 0 || s.len == 0 {

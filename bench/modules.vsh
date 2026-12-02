@@ -3,18 +3,19 @@
 import os
 import time
 
+const module_count = 120
+
 fn main() {
 	os.chdir(@VMODROOT) or { panic(err) }
-	count := 120
 	work := os.join_path(os.temp_dir(), 'vcss-bench-modules-${os.getpid()}')
 	os.rmdir_all(work) or {}
 	os.mkdir_all(work, os.MkdirParams{}) or { panic(err) }
 	defer {
 		os.rmdir_all(work) or {}
 	}
-	for i in 0 .. count {
+	for i in 0 .. module_count {
 		mut src := '$v${i}: ${i};\n.m${i} { v: #{$v${i}}; }\n'
-		if i + 1 < count {
+		if i + 1 < module_count {
 			src = '@use "m${i + 1}.vcss";\n' + src
 		}
 		os.write_file(os.join_path(work, 'm${i}.vcss'), src) or { panic(err) }
@@ -36,7 +37,7 @@ fn main() {
 		times << run(bin, main_file, out)
 	}
 	times.sort()
-	println('modules: ${count}, median: ${times[times.len / 2]} ms')
+	println('modules: ${module_count}, median: ${times[times.len / 2]} ms')
 	rss := max_rss(bin, main_file, out)
 	if rss != '' {
 		println('max RSS: ${rss}')

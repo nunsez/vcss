@@ -1,10 +1,34 @@
 # Bench
 
-Generate a large input and time the compiler:
+Synthetic benchmarks for the vcss compiler. Build the CLI in release mode once:
+
+```sh
+v build -prod -o ./vcss ./cmd/cli
+```
+
+## Scripts
+
+| script | what it measures |
+|---|---|
+| `gen.vsh` | generates a large synthetic input |
+| `check.vsh` | checks that per-rule cost stays linear when the input doubles |
+| `compare_sass.vsh` | vcss vs Dart Sass on five workload shapes |
+| `modules.vsh` | 120-module chain compile time and max RSS |
+| `cache.vsh` | cold vs warm module-cache reuse |
+| `maps.vsh` | map-literal construction scaling |
+
+## Large generated input
 
 ```sh
 v run bench/gen.vsh
 time ./vcss bench/large.vcss -o /tmp/large.css
+```
+
+`gen.vsh` accepts an output path and a block count (default `bench/large.vcss`
+and `2000`):
+
+```sh
+v run bench/gen.vsh /tmp/large.vcss 10000
 ```
 
 ## Scaling check
@@ -12,6 +36,9 @@ time ./vcss bench/large.vcss -o /tmp/large.css
 ```sh
 v run bench/check.vsh
 ```
+
+It compiles 2000 and 4000 generated rules and compares the per-rule cost. A
+per-rule ratio above 1.3x is reported as a warning.
 
 ## Compare with Dart Sass
 
@@ -22,38 +49,58 @@ is comparable:
 # macOS arm64 example; use the matching release asset for other platforms
 curl -L https://github.com/sass/dart-sass/releases/download/1.108.2/dart-sass-1.108.2-macos-arm64.tar.gz |
   tar -xz -C /tmp
-v build -prod -o ./vcss ./cmd/cli
 VCSS=./vcss SASS=/tmp/dart-sass/sass v run bench/compare_sass.vsh
 ```
 
 The script generates equivalent 2k and 10k workloads for five shapes: literal
 flat rules, nested BEM rules (vcss runs with `--flatten`), mixin includes,
-`@each`/`@for` loops, and declaration-heavy rules. Recent old/new/Sass numbers
-are recorded in [RESULTS.md](RESULTS.md). It warms both binaries with
+`@each`/`@for` loops, and declaration-heavy rules. It warms both binaries with
 two runs and reports the median of five measured runs. It compares end-to-end
 process time, including startup and CSS generation.
 
-Reference run on Apple Silicon macOS, V 0.5.2, Dart Sass 1.108.2, `-prod`
-(`sass/vcss` above 1 means vcss is faster):
+### Compile time
+
+Measured 2026-12-02 on Apple Silicon macOS, V 0.5.2, Dart Sass 1.108.2,
+`-prod` (`sass/vcss` above 1 means vcss is faster):
 
 | workload | vcss ms | sass ms | sass/vcss |
 |---|---:|---:|---:|
-| flat 2000 | 24.0 | 80.4 | 3.35 |
-| flat 10000 | 55.3 | 168.1 | 3.04 |
-| nested 2000 | 40.7 | 122.1 | 3.00 |
-| nested 10000 | 138.5 | 345.3 | 2.49 |
-| mixins 2000 | 20.8 | 73.2 | 3.51 |
-| mixins 10000 | 58.4 | 138.7 | 2.38 |
-| loops 2000 | 55.0 | 151.7 | 2.76 |
-| loops 10000 | 167.1 | 489.2 | 2.93 |
-| decls 2000 | 49.4 | 133.2 | 2.69 |
-| decls 10000 | 207.1 | 398.8 | 1.93 |
+| flat 2000 | 20.7 | 85.2 | 4.13 |
+| flat 10000 | 52.6 | 170.0 | 3.23 |
+| nested 2000 | 37.5 | 121.4 | 3.24 |
+| nested 10000 | 123.7 | 348.1 | 2.81 |
+| mixins 2000 | 19.5 | 68.0 | 3.48 |
+| mixins 10000 | 54.7 | 116.4 | 2.13 |
+| loops 2000 | 38.7 | 158.8 | 4.10 |
+| loops 10000 | 146.6 | 494.4 | 3.37 |
+| decls 2000 | 47.8 | 137.3 | 2.87 |
+| decls 10000 | 171.4 | 393.8 | 2.30 |
 
-vcss is faster in every measured shape. The largest gain came from pre-sizing
-the Boehm heap for large CLI inputs: parsing declaration-heavy files was
-dominated by repeated full collections while token and AST arrays grew. A fast
-path for extracting simple property names removed another allocation-heavy
+vcss is **2.1–4.1x faster** in every measured shape. The largest gain came from
+pre-sizing the Boehm heap for large CLI inputs: parsing declaration-heavy files
+was dominated by repeated full collections while token and AST arrays grew. A
+fast path for extracting simple property names removed another allocation-heavy
 step. See `vcsscli/gc_tune.v` and `fragment_text_strip_first`.
+
+### Memory
+
+Maximum RSS for a single compile of 20k generated rules on the same setup,
+measured with `/usr/bin/time -l` (median of three runs):
+
+| workload | vcss | dart-sass |
+|---|---:|---:|
+| loops 20k | 209 MB | 107 MB |
+| declarations 20k | 556 MB | 277 MB |
+
+vcss uses roughly **2x more peak memory than dart-sass** on large inputs.
+
+### Caveats
+
+- Wall-clock results on a laptop are noisy; medians of five are used, but
+  thermal throttling and memory pressure still move individual runs by 10–30%.
+- Dart Sass has no check-only mode, so `--check` is not part of the comparison.
+- LSP diagnostics, module chains and cache reuse are not part of these tables;
+  use `bench/modules.vsh` and `bench/cache.vsh` for those.
 
 ## Module workload
 
@@ -64,7 +111,7 @@ v run bench/modules.vsh
 ```
 
 On macOS it uses `/usr/bin/time -l`, on Linux `/usr/bin/time -v`. Example
-result on an M1 Pro (`-prod`): **~100 ms**, **~22 MB max RSS** for 120 modules.
+result on an M1 Pro (`-prod`): **~115 ms**, **~39 MB max RSS** for 120 modules.
 
 ## Module cache reuse
 

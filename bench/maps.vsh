@@ -5,23 +5,28 @@
 // detection is O(1) and build time grows linearly with the number of entries;
 // a quadratic implementation would roughly quadruple the time per doubling.
 
+import strings
 import time
 import vcss
 
 const sizes = [2000, 4000, 8000, 16000]
+const rounds = 5
 
 fn main() {
 	println('entries\tmedian ms')
 	for n in sizes {
-		mut src := '\$m: {\n'
+		mut src := strings.new_builder(64 + n * 16)
+		src.writeln('\$m: {')
 		for i in 0 .. n {
-			src += '  k${i}: ${i},\n'
+			src.writeln('  k${i}: ${i},')
 		}
-		src += '};\n.a { v: 1; }\n'
-		mut samples := []f64{cap: 5}
-		for _ in 0 .. 5 {
+		src.writeln('};')
+		src.writeln('.a { v: 1; }')
+		source_text := src.str()
+		mut samples := []f64{cap: rounds}
+		for _ in 0 .. rounds {
 			start := time.ticks()
-			vcss.compile(src, '<stdin>') or {
+			vcss.compile(source_text, '<stdin>') or {
 				eprintln(err.msg())
 				exit(1)
 			}
