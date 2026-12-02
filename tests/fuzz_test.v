@@ -43,7 +43,7 @@ fn test_fuzz_module_directives_do_not_panic() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	os.write_file(os.join_path(dir, 'a.vcss'), '$x: 1 !default;\n@mixin m($v: 1) { .a { v: #{$v}; } }\n') or {
+	os.write_file(os.join_path(dir, 'a.vcss'), '$x := 1;\n@mixin m($v: 1) { .a { v: #{$v}; } }\n') or {
 		panic(err.msg())
 	}
 	os.write_file(os.join_path(dir, 'b.vcss'), '@forward "a.vcss" show $x, m;\n.b { v: 2; }\n') or {
@@ -63,7 +63,7 @@ fn test_fuzz_module_directives_do_not_panic() {
 		'@mixin d($v) { @content($v); }\n',
 		'@include c { .c { v: 1; } }\n',
 		'@include d(2) using ($v) { .d { v: #{$v}; } }\n',
-		'$l: [1, 2, 3];\n',
+		'$l := [1, 2, 3];\n',
 		'.x { v: #{list.to-text($l, "-")}; }\n',
 		'@each $i in [1..2] { .e-#{$i} { v: #{$i}; } }\n',
 		'@content;\n',

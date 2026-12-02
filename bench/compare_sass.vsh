@@ -47,8 +47,8 @@ fn source(kind string, n int, sass bool) string {
 				b.writeln('  }')
 				b.writeln('}')
 			} else {
-				b.writeln('$names: [a, b, c, d, e];')
-				b.writeln('$sizes: [4px, 8px, 12px, 16px, 20px];')
+				b.writeln('$names := [a, b, c, d, e];')
+				b.writeln('$sizes := [4px, 8px, 12px, 16px, 20px];')
 				b.writeln('@each $i in [1..${n}] {')
 				b.writeln('  @each $j, $name in $names {')
 				b.writeln('    .c-#{$i}-#{$name} { margin: #{$sizes[$j]}; }')

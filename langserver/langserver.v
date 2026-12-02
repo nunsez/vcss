@@ -736,7 +736,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				return false
 			}
 			send_raw_request('"vcss-file-watch"', 'client/registerCapability',
-				'{"registrations":[{"id":"vcss-file-watch","method":"workspace/didChangeWatchedFiles","registerOptions":{"watchers":[{"globPattern":"**/*.vcss"},{"globPattern":"**/*.css"}]}}]}')
+				'{"registrations":[{"id":"vcss-file-watch","method":"workspace/didChangeWatchedFiles","registerOptions":{"watchers":[("globPattern":"**/*.vcss"),("globPattern":"**/*.css")("watchers":[{"globPattern":"**/*.vcss"},{"globPattern":"**/*.css"}])("id":"vcss-file-watch","method":"workspace/didChangeWatchedFiles","registerOptions":{"watchers":[{"globPattern":"**/*.vcss"},{"globPattern":"**/*.css"}]})]}')
 		}
 		'workspace/didChangeWorkspaceFolders' {
 			params := msg.params or { return false }

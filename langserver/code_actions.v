@@ -497,7 +497,7 @@ fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.S
 				start_col:  0
 				end_line:   d.span.line - 1
 				end_col:    0
-				text:       '${d.indent}\$${name}: ${d.value_text};\n'
+				text:       '${d.indent}\$${name} := ${d.value_text};\n'
 			}
 		} else if !d.value_text.contains('\n') {
 			line := d.span.line - 1
@@ -508,7 +508,7 @@ fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.S
 				start_col:  col
 				end_line:   line
 				end_col:    col
-				text:       '\$${name}: ${d.value_text}; '
+				text:       '\$${name} := ${d.value_text}; '
 			}
 		} else {
 			continue

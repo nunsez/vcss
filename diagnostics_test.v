@@ -1,7 +1,7 @@
 module vcss
 
 fn test_check_source_collects_all_syntax_errors() {
-	src := '$x: ;\n$y: ;\n'
+	src := '$x := ;\n$y := ;\n'
 	res := check_source(src, 'test.vcss')
 	assert res.errors.len >= 2
 	mut lines := []int{}
@@ -15,7 +15,7 @@ fn test_check_source_collects_all_syntax_errors() {
 }
 
 fn test_check_source_returns_structured_warnings() {
-	res := check_source('@warn "deprecated";\n$brand: red;\n', 'test.vcss')
+	res := check_source('@warn "deprecated";\n$brand := red;\n', 'test.vcss')
 	assert res.errors.len == 0
 	assert res.warnings.len == 1
 	assert res.warnings[0].message == 'deprecated'
@@ -34,7 +34,7 @@ fn test_parsed_source_indexes_uses_and_compiles_once() {
 	use_index := parse_source('@use "tokens.vcss";\n', 'test.vcss').index
 	assert use_index.uses.len == 1
 	assert use_index.uses[0].namespace == 'tokens'
-	parsed := parse_source('$a: red;\n.x { color: #{$a}; }\n', 'test.vcss')
+	parsed := parse_source('$a := red;\n.x { color: #{$a}; }\n', 'test.vcss')
 	assert parsed.errors.len == 0
 	assert parsed.index.declarations.len == 1
 	result := compile_parsed_result(parsed) or {

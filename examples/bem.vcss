@@ -1,5 +1,5 @@
 // @vcss flatten
-$brand: #06c;
+$brand := #06c;
 
 .card {
 	border-radius: 8px;

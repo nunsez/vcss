@@ -44,7 +44,7 @@ fn with_trailing_newline(s string) string {
 }
 
 fn is_private_name(name string) bool {
-	return name.starts_with('_') || name.starts_with('-')
+	return name.starts_with('_')
 }
 
 fn signature_part(s string) string {
@@ -267,43 +267,43 @@ fn (mut c ModuleCache) put(key string, mod &Module) {
 	}
 }
 
-fn nodes_have_global(items []Node) bool {
+fn nodes_have_assignment(items []Node) bool {
 	for n in items {
 		match n {
 			VarDecl {
-				if n.is_global {
+				if n.is_assignment {
 					return true
 				}
 			}
 			Rule {
-				if nodes_have_global(n.body) {
+				if nodes_have_assignment(n.body) {
 					return true
 				}
 			}
 			AtRule {
-				if nodes_have_global(n.body) {
+				if nodes_have_assignment(n.body) {
 					return true
 				}
 			}
 			IfDir {
 				for branch in n.branches {
-					if nodes_have_global(branch.body) {
+					if nodes_have_assignment(branch.body) {
 						return true
 					}
 				}
 			}
 			EachDir {
-				if nodes_have_global(n.body) {
+				if nodes_have_assignment(n.body) {
 					return true
 				}
 			}
 			MixinDir {
-				if nodes_have_global(n.body) {
+				if nodes_have_assignment(n.body) {
 					return true
 				}
 			}
 			IncludeDir {
-				if nodes_have_global(n.content) {
+				if nodes_have_assignment(n.content) {
 					return true
 				}
 			}
@@ -479,16 +479,15 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 	for chunk_items in doc.chunks {
 		items << chunk_items
 	}
-	mut cacheable := !nodes_have_global(items)
-	mut defaults := map[string]bool{}
-	mut nondefaults := map[string]bool{}
+	mut cacheable := !nodes_have_assignment(items)
+	mut configurable := map[string]bool{}
+	mut declared := map[string]bool{}
 	for item in items {
 		match item {
 			VarDecl {
-				if item.is_default {
-					defaults[item.name] = true
-				} else {
-					nondefaults[item.name] = true
+				declared[item.name] = true
+				if !item.is_assignment && !is_private_name(item.name) {
+					configurable[item.name] = true
 				}
 			}
 			else {}
@@ -497,12 +496,12 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 	mut root := map[string]Value{}
 	mut consumed := map[string]bool{}
 	for name, v in config {
-		if name in defaults {
+		if name in configurable {
 			root[name] = v
 			consumed[name] = true
-		} else if name in nondefaults {
+		} else if name in declared {
 			return ctx.err(span, .structure,
-				'variable "$${name}" in module "${resolved}" is not configurable (!default)')
+				'variable "$${name}" in module "${resolved}" is not configurable; declare it with ":="')
 		}
 	}
 	mut child := EvalCtx{
@@ -640,7 +639,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		key:            key
 		path:           resolved
 		root:           child.scopes[0]
-		config_names:   sorted_keys(defaults)
+		config_names:   sorted_keys(configurable)
 		mixins:         child.mixins
 		uses:           child.uses
 		exports:        exports
@@ -803,21 +802,13 @@ fn (mut ctx EvalCtx) forward_config(entries []ConfigEntry) !(map[string]Value, [
 			return ctx.err(e.span, .name, 'duplicate configuration variable "$${e.name}"')
 		}
 		mut v := Value(VText{ text: '' })
-		if e.default {
-			if incoming := ctx.incoming_config[e.name] {
-				v = incoming
-				if !ctx.consumed_config[e.name] {
-					passed << e.name
-				}
-			} else {
-				v = ctx.eval_expr(e.value)!
+		if incoming := ctx.incoming_config[e.name] {
+			v = incoming
+			if !ctx.consumed_config[e.name] {
+				passed << e.name
 			}
 		} else {
 			v = ctx.eval_expr(e.value)!
-			if e.name in ctx.incoming_config && !ctx.consumed_config[e.name] {
-				return ctx.err(e.span, .structure,
-					'variable "$${e.name}" is not configurable by downstream @use')
-			}
 		}
 		eff[e.name] = v
 	}
@@ -838,7 +829,7 @@ pub:
 	mixins    []string
 	functions []string
 	deps      []string
-	// config_variables are the `!default` variables that can be set with
+	// config_variables are the top-level `:=` variables that can be set with
 	// `@use ... with (...)` or `@forward ... with (...)`.
 	config_variables []string
 }

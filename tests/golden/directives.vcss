@@ -1,10 +1,10 @@
-$theme: dark;
-$gap: 8px;
+$theme := dark;
+$gap := 8px;
 
 @if $theme == dark {
-	$gap: 16px;
+	$gap = 16px;
 } @else {
-	$gap: 4px;
+	$gap = 4px;
 }
 
 .card {

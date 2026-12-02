@@ -166,7 +166,7 @@ fn test_virtual_root_does_not_touch_filesystem() {
 	prov := &MapProvider{
 		files: {
 			'/virtual/app.vcss':          "@use 'parts/tokens.vcss';\n.a { color: #{tokens.$brand}; }\n"
-			'/virtual/parts/tokens.vcss': '$brand: #06c;\n'
+			'/virtual/parts/tokens.vcss': '$brand := #06c;\n'
 		}
 	}
 	css := compile(prov.files['/virtual/app.vcss'], '/virtual/app.vcss', fs: prov, root: '/virtual') or {
@@ -199,7 +199,7 @@ fn test_overlay_above_signature_cache_sees_unsaved_module() {
 	}
 	tokens := os.join_path(dir, 'tokens.vcss')
 	app := os.join_path(dir, 'app.vcss')
-	prov_write(tokens, '$brand: #06c;\n')
+	prov_write(tokens, '$brand := #06c;\n')
 	prov_write(app, "@use 'tokens.vcss';\n.a { color: #{tokens.$brand}; }\n")
 	// The signature cache wraps the disk, never the overlay: memoising an
 	// unsaved buffer would freeze it until the next save.
@@ -207,7 +207,7 @@ fn test_overlay_above_signature_cache_sees_unsaved_module() {
 	mut comp := new_compiler(CompileOptions{ fs: SourceProvider(overlay) })
 	first := comp.compile_file(app) or { panic(err.msg()) }
 	assert first.css.contains('color: #06c;')
-	overlay.set(tokens, '$brand: #c00;\n')
+	overlay.set(tokens, '$brand := #c00;\n')
 	second := comp.compile_file(app) or { panic(err.msg()) }
 	assert second.css.contains('color: #c00;')
 }
@@ -274,11 +274,11 @@ fn test_overlay_canonicalizes_symlink_paths() {
 	real := os.join_path(dir, 'real.vcss')
 	link := os.join_path(dir, 'link.vcss')
 	app := os.join_path(dir, 'app.vcss')
-	prov_write(real, '$brand: #06c;\n')
+	prov_write(real, '$brand := #06c;\n')
 	prov_write(app, "@use 'link.vcss';\n.a { color: #{link.$brand}; }\n")
 	os.symlink(real, link) or { return }
 	mut overlay := new_overlay(new_disk_provider())
-	overlay.set(link, '$brand: #c00;\n')
+	overlay.set(link, '$brand := #c00;\n')
 	mut comp := new_compiler(CompileOptions{ fs: SourceProvider(overlay) })
 	out := comp.compile_file(app) or { panic(err.msg()) }
 	assert out.css.contains('color: #c00;')
@@ -287,13 +287,13 @@ fn test_overlay_canonicalizes_symlink_paths() {
 fn test_cached_provider_invalidates_on_overlay_revision() {
 	mut base := &MapProvider{
 		files: {
-			'/virtual/app.vcss': '$x: 1;\n'
+			'/virtual/app.vcss': '$x := 1;\n'
 		}
 	}
 	mut overlay := new_overlay(base)
 	mut cached := cached_provider(overlay)
 	first := cached.sig('/virtual/app.vcss')
-	overlay.set('/virtual/app.vcss', '$x: 2;\n')
+	overlay.set('/virtual/app.vcss', '$x := 2;\n')
 	second := cached.sig('/virtual/app.vcss')
 	assert first.hash != second.hash
 }
@@ -304,9 +304,9 @@ fn test_compiler_invalidate_keeps_overlay_buffer() {
 		os.rmdir_all(dir) or {}
 	}
 	path := os.join_path(dir, 'a.vcss')
-	os.write_file(path, '$x: red;\n.a { color: $x; }\n') or { panic(err.msg()) }
+	os.write_file(path, '$x := red;\n.a { color: $x; }\n') or { panic(err.msg()) }
 	mut overlay := new_overlay(new_disk_provider())
-	overlay.set(path, '$x: blue;\n.a { color: $x; }\n')
+	overlay.set(path, '$x := blue;\n.a { color: $x; }\n')
 	mut comp := new_compiler(CompileOptions{ fs: SourceProvider(overlay) })
 	before := comp.compile_file(path) or { panic(err.msg()) }
 	comp.invalidate(path)

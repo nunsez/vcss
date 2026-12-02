@@ -52,7 +52,7 @@ fn test_raw_css_real_import_is_still_rejected() {
 fn test_module_cache_hit_keeps_output() {
 	dir := regression_temp_dir('token-cache')
 	defer { os.rmdir_all(dir) or {} }
-	os.write_file(os.join_path(dir, 'm.vcss'), '$x: red;\n') or { panic(err.msg()) }
+	os.write_file(os.join_path(dir, 'm.vcss'), '$x := red;\n') or { panic(err.msg()) }
 	entry := os.join_path(dir, 'main.vcss')
 	src := '@use "m.vcss";\n.a { color: m.$x; }\n'
 	cache := new_module_cache()
@@ -74,7 +74,7 @@ fn test_collect_workspace_files_respects_max_files() {
 }
 
 fn test_total_collection_limit_catches_nested_ranges() {
-	mut src := '$l: ['
+	mut src := '$l := ['
 	for i in 0 .. 120 {
 		if i > 0 {
 			src += ', '
@@ -125,7 +125,7 @@ fn test_line_comment_inside_url_string_and_raw_is_literal() {
 	out := compile('.a { background: url(//cdn/x.png); content: "a//b"; }\n', '<stdin>')!
 	assert out.contains('url(//cdn/x.png)')
 	assert out.contains('"a//b"')
-	raw := compile('$x: `a // b`;\n.a { x: $x; }\n', '<stdin>')!
+	raw := compile('$x := `a // b`;\n.a { x: $x; }\n', '<stdin>')!
 	assert raw.contains('a // b')
 }
 
@@ -142,7 +142,7 @@ fn test_is_code_offset_line_comment() {
 }
 
 fn test_fmt_preserves_raw_literal_trailing_space() {
-	src := '$font: `system-ui,   \n\t"Segoe UI"`;\n'
+	src := '$font := `system-ui,   \n\t"Segoe UI"`;\n'
 	out := format_source(src, '<stdin>', '\t')!
 	assert out == src
 }

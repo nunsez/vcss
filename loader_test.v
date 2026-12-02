@@ -142,7 +142,7 @@ fn test_empty_provider_blocks_use() {
 
 fn test_use_namespace_var_and_mixin() {
 	dir := temp_root('use-ns')
-	write(os.join_path(dir, 'tokens.vcss'), '$brand: #06c !default;\n@mixin button($bg: $brand) { .btn { color: #{$bg}; } }\n')
+	write(os.join_path(dir, 'tokens.vcss'), '$brand := #06c;\n@mixin button($bg: $brand) { .btn { color: #{$bg}; } }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "tokens.vcss";\n.a { color: #{tokens.$brand}; }\n@include tokens.button;\n')
 	out := compile_file(main) or { panic(err.msg()) }
@@ -152,7 +152,7 @@ fn test_use_namespace_var_and_mixin() {
 
 fn test_use_namespace_var_in_css_text() {
 	dir := temp_root('use-ns-bare')
-	write(os.join_path(dir, 'tokens.vcss'), '$brand: #06c;\n$bp: 40em;\n$tag: a;\n')
+	write(os.join_path(dir, 'tokens.vcss'), '$brand := #06c;\n$bp := 40em;\n$tag := a;\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "tokens.vcss" as t;\nt.$tag { color: t.$brand; }\n@media (min-width: t.$bp) { .y { z: t.$brand; } }\n')
 	out := compile_file(main) or { panic(err.msg()) }
@@ -163,7 +163,7 @@ fn test_use_namespace_var_in_css_text() {
 
 fn test_use_with_config() {
 	dir := temp_root('use-with')
-	write(os.join_path(dir, 'tokens.vcss'), '$brand: #06c !default;\n.a { color: #{$brand}; }\n')
+	write(os.join_path(dir, 'tokens.vcss'), '$brand := #06c;\n.a { color: #{$brand}; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "tokens.vcss" with ($brand: red);\n.b { c: #{tokens.$brand}; }\n')
 	out := compile_file(main) or { panic(err.msg()) }
@@ -224,7 +224,7 @@ fn test_module_pragma_avoids_flatten_cache_miss() {
 
 fn test_use_private_members() {
 	dir := temp_root('use-private')
-	write(os.join_path(dir, 'part.vcss'), '$_x: 1;\n$y: 2;\n@mixin _m { .m { x: y; } }\n@mixin m { .m { x: y; } }\n')
+	write(os.join_path(dir, 'part.vcss'), '$_x := 1;\n$y := 2;\n@mixin _m { .m { x: y; } }\n@mixin m { .m { x: y; } }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "part.vcss";\n.a { y: #{part.$y}; }\n@include part.m;\n')
 	out := compile_file(main) or { panic(err.msg()) }
@@ -248,7 +248,7 @@ fn test_use_raw_css_once() {
 
 fn test_forward_show_and_prefix() {
 	dir := temp_root('forward-show')
-	write(os.join_path(dir, 'theme.vcss'), '$brand: #06c !default;\n$radius: 4px !default;\n@mixin button { .btn { color: #{$brand}; } }\n')
+	write(os.join_path(dir, 'theme.vcss'), '$brand := #06c;\n$radius := 4px;\n@mixin button { .btn { color: #{$brand}; } }\n')
 	write(os.join_path(dir, 'index.vcss'), '@forward "theme.vcss" show $brand, button as th-*;\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "index.vcss";\n.a { color: #{index.$th-brand}; }\n@include index.th-button;\n')
@@ -259,8 +259,8 @@ fn test_forward_show_and_prefix() {
 
 fn test_forward_transitive_and_config() {
 	dir := temp_root('forward-config')
-	write(os.join_path(dir, 'theme.vcss'), '$brand: #06c !default;\n.a { color: #{$brand}; }\n')
-	write(os.join_path(dir, 'index.vcss'), '@forward "theme.vcss" with ($brand: #333 !default);\n')
+	write(os.join_path(dir, 'theme.vcss'), '$brand := #06c;\n.a { color: #{$brand}; }\n')
+	write(os.join_path(dir, 'index.vcss'), '@forward "theme.vcss" with ($brand: #333);\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "index.vcss" with ($brand: red);\n.b { color: #{index.$brand}; }\n')
 	out := compile_file(main) or { panic(err.msg()) }
@@ -270,8 +270,8 @@ fn test_forward_transitive_and_config() {
 
 fn test_forward_transitive_exports() {
 	dir := temp_root('forward-transitive')
-	write(os.join_path(dir, 'a.vcss'), '$x: 1;\n')
-	write(os.join_path(dir, 'b.vcss'), '@forward "a.vcss";\n$y: 2;\n')
+	write(os.join_path(dir, 'a.vcss'), '$x := 1;\n')
+	write(os.join_path(dir, 'b.vcss'), '@forward "a.vcss";\n$y := 2;\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "b.vcss";\n.a { x: #{b.$x}; y: #{b.$y}; }\n')
 	out := compile_file(main) or { panic(err.msg()) }
@@ -281,8 +281,8 @@ fn test_forward_transitive_exports() {
 
 fn test_forward_collision_names_both_modules() {
 	dir := temp_root('forward-collision')
-	write(os.join_path(dir, 'a.vcss'), '$x: 1;\n')
-	write(os.join_path(dir, 'b.vcss'), '$x: 2;\n')
+	write(os.join_path(dir, 'a.vcss'), '$x := 1;\n')
+	write(os.join_path(dir, 'b.vcss'), '$x := 2;\n')
 	write(os.join_path(dir, 'index.vcss'), '@forward "a.vcss";\n@forward "b.vcss";\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "index.vcss";\n')
@@ -294,8 +294,8 @@ fn test_forward_collision_names_both_modules() {
 
 fn test_local_export_collision_names_both_modules() {
 	dir := temp_root('local-export-collision')
-	write(os.join_path(dir, 'a.vcss'), '$x: 1;\n')
-	write(os.join_path(dir, 'index.vcss'), '@forward "a.vcss";\n$x: 2;\n')
+	write(os.join_path(dir, 'a.vcss'), '$x := 1;\n')
+	write(os.join_path(dir, 'index.vcss'), '@forward "a.vcss";\n$x := 2;\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "index.vcss";\n')
 	msg := use_err(main)
@@ -319,7 +319,7 @@ fn test_use_cycle() {
 
 fn test_module_mixin_uses_module_scope() {
 	dir := temp_root('use-mixin-scope')
-	write(os.join_path(dir, 'part.vcss'), '$c: red;\n@mixin inner { color: #{$c}; }\n@mixin outer { @include inner; }\n')
+	write(os.join_path(dir, 'part.vcss'), '$c := red;\n@mixin inner { color: #{$c}; }\n@mixin outer { @include inner; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "part.vcss";\n.a { @include part.outer; }\n')
 	out := compile_file(main) or { panic(err.msg()) }
@@ -328,7 +328,7 @@ fn test_module_mixin_uses_module_scope() {
 
 fn test_mixin_used_inside_its_own_module_sees_module_namespaces() {
 	dir := temp_root('use-mixin-self-scope')
-	write(os.join_path(dir, 'config.vcss'), '$n: 1;\n')
+	write(os.join_path(dir, 'config.vcss'), '$n := 1;\n')
 	write(os.join_path(dir, 'lib.vcss'), '@use "config.vcss" as cfg;\n\n@mixin m() {\n\t.x {\n\t\tc: #{cfg.$n};\n\t}\n}\n\n.y {\n\t@include m();\n}\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "lib.vcss";\n')
@@ -338,7 +338,7 @@ fn test_mixin_used_inside_its_own_module_sees_module_namespaces() {
 
 fn test_mixin_used_inside_its_own_module_sees_sibling_mixins() {
 	dir := temp_root('use-mixin-self-sibling')
-	write(os.join_path(dir, 'part.vcss'), '$c: red;\n@mixin inner { color: #{$c}; }\n@mixin outer { @include inner; }\n.a { @include outer; }\n')
+	write(os.join_path(dir, 'part.vcss'), '$c := red;\n@mixin inner { color: #{$c}; }\n@mixin outer { @include inner; }\n.a { @include outer; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "part.vcss";\n')
 	out := compile_file(main) or { panic(err.msg()) }
@@ -352,7 +352,7 @@ fn use_err(path string) string {
 
 fn test_use_private_access_errors() {
 	dir := temp_root('use-private-err')
-	write(os.join_path(dir, 'part.vcss'), '$_x: 1;\n@mixin _m { .m { x: y; } }\n')
+	write(os.join_path(dir, 'part.vcss'), '$_x := 1;\n@mixin _m { .m { x: y; } }\n')
 	bad_var := os.join_path(dir, 'bad_var.vcss')
 	write(bad_var, '@use "part.vcss";\n.a { x: #{part.$_x}; }\n')
 	assert use_err(bad_var).contains('not exported')
@@ -363,7 +363,7 @@ fn test_use_private_access_errors() {
 
 fn test_forward_show_hides_other_members() {
 	dir := temp_root('forward-show-hide')
-	write(os.join_path(dir, 'theme.vcss'), '$brand: #06c;\n$radius: 4px;\n')
+	write(os.join_path(dir, 'theme.vcss'), '$brand := #06c;\n$radius := 4px;\n')
 	write(os.join_path(dir, 'index.vcss'), '@forward "theme.vcss" show $brand;\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "index.vcss";\n.a { x: #{index.$radius}; }\n')
@@ -372,23 +372,23 @@ fn test_forward_show_hides_other_members() {
 
 fn test_use_unknown_config() {
 	dir := temp_root('use-unknown-config')
-	write(os.join_path(dir, 'tokens.vcss'), '$brand: #06c !default;\n')
+	write(os.join_path(dir, 'tokens.vcss'), '$brand := #06c;\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "tokens.vcss" with ($nope: 1);\n')
 	assert use_err(main).contains('no configurable variable')
 }
 
-fn test_use_non_default_config() {
-	dir := temp_root('use-non-default')
-	write(os.join_path(dir, 'tokens.vcss'), '$x: 1;\n')
+fn test_use_private_config_is_rejected() {
+	dir := temp_root('use-private-config')
+	write(os.join_path(dir, 'tokens.vcss'), '$_x := 1;\n')
 	main := os.join_path(dir, 'main.vcss')
-	write(main, '@use "tokens.vcss" with ($x: 2);\n')
+	write(main, '@use "tokens.vcss" with ($_x: 2);\n')
 	assert use_err(main).contains('not configurable')
 }
 
 fn test_use_after_rule_errors() {
 	dir := temp_root('use-after-rule')
-	write(os.join_path(dir, 'tokens.vcss'), '$x: 1;\n')
+	write(os.join_path(dir, 'tokens.vcss'), '$x := 1;\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '.a { x: y; }\n@use "tokens.vcss";\n')
 	assert use_err(main).contains('before other rules')
@@ -396,7 +396,7 @@ fn test_use_after_rule_errors() {
 
 fn test_use_as_star_rejected() {
 	dir := temp_root('use-as-star')
-	write(os.join_path(dir, 'tokens.vcss'), '$x: 1;\n')
+	write(os.join_path(dir, 'tokens.vcss'), '$x := 1;\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "tokens.vcss" as *;\n')
 	assert use_err(main).contains('as * is not supported')
@@ -404,7 +404,7 @@ fn test_use_as_star_rejected() {
 
 fn test_forward_show_and_hide_rejected() {
 	dir := temp_root('forward-show-hide-both')
-	write(os.join_path(dir, 'theme.vcss'), '$brand: #06c;\n')
+	write(os.join_path(dir, 'theme.vcss'), '$brand := #06c;\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@forward "theme.vcss" show $brand hide $brand;\n')
 	assert use_err(main).contains('both show and hide')
@@ -412,7 +412,7 @@ fn test_forward_show_and_hide_rejected() {
 
 fn test_use_different_config_errors() {
 	dir := temp_root('use-diff-config')
-	write(os.join_path(dir, 'tokens.vcss'), '$brand: #06c !default;\n')
+	write(os.join_path(dir, 'tokens.vcss'), '$brand := #06c;\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "tokens.vcss" with ($brand: red);\n@use "tokens.vcss" with ($brand: blue);\n')
 	assert use_err(main).contains('different configuration')
@@ -422,7 +422,7 @@ fn test_module_content_uses_caller_scope() {
 	dir := temp_root('use-content-caller')
 	write(os.join_path(dir, 'part.vcss'), '@mixin wrap { .w { @content; } }\n')
 	main := os.join_path(dir, 'main.vcss')
-	write(main, '@use "part.vcss";\n.a { $c: red; @include part.wrap { color: #{$c}; } }\n')
+	write(main, '@use "part.vcss";\n.a {$c := red; @include part.wrap { color: #{$c}; } }\n')
 	out := compile_file(main) or { panic(err.msg()) }
 	assert out.contains('.w {')
 	assert out.contains('color: red;')
@@ -430,8 +430,8 @@ fn test_module_content_uses_caller_scope() {
 
 fn test_forward_default_without_override() {
 	dir := temp_root('forward-default')
-	write(os.join_path(dir, 'theme.vcss'), '$brand: #06c !default;\n.a { color: #{$brand}; }\n')
-	write(os.join_path(dir, 'index.vcss'), '@forward "theme.vcss" with ($brand: #333 !default);\n')
+	write(os.join_path(dir, 'theme.vcss'), '$brand := #06c;\n.a { color: #{$brand}; }\n')
+	write(os.join_path(dir, 'index.vcss'), '@forward "theme.vcss" with ($brand: #333);\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "index.vcss";\n.b { color: #{index.$brand}; }\n')
 	out := compile_file(main) or { panic(err.msg()) }
@@ -440,9 +440,9 @@ fn test_forward_default_without_override() {
 
 fn test_use_config_from_caller_var() {
 	dir := temp_root('use-config-var')
-	write(os.join_path(dir, 'tokens.vcss'), '$brand: #06c !default;\n.a { color: #{$brand}; }\n')
+	write(os.join_path(dir, 'tokens.vcss'), '$brand := #06c;\n.a { color: #{$brand}; }\n')
 	main := os.join_path(dir, 'main.vcss')
-	write(main, '$b: red;\n@use "tokens.vcss" with ($brand: $b);\n.b { color: #{tokens.$brand}; }\n')
+	write(main, '$b := red;\n@use "tokens.vcss" with ($brand: $b);\n.b { color: #{tokens.$brand}; }\n')
 	out := compile_file(main) or { panic(err.msg()) }
 	assert out.contains('color: red;')
 }
@@ -465,14 +465,14 @@ fn test_forward_builtin_show() {
 	dir := temp_root('builtin-forward')
 	write(os.join_path(dir, 'index.vcss'), '@forward "vcss:list" show length;\n')
 	main := os.join_path(dir, 'main.vcss')
-	write(main, '@use "index.vcss";\n$l: [a, b];\n.a { v: #{index.length($l)}; }\n')
+	write(main, '@use "index.vcss";\n$l := [a, b];\n.a { v: #{index.length($l)}; }\n')
 	out := compile_file(main) or { panic(err.msg()) }
 	assert out.contains('v: 2;')
 }
 
 fn test_module_mixin_global_accumulator_is_live() {
 	dir := temp_root('module-global-live')
-	write(os.join_path(dir, 'part.vcss'), '@use "vcss:list";\n$acc: [];\n@mixin add($v) { $acc: #{list.append($acc, $v)} !global; }\n')
+	write(os.join_path(dir, 'part.vcss'), '@use "vcss:list";\n$acc := [];\n@mixin add($v) { $acc = #{list.append($acc, $v)}; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "part.vcss";\n@use "vcss:list";\n@include part.add(a);\n@include part.add(b);\n.a { v: #{list.to-text(part.$acc, "-")}; }\n')
 	out := compile_file(main) or { panic(err.msg()) }
@@ -530,7 +530,7 @@ fn test_source_map_multiple_modules_and_raw_css() {
 
 fn test_inspect_module_exports() {
 	dir := temp_root('inspect')
-	write(os.join_path(dir, 'tokens.vcss'), '$pub: 1;\n$_priv: 2;\n@mixin pub-mix { color: red; }\n@mixin _priv-mix { color: blue; }\n')
+	write(os.join_path(dir, 'tokens.vcss'), '$pub := 1;\n$_priv := 2;\n@mixin pub-mix { color: red; }\n@mixin _priv-mix { color: blue; }\n')
 	exports := inspect_module(os.join_path(dir, 'tokens.vcss')) or { panic(err.msg()) }
 	assert exports.variables == ['pub']
 	assert exports.mixins == ['pub-mix']
@@ -542,7 +542,7 @@ fn test_inspect_module_exports() {
 
 fn test_forward_unknown_member_rejected() {
 	dir := temp_root('forward-unknown')
-	write(os.join_path(dir, 'm.vcss'), '$brand: red;\n')
+	write(os.join_path(dir, 'm.vcss'), '$brand := red;\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@forward "m.vcss" show $missing;\n')
 	if _ := compile_file_result(main) {
@@ -554,8 +554,8 @@ fn test_forward_unknown_member_rejected() {
 
 fn test_forward_default_skips_undefined_when_configured() {
 	dir := temp_root('forward-lazy-default')
-	write(os.join_path(dir, 'b.vcss'), '$x: 0 !default;\n.b { v: $x; }\n')
-	write(os.join_path(dir, 'a.vcss'), '@forward "b.vcss" with ($x: $undefined !default);\n')
+	write(os.join_path(dir, 'b.vcss'), '$x := 0;\n.b { v: $x; }\n')
+	write(os.join_path(dir, 'a.vcss'), '@forward "b.vcss" with ($x: $undefined);\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "a.vcss" with ($x: 1);\n')
 	out := compile_file_result(main) or { panic(err.msg()) }
@@ -565,10 +565,10 @@ fn test_forward_default_skips_undefined_when_configured() {
 fn test_inspect_module_evaluates_top_level_and_does_not_poison_css_cache() {
 	dir := temp_root('inspect-eval')
 	module := os.join_path(dir, 'm.vcss')
-	write(module, '$x: 1;\n@if 1 == 1 { $y: 2; }\n@mixin m { .m { v: #{$y}; } }\n.m { color: red; }\n')
+	write(module, '$x := 1;\n@if 1 == 1 {$y := 2; }\n@mixin m { .m { v: #{$y}; } }\n.m { color: red; }\n')
 	mut cache := new_module_cache()
 	exports := inspect_module_cached(module, cache) or { panic(err.msg()) }
-	assert exports.variables == ['x', 'y']
+	assert exports.variables == ['x']
 	assert exports.mixins == ['m']
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "m.vcss";\n.main { x: y; }\n')
@@ -579,7 +579,7 @@ fn test_inspect_module_evaluates_top_level_and_does_not_poison_css_cache() {
 
 fn test_inspect_module_relative_path() {
 	dir := temp_root('inspect-relative')
-	write(os.join_path(dir, 'tokens.vcss'), '$pub: 1;\n')
+	write(os.join_path(dir, 'tokens.vcss'), '$pub := 1;\n')
 	old := os.getwd()
 	os.chdir(dir) or { panic(err.msg()) }
 	defer {
@@ -592,7 +592,7 @@ fn test_inspect_module_relative_path() {
 fn test_module_cache_reuses_and_invalidates_by_mtime() {
 	dir := temp_root('cache-mtime')
 	part := os.join_path(dir, 'part.vcss')
-	write(part, '$x: 1;\n.p { v: #{$x}; }\n')
+	write(part, '$x := 1;\n.p { v: #{$x}; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "part.vcss";\n.a { v: #{part.$x}; }\n')
 	cache := new_module_cache()
@@ -604,7 +604,7 @@ fn test_module_cache_reuses_and_invalidates_by_mtime() {
 	second := compile_file_result(main, opts) or { panic(err.msg()) }
 	assert second.css == first.css
 	assert cache.hits() > 0
-	write(part, '$x: 2;\n.p { v: #{$x}; }\n')
+	write(part, '$x := 2;\n.p { v: #{$x}; }\n')
 	third := compile_file_result(main, opts) or { panic(err.msg()) }
 	assert third.css.contains('v: 2;')
 }
@@ -612,7 +612,7 @@ fn test_module_cache_reuses_and_invalidates_by_mtime() {
 fn test_module_cache_invalidate_forces_miss() {
 	dir := temp_root('cache-invalidate-miss')
 	part := os.join_path(dir, 'part.vcss')
-	write(part, '$x: 1;\n.p { v: #{$x}; }\n')
+	write(part, '$x := 1;\n.p { v: #{$x}; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "part.vcss";\n.a { v: #{part.$x}; }\n')
 	mut cache := new_module_cache()
@@ -627,7 +627,7 @@ fn test_module_cache_invalidate_forces_miss() {
 fn test_module_cache_invalidate_removes_inspect_entries() {
 	dir := temp_root('cache-invalidate-inspect')
 	part := os.join_path(dir, 'part.vcss')
-	write(part, '$x: 1;\n.p { v: #{$x}; }\n')
+	write(part, '$x := 1;\n.p { v: #{$x}; }\n')
 	mut cache := new_module_cache()
 	_ := inspect_module_cached(part, cache) or { panic(err.msg()) }
 	_ := inspect_module_cached(part, cache) or { panic(err.msg()) }
@@ -667,7 +667,7 @@ fn test_raw_css_cache_reuses_across_flatten_modes() {
 
 fn test_module_cache_keeps_different_configs_separate() {
 	dir := temp_root('cache-config')
-	write(os.join_path(dir, 'part.vcss'), '$x: red !default;\n.p { v: #{$x}; }\n')
+	write(os.join_path(dir, 'part.vcss'), '$x := red;\n.p { v: #{$x}; }\n')
 	main_red := os.join_path(dir, 'red.vcss')
 	write(main_red, '@use "part.vcss" with ($x: red);\n')
 	main_blue := os.join_path(dir, 'blue.vcss')
@@ -679,9 +679,9 @@ fn test_module_cache_keeps_different_configs_separate() {
 	assert blue.css.contains('v: blue;')
 }
 
-fn test_module_cache_skips_mutable_global_modules() {
-	dir := temp_root('cache-global')
-	write(os.join_path(dir, 'part.vcss'), '@use "vcss:list";\n$acc: [];\n@mixin add($v) { $acc: #{list.append($acc, $v)} !global; }\n')
+fn test_module_cache_reuses_mutable_local_modules() {
+	dir := temp_root('cache-local')
+	write(os.join_path(dir, 'part.vcss'), '@use "vcss:list";\n$acc := [];\n@mixin add($v) { $acc = #{list.append($acc, $v)}; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "part.vcss";\n@use "vcss:list";\n@include part.add(a);\n.a { v: #{list.to-text(part.$acc, "-")}; }\n')
 	cache := new_module_cache()
@@ -733,7 +733,7 @@ fn test_module_depth_limit() {
 
 fn test_workspace_reuses_modules_and_exports() {
 	dir := temp_root('workspace')
-	write(os.join_path(dir, 'part.vcss'), '$x: 1;\n.p { v: #{$x}; }\n')
+	write(os.join_path(dir, 'part.vcss'), '$x := 1;\n.p { v: #{$x}; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "part.vcss";\n.a { v: #{part.$x}; }\n')
 	mut comp := new_compiler(CompileOptions{ fs: SourceProvider(new_disk_provider()) })
@@ -747,7 +747,7 @@ fn test_workspace_reuses_modules_and_exports() {
 
 fn test_collect_dependencies_uses_the_parser() {
 	dir := temp_root('collect-deps')
-	write(os.join_path(dir, 'tokens.vcss'), '$brand: #06c;\n')
+	write(os.join_path(dir, 'tokens.vcss'), '$brand := #06c;\n')
 	write(os.join_path(dir, 'reset.css'), '.reset { x: y; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main,
@@ -797,10 +797,10 @@ fn warning_messages(warnings []CompileWarning) []string {
 
 fn test_use_with_list_and_map_values() {
 	dir := temp_root('config-collections')
-	write(os.join_path(dir, 'm.vcss'), '$items: [] !default;\n$cfg: {} !default;\n.m { x: y; }\n')
+	write(os.join_path(dir, 'm.vcss'), '$items := [];\n$cfg := ();\n.m { x: y; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main,
-		'@use "vcss:list";\n@use "vcss:map";\n@use "m.vcss" as m with ($items: [a, b], $cfg: { a: 7 });\n.main { n: #{list.length(m.$items)}; v: #{map.get(m.$cfg, a, 0)}; }\n')
+		'@use "vcss:list";\n@use "vcss:map";\n@use "m.vcss" as m with ($items: [a, b], $cfg: ( a: 7 ));\n.main { n: #{list.length(m.$items)}; v: #{map.get(m.$cfg, a, 0)}; }\n')
 	out := compile_file_result(main) or { panic(err.msg()) }
 	assert out.css.contains('n: 2;')
 	assert out.css.contains('v: 7;')
@@ -844,7 +844,7 @@ fn test_entry_prelude_before_use() {
 
 fn test_config_signature_does_not_collide() {
 	dir := temp_root('config-signature')
-	write(os.join_path(dir, 'm.vcss'), '$a: 1 !default;\n$b: 2 !default;\n.m { a: $a; b: $b; }\n')
+	write(os.join_path(dir, 'm.vcss'), '$a := 1;\n$b := 2;\n.m { a: $a; b: $b; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main,
 		'@use "m.vcss" as m1 with ($a: "x", $b: "y");\n@use "m.vcss" as m2 with ($a: "x;b=t:0:y");\n.x { a: m1.$a; b: m1.$b; c: m2.$a; d: m2.$b; }\n')
@@ -857,7 +857,7 @@ fn test_config_signature_does_not_collide() {
 
 fn test_config_signature_canonicalizes_numbers() {
 	dir := temp_root('config-number-signature')
-	write(os.join_path(dir, 'm.vcss'), '$x: 1 !default;\n.m { x: $x; }\n')
+	write(os.join_path(dir, 'm.vcss'), '$x := 1;\n.m { x: $x; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "m.vcss" as a with ($x: 1);\n@use "m.vcss" as b with ($x: 1.0);\n.x { a: a.$x; b: b.$x; }\n')
 	res := compile_file_result(main) or { panic(err.msg()) }
@@ -875,7 +875,7 @@ fn test_uppercase_vcss_extension_is_a_module() {
 
 fn test_config_signature_distinguishes_quotes() {
 	dir := temp_root('config-quote-signature')
-	write(os.join_path(dir, 'm.vcss'), '$x: 1 !default;\n.m { x: $x; }\n')
+	write(os.join_path(dir, 'm.vcss'), '$x := 1;\n.m { x: $x; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "m.vcss" as a with ($x: "x");\n@use "m.vcss" as b with ($x: x);\n.x { a: a.$x; b: b.$x; }\n')
 	if _ := compile_file_result(main) {
@@ -887,8 +887,8 @@ fn test_config_signature_distinguishes_quotes() {
 
 fn test_cache_revalidates_dependency_configuration() {
 	dir := temp_root('cache-config')
-	write(os.join_path(dir, 'b.vcss'), '$x: 1 !default;\n.b { v: $x; }\n')
-	write(os.join_path(dir, 'a.vcss'), '$a: 5;\n@use "b.vcss" with ($x: 2);\n.a { v: b.$x; }\n')
+	write(os.join_path(dir, 'b.vcss'), '$x := 1;\n.b { v: $x; }\n')
+	write(os.join_path(dir, 'a.vcss'), '$a := 5;\n@use "b.vcss" with ($x: 2);\n.a { v: b.$x; }\n')
 	write(os.join_path(dir, 'w.vcss'), '@use "a.vcss";\n.w { v: a.$a; }\n')
 	write(os.join_path(dir, 'main.vcss'),
 		'@use "b.vcss" with ($x: 3);\n@use "a.vcss";\n.m { v: b.$x; }\n')
@@ -903,8 +903,8 @@ fn test_cache_revalidates_dependency_configuration() {
 
 fn test_cache_invalidate_dependency_keeps_css() {
 	dir := temp_root('cache-invalidate')
-	write(os.join_path(dir, 'b.vcss'), '$b: blue;\n.b { color: $b; }\n')
-	write(os.join_path(dir, 'a.vcss'), '@use "b.vcss";\n$a: red;\n.a { color: b.$b; }\n')
+	write(os.join_path(dir, 'b.vcss'), '$b := blue;\n.b { color: $b; }\n')
+	write(os.join_path(dir, 'a.vcss'), '@use "b.vcss";\n$a := red;\n.a { color: b.$b; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "a.vcss";\n.main { color: a.$a; }\n')
 	cache := new_module_cache()
@@ -941,7 +941,7 @@ fn test_raw_css_module_gets_a_trailing_newline() {
 
 fn test_module_using_builtin_is_cacheable() {
 	dir := temp_root('builtin-cache')
-	write(os.join_path(dir, 'a.vcss'), '@use "vcss:list";\n$a: #{list.length([1, 2])};\n')
+	write(os.join_path(dir, 'a.vcss'), '@use "vcss:list";\n$a := #{list.length([1, 2])};\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "a.vcss";\n.main { x: y; }\n')
 	cache := new_module_cache()

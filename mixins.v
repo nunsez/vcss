@@ -39,42 +39,75 @@ fn mixin_uses_content(items []Node) bool {
 
 fn (mut ctx EvalCtx) each_bind(names []string, first Value, second ?Value) {
 	if names.len >= 2 {
-		ctx.assign(names[0], first)
+		ctx.declare(names[0], first)
 		if v := second {
-			ctx.assign(names[1], v)
+			ctx.declare(names[1], v)
 		}
 	} else if names.len == 1 {
-		ctx.assign(names[0], first)
+		ctx.declare(names[0], first)
 	}
 }
 
-fn (mut ctx EvalCtx) eval_mixin_args(n IncludeDir, def MixinDir) ![]Value {
-	mut required := 0
-	for param in def.params {
-		if !param.has_default {
-			required++
+struct MixinArgs {
+	values  []Value
+	present []bool
+}
+
+fn (mut ctx EvalCtx) eval_mixin_args(n IncludeDir, def MixinDir) !MixinArgs {
+	mut values := []Value{}
+	mut present := []bool{}
+	for _ in def.params {
+		values << Value(VText{ text: '' })
+		present << false
+	}
+	mut positional := 0
+	for i, arg in n.args {
+		name := if n.arg_names.len == n.args.len { n.arg_names[i] } else { '' }
+		if name == '' {
+			if positional >= def.params.len {
+				return ctx.err(n.span, .type_,
+					'mixin "${n.name}" expects at most ${def.params.len} argument(s), got ${n.args.len}')
+			}
+			values[positional] = ctx.eval_expr(arg)!
+			present[positional] = true
+			positional++
+			continue
+		}
+		mut found := -1
+		for j, param in def.params {
+			if param.name == name {
+				found = j
+				break
+			}
+		}
+		span := if i < n.arg_spans.len { n.arg_spans[i] } else { n.span }
+		if found < 0 {
+			return ctx.err(span, .name,
+				'mixin "${n.name}" has no parameter named "$${name}"')
+		}
+		if present[found] {
+			return ctx.err(span, .name, 'duplicate argument for parameter "$${name}"')
+		}
+		values[found] = ctx.eval_expr(arg)!
+		present[found] = true
+	}
+	for i, param in def.params {
+		if !present[i] && !param.has_default {
+			return ctx.err(n.span, .type_,
+				'mixin "${n.name}" is missing required argument "$${param.name}"')
 		}
 	}
-	if n.args.len < required {
-		return ctx.err(n.span, .type_,
-			'mixin "${n.name}" expects at least ${required} argument(s), got ${n.args.len}')
+	return MixinArgs{
+		values:  values
+		present: present
 	}
-	if n.args.len > def.params.len {
-		return ctx.err(n.span, .type_,
-			'mixin "${n.name}" expects at most ${def.params.len} argument(s), got ${n.args.len}')
-	}
-	mut values := []Value{}
-	for arg in n.args {
-		values << ctx.eval_expr(arg)!
-	}
-	return values
 }
 
-fn (mut ctx EvalCtx) bind_mixin_params(def MixinDir, values []Value) ! {
+fn (mut ctx EvalCtx) bind_mixin_params(def MixinDir, args MixinArgs) ! {
 	ctx.scopes = [def.root, map[string]Value{}]
 	for i, param in def.params {
-		if i < values.len {
-			ctx.scopes[1][param.name] = values[i]
+		if args.present[i] {
+			ctx.scopes[1][param.name] = args.values[i]
 		} else {
 			ctx.scopes[1][param.name] = ctx.eval_expr(param.default)!
 		}
@@ -96,7 +129,7 @@ fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad 
 	}
 	// Arguments are evaluated at the call site, before switching to the
 	// mixin's definition module and file.
-	values := ctx.eval_mixin_args(n, def) or { return err }
+	args := ctx.eval_mixin_args(n, def) or { return err }
 	old_scopes := ctx.scopes
 	old_filename := ctx.filename
 	old_lines := ctx.lines
@@ -132,7 +165,7 @@ fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad 
 		ctx.filename = def.source
 		ctx.lines = def.lines
 	}
-	ctx.bind_mixin_params(def, values) or {
+	ctx.bind_mixin_params(def, args) or {
 		ctx.content_stack.pop()
 		ctx.scopes = old_scopes
 		ctx.filename = old_filename

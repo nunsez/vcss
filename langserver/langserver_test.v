@@ -291,7 +291,7 @@ fn test_lsp_hover_for_dollar_namespace_form() {
 	}
 	base := os.join_path(dir, 'base.vcss')
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(base, '// Brand colour\n$brand: red;\n') or { panic(err.msg()) }
+	os.write_file(base, '// Brand colour\n$brand := red;\n') or { panic(err.msg()) }
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	uri := path_to_uri(main)
@@ -307,7 +307,7 @@ fn test_lsp_exports_cache_invalidates_by_mtime() {
 	defer { remove_test_dir(dir) }
 	dep := os.join_path(dir, 'dep.vcss')
 	part := os.join_path(dir, 'part.vcss')
-	os.write_file(dep, '$x: 1;\n') or { panic(err.msg()) }
+	os.write_file(dep, '$x := 1;\n') or { panic(err.msg()) }
 	os.write_file(part, '@forward "dep.vcss";\n') or { panic(err.msg()) }
 	mut cache := map[string]LspExportEntry{}
 	mut prov := vcss.new_disk_provider()
@@ -316,7 +316,7 @@ fn test_lsp_exports_cache_invalidates_by_mtime() {
 	assert first.variables == ['x']
 	second := cached_exports(part, mut cache, mut comp) or { panic('inspect failed') }
 	assert second.variables == ['x']
-	os.write_file(dep, '$y: 2;\n') or { panic(err.msg()) }
+	os.write_file(dep, '$y := 2;\n') or { panic(err.msg()) }
 	mut prov2 := vcss.new_disk_provider()
 	comp = vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov2) })
 	third := cached_exports(part, mut cache, mut comp) or { panic('inspect failed') }
@@ -353,7 +353,7 @@ fn test_lsp_background_diagnostics_and_completion() {
 	build := sh('${@VEXE} -d langserver -o "${bin}" "${cli_src_dir()}"')
 	assert build.exit_code == 0, build.output
 	main_file := os.join_path(dir, 'main.vcss')
-	os.write_file(main_file, '// Brand\n$brand: red;\n.a { color: #{$brand}; }\n') or { panic(err.msg()) }
+	os.write_file(main_file, '// Brand\n$brand := red;\n.a { color: #{$brand}; }\n') or { panic(err.msg()) }
 	uri := path_to_uri(main_file)
 	mut p := os.new_process(bin)
 	p.set_args(['lsp'])
@@ -379,7 +379,7 @@ fn test_lsp_background_diagnostics_and_completion() {
 				'uri':        uri
 				'languageId': 'vcss'
 				'version':    1
-				'text':       '// Brand\n$brand: red;\n.a { color: #{$brand}; }\n'
+				'text':       '// Brand\n$brand := red;\n.a { color: #{$brand}; }\n'
 			}
 		}
 	}))
@@ -442,7 +442,7 @@ fn test_lsp_background_diagnostics_and_completion() {
 				'version': 2
 			}
 			'contentChanges': [map[string]json2.Any{
-				'text': '// Changed\n$brand: red;\n.a { color: #{$brand}; }\n'
+				'text': '// Changed\n$brand := red;\n.a { color: #{$brand}; }\n'
 			}]
 		}
 	}))
@@ -526,7 +526,7 @@ fn test_lsp_standalone_binary() {
 }
 
 fn test_lsp_hover_and_definition_for_local_declarations() {
-	text := '// Brand color\n$brand: #06c;\n\n// Button\n@mixin button($bg: #333) {\n  color: $bg;\n}\n.a {\n  color: #{$brand};\n  @include button(#333);\n}\n'
+	text := '// Brand color\n$brand := #06c;\n\n// Button\n@mixin button($bg: #333) {\n  color: $bg;\n}\n.a {\n  color: #{$brand};\n  @include button(#333);\n}\n'
 	uri := 'file:///tmp/vcss-lsp-local.vcss'
 	mut prov := vcss.new_disk_provider()
 	mut cache := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
@@ -559,7 +559,7 @@ fn test_lsp_definition_follows_forward_chain() {
 	base := os.join_path(dir, 'base.vcss')
 	index := os.join_path(dir, 'index.vcss')
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(base, '// Base brand\n$brand: #06c;\n') or { panic(err.msg()) }
+	os.write_file(base, '// Base brand\n$brand := #06c;\n') or { panic(err.msg()) }
 	os.write_file(index, '@forward "base.vcss" as p-*;\n') or { panic(err.msg()) }
 	text := '@use "index.vcss";\n.a { color: #{$index.$p-brand}; }\n'
 	uri := path_to_uri(main)
@@ -577,7 +577,7 @@ fn test_lsp_forward_show_hide_limits_definition() {
 	base := os.join_path(dir, 'base.vcss')
 	index := os.join_path(dir, 'index.vcss')
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(base, '/* A */\n$a: 1;\n/* B */\n$b: 2;\n') or { panic(err.msg()) }
+	os.write_file(base, '/* A */\n$a := 1;\n/* B */\n$b := 2;\n') or { panic(err.msg()) }
 	os.write_file(index, '@forward "base.vcss" show $a;\n') or { panic(err.msg()) }
 	text := '@use "index.vcss";\n.a { x: #{$index.$a}; y: #{$index.$b}; }\n'
 	uri := path_to_uri(main)
@@ -595,7 +595,7 @@ fn test_lsp_forward_show_distinguishes_kind() {
 	defer { remove_test_dir(dir) }
 	base := os.join_path(dir, 'base.vcss')
 	index := os.join_path(dir, 'index.vcss')
-	os.write_file(base, '$brand: 1;\n@mixin brand { x: y; }\n') or { panic(err.msg()) }
+	os.write_file(base, '$brand := 1;\n@mixin brand { x: y; }\n') or { panic(err.msg()) }
 	os.write_file(index, '@forward "base.vcss" show $brand;\n') or { panic(err.msg()) }
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
@@ -638,7 +638,7 @@ fn test_lsp_forward_cycle_returns_none() {
 }
 
 fn test_lsp_hover_and_definition_for_mixin_parameters() {
-	text := '@mixin m($bg: #333, $fg: white) {\n  color: $bg;\n  .x { background: $fg; }\n}\n$bg: red;\n.a { color: $bg; }\n'
+	text := '@mixin m($bg: #333, $fg: white) {\n  color: $bg;\n  .x { background: $fg; }\n}\n$bg := red;\n.a { color: $bg; }\n'
 	uri := 'file:///tmp/vcss-lsp-params.vcss'
 	mut prov := vcss.new_disk_provider()
 	mut cache := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
@@ -700,20 +700,20 @@ fn test_lsp_hover_and_definition_for_each_variables() {
 fn test_document_decl_cache_by_version_and_hash() {
 	mut cache := new_document_cache()
 	uri := 'file:///tmp/vcss-doc-cache.vcss'
-	first := cache.document(uri, '$a: 1;\n', 1).parsed.index.declarations
+	first := cache.document(uri, '$a := 1;\n', 1).parsed.index.declarations
 	assert first.len == 1
 	assert first[0].name == 'a'
-	second := cache.document(uri, '$a: 1;\n', 1).parsed.index.declarations
+	second := cache.document(uri, '$a := 1;\n', 1).parsed.index.declarations
 	assert second.len == 1
 	assert second[0].name == 'a'
-	changed := cache.document(uri, '$b: 2;\n', 1).parsed.index.declarations
+	changed := cache.document(uri, '$b := 2;\n', 1).parsed.index.declarations
 	assert changed.len == 1
 	assert changed[0].name == 'b'
-	bumped := cache.document(uri, '$c: 3;\n', 2).parsed.index.declarations
+	bumped := cache.document(uri, '$c := 3;\n', 2).parsed.index.declarations
 	assert bumped.len == 1
 	assert bumped[0].name == 'c'
 	cache.remove(uri)
-	assert cache.document(uri, '$d: 4;\n', 3).parsed.index.declarations.len == 1
+	assert cache.document(uri, '$d := 4;\n', 3).parsed.index.declarations.len == 1
 }
 
 fn test_lsp_hover_and_definition_for_include_using() {
@@ -761,7 +761,7 @@ fn test_lsp_content_arguments_resolve_mixin_locals() {
 }
 
 fn test_lsp_diagnostics_collect_all_syntax_errors() {
-	text := '$x: ;\n$y: ;\n'
+	text := '$x := ;\n$y := ;\n'
 	uri := 'file:///tmp/vcss-lsp-all-errors.vcss'
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
@@ -790,7 +790,7 @@ fn test_lsp_diagnostics_collect_all_syntax_errors() {
 }
 
 fn test_lsp_diagnostics_publish_warnings() {
-	text := '@warn "deprecated";\n$brand: red;\n'
+	text := '@warn "deprecated";\n$brand := red;\n'
 	uri := 'file:///tmp/vcss-lsp-warnings.vcss'
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
@@ -812,7 +812,7 @@ fn test_lsp_diagnostics_publish_warnings() {
 }
 
 fn test_lsp_document_symbols() {
-	text := '$brand: red;\n@mixin button($size: 1px) { color: red; }\n'
+	text := '$brand := red;\n@mixin button($size: 1px) { color: red; }\n'
 	uri := 'file:///tmp/vcss-lsp-symbols.vcss'
 	index := vcss.source_index(text, uri_path(uri))
 	payload := document_symbols_payload(index, text)
@@ -831,7 +831,7 @@ fn test_lsp_document_symbols() {
 }
 
 fn test_lsp_document_symbols_include_modules() {
-	text := '@use "tokens.vcss";\n@forward "theme.vcss";\n$brand: red;\n'
+	text := '@use "tokens.vcss";\n@forward "theme.vcss";\n$brand := red;\n'
 	uri := 'file:///tmp/vcss-lsp-symbols-modules.vcss'
 	index := vcss.source_index(text, uri_path(uri))
 	payload := document_symbols_payload(index, text)
@@ -848,7 +848,7 @@ fn test_lsp_document_symbols_include_modules() {
 }
 
 fn test_lsp_document_symbols_nest_by_scope_depth() {
-	text := '$top: 1;\n.a {\n  $inner: 2;\n  @mixin nested() { x: y; }\n}\n'
+	text := '$top := 1;\n.a {\n$inner := 2;\n  @mixin nested() { x: y; }\n}\n'
 	uri := 'file:///tmp/vcss-lsp-symbols-nested.vcss'
 	index := vcss.source_index(text, uri_path(uri))
 	payload := document_symbols_payload(index, text)
@@ -904,7 +904,7 @@ fn test_lsp_module_warning_points_at_include_site() {
 fn test_lsp_module_error_points_at_include_site() {
 	dir := temp_test_dir('module-error')
 	part := os.join_path(dir, 'part.vcss')
-	os.write_file(part, '$ok: 1;\n.p { x: 1; }\n@error "boom";\n') or { panic(err.msg()) }
+	os.write_file(part, '$ok := 1;\n.p { x: 1; }\n@error "boom";\n') or { panic(err.msg()) }
 	main := os.join_path(dir, 'main.vcss')
 	os.write_file(main, '@use "part.vcss";\n.a { color: red; }\n') or { panic(err.msg()) }
 	uri := path_to_uri(main)
@@ -928,7 +928,7 @@ fn test_lsp_module_error_points_at_include_site() {
 
 fn test_lsp_diagnostic_related_information() {
 	uri := 'file:///tmp/vcss-lsp-related.vcss'
-	doc := doc_for('$x: ;\n', uri)
+	doc := doc_for('$x := ;\n', uri)
 	item := diagnostic_item(doc, vcss.Span{ line: 1, col: 1 }, 1, .parse, 'bad declaration',
 		[vcss.IncludeFrame{ path: '/tmp/base.vcss', line: 2, col: 3 }], none)
 	m := any_map(item)
@@ -942,7 +942,7 @@ fn test_lsp_diagnostic_related_information() {
 }
 
 fn test_lsp_completion_uses_parsed_declarations() {
-	text := '// $fake: red;\n/* $block: 1; */\n$real: 1;\n@mixin m() {}\n'
+	text := '// $fake: red;\n/* $block: 1; */\n$real := 1;\n@mixin m() {}\n'
 	uri := 'file:///tmp/vcss-lsp-completion.vcss'
 	doc := doc_for(text, uri)
 	mut prov := vcss.new_disk_provider()
@@ -990,13 +990,13 @@ fn test_lsp_diagnostics_use_overlay_module() {
 	defer { remove_test_dir(dir) }
 	main := os.join_path(dir, 'main.vcss')
 	tokens := os.join_path(dir, 'tokens.vcss')
-	os.write_file(tokens, '$other: 1;\n') or { panic(err.msg()) }
+	os.write_file(tokens, '$other := 1;\n') or { panic(err.msg()) }
 	text := '@use "tokens.vcss";\n.a { color: tokens.$brand; }\n'
 	os.write_file(main, text) or { panic(err.msg()) }
 	uri := path_to_uri(main)
 	mut prov := vcss.new_disk_provider()
 	mut overlay := vcss.new_overlay(prov)
-	overlay.set(tokens, '$brand: blue;\n')
+	overlay.set(tokens, '$brand := blue;\n')
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(overlay) })
 	payload := diagnostics_for(doc_for(text, uri), uri, 1, mut comp)
 	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
@@ -1020,7 +1020,7 @@ fn test_lsp_worker_uses_unsaved_module_overlay() {
 	tokens_file := os.join_path(dir, 'tokens.vcss')
 	main_text := '@use "tokens.vcss";\n.a { color: tokens.$brand; }\n'
 	os.write_file(main_file, main_text) or { panic(err.msg()) }
-	os.write_file(tokens_file, '$other: 1;\n') or { panic(err.msg()) }
+	os.write_file(tokens_file, '$other := 1;\n') or { panic(err.msg()) }
 	main_uri := path_to_uri(main_file)
 	tokens_uri := path_to_uri(tokens_file)
 	mut p := os.new_process(bin)
@@ -1047,7 +1047,7 @@ fn test_lsp_worker_uses_unsaved_module_overlay() {
 				'uri':        tokens_uri
 				'languageId': 'vcss'
 				'version':    1
-				'text':       '$brand: blue;\n'
+				'text':       '$brand := blue;\n'
 			}
 		}
 	}))
@@ -1079,7 +1079,7 @@ fn test_lsp_empty_overlay_replaces_previous_buffer() {
 	main := os.join_path(dir, 'main.vcss')
 	tokens := os.join_path(dir, 'tokens.vcss')
 	main_text := '@use "tokens.vcss";\n.a { color: tokens.$brand; }\n'
-	os.write_file(tokens, '$other: 1;\n') or { panic(err.msg()) }
+	os.write_file(tokens, '$other := 1;\n') or { panic(err.msg()) }
 	os.write_file(main, main_text) or { panic(err.msg()) }
 	tokens_uri := path_to_uri(tokens)
 	main_uri := path_to_uri(main)
@@ -1092,7 +1092,7 @@ fn test_lsp_empty_overlay_replaces_previous_buffer() {
 		kind:    .diagnostics
 		uri:     tokens_uri
 		version: 1
-		text:    '$brand: blue;\n'
+		text:    '$brand := blue;\n'
 	}, mut comp, mut overlay, mut cache, mut doc_cache, results)
 	_ := <-results
 	process_task(LspTask{
@@ -1135,7 +1135,7 @@ fn test_lsp_prepare_rename() {
 		remove_test_dir(dir)
 	}
 	main := os.join_path(dir, 'main.vcss')
-	src := '$brand: red;\n'
+	src := '$brand := red;\n'
 	os.write_file(main, src) or { panic(err.msg()) }
 	res := lsp_prepare_rename(main, src, 0, 1, [dir], map[string]string{}) or {
 		panic('expected a rename target')
@@ -1153,7 +1153,7 @@ fn test_lsp_rename_namespaced_variable() {
 	}
 	tokens := os.join_path(dir, 'tokens.vcss')
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(tokens, '$brand: red;\n') or { panic(err.msg()) }
+	os.write_file(tokens, '$brand := red;\n') or { panic(err.msg()) }
 	os.write_file(main, '@use "tokens.vcss" as t;\n.a { color: t.$brand; }\n') or {
 		panic(err.msg())
 	}
@@ -1182,7 +1182,7 @@ fn test_lsp_prepare_rename_on_namespaced_reference() {
 	}
 	tokens := os.join_path(dir, 'tokens.vcss')
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(tokens, '$brand: red;\n') or { panic(err.msg()) }
+	os.write_file(tokens, '$brand := red;\n') or { panic(err.msg()) }
 	src := '@use "tokens.vcss" as t;\n.a { color: t.$brand; }\n'
 	os.write_file(main, src) or { panic(err.msg()) }
 	res := lsp_prepare_rename(main, src, 1, 15, [dir], map[string]string{}) or {
@@ -1258,7 +1258,7 @@ fn test_lsp_code_action_extract_value() {
 	mut saw_ref := false
 	for edit in edits {
 		text := any_str(any_mget(any_map(edit), 'newText'))
-		if text.contains('$extracted: red;') {
+		if text.contains('$extracted := red;') {
 			saw_decl = true
 		}
 		if text == '$extracted' {
@@ -1310,7 +1310,7 @@ fn test_lsp_completion_use_paths() {
 		remove_test_dir(dir)
 	}
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or {
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand := red;\n') or {
 		panic(err.msg())
 	}
 	items := completion_use_paths(path_to_uri(main))
@@ -1323,7 +1323,7 @@ fn test_lsp_completion_use_path_edits_the_quoted_path() {
 		remove_test_dir(dir)
 	}
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or {
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand := red;\n') or {
 		panic(err.msg())
 	}
 	text := '@use "to\n'
@@ -1350,7 +1350,7 @@ fn test_lsp_completion_use_path_without_quote_inserts_quoted_path() {
 		remove_test_dir(dir)
 	}
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or {
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand := red;\n') or {
 		panic(err.msg())
 	}
 	uri := path_to_uri(main)
@@ -1377,7 +1377,7 @@ fn test_lsp_completion_use_path_offers_builtin_modules() {
 		remove_test_dir(dir)
 	}
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(os.join_path(dir, 'variables.vcss'), '$brand: red;\n') or {
+	os.write_file(os.join_path(dir, 'variables.vcss'), '$brand := red;\n') or {
 		panic(err.msg())
 	}
 	uri := path_to_uri(main)
@@ -1459,10 +1459,10 @@ fn test_lsp_completion_use_path_offers_matching_files_and_directories() {
 		remove_test_dir(dir)
 	}
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(os.join_path(dir, 'variables.vcss'), '$brand: red;\n') or {
+	os.write_file(os.join_path(dir, 'variables.vcss'), '$brand := red;\n') or {
 		panic(err.msg())
 	}
-	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or {
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand := red;\n') or {
 		panic(err.msg())
 	}
 	os.mkdir_all(os.join_path(dir, 'vendor'), os.MkdirParams{}) or { panic(err.msg()) }
@@ -1495,7 +1495,7 @@ fn test_lsp_completion_use_path_directory_keeps_cursor_inside_quotes() {
 	}
 	main := os.join_path(dir, 'main.vcss')
 	os.mkdir_all(os.join_path(dir, 'vendor'), os.MkdirParams{}) or { panic(err.msg()) }
-	os.write_file(os.join_path(dir, 'vendor', 'vars.vcss'), '$brand: red;\n') or {
+	os.write_file(os.join_path(dir, 'vendor', 'vars.vcss'), '$brand := red;\n') or {
 		panic(err.msg())
 	}
 	uri := path_to_uri(main)
@@ -1542,7 +1542,7 @@ fn test_lsp_completion_use_path_keeps_following_clause() {
 		remove_test_dir(dir)
 	}
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or {
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand := red;\n') or {
 		panic(err.msg())
 	}
 	uri := path_to_uri(main)
@@ -1584,7 +1584,7 @@ fn test_lsp_definition_follows_use_and_forward_paths() {
 	}
 	base := os.join_path(dir, 'base.vcss')
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(base, '$brand: red;\n') or { panic(err.msg()) }
+	os.write_file(base, '$brand := red;\n') or { panic(err.msg()) }
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	uri := path_to_uri(main)
@@ -1613,7 +1613,7 @@ fn test_lsp_definition_on_namespace_opens_module() {
 	}
 	base := os.join_path(dir, 'base.vcss')
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(base, '$brand: red;\n') or { panic(err.msg()) }
+	os.write_file(base, '$brand := red;\n') or { panic(err.msg()) }
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	uri := path_to_uri(main)
@@ -1634,11 +1634,11 @@ fn test_lsp_completion_orders_general_items_by_group() {
 	}
 	lib := os.join_path(dir, 'lib.vcss')
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(lib, '$brand: red;\n@mixin primary($c) { color: $c; }\n') or {
+	os.write_file(lib, '$brand := red;\n@mixin primary($c) { color: $c; }\n') or {
 		panic(err.msg())
 	}
 	uri := path_to_uri(main)
-	text := '@use "lib.vcss";\n$local: 1;\n@mixin mine() { x: y; }\n.a { x: \n'
+	text := '@use "lib.vcss";\n$local := 1;\n@mixin mine() { x: y; }\n.a { x: \n'
 	doc := doc_for(text, uri)
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
@@ -1763,7 +1763,7 @@ fn test_lsp_did_save_revalidates_the_buffer() {
 
 fn test_lsp_completion_documents_local_symbols_inline() {
 	uri := 'file:///tmp/vcss-completion-local-docs.vcss'
-	text := '// Brand colour\n$brand: red;\n// Draws the button\n@mixin button($c) { color: $c; }\n.a { x: \n'
+	text := '// Brand colour\n$brand := red;\n// Draws the button\n@mixin button($c) { color: $c; }\n.a { x: \n'
 	doc := doc_for(text, uri)
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
@@ -1789,7 +1789,7 @@ fn test_lsp_completion_resolve_documents_module_variables() {
 	}
 	lib := os.join_path(dir, 'lib.vcss')
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(lib, '// Brand colour\n$brand: red;\n') or { panic(err.msg()) }
+	os.write_file(lib, '// Brand colour\n$brand := red;\n') or { panic(err.msg()) }
 	uri := path_to_uri(main)
 	text := '@use "lib.vcss";\n.a { x: \n'
 	doc := doc_for(text, uri)
@@ -1946,7 +1946,7 @@ fn test_lsp_completion_use_path_consumes_auto_closed_quote() {
 		remove_test_dir(dir)
 	}
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or {
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand := red;\n') or {
 		panic(err.msg())
 	}
 	uri := path_to_uri(main)
@@ -2131,7 +2131,7 @@ fn test_has_flatten_directive_respects_no_flatten() {
 }
 
 fn test_pragma_comment_is_not_a_doc_comment() {
-	index := vcss.source_index('// @vcss flatten\n$x: 1;\n', 'a.vcss')
+	index := vcss.source_index('// @vcss flatten\n$x := 1;\n', 'a.vcss')
 	assert index.declarations.len == 1
 	assert index.declarations[0].doc == ''
 }
@@ -2142,7 +2142,7 @@ fn test_watched_file_invalidation_refreshes_module_cache() {
 	lib := os.join_path(dir, 'lib.vcss')
 	app := os.join_path(dir, 'app.vcss')
 	app_text := '@use "lib.vcss";\n.a { color: lib.$brand; }\n'
-	os.write_file(lib, '$brand: red;\n') or { panic(err.msg()) }
+	os.write_file(lib, '$brand := red;\n') or { panic(err.msg()) }
 	os.write_file(app, app_text) or { panic(err.msg()) }
 	mut overlay := vcss.new_overlay(vcss.cached_provider(vcss.new_disk_provider()))
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(overlay) })
@@ -2157,7 +2157,7 @@ fn test_watched_file_invalidation_refreshes_module_cache() {
 	}, mut comp, mut overlay, mut cache, mut doc_cache, results)
 	first := (<-results).payload
 	assert !first.contains('error'), first
-	os.write_file(lib, '$brand: blue;\n') or { panic(err.msg()) }
+	os.write_file(lib, '$brand := blue;\n') or { panic(err.msg()) }
 	process_task(LspTask{
 		kind:  .invalidate
 		paths: [lib]
@@ -2191,7 +2191,7 @@ fn test_lsp_completion_use_path_supports_parent_dir() {
 	sub := os.join_path(dir, 'sub')
 	os.mkdir_all(sub, os.MkdirParams{}) or { panic(err.msg()) }
 	main := os.join_path(sub, 'main.vcss')
-	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or { panic(err.msg()) }
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand := red;\n') or { panic(err.msg()) }
 	uri := path_to_uri(main)
 	doc := doc_for('@use "../to\n', uri)
 	mut prov := vcss.new_disk_provider()
@@ -2271,8 +2271,8 @@ fn test_lsp_document_links_for_module_paths() {
 		remove_test_dir(dir)
 	}
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(os.join_path(dir, 'a.vcss'), '$x: 1;\n') or { panic(err.msg()) }
-	os.write_file(os.join_path(dir, 'b.vcss'), '$y: 2;\n') or { panic(err.msg()) }
+	os.write_file(os.join_path(dir, 'a.vcss'), '$x := 1;\n') or { panic(err.msg()) }
+	os.write_file(os.join_path(dir, 'b.vcss'), '$y := 2;\n') or { panic(err.msg()) }
 	uri := path_to_uri(main)
 	text := '@use "a.vcss";\n@forward "b.vcss";\n@use "vcss:list";\n'
 	links := document_links_payload(doc_for(text, uri), uri)
@@ -2300,7 +2300,7 @@ fn test_lsp_document_links_use_single_quotes() {
 		remove_test_dir(dir)
 	}
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(os.join_path(dir, 'a.vcss'), '$x: 1;\n') or { panic(err.msg()) }
+	os.write_file(os.join_path(dir, 'a.vcss'), '$x := 1;\n') or { panic(err.msg()) }
 	uri := path_to_uri(main)
 	links := document_links_payload(doc_for("@use 'a.vcss';\n", uri), uri)
 	assert links.len == 1
@@ -2405,7 +2405,7 @@ fn test_lsp_code_action_adds_use_for_unknown_namespace() {
 		remove_test_dir(dir)
 	}
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or { panic(err.msg()) }
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand := red;\n') or { panic(err.msg()) }
 	src := '.a { color: tokens.$brand; }\n'
 	index := vcss.source_index(src, main)
 	diagnostics := [json2.Any(map[string]json2.Any{
@@ -2427,7 +2427,7 @@ fn test_lsp_completion_use_clause_after_path() {
 		remove_test_dir(dir)
 	}
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or {
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand := red;\n') or {
 		panic(err.msg())
 	}
 	uri := path_to_uri(main)
@@ -2464,7 +2464,7 @@ fn test_lsp_completion_forward_clauses() {
 		remove_test_dir(dir)
 	}
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or {
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand := red;\n') or {
 		panic(err.msg())
 	}
 	uri := path_to_uri(main)
@@ -2510,7 +2510,7 @@ fn test_lsp_completion_use_with_offers_config_keys() {
 		remove_test_dir(dir)
 	}
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red !default;\n$other: 1px;\n') or {
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand := red;\n$other := 1px;\n') or {
 		panic(err.msg())
 	}
 	uri := path_to_uri(main)
@@ -2525,7 +2525,7 @@ fn test_lsp_completion_use_with_offers_config_keys() {
 		labels << any_str(any_mget(any_map(item), 'label'))
 	}
 	assert '$brand' in labels
-	assert '$other' !in labels
+	assert '$other' in labels
 }
 
 fn test_lsp_completion_config_key_replaces_partial() {
@@ -2534,7 +2534,7 @@ fn test_lsp_completion_config_key_replaces_partial() {
 		remove_test_dir(dir)
 	}
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red !default;\n$other: 1px;\n') or {
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand := red;\n$other := 1px;\n') or {
 		panic(err.msg())
 	}
 	uri := path_to_uri(main)
@@ -2564,7 +2564,7 @@ fn test_lsp_completion_completed_with_offers_only_default_config_keys() {
 		remove_test_dir(dir)
 	}
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red !default;\n$other: 1px;\n') or {
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand := red;\n$other := 1px;\n') or {
 		panic(err.msg())
 	}
 	uri := path_to_uri(main)
@@ -2579,7 +2579,7 @@ fn test_lsp_completion_completed_with_offers_only_default_config_keys() {
 		labels << any_str(any_mget(any_map(item), 'label'))
 	}
 	assert '$brand' in labels
-	assert '$other' !in labels
+	assert '$other' in labels
 	assert 'tokens.$brand' !in labels
 	assert 'tokens.' !in labels
 	assert '@use' !in labels

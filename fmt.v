@@ -66,7 +66,12 @@ fn normalize_vcss_line(line string) string {
 			if !remove && j < line.len && mask[j] {
 				remove = line[j] in [`;`, `,`, `)`, `]`]
 				if !remove && line[j] == `:` {
-					remove = is_vcss_colon_context(line, i, mask)
+					// `:=` is an operator, not a name/value separator.
+					if j + 1 < line.len && line[j + 1] == `=` {
+						remove = false
+					} else {
+						remove = is_vcss_colon_context(line, i, mask)
+					}
 				}
 			}
 			if !remove {

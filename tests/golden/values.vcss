@@ -1,8 +1,8 @@
-$gutter: 8px;
-$name: primary;
-$i: 3;
-$c: #06c;
-$f: "Helvetica Neue";
+$gutter := 8px;
+$name := primary;
+$i := 3;
+$c := #06c;
+$f := "Helvetica Neue";
 
 :root {
 	--bs-$name: $gutter;

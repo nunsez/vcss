@@ -166,15 +166,12 @@ fn int_value(n VNumber) ?int {
 	return int(n.value)
 }
 
-fn values_equal(a Value, b Value) !bool {
+fn values_equal(a Value, b Value) bool {
 	match a {
 		VNumber {
 			match b {
 				VNumber {
-					if !units_compatible(a.unit, a.value, b.unit, b.value) {
-						return error('cannot compare numbers with different units: "${a.unit}" and "${b.unit}"')
-					}
-					return a.value == b.value
+					return a.unit == b.unit && a.value == b.value
 				}
 				else {
 					return false
@@ -194,7 +191,15 @@ fn values_equal(a Value, b Value) !bool {
 		VList {
 			match b {
 				VList {
-					return error('lists cannot be compared in v1')
+					if a.items.len != b.items.len {
+						return false
+					}
+					for i, item in a.items {
+						if !values_equal(item, b.items[i]) {
+							return false
+						}
+					}
+					return true
 				}
 				else {
 					return false
@@ -204,7 +209,20 @@ fn values_equal(a Value, b Value) !bool {
 		VMap {
 			match b {
 				VMap {
-					return error('maps cannot be compared')
+					if a.entries.len != b.entries.len {
+						return false
+					}
+					for ent in a.entries {
+						key := map_key(ent.key)
+						if key == '' {
+							return false
+						}
+						idx := b.index[key] or { return false }
+						if !values_equal(ent.value, b.entries[idx].value) {
+							return false
+						}
+					}
+					return true
 				}
 				else {
 					return false
@@ -552,41 +570,12 @@ fn map_key(v Value) string {
 	}
 }
 
-fn zero_key_compatible(a Value, b Value) bool {
-	match a {
-		VNumber {
-			match b {
-				VNumber {
-					return a.value == 0 && b.value == 0
-						&& (a.unit == b.unit || a.unit == '' || b.unit == '')
-				}
-				else { return false }
-			}
-		}
-		else { return false }
-	}
-}
-
-// map_entry_index finds an entry by value semantics. The index is canonical,
-// so equivalent spellings (`1`, `1.0`) share one slot and lookup stays O(1).
-// Unitless zero is compatible with any unit, matching values_equal; that
-// fallback only scans zero-valued entries.
+// map_entry_index finds an entry by canonical value semantics. The index is
+// O(1); units are part of the key, so `0` and `0px` are different keys.
 fn map_entry_index(m VMap, key Value) ?int {
 	k := map_key(key)
 	if k != '' && k in m.index {
 		return m.index[k]
-	}
-	match key {
-		VNumber {
-			if key.value == 0 {
-				for i, ent in m.entries {
-					if zero_key_compatible(key, ent.key) {
-						return i
-					}
-				}
-			}
-		}
-		else {}
 	}
 	return none
 }
@@ -683,10 +672,10 @@ fn (mut ctx EvalCtx) eval_condition(c Condition) !bool {
 			r := ctx.eval_expr(c.right)!
 			match c.op {
 				'==' {
-					return values_equal(l, r) or { return ctx.err(c.span, .type_, err.msg()) }
+					return values_equal(l, r)
 				}
 				'!=' {
-					eq := values_equal(l, r) or { return ctx.err(c.span, .type_, err.msg()) }
+					eq := values_equal(l, r)
 					return !eq
 				}
 				'<', '>', '<=', '>=' {

@@ -45,13 +45,13 @@ fn test_overlay_is_used_for_use_and_source_index() {
 	defer { os.rmdir_all(dir) or {} }
 	main := os.join_path(dir, 'main.vcss')
 	tokens := os.join_path(dir, 'tokens.vcss')
-	os.write_file(tokens, '$other: 1;\n') or { panic(err.msg()) }
+	os.write_file(tokens, '$other := 1;\n') or { panic(err.msg()) }
 	os.write_file(main, '@use "tokens.vcss";\n.a { color: tokens.$brand; }\n') or {
 		panic(err.msg())
 	}
 	mut base := vcss.new_disk_provider()
 	mut overlay := vcss.new_overlay(base)
-	overlay.set(tokens, '$brand: blue;\n')
+	overlay.set(tokens, '$brand := blue;\n')
 	mut compiler := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(overlay) })
 	out := compiler.compile_file(main)!
 	assert out.css.contains('color: blue;')

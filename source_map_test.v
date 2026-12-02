@@ -36,7 +36,7 @@ fn test_source_map_includes_root_content() {
 }
 
 fn test_source_map_in_memory_compile_has_sources_content() {
-	src := '$x: 1px;\n.a { w: #{$x}; }\n'
+	src := '$x := 1px;\n.a { w: #{$x}; }\n'
 	res := compile_result(src, 'app.vcss', source_map: true)!
 	decoded := json2.decode[SourceMapJson](res.source_map) or { panic(err.msg()) }
 	assert decoded.sources == ['app.vcss']
@@ -182,7 +182,7 @@ fn test_source_map_maps_value_tokens() {
 }
 
 fn test_source_map_maps_interpolated_value_to_interpolation() {
-	src := '$x: 1px;\n.a { w: #{$x}; }\n'
+	src := '$x := 1px;\n.a { w: #{$x}; }\n'
 	res := compile_result(src, 'app.vcss', source_map: true)!
 	decoded := json2.decode[SourceMapJson](res.source_map) or { panic(err.msg()) }
 	segments := decode_mappings(decoded.mappings)
@@ -216,7 +216,7 @@ fn test_source_map_maps_flat_root_selector_tokens() {
 }
 
 fn test_source_map_sources_content_keeps_final_newline() {
-	src := '$x: 1px;\n.a { w: #{$x}; }\n'
+	src := '$x := 1px;\n.a { w: #{$x}; }\n'
 	res := compile_result(src, 'app.vcss', source_map: true)!
 	decoded := json2.decode[SourceMapJson](res.source_map) or { panic(err.msg()) }
 	assert decoded.sources_content[0].ends_with('\n')

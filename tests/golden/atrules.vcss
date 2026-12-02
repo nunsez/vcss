@@ -1,4 +1,4 @@
-$bp: 40em;
+$bp := 40em;
 
 @import url("reset.css");
 @media (min-width: #{$bp}) {

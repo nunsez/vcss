@@ -41,7 +41,7 @@ fn test_cli() {
 
 	// stdin -> stdout
 	inp := os.join_path(dir, 'a.vcss')
-	os.write_file(inp, '$c: #06c;\n.a { color: #{$c}; }\n') or { panic(err.msg()) }
+	os.write_file(inp, '$c := #06c;\n.a { color: #{$c}; }\n') or { panic(err.msg()) }
 	r3 := sh('cat "${inp}" | "${bin}" -')
 	assert r3.exit_code == 0
 	assert r3.output.contains('color: #06c;')
@@ -384,11 +384,11 @@ fn test_watch_picks_up_new_module_and_rebuilds() {
 	}
 	time.sleep(900 * time.millisecond)
 	assert !os.exists(out)
-	os.write_file(part, '$brand: red;\n.p { color: #{$brand}; }\n') or { panic(err.msg()) }
+	os.write_file(part, '$brand := red;\n.p { color: #{$brand}; }\n') or { panic(err.msg()) }
 	time.sleep(1200 * time.millisecond)
 	assert os.exists(out)
 	assert (os.read_file(out) or { '' }).contains('color: red;')
-	os.write_file(part, '$brand: blue;\n.p { color: #{$brand}; }\n') or { panic(err.msg()) }
+	os.write_file(part, '$brand := blue;\n.p { color: #{$brand}; }\n') or { panic(err.msg()) }
 	time.sleep(1200 * time.millisecond)
 	assert (os.read_file(out) or { '' }).contains('color: blue;')
 }

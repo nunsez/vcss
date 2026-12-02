@@ -38,7 +38,7 @@ fn test_flatten_starting_style_is_group() {
 }
 
 fn test_flatten_preserves_empty_rules() {
-	src := '.a {}\n@media (min-width: 1px) {}\n.b { $x: 1; }\n.c { @if 1 == 2 { x: y; } }\n'
+	src := '.a {}\n@media (min-width: 1px) {}\n.b {$x := 1; }\n.c { @if 1 == 2 { x: y; } }\n'
 	out := flat_out(src)
 	assert out.contains('.a {\n}')
 	assert out.contains('@media (min-width: 1px) {\n}')
@@ -94,7 +94,7 @@ fn test_flatten_rejects_root_amp() {
 }
 
 fn test_arithmetic_precedence_and_units() {
-	src := '$base: 4px;\n$gap: #{$base * 2 + 1px};\n$ratio: #{16px / 8px};\n$mod: #{7 % 3};\n$x: #{(1 + 2) * 3};\n.a { gap: #{$gap}; ratio: #{$ratio}; mod: #{$mod}; x: #{$x}; }\n'
+	src := '$base := 4px;\n$gap := #{$base * 2 + 1px};\n$ratio := #{16px / 8px};\n$mod := #{7 % 3};\n$x := #{(1 + 2) * 3};\n.a { gap: #{$gap}; ratio: #{$ratio}; mod: #{$mod}; x: #{$x}; }\n'
 	out := flat_cc(src)
 	assert out.contains('gap: 9px;')
 	assert out.contains('ratio: 2;')
@@ -103,17 +103,17 @@ fn test_arithmetic_precedence_and_units() {
 }
 
 fn test_arithmetic_errors() {
-	if _ := vcss.compile('$x: #{1px + 1em};\n', '<stdin>') {
+	if _ := vcss.compile('$x := #{1px + 1em};\n', '<stdin>') {
 		assert false, 'expected an error'
 	} else {
 		assert err.msg().contains('different units')
 	}
-	if _ := vcss.compile('$x: #{1 / 0};\n', '<stdin>') {
+	if _ := vcss.compile('$x := #{1 / 0};\n', '<stdin>') {
 		assert false, 'expected an error'
 	} else {
 		assert err.msg().contains('division by zero')
 	}
-	if _ := vcss.compile('$x: #{1.5 % 2};\n', '<stdin>') {
+	if _ := vcss.compile('$x := #{1.5 % 2};\n', '<stdin>') {
 		assert false, 'expected an error'
 	} else {
 		assert err.msg().contains('integer')
@@ -121,7 +121,7 @@ fn test_arithmetic_errors() {
 }
 
 fn test_slice_and_negative_index() {
-	src := '$l: [a, b, c, d, e];\n$s: #{$l[2..4]};\n.x { a: #{$l[-1]}; b: #{$s[1]}; c: #{$s[-1]}; }\n'
+	src := '$l := [a, b, c, d, e];\n$s := #{$l[2..4]};\n.x { a: #{$l[-1]}; b: #{$s[1]}; c: #{$s[-1]}; }\n'
 	out := flat_cc(src)
 	assert out.contains('a: e;')
 	assert out.contains('b: b;')
@@ -142,7 +142,7 @@ fn test_mixin_arity_error() {
 	if _ := vcss.compile('@mixin m($a) { x: #{$a}; }\n.a { @include m; }\n', '<stdin>') {
 		assert false, 'expected an error'
 	} else {
-		assert err.msg().contains('expects at least 1')
+		assert err.msg().contains('missing required argument')
 	}
 	if _ := vcss.compile('@mixin m($a) { x: #{$a}; }\n.a { @include m(1, 2); }\n', '<stdin>') {
 		assert false, 'expected an error'
@@ -152,7 +152,7 @@ fn test_mixin_arity_error() {
 }
 
 fn test_mixin_does_not_see_caller_locals() {
-	src := '@mixin m { color: #{$local}; }\n.a {\n  $local: red;\n  @include m;\n}\n'
+	src := '@mixin m { color: #{$local}; }\n.a {\n$local := red;\n  @include m;\n}\n'
 	if _ := vcss.compile(src, '<stdin>') {
 		assert false, 'expected an error'
 	} else {
@@ -180,7 +180,7 @@ fn test_format_normalizes_bom_and_crlf() {
 }
 
 fn test_format_continuations_and_comments() {
-	src := '$m: {\na: 1,\n};\n$l: [\n1,\n];\n.a {\ncolor:\nred;\n/* block */\n// line\n}\n'
+	src := '$m := (\na: 1,\n);\n$l := [\n1,\n];\n.a {\ncolor:\nred;\n/* block */\n// line\n}\n'
 	out := vcss.format_source(src, '<stdin>', '  ')!
 	assert out.contains('  a: 1,')
 	assert out.contains('  1,')
@@ -191,9 +191,9 @@ fn test_format_continuations_and_comments() {
 }
 
 fn test_format_preserves_raw_literal() {
-	src := '$x: `a\n  b`;\n.a { v: $x; }\n'
+	src := '$x := `a\n  b`;\n.a { v: $x; }\n'
 	out := vcss.format_source(src, '<stdin>', '  ')!
-	expected := '$x: `a\n  b`;\n.a { v: $x; }\n'
+	expected := '$x := `a\n  b`;\n.a { v: $x; }\n'
 	assert out == expected
 	assert vcss.format_source(out, '<stdin>', '  ')! == out
 	src2 := '.a { v: `a\nb`; }\n.c { x: y; }\n'
@@ -208,7 +208,7 @@ fn test_format_preserves_multiline_comment() {
 }
 
 fn test_format_preserves_multiline_string() {
-	src := "$s: 'a\\\n    b';\n.a { content: $s; }\n"
+	src := "$s := 'a\\\n    b';\n.a { content: $s; }\n"
 	out := vcss.format_source(src, '<stdin>', '\t')!
 	assert out.contains("'a\\\n    b'")
 	assert vcss.format_source(out, '<stdin>', '\t')! == out
@@ -245,7 +245,7 @@ fn test_source_map_is_generated() {
 }
 
 fn test_escaped_interpolation_is_literal() {
-	src := '$x: 1;\n.a { content: "\\#{$x}"; background: url("\\#{$x}.png"); }\n.b-\\#{$x} { x: y; }\n$v: "\\#{$x}";\n.c { v: #{$v}; }\n'
+	src := '$x := 1;\n.a { content: "\\#{$x}"; background: url("\\#{$x}.png"); }\n.b-\\#{$x} { x: y; }\n$v := "\\#{$x}";\n.c { v: #{$v}; }\n'
 	out := flat_cc(src)
 	assert out.contains('content: "\\#{$x}";')
 	assert out.contains('url("\\#{$x}.png")')
@@ -255,7 +255,7 @@ fn test_escaped_interpolation_is_literal() {
 }
 
 fn test_unquoted_interpolation_decodes_string_escapes() {
-	src := '$s: "a \\"b\\"";\n$h: "\\41\\42";\n.x { content: #{$s}; }\n.y { content: "#{$s}"; }\n.z { v: #{$h}; }\n'
+	src := '$s := "a \\"b\\"";\n$h := "\\41\\42";\n.x { content: #{$s}; }\n.y { content: "#{$s}"; }\n.z { v: #{$h}; }\n'
 	out := flat_cc(src)
 	assert out.contains('content: a "b";')
 	assert out.contains('content: "a \\"b\\"";')
@@ -272,14 +272,14 @@ fn test_empty_declaration_keeps_space_after_colon() {
 }
 
 fn test_css_text_as_a_value() {
-	src := "$t: {\n\ta: 'color-mix(in srgb, white 80%, var(--p))',\n};\n:root {\n\t@each $name, $v in $t {\n\t\t--#{$name}: #{$v};\n\t}\n}\n@mixin r($v) {\n\tborder-radius: #{$v};\n}\n.x { @include r('var(--r)'); }\n"
+	src := "$t := (\n\ta: 'color-mix(in srgb, white 80%, var(--p))',\n);\n:root {\n\t@each $name, $v in $t {\n\t\t--#{$name}: #{$v};\n\t}\n}\n@mixin r($v) {\n\tborder-radius: #{$v};\n}\n.x { @include r('var(--r)'); }\n"
 	out := flat_cc(src)
 	assert out.contains('--a: color-mix(in srgb, white 80%, var(--p));')
 	assert out.contains('border-radius: var(--r);')
 }
 
 fn test_raw_literal_holds_multiline_text() {
-	src := '$font: `system-ui,\n  "Segoe UI", sans-serif`;\n.x { font-family: $font; }\n'
+	src := '$font := `system-ui,\n  "Segoe UI", sans-serif`;\n.x { font-family: $font; }\n'
 	out := flat_cc(src)
 	assert out.contains('font-family: system-ui,')
 	assert out.contains('"Segoe UI", sans-serif;')
@@ -290,7 +290,7 @@ fn test_adjacent_literals_are_not_concatenated() {
 	os.rmdir_all(dir) or {}
 	os.mkdir_all(dir, os.MkdirParams{}) or { panic(err.msg()) }
 	same := os.join_path(dir, 'same.vcss')
-	os.write_file(same, "$v: 'a' 'b';\n") or { panic(err.msg()) }
+	os.write_file(same, "$v := 'a' 'b';\n") or { panic(err.msg()) }
 	if _ := vcss.compile_file(same) {
 		assert false, 'same-line adjacency must not concatenate'
 	} else {
@@ -307,14 +307,14 @@ fn test_adjacent_literals_are_not_concatenated() {
 }
 
 fn test_format_raw_multiline_value() {
-	src := '$font: `system-ui,\n  "Segoe UI", sans-serif`;\n'
+	src := '$font := `system-ui,\n  "Segoe UI", sans-serif`;\n'
 	out := vcss.format_source(src, '<stdin>', '\t')!
 	assert out.contains('`system-ui,')
 	assert vcss.format_source(out, '<stdin>', '\t')! == out
 }
 
 fn test_arithmetic_spacing_grid_rem_negative() {
-	src := '$base: 4px;\n$spacing: [#{$base * 2}, #{$base * 3}, #{$base * 4}];\n$cols: 12;\n$gutter: 16px;\n.grid { width: #{$cols * 8.333}%; margin: #{-$gutter}; }\n@each $i, $v in $spacing { .s-#{$i} { padding: #{$v}; } }\n'
+	src := '$base := 4px;\n$spacing := [#{$base * 2}, #{$base * 3}, #{$base * 4}];\n$cols := 12;\n$gutter := 16px;\n.grid { width: #{$cols * 8.333}%; margin: #{-$gutter}; }\n@each $i, $v in $spacing { .s-#{$i} { padding: #{$v}; } }\n'
 	out := flat_cc(src)
 	assert out.contains('width: 99.996%;')
 	assert out.contains('margin: -16px;')
@@ -349,7 +349,7 @@ fn test_single_line_rules_are_preserved() {
 }
 
 fn test_streaming_matches_plain_emitter() {
-	src := '$c: #06c;\n@mixin box($p: 4px) { padding: #{$p}; }\n@media (min-width: 40em) {\n  .a { @include box(8px); .b { color: #{$c}; } }\n}\n@each $i in [1..3] { .x-#{$i} { width: #{$i}px; } }\n'
+	src := '$c := #06c;\n@mixin box($p: 4px) { padding: #{$p}; }\n@media (min-width: 40em) {\n  .a { @include box(8px); .b { color: #{$c}; } }\n}\n@each $i in [1..3] { .x-#{$i} { width: #{$i}px; } }\n'
 	stream := vcss.compile_result(src, '<stdin>')!
 	ast := vcss.compile_result(src, '<stdin>', source_map: true)!
 	assert stream.css == ast.css
@@ -395,16 +395,16 @@ fn test_format_collapses_blank_lines() {
 }
 
 fn test_format_keeps_raw_literal_blank_lines() {
-	src := '$x: `a\n\n\nb`;\n'
+	src := '$x := `a\n\n\nb`;\n'
 	out := vcss.format_source(src, '<stdin>', '\t')!
 	assert out == src
 }
 
 fn test_format_normalizes_vcss_separators_only() {
-	src := '$x : 1   ;\n$m : ( $a : 1 , $b : 2 )   ;\n@include m( 1 , 2 )   ;\n@mixin m( $a : 1 ) { }\n.a {\n\tcolor : red   ;\n}\n'
+	src := '$x := 1   ;\n$m := ( $a : 1 , $b : 2 )   ;\n@include m( 1 , 2 )   ;\n@mixin m( $a : 1 ) { }\n.a {\n\tcolor : red   ;\n}\n'
 	out := vcss.format_source(src, '<stdin>', '\t')!
-	assert out.contains('$x: 1;')
-	assert out.contains('$m: ($a: 1, $b: 2);')
+	assert out.contains('$x := 1;')
+	assert out.contains('$m := ($a: 1, $b: 2);')
 	assert out.contains('@include m(1, 2);')
 	assert out.contains('@mixin m($a: 1) { }')
 	assert out.contains('color : red   ;')
@@ -412,7 +412,7 @@ fn test_format_normalizes_vcss_separators_only() {
 }
 
 fn test_format_keeps_colons_in_vcss_values() {
-	src := '$sel : .a :hover;\n$decl : $sel :focus;\n'
+	src := '$sel := .a :hover;\n$decl := $sel :focus;\n'
 	out := vcss.format_source(src, '<stdin>', '\t')!
-	assert out == '$sel: .a :hover;\n$decl: $sel :focus;\n'
+	assert out == '$sel := .a :hover;\n$decl := $sel :focus;\n'
 }

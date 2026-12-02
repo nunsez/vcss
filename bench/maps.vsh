@@ -16,11 +16,11 @@ fn main() {
 	println('entries\tmedian ms')
 	for n in sizes {
 		mut src := strings.new_builder(64 + n * 16)
-		src.writeln('\$m: {')
+		src.writeln('\$m := (')
 		for i in 0 .. n {
 			src.writeln('  k${i}: ${i},')
 		}
-		src.writeln('};')
+		src.writeln(');')
 		src.writeln('.a { v: 1; }')
 		source_text := src.str()
 		mut samples := []f64{cap: rounds}

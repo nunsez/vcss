@@ -1,2 +1,2 @@
-$brand: #06c;
-$gap: 8px;
+$brand := #06c;
+$gap := 8px;

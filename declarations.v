@@ -481,10 +481,14 @@ fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope,
 		match node {
 			CommentNode {}
 			VarDecl {
-				doc := line_doc_comment(line_docs, node.span.line)
-				decl_scope := if node.is_global { root_scope } else { scope }
-				out.declarations << make_source_declaration(.variable, node.name, node.span,
-					node.name_span, doc, lines, decl_scope)
+				if node.is_assignment {
+					add_reference(mut out, .variable, node.name, node.name_span, '', Span{},
+						scope)
+				} else {
+					doc := line_doc_comment(line_docs, node.span.line)
+					out.declarations << make_source_declaration(.variable, node.name,
+						node.span, node.name_span, doc, lines, scope)
+				}
 				collect_expr_refs(*node.expr, scope, mut out)
 			}
 			MixinDir {

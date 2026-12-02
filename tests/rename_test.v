@@ -40,7 +40,7 @@ fn test_rename_local_variable() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	src := '$brand: red;\n.a { color: $brand; }\n'
+	src := '$brand := red;\n.a { color: $brand; }\n'
 	edits := rename_edits(dir, 'main.vcss', src, 1, col_of(src, 1, 'brand'), 'primary')!
 	assert edits.len == 2
 	assert edits[0].text == 'primary'
@@ -53,7 +53,7 @@ fn test_rename_respects_shadowing() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	src := '$x: 1;\n.a { $x: 2; color: $x; }\n.b { color: $x; }\n'
+	src := '$x := 1;\n.a {$x := 2; color: $x; }\n.b { color: $x; }\n'
 	edits := rename_edits(dir, 'main.vcss', src, 2, col_of(src, 2, 'x'), 'y')!
 	assert edits.len == 2
 	for edit in edits {
@@ -108,7 +108,7 @@ fn test_rename_namespaced_variable_across_files() {
 		os.rmdir_all(dir) or {}
 	}
 	write_rename_files(dir, {
-		'tokens.vcss': '$brand: red;\n'
+		'tokens.vcss': '$brand := red;\n'
 		'main.vcss':   '@use "tokens.vcss" as t;\n.a { color: t.$brand; }\n'
 	})
 	src := os.read_file(os.join_path(dir, 'main.vcss')) or { panic(err.msg()) }
@@ -125,7 +125,7 @@ fn test_rename_use_with_config_key() {
 		os.rmdir_all(dir) or {}
 	}
 	write_rename_files(dir, {
-		'tokens.vcss': '$brand: red !default;\n'
+		'tokens.vcss': '$brand := red;\n'
 		'main.vcss':   '@use "tokens.vcss" with ($brand: blue);\n.a { color: tokens.$brand; }\n'
 	})
 	src := os.read_file(os.join_path(dir, 'tokens.vcss')) or { panic(err.msg()) }
@@ -147,7 +147,7 @@ fn test_rename_forward_prefix() {
 		os.rmdir_all(dir) or {}
 	}
 	write_rename_files(dir, {
-		'base.vcss': '$gap: 4px;\n'
+		'base.vcss': '$gap := 4px;\n'
 		'lib.vcss':  '@forward "base.vcss" as p-*;\n'
 		'main.vcss': '@use "lib.vcss" as l;\n.a { margin: l.$p-gap; }\n'
 	})
@@ -170,7 +170,7 @@ fn test_rename_forward_show_and_hide() {
 		os.rmdir_all(dir) or {}
 	}
 	write_rename_files(dir, {
-		'base.vcss': '$gap: 4px;\n'
+		'base.vcss': '$gap := 4px;\n'
 		'lib.vcss':  '@forward "base.vcss" show $gap;\n@forward "base.vcss" hide $gap;\n'
 	})
 	src := os.read_file(os.join_path(dir, 'base.vcss')) or { panic(err.msg()) }
@@ -208,7 +208,7 @@ fn test_rename_namespace_alias() {
 		os.rmdir_all(dir) or {}
 	}
 	write_rename_files(dir, {
-		'tokens.vcss': '$brand: red;\n'
+		'tokens.vcss': '$brand := red;\n'
 		'main.vcss':   '@use "tokens.vcss" as t;\n.a { color: t.$brand; }\n'
 	})
 	src := os.read_file(os.join_path(dir, 'main.vcss')) or { panic(err.msg()) }
@@ -225,7 +225,7 @@ fn test_rename_rejects_collision() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	src := '$a: 1;\n$b: 2;\n'
+	src := '$a := 1;\n$b := 2;\n'
 	path := os.join_path(dir, 'main.vcss')
 	vcss.rename_symbol(path, src, 1, col_of(src, 1, 'a'), 'b', roots: [dir]) or {
 		assert err.msg().contains('already defined')
@@ -239,7 +239,7 @@ fn test_rename_rejects_invalid_identifier() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	src := '$a: 1;\n'
+	src := '$a := 1;\n'
 	path := os.join_path(dir, 'main.vcss')
 	vcss.rename_symbol(path, src, 1, col_of(src, 1, 'a'), '1bad', roots: [dir]) or {
 		assert err.msg().contains('invalid identifier')
@@ -264,7 +264,7 @@ fn test_prepare_rename_placeholder() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	src := '$brand: red;\n'
+	src := '$brand := red;\n'
 	path := os.join_path(dir, 'main.vcss')
 	res := vcss.prepare_rename(path, src, 1, col_of(src, 1, 'brand'), roots: [dir]) or {
 		panic('no symbol')
@@ -274,15 +274,14 @@ fn test_prepare_rename_placeholder() {
 	assert res.span.line == 1
 }
 
-fn test_rename_global_variable() {
-	dir := rename_temp_dir('global')
+fn test_rename_assignment_target() {
+	dir := rename_temp_dir('assignment')
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	src := '.a { $x: 1 !global; }\n.b { color: $x; }\n'
+	src := '$x := 1;\n.a { $x = 2; color: $x; }\n'
 	edits := rename_edits(dir, 'main.vcss', src, 1, col_of(src, 1, 'x'), 'y')!
-	assert edits.len == 2
-	assert edits[1].span.line == 2
+	assert edits.len == 3
 }
 
 fn test_rename_use_with_prefixed_key() {
@@ -291,7 +290,7 @@ fn test_rename_use_with_prefixed_key() {
 		os.rmdir_all(dir) or {}
 	}
 	write_rename_files(dir, {
-		'base.vcss': '$gap: 4px !default;\n'
+		'base.vcss': '$gap := 4px;\n'
 		'lib.vcss':  '@forward "base.vcss" as p-*;\n'
 		'main.vcss': '@use "lib.vcss" with ($p-gap: 8px);\n.a { margin: lib.$p-gap; }\n'
 	})
@@ -311,7 +310,7 @@ fn test_rename_forward_with_config_key() {
 		os.rmdir_all(dir) or {}
 	}
 	write_rename_files(dir, {
-		'base.vcss': '$gap: 4px !default;\n'
+		'base.vcss': '$gap := 4px;\n'
 		'lib.vcss':  '@forward "base.vcss" with ($gap: 8px);\n'
 	})
 	src := os.read_file(os.join_path(dir, 'base.vcss')) or { panic(err.msg()) }
@@ -368,7 +367,7 @@ fn test_rename_inside_url_and_string_interpolation() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	src := '$path: "a.png";\n.a { background: url(#{$path}); content: "#{$path}"; }\n'
+	src := '$path := "a.png";\n.a { background: url(#{$path}); content: "#{$path}"; }\n'
 	edits := rename_edits(dir, 'main.vcss', src, 1, col_of(src, 1, 'path'), 'file')!
 	assert edits.len == 3
 }
@@ -378,7 +377,7 @@ fn test_rename_inside_url_in_variable_value() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	src := '$path: "a.png";\n$bg: url(#{$path});\n'
+	src := '$path := "a.png";\n$bg := url(#{$path});\n'
 	edits := rename_edits(dir, 'main.vcss', src, 1, col_of(src, 1, 'path'), 'file')!
 	assert edits.len == 2
 }
@@ -389,7 +388,7 @@ fn test_rename_without_roots_uses_current_directory() {
 		os.rmdir_all(dir) or {}
 	}
 	write_rename_files(dir, {
-		'tokens.vcss': '$brand: red;\n'
+		'tokens.vcss': '$brand := red;\n'
 		'main.vcss':   '@use "tokens.vcss" as t;\n.a { color: t.$brand; }\n'
 	})
 	main := os.join_path(dir, 'main.vcss')
@@ -403,7 +402,7 @@ fn test_rename_allows_unreferenced_loop_shadow() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	src := '$a: 1;\n@each $b in [1] { .x { width: $b; } }\n'
+	src := '$a := 1;\n@each $b in [1] { .x { width: $b; } }\n'
 	edits := rename_edits(dir, 'main.vcss', src, 1, col_of(src, 1, 'a'), 'b')!
 	assert edits.len == 1
 }
@@ -413,7 +412,7 @@ fn test_rename_rejects_loop_capture() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	src := '$a: 1;\n@each $b in [1] { .x { color: $a; } }\n'
+	src := '$a := 1;\n@each $b in [1] { .x { color: $a; } }\n'
 	path := os.join_path(dir, 'main.vcss')
 	vcss.rename_symbol(path, src, 1, col_of(src, 1, 'a'), 'b', roots: [dir]) or {
 		assert err.msg().contains('change the meaning')
@@ -427,9 +426,9 @@ fn test_rename_rejects_outer_capture() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	src := '$b: 0;\n.a { $a: 1; color: $b; }\n'
+	src := '$b := 0;\n.a {$a := 1; color: $b; }\n'
 	path := os.join_path(dir, 'main.vcss')
-	vcss.rename_symbol(path, src, 2, col_of(src, 2, 'a:'), 'b', roots: [dir]) or {
+	vcss.rename_symbol(path, src, 2, col_of(src, 2, 'a :='), 'b', roots: [dir]) or {
 		assert err.msg().contains('change the meaning')
 		return
 	}
@@ -441,8 +440,8 @@ fn test_rename_allows_unreferenced_outer_shadow() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	src := '$b: 0;\n.a { $a: 1; }\n'
-	edits := rename_edits(dir, 'main.vcss', src, 2, col_of(src, 2, 'a:'), 'b')!
+	src := '$b := 0;\n.a {$a := 1; }\n'
+	edits := rename_edits(dir, 'main.vcss', src, 2, col_of(src, 2, 'a :='), 'b')!
 	assert edits.len == 1
 }
 
@@ -451,7 +450,7 @@ fn test_rename_rejects_parameter_capture() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	src := '$a: 1;\n@mixin m($b) { color: $a; }\n'
+	src := '$a := 1;\n@mixin m($b) { color: $a; }\n'
 	path := os.join_path(dir, 'main.vcss')
 	vcss.rename_symbol(path, src, 1, col_of(src, 1, 'a'), 'b', roots: [dir]) or {
 		assert err.msg().contains('change the meaning')
@@ -465,7 +464,7 @@ fn test_rename_allows_unreferenced_parameter_shadow() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	src := '$a: 1;\n@mixin m($b) { color: red; }\n'
+	src := '$a := 1;\n@mixin m($b) { color: red; }\n'
 	edits := rename_edits(dir, 'main.vcss', src, 1, col_of(src, 1, 'a'), 'b')!
 	assert edits.len == 1
 }
@@ -475,8 +474,8 @@ fn test_rename_allows_shadowing_outer_name() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	src := '$b: 0;\n.a { $a: 1; color: $a; }\n'
-	edits := rename_edits(dir, 'main.vcss', src, 2, col_of(src, 2, 'a:'), 'b')!
+	src := '$b := 0;\n.a {$a := 1; color: $a; }\n'
+	edits := rename_edits(dir, 'main.vcss', src, 2, col_of(src, 2, 'a :='), 'b')!
 	assert edits.len == 2
 }
 
@@ -485,7 +484,7 @@ fn test_rename_inside_selector_and_property_interpolation() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	src := '$name: foo;\n$prop: color;\n.#{$name} { #{$prop}: red; }\n'
+	src := '$name := foo;\n$prop := color;\n.#{$name} { #{$prop}: red; }\n'
 	name_edits := rename_edits(dir, 'main.vcss', src, 1, col_of(src, 1, 'name'), 'bar')!
 	assert name_edits.len == 2
 	prop_edits := rename_edits(dir, 'main.vcss', src, 2, col_of(src, 2, 'prop'), 'attribute')!
@@ -497,7 +496,7 @@ fn test_rename_inside_warn_interpolation() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	src := '$x: 1;\n@warn "x=#{$x}";\n'
+	src := '$x := 1;\n@warn "x=#{$x}";\n'
 	edits := rename_edits(dir, 'main.vcss', src, 1, col_of(src, 1, 'x'), 'value')!
 	assert edits.len == 2
 }
@@ -507,7 +506,7 @@ fn test_rename_parameter_default() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	src := '$base: 1;\n@mixin m($x: $base) { width: $x; }\n'
+	src := '$base := 1;\n@mixin m($x: $base) { width: $x; }\n'
 	base_edits := rename_edits(dir, 'main.vcss', src, 1, col_of(src, 1, 'base'), 'root')!
 	assert base_edits.len == 2
 	param_edits := rename_edits(dir, 'main.vcss', src, 2, col_of(src, 2, 'x:'), 'size')!
@@ -520,10 +519,10 @@ fn test_find_references_across_modules() {
 		os.rmdir_all(dir) or {}
 	}
 	write_rename_files(dir, {
-		'tokens.vcss': '$brand: red;\n'
+		'tokens.vcss': '$brand := red;\n'
 		'main.vcss':   '@use "tokens.vcss" as t;\n.a { color: t.$brand; }\n'
 	})
-	tokens_src := '$brand: red;\n'
+	tokens_src := '$brand := red;\n'
 	tokens_path := os.join_path(dir, 'tokens.vcss')
 	refs := vcss.find_references(tokens_path, tokens_src, 1, col_of(tokens_src, 1, 'brand'),
 		roots: [dir]
@@ -548,7 +547,7 @@ fn test_document_highlights_local() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	src := '$x: 1;\n.a { color: $x; }\n'
+	src := '$x := 1;\n.a { color: $x; }\n'
 	path := os.join_path(dir, 'main.vcss')
 	spans := vcss.document_highlights(path, src, 2, col_of(src, 2, 'x'))!
 	assert spans.len == 2
@@ -562,7 +561,7 @@ fn test_workspace_symbols_query() {
 		os.rmdir_all(dir) or {}
 	}
 	write_rename_files(dir, {
-		'tokens.vcss': '$brand: red;\n$space: 4px;\n'
+		'tokens.vcss': '$brand := red;\n$space := 4px;\n'
 		'main.vcss':   '@use "tokens.vcss" as t;\n.a { color: t.$brand; }\n'
 	})
 	symbols := vcss.workspace_symbols('brand', roots: [dir])!
@@ -577,12 +576,12 @@ fn test_workspace_cache_invalidates_changed_file() {
 		os.rmdir_all(dir) or {}
 	}
 	write_rename_files(dir, {
-		'tokens.vcss': '$brand: red;\n'
+		'tokens.vcss': '$brand := red;\n'
 	})
 	mut cache := vcss.new_workspace_cache()
 	first := vcss.workspace_symbols('brand', roots: [dir], cache: cache)!
 	assert first.len == 1
-	os.write_file(os.join_path(dir, 'tokens.vcss'), '$other: blue;\n') or {
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$other := blue;\n') or {
 		panic(err.msg())
 	}
 	second := vcss.workspace_symbols('other', roots: [dir], cache: cache)!
@@ -598,7 +597,7 @@ fn test_rename_public_to_private_is_rejected() {
 		os.rmdir_all(dir) or {}
 	}
 	write_rename_files(dir, {
-		'lib.vcss': '$brand: red;\n'
+		'lib.vcss': '$brand := red;\n'
 		'app.vcss': '@use "lib.vcss";\n.a { color: lib.$brand; }\n'
 	})
 	path := os.join_path(dir, 'lib.vcss')

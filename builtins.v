@@ -396,9 +396,7 @@ fn (mut ctx EvalCtx) call_list(name string, args []Value, span Span) !Value {
 				else { return ctx.err(span, .type_, 'list.index expects a list') }
 			}
 			for i, item in list.items {
-				eq := values_equal(item, args[1]) or {
-					return ctx.err(span, .type_, err.msg())
-				}
+				eq := values_equal(item, args[1])
 				if eq {
 					return number_value(f64(i + 1), '')
 				}
@@ -412,9 +410,7 @@ fn (mut ctx EvalCtx) call_list(name string, args []Value, span Span) !Value {
 				else { return ctx.err(span, .type_, 'list.contains expects a list') }
 			}
 			for item in list.items {
-				eq := values_equal(item, args[1]) or {
-					return ctx.err(span, .type_, err.msg())
-				}
+				eq := values_equal(item, args[1])
 				if eq {
 					return number_value(1, '')
 				}

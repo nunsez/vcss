@@ -377,15 +377,26 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 		}
 		match n {
 			VarDecl {
-				if n.is_default && ctx.lookup(n.name) != none {
+				if n.is_assignment {
+					v := ctx.eval_expr(*n.expr)!
+					if !ctx.assign_existing(n.name, v) {
+						return ctx.err(n.name_span, .name,
+							'cannot assign to undefined variable $${n.name}; use ":=" to declare it')
+					}
 					continue
 				}
-				v := ctx.eval_expr(*n.expr)!
-				if n.is_global {
-					ctx.scopes[0][n.name] = v
-				} else {
-					ctx.assign(n.name, v)
+				// A configured top-level initializer is replaced by the config
+				// value already seeded into the module root.
+				if ctx.scopes.len == 1 && n.name in ctx.incoming_config
+					&& ctx.consumed_config[n.name] {
+					continue
 				}
+				if n.name in ctx.scopes[ctx.scopes.len - 1] {
+					return ctx.err(n.name_span, .name,
+						'redefinition of variable $${n.name}; use "=" to assign')
+				}
+				v := ctx.eval_expr(*n.expr)!
+				ctx.declare(n.name, v)
 			}
 			Rule {
 				e.ensure_block()
@@ -501,7 +512,12 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 							conditional_depth: opts.conditional_depth + 1
 							container:         opts.container
 						}
-						e.emit_items(mut ctx, br.body, child, pad)!
+						ctx.push_scope()
+						e.emit_items(mut ctx, br.body, child, pad) or {
+							ctx.pop_scope()
+							return err
+						}
+						ctx.pop_scope()
 						break
 					}
 				}
@@ -571,13 +587,48 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				}
 				frame := ctx.content_stack[ctx.content_stack.len - 1]
 				if frame.has_content {
-					if n.args.len != frame.using.len {
-						return ctx.err(n.span, .type_,
-							'@content expects ${frame.using.len} argument(s), got ${n.args.len}')
-					}
 					mut values := []Value{}
-					for arg in n.args {
-						values << ctx.eval_expr(arg)!
+					mut present := []bool{}
+					for _ in frame.using {
+						values << Value(VText{ text: '' })
+						present << false
+					}
+					mut positional := 0
+					for i, arg in n.args {
+						name := if n.arg_names.len == n.args.len { n.arg_names[i] } else { '' }
+						if name == '' {
+							if positional >= frame.using.len {
+								return ctx.err(n.span, .type_,
+									'@content expects ${frame.using.len} argument(s), got ${n.args.len}')
+							}
+							values[positional] = ctx.eval_expr(arg)!
+							present[positional] = true
+							positional++
+							continue
+						}
+						mut found := -1
+						for j, using_name in frame.using {
+							if using_name == name {
+								found = j
+								break
+							}
+						}
+						span := if i < n.arg_spans.len { n.arg_spans[i] } else { n.span }
+						if found < 0 {
+							return ctx.err(span, .name,
+								'@content has no parameter named "$${name}"')
+						}
+						if present[found] {
+							return ctx.err(span, .name, 'duplicate argument for parameter "$${name}"')
+						}
+						values[found] = ctx.eval_expr(arg)!
+						present[found] = true
+					}
+					for i, name in frame.using {
+						if !present[i] {
+							return ctx.err(n.span, .type_,
+								'@content is missing required argument "$${name}"')
+						}
 					}
 					ctx.content_depth++
 					if ctx.content_depth > max_content_depth {
@@ -596,7 +647,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 					ctx.module_key = frame.module_key
 					ctx.push_scope()
 					for i, name in frame.using {
-						ctx.assign(name, values[i])
+						ctx.declare(name, values[i])
 					}
 					ctx.filename = frame.filename
 					ctx.lines = frame.lines

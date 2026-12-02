@@ -1,4 +1,4 @@
-$theme: light;
+$theme := light;
 @mixin surface($bg: #fff, $fg: #111) {
 	background: $bg;
 	color: $fg;

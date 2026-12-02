@@ -26,9 +26,9 @@ fn test_is_escaped_at_counts_backslashes() {
 // Raw CSS text is opaque: structural characters inside backticks must not
 // split a chunk, otherwise valid raw values with `;` or `}` fail to parse.
 fn test_raw_literal_semicolon_is_opaque() {
-	chunks := split_top_level_chunks('$x: `color: red;`;\n.a { v: $x; }\n')
+	chunks := split_top_level_chunks('$x := `color: red;`;\n.a { v: $x; }\n')
 	assert chunks.len == 3
-	assert chunks[0].text == '$x: `color: red;`;'
+	assert chunks[0].text == '$x := `color: red;`;'
 	assert chunks[1].text == '\n.a { v: $x; }'
 	assert chunks[2].text == '\n'
 }
@@ -41,9 +41,9 @@ fn test_raw_literal_brace_is_opaque() {
 }
 
 fn test_raw_literal_escaped_backtick() {
-	chunks := split_top_level_chunks('$x: `a\\`b;c`;\n.a { v: $x; }\n')
+	chunks := split_top_level_chunks('$x := `a\\`b;c`;\n.a { v: $x; }\n')
 	assert chunks.len == 3
-	assert chunks[0].text == '$x: `a\\`b;c`;'
+	assert chunks[0].text == '$x := `a\\`b;c`;'
 	assert chunks[1].text == '\n.a { v: $x; }'
 	assert chunks[2].text == '\n'
 }

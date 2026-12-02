@@ -345,6 +345,16 @@ fn (ctx &EvalCtx) undefined_var_message(name string) string {
 	return msg
 }
 
-fn (mut ctx EvalCtx) assign(name string, v Value) {
+fn (mut ctx EvalCtx) declare(name string, v Value) {
 	ctx.scopes[ctx.scopes.len - 1][name] = v
+}
+
+fn (mut ctx EvalCtx) assign_existing(name string, v Value) bool {
+	for i := ctx.scopes.len - 1; i >= 0; i-- {
+		if name in ctx.scopes[i] {
+			ctx.scopes[i][name] = v
+			return true
+		}
+	}
+	return false
 }

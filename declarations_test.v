@@ -1,13 +1,13 @@
 module vcss
 
 fn test_source_declarations_docs_and_spans() {
-	src := '// Brand color\n$brand: #06c;\n\n// Button\n@mixin button($bg: #333) {\n  color: $bg;\n}\n'
+	src := '// Brand color\n$brand := #06c;\n\n// Button\n@mixin button($bg: #333) {\n  color: $bg;\n}\n'
 	decls := source_declarations(src, 'test.vcss')
 	assert decls.len == 3
 	assert decls[0].kind == .variable
 	assert decls[0].name == 'brand'
 	assert decls[0].doc == 'Brand color'
-	assert decls[0].signature == '$brand: #06c;'
+	assert decls[0].signature == '$brand := #06c;'
 	assert decls[0].span.line == 2
 	assert decls[0].span.col == 1
 	assert decls[0].name_span.line == 2
@@ -27,19 +27,19 @@ fn test_source_declarations_docs_and_spans() {
 }
 
 fn test_source_declarations_blank_line_breaks_doc() {
-	decls := source_declarations('// old\n\n// new\n$x: 1;\n', 'test.vcss')
+	decls := source_declarations('// old\n\n// new\n$x := 1;\n', 'test.vcss')
 	assert decls.len == 1
 	assert decls[0].doc == 'new'
 }
 
 fn test_source_declarations_merges_adjacent_comments() {
-	decls := source_declarations('// first\n// second\n$x: 1;\n', 'test.vcss')
+	decls := source_declarations('// first\n// second\n$x := 1;\n', 'test.vcss')
 	assert decls.len == 1
 	assert decls[0].doc == 'first\nsecond'
 }
 
 fn test_source_declarations_ignores_map_keys_and_finds_nested() {
-	src := '$map: ($key: 1);\n.a { $nested: 2; color: $nested; }\n$key: 3;\n'
+	src := '$map := ($key: 1);\n.a {$nested := 2; color: $nested; }\n$key := 3;\n'
 	decls := source_declarations(src, 'test.vcss')
 	mut names := []string{}
 	for d in decls {
@@ -49,43 +49,43 @@ fn test_source_declarations_ignores_map_keys_and_finds_nested() {
 }
 
 fn test_source_declarations_multiline_doc() {
-	src := '// Line one.\n// Line two.\n$brand: red;\n'
+	src := '// Line one.\n// Line two.\n$brand := red;\n'
 	decls := source_declarations(src, 'test.vcss')
 	assert decls.len == 1
 	assert decls[0].doc == 'Line one.\nLine two.'
 }
 
 fn test_source_declarations_block_comment_is_not_doc() {
-	decls := source_declarations('/* Brand color */\n$brand: red;\n', 'test.vcss')
+	decls := source_declarations('/* Brand color */\n$brand := red;\n', 'test.vcss')
 	assert decls.len == 1
 	assert decls[0].doc == ''
 }
 
 fn test_source_declarations_line_doc_without_space() {
-	decls := source_declarations('//Brand\n$brand: red;\n', 'test.vcss')
+	decls := source_declarations('//Brand\n$brand := red;\n', 'test.vcss')
 	assert decls[0].doc == 'Brand'
 }
 
 fn test_source_declarations_line_doc_breaks_on_block_comment() {
-	after := source_declarations('// text\n/* css */\n$x: 1;\n', 'test.vcss')
+	after := source_declarations('// text\n/* css */\n$x := 1;\n', 'test.vcss')
 	assert after[0].doc == ''
-	before := source_declarations('/* css */\n// text\n$x: 1;\n', 'test.vcss')
+	before := source_declarations('/* css */\n// text\n$x := 1;\n', 'test.vcss')
 	assert before[0].doc == 'text'
 }
 
 fn test_source_declarations_pragma_is_not_doc() {
-	decls := source_declarations('// @vcss flatten\n$x: 1;\n', 'test.vcss')
+	decls := source_declarations('// @vcss flatten\n$x := 1;\n', 'test.vcss')
 	assert decls[0].doc == ''
 }
 
 fn test_source_declarations_indented_line_doc() {
-	decls := source_declarations('.a {\n\t// Nested\n\t$nested: 1;\n}\n', 'test.vcss')
+	decls := source_declarations('.a {\n\t// Nested\n\t$nested := 1;\n}\n', 'test.vcss')
 	assert decls.len == 1
 	assert decls[0].doc == 'Nested'
 }
 
 fn test_source_declarations_trailing_comment_is_not_doc() {
-	decls := source_declarations('$a: 1; // note\n$b: 2;\n', 'test.vcss')
+	decls := source_declarations('$a := 1; // note\n$b := 2;\n', 'test.vcss')
 	assert decls.len == 2
 	assert decls[1].doc == ''
 }
@@ -106,15 +106,15 @@ fn test_source_forwards() {
 }
 
 fn test_source_declarations_signature_ignores_terminators_in_strings() {
-	decls := source_declarations('$x: "a;b";\n@mixin m($v: "a;b") { color: $v; }\n', 'test.vcss')
+	decls := source_declarations('$x := "a;b";\n@mixin m($v: "a;b") { color: $v; }\n', 'test.vcss')
 	assert decls.len == 3
-	assert decls[0].signature == '$x: "a;b";'
+	assert decls[0].signature == '$x := "a;b";'
 	assert decls[1].signature == '@mixin m($v: "a;b")'
 	assert decls[2].signature == '$v: "a;b"'
 }
 
 fn test_find_variable_at_respects_scope() {
-	src := '$x: 1;\n.a {\n  $x: 2;\n  color: $x;\n}\n.b { color: $x; }\n'
+	src := '$x := 1;\n.a {\n$x := 2;\n  color: $x;\n}\n.b { color: $x; }\n'
 	decls := source_declarations(src, 'test.vcss')
 	inner := find_variable_at(decls, 'x', Span{
 		line: 4
@@ -129,7 +129,7 @@ fn test_find_variable_at_respects_scope() {
 }
 
 fn test_find_variable_at_mixin_parameter() {
-	src := '@mixin m($bg: red) {\n  color: $bg;\n}\n$bg: blue;\n'
+	src := '@mixin m($bg: red) {\n  color: $bg;\n}\n$bg := blue;\n'
 	decls := source_declarations(src, 'test.vcss')
 	param := find_variable_at(decls, 'bg', Span{
 		line: 2
@@ -164,7 +164,7 @@ fn test_find_variable_at_each_scope() {
 }
 
 fn test_parameter_signature_handles_map_defaults() {
-	decls := source_declarations('@mixin m($x: {a: 1, b: 2}, $y: red) {\n}\n', 'test.vcss')
+	decls := source_declarations('@mixin m($x: (a: 1, b: 2), $y: red) {\n}\n', 'test.vcss')
 	mut params := []SourceDeclaration{}
 	for d in decls {
 		if d.kind == .parameter {
@@ -172,12 +172,12 @@ fn test_parameter_signature_handles_map_defaults() {
 		}
 	}
 	assert params.len == 2
-	assert params[0].signature == '$x: {a: 1, b: 2}'
+	assert params[0].signature == '$x: (a: 1, b: 2)'
 	assert params[1].signature == '$y: red'
 }
 
 fn test_find_export_declaration_ignores_local_declarations() {
-	src := '@mixin m($p: 1) { $local: 2; }\n@each $i in $xs { $loop: 3; }\n$top: 4;\n'
+	src := '@mixin m($p: 1) {$local := 2; }\n@each $i in $xs {$loop := 3; }\n$top := 4;\n'
 	decls := source_declarations(src, 'test.vcss')
 	assert find_export_declaration(decls, .variable, 'top') != none
 	assert find_export_declaration(decls, .variable, 'p') == none
@@ -225,7 +225,7 @@ fn test_find_variable_at_include_using_scope() {
 }
 
 fn test_include_using_shadows_outer_variable() {
-	src := '$x: red;\n@include m using ($x) {\n  .a { v: #{$x}; }\n}\n.b { v: #{$x}; }\n'
+	src := '$x := red;\n@include m using ($x) {\n  .a { v: #{$x}; }\n}\n.b { v: #{$x}; }\n'
 	decls := source_declarations(src, 'test.vcss')
 	lines := src.split_into_lines()
 	inside := find_variable_at(decls, 'x', Span{
@@ -259,7 +259,7 @@ fn reference_names(src string) []string {
 }
 
 fn test_source_references_variables_and_scopes() {
-	index := source_index('$a: 1;\n.a { $b: 2; color: $b; margin: $a; }\n', 'test.vcss')
+	index := source_index('$a := 1;\n.a {$b := 2; color: $b; margin: $a; }\n', 'test.vcss')
 	assert index.references.len == 2
 	assert index.references[0].name == 'b'
 	assert index.references[0].scope.depth == 1
@@ -280,7 +280,7 @@ fn test_source_references_namespaced() {
 }
 
 fn test_source_references_interpolation() {
-	names := reference_names('$a: 1;\n.a { width: #{$a + 1}px; content: "#{$a}"; }\n')
+	names := reference_names('$a := 1;\n.a { width: #{$a + 1}px; content: "#{$a}"; }\n')
 	assert 'a' in names
 	assert names.len >= 2
 }
@@ -298,12 +298,12 @@ fn test_source_references_mixins_and_directives() {
 }
 
 fn test_source_references_parameter_defaults() {
-	names := reference_names('$base: 1;\n@mixin m($x: $base) { color: $x; }\n')
+	names := reference_names('$base := 1;\n@mixin m($x: $base) { color: $x; }\n')
 	assert names == ['base', 'x']
 }
 
 fn test_source_references_loop_vars() {
-	names := reference_names('$items: [1];\n@each $i in $items { .a { width: $i; } }\n')
+	names := reference_names('$items := [1];\n@each $i in $items { .a { width: $i; } }\n')
 	assert names == ['items', 'i']
 }
 

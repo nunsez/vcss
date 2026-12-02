@@ -294,9 +294,8 @@ pub:
 	name      string
 	name_span Span
 	// Pointer workaround for the V pointer-sum-type bug.
-	expr       &Expr
-	is_default bool
-	is_global  bool
+	expr          &Expr
+	is_assignment bool
 }
 
 struct CommentNode {
@@ -322,7 +321,6 @@ pub:
 	name      string
 	name_span Span
 	value     Expr
-	default   bool
 	span      Span
 }
 
@@ -432,6 +430,8 @@ pub:
 	name               string
 	name_span          Span
 	args               []Expr
+	arg_names          []string
+	arg_spans          []Span
 	content            []Node
 	has_content        bool
 	using              []string
@@ -441,6 +441,8 @@ pub:
 
 struct ContentDir {
 pub:
-	span Span
-	args []Expr
+	span      Span
+	args      []Expr
+	arg_names []string
+	arg_spans []Span
 }

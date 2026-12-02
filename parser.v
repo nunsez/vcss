@@ -249,8 +249,8 @@ fn (mut p Parser) css_text_error_text(value string) {
 
 // important_suggestion builds the fix for `!important` written after a value:
 // move the flag inside the quoted string instead of quoting the quotes. The
-// expression range excludes variable flags, so `1 !global !important` suggests
-// `"1 !important"` rather than echoing the flag.
+// expression range excludes `!ident`, so `1 !global !important` suggests
+// `"1 !important"` rather than echoing the unsupported token.
 fn (p &Parser) important_suggestion(start_idx int, end_idx int) string {
 	if end_idx == start_idx + 1 {
 		t := p.tokens[start_idx]
@@ -480,53 +480,32 @@ fn (mut p Parser) parse_var_decl() Node {
 	name_tok := p.peek()
 	name := p.expect_ident()
 	p.skip_comments()
-	p.expect_punct(':')
-	expr := p.parse_value([';'], false, true, false)
-	p.skip_comments()
-	mut is_default := false
-	mut is_global := false
-	for p.peek().kind == .punct && p.peek().text == '!' {
-		nt := p.peek_ahead(1)
-		if nt.kind != .ident {
-			p.error(p.peek().span, 'expected a flag after "!"')
-			p.skip_to_delims([';'])
-			break
-		}
-		if nt.text == 'important' {
-			p.error(nt.span, '!important is part of the value and must come before flags')
-			p.advance()
-			p.advance()
-			p.skip_comments()
-			continue
-		}
-		if nt.text != 'default' && nt.text != 'global' {
-			p.error(nt.span,
-				'unknown flag "!${nt.text}"; flags are !default and !global (use backticks for literal CSS)')
-			p.advance()
-			p.advance()
-			p.skip_comments()
-			continue
-		}
-		if is_default || is_global {
-			p.error(p.peek().span, 'only one of !default or !global is allowed')
-		}
-		p.advance() // '!'
-		p.advance() // 'default' | 'global'
-		if nt.text == 'default' {
-			is_default = true
-		} else {
-			is_global = true
-		}
+	t := p.peek()
+	mut is_assignment := false
+	if t.kind == .punct && t.text == ':' {
+		p.advance()
 		p.skip_comments()
+		if p.peek().kind == .punct && p.peek().text == '=' {
+			p.advance()
+		} else {
+			p.error(t.span,
+				'variable declarations use ":="; ":" is only for maps, configuration and arguments')
+		}
+	} else if t.kind == .punct && t.text == '=' {
+		p.advance()
+		is_assignment = true
+	} else {
+		p.error(t.span, 'expected ":=" or "=" after variable name')
 	}
+	p.skip_comments()
+	expr := p.parse_value([';'], false, false)
 	p.consume_semicolon()
 	return VarDecl{
-		span:       dollar.span
-		name:       name
-		name_span:  name_tok.span
-		expr:       &expr
-		is_default: is_default
-		is_global:  is_global
+		span:          dollar.span
+		name:          name
+		name_span:     name_tok.span
+		expr:          &expr
+		is_assignment: is_assignment
 	}
 }
 
@@ -663,7 +642,7 @@ fn (mut p Parser) parse_use(at Token) Node {
 			seen_with = true
 			p.advance()
 			p.skip_comments()
-			config = p.parse_config_entries(false)
+			config = p.parse_config_entries()
 			continue
 		}
 		break
@@ -748,7 +727,7 @@ fn (mut p Parser) parse_forward(at Token) Node {
 				break
 			}
 			p.advance()
-			if prefix.starts_with('_') || prefix.starts_with('-') {
+			if prefix.starts_with('_') {
 				p.error(pt.span, '@forward prefix must not create private names')
 			}
 			if !prefix.ends_with('-') {
@@ -764,7 +743,7 @@ fn (mut p Parser) parse_forward(at Token) Node {
 			seen_with = true
 			p.advance()
 			p.skip_comments()
-			config = p.parse_config_entries(true)
+			config = p.parse_config_entries()
 			continue
 		}
 		break
@@ -828,7 +807,7 @@ fn (mut p Parser) parse_forward_names() []ForwardName {
 	return out
 }
 
-fn (mut p Parser) parse_config_entries(allow_default bool) []ConfigEntry {
+fn (mut p Parser) parse_config_entries() []ConfigEntry {
 	mut out := []ConfigEntry{}
 	p.expect_punct('(')
 	for {
@@ -843,42 +822,11 @@ fn (mut p Parser) parse_config_entries(allow_default bool) []ConfigEntry {
 		name := p.expect_ident()
 		p.skip_comments()
 		p.expect_punct(':')
-		value := p.parse_value([',', ')', ':'], true, true, false)
-		p.skip_comments()
-		mut is_default := false
-		if p.peek().kind == .punct && p.peek().text == '!' {
-			nt := p.peek_ahead(1)
-			if nt.kind != .ident {
-				p.error(p.peek().span, 'expected "default" after "!" in configuration')
-				p.skip_to_delims([',', ')'])
-			} else if nt.text == 'default' {
-				if !allow_default {
-					p.error(nt.span, '!default is only allowed in @forward configuration')
-				}
-				p.advance()
-				p.advance()
-				is_default = allow_default
-			} else if nt.text == 'global' {
-				p.error(nt.span, 'only !default is allowed in configuration')
-				p.advance()
-				p.advance()
-			} else if nt.text == 'important' {
-				p.error(nt.span, '!important is part of the value and must come before flags')
-				p.advance()
-				p.advance()
-			} else {
-				p.error(nt.span,
-					'unknown flag "!${nt.text}"; only !default is allowed in configuration')
-				p.advance()
-				p.advance()
-			}
-			p.skip_comments()
-		}
+		value := p.parse_value([',', ')', ':'], true, false)
 		out << ConfigEntry{
 			name:      name
 			name_span: name_tok.span
 			value:     value
-			default:   is_default
 			span:      t.span
 		}
 		p.skip_comments()
@@ -1161,7 +1109,7 @@ fn (mut p Parser) parse_include(at Token) Node {
 		name_span = name_tok2.span
 		p.skip_comments()
 	}
-	args := p.parse_call_args('@include arguments', true)
+	parsed_args := p.parse_call_args('@include arguments', true, true)
 	p.skip_comments()
 	mut using := []string{}
 	mut using_spans := []Span{}
@@ -1199,7 +1147,9 @@ fn (mut p Parser) parse_include(at Token) Node {
 		namespace_span:     namespace_span
 		name:               name
 		name_span:          name_span
-		args:               args
+		args:               parsed_args.values
+		arg_names:          parsed_args.names
+		arg_spans:          parsed_args.spans
 		content:            content
 		has_content:        has_content
 		using:              using
@@ -1210,30 +1160,67 @@ fn (mut p Parser) parse_include(at Token) Node {
 
 fn (mut p Parser) parse_content(at Token) Node {
 	p.skip_comments()
-	args := p.parse_call_args('@content arguments', false)
+	parsed_args := p.parse_call_args('@content arguments', false, true)
 	p.consume_semicolon()
 	return ContentDir{
-		span: at.span
-		args: args
+		span:      at.span
+		args:      parsed_args.values
+		arg_names: parsed_args.names
+		arg_spans: parsed_args.spans
 	}
 }
 
-fn (mut p Parser) parse_call_args(what string, value_args bool) []Expr {
-	mut args := []Expr{}
+struct ParsedCallArgs {
+pub:
+	values []Expr
+	names  []string
+	spans  []Span
+}
+
+fn (mut p Parser) parse_call_args(what string, value_args bool, allow_named bool) ParsedCallArgs {
+	mut values := []Expr{}
+	mut names := []string{}
+	mut spans := []Span{}
 	if p.peek().kind != .punct || p.peek().text != '(' {
-		return args
+		return ParsedCallArgs{}
 	}
 	p.advance()
+	mut saw_named := false
 	for {
 		p.skip_comments()
 		if p.peek().kind == .punct && p.peek().text == ')' {
 			p.advance()
 			break
 		}
+		mut arg_name := ''
+		mut arg_span := Span{}
+		if allow_named && p.peek().kind == .punct && p.peek().text == '$'
+			&& p.peek_ahead(1).kind == .ident && p.peek_ahead(2).kind == .punct
+			&& p.peek_ahead(2).text == ':' {
+			p.advance() // '$'
+			name_tok := p.peek()
+			arg_name = p.expect_ident()
+			arg_span = name_tok.span
+			p.advance() // ':'
+			p.skip_comments()
+			saw_named = true
+		} else if saw_named {
+			p.error(p.peek().span, 'positional arguments must come before named arguments')
+		}
 		if value_args {
-			args << p.parse_value([',', ')'], true, false, false)
+			values << p.parse_value([',', ')'], true, false)
 		} else {
-			args << p.parse_expr()
+			values << p.parse_expr()
+		}
+		if arg_name != '' || names.len > 0 {
+			if names.len == 0 {
+				for _ in 0 .. values.len - 1 {
+					names << ''
+					spans << Span{}
+				}
+			}
+			names << arg_name
+			spans << arg_span
 		}
 		p.skip_comments()
 		if p.peek().kind == .punct && p.peek().text == ',' {
@@ -1247,7 +1234,11 @@ fn (mut p Parser) parse_call_args(what string, value_args bool) []Expr {
 		p.error(p.peek().span, 'expected "," or ")" in ${what}')
 		break
 	}
-	return args
+	return ParsedCallArgs{
+		values: values
+		names:  names
+		spans:  spans
+	}
 }
 
 struct ParsedUsing {
@@ -1598,7 +1589,7 @@ fn arith_op(t Token) string {
 fn can_start_primary(t Token) bool {
 	match t.kind {
 		.number, .str_lit, .raw_lit, .ident, .hash, .interp { return true }
-		.punct { return t.text == '$' || t.text == '[' || t.text == '{' || t.text == '-' }
+		.punct { return t.text == '$' || t.text == '[' || t.text == '-' }
 		else { return false }
 	}
 }
@@ -1816,20 +1807,39 @@ fn (mut p Parser) check_value_atom(e Expr) {
 	}
 }
 
-fn (mut p Parser) parse_value(delims []string, comma_is_delim bool, stop_flags bool, allow_range bool) Expr {
+fn (mut p Parser) parse_value(delims []string, comma_is_delim bool, allow_range bool) Expr {
 	p.skip_comments()
 	start := p.i
 	t := p.peek()
 	if t.kind == .punct && t.text == '(' {
-		p.error_cat(t.span, .parse,
-			'parenthesized expression in a value position must be written #{...}')
+		if p.paren_is_map() {
+			result := p.parse_map()
+			if !p.at_value_end(delims, comma_is_delim) {
+				p.error(p.peek().span, 'unexpected token after map literal')
+			}
+			return result
+		}
+		if p.paren_has_top_level_comma() {
+			p.error_cat(t.span, .parse,
+				'list literals use "[a, b]"; parentheses are only for maps and grouping')
+		} else {
+			p.error_cat(t.span, .parse,
+				'parenthesized expression in a value position must be written #{...}')
+		}
 		_ := p.parse_css_value(delims, comma_is_delim)
 		return InvalidExpr{
 			span: t.span
 		}
 	}
+	if t.kind == .punct && t.text == '{' {
+		p.error(t.span, 'map literals use "(key: value)"; "{" starts a block')
+		p.skip_balanced_braces()
+		return InvalidExpr{
+			span: t.span
+		}
+	}
 	if t.kind == .punct && t.text == '!' && !p.bang_important() {
-		p.error(t.span, 'expected value before flag')
+		p.error(t.span, 'unexpected "!"; language flags were removed (use ":=" and module configuration)')
 		return InvalidExpr{
 			span: t.span
 		}
@@ -1863,10 +1873,9 @@ fn (mut p Parser) parse_value(delims []string, comma_is_delim bool, stop_flags b
 			}
 		}
 		if p.at_value_end(delims, comma_is_delim) {
-			if p.peek().kind == .punct && p.peek().text == '!' && !p.bang_important()
-				&& !stop_flags {
+			if p.peek().kind == .punct && p.peek().text == '!' && !p.bang_important() {
 				p.error(p.peek().span,
-					'flags are only valid in variable declarations or @use configuration; use backticks for literal CSS')
+					'unexpected "!"; language flags were removed (use ":=" and module configuration)')
 				p.skip_to_delims(delims)
 			}
 			return result
@@ -1874,9 +1883,9 @@ fn (mut p Parser) parse_value(delims []string, comma_is_delim bool, stop_flags b
 		p.i = start
 	}
 	result = p.parse_css_value(delims, comma_is_delim)
-	if p.peek().kind == .punct && p.peek().text == '!' && !p.bang_important() && !stop_flags {
+	if p.peek().kind == .punct && p.peek().text == '!' && !p.bang_important() {
 		p.error(p.peek().span,
-			'flags are only valid in variable declarations or @use configuration; use backticks for literal CSS')
+			'unexpected "!"; language flags were removed (use ":=" and module configuration)')
 		p.skip_to_delims(delims)
 	}
 	return result
@@ -1978,11 +1987,11 @@ fn (mut p Parser) parse_primary() Expr {
 				name_tok := p.peek()
 				name := p.advance().text
 				p.skip_comments()
-				args := p.parse_call_args('function arguments', false)
+				parsed_args := p.parse_call_args('function arguments', false, false)
 				return CallExpr{
 					namespace:      ns
 					name:           name
-					args:           args
+					args:           parsed_args.values
 					span:           t.span
 					name_span:      name_tok.span
 					namespace_span: ns_tok.span
@@ -2006,6 +2015,9 @@ fn (mut p Parser) parse_primary() Expr {
 				return p.parse_ref()
 			}
 			if t.text == '(' {
+				if p.paren_is_map() {
+					return p.parse_map()
+				}
 				p.advance()
 				p.expr_depth++
 				if p.expr_depth > max_expr_depth {
@@ -2032,7 +2044,11 @@ fn (mut p Parser) parse_primary() Expr {
 				return p.parse_list()
 			}
 			if t.text == '{' {
-				return p.parse_map()
+				p.error(t.span, 'map literals use "(key: value)"; "{" starts a block')
+				p.advance()
+				return InvalidExpr{
+					span: t.span
+				}
 			}
 			if t.text == '*' || t.text == '/' || t.text == '%' || t.text == '+' {
 				p.error_cat(t.span, .unsupported,
@@ -2168,7 +2184,7 @@ fn (mut p Parser) parse_list() Expr {
 			p.limit_error(t.span, 'list has too many items (max ${max_collection_items})')
 			break
 		}
-		items << p.parse_value([',', ']'], true, false, true)
+		items << p.parse_value([',', ']'], true, true)
 		p.skip_comments()
 		t2 := p.peek()
 		if t2.kind == .punct && t2.text == ',' {
@@ -2219,8 +2235,119 @@ fn expr_to_range_bound(e Expr) RangeBound {
 	}
 }
 
+fn (p &Parser) paren_has_top_level_comma() bool {
+	mut depth := 0
+	mut i := p.i
+	for i < p.tokens.len {
+		t := p.tokens[i]
+		if t.kind == .eof {
+			return false
+		}
+		if t.kind == .punct {
+			match t.text {
+				'(' {
+					depth++
+				}
+				')' {
+					depth--
+					if depth == 0 {
+						return false
+					}
+				}
+				',' {
+					if depth == 1 {
+						return true
+					}
+				}
+				else {}
+			}
+		}
+		i++
+	}
+	return false
+}
+
+// paren_is_map reports whether the '(' at p.i starts a map literal rather
+// than a grouping expression. A map has a top-level ':' before its matching
+// ')'; an empty '()' is the empty map.
+fn (p &Parser) paren_is_map() bool {
+	mut depth := 0
+	mut i := p.i
+	for i < p.tokens.len {
+		t := p.tokens[i]
+		if t.kind == .comment {
+			i++
+			continue
+		}
+		if t.kind == .eof {
+			return false
+		}
+		if t.kind == .punct {
+			match t.text {
+				'(' {
+					depth++
+					if depth == 1 && i == p.i {
+						next := p.tokens[i + 1]
+						if next.kind == .punct && next.text == ')' {
+							return true
+						}
+					}
+				}
+				')' {
+					depth--
+					if depth == 0 {
+						return false
+					}
+				}
+				'[' {
+					depth++
+				}
+				']' {
+					depth--
+				}
+				'{' {
+					depth++
+				}
+				'}' {
+					depth--
+				}
+				':' {
+					if depth == 1 {
+						return true
+					}
+				}
+				else {}
+			}
+		}
+		i++
+	}
+	return false
+}
+
+fn (mut p Parser) skip_balanced_braces() {
+	if !(p.peek().kind == .punct && p.peek().text == '{') {
+		return
+	}
+	mut depth := 0
+	for !p.aborted {
+		t := p.peek()
+		if t.kind == .eof {
+			return
+		}
+		p.advance()
+		if t.kind == .punct && t.text == '{' {
+			depth++
+		} else if t.kind == .punct && t.text == '}' {
+			depth--
+			if depth <= 0 {
+				return
+			}
+		}
+	}
+}
+
 fn (mut p Parser) parse_map() Expr {
-	open := p.advance() // '{'
+	open := p.advance() // '('
 	p.expr_depth++
 	if p.expr_depth > max_expr_depth {
 		p.limit_error(open.span, 'collection nesting is too deep (max ${max_expr_depth})')
@@ -2241,7 +2368,7 @@ fn (mut p Parser) parse_map() Expr {
 			p.error(t.span, 'unexpected end of file in map')
 			break
 		}
-		if t.kind == .punct && t.text == '}' {
+		if t.kind == .punct && t.text == ')' {
 			p.advance()
 			break
 		}
@@ -2260,13 +2387,13 @@ fn (mut p Parser) parse_map() Expr {
 				if tt.kind == .eof {
 					break
 				}
-				if tt.kind == .punct && (tt.text == ',' || tt.text == '}') {
+				if tt.kind == .punct && (tt.text == ',' || tt.text == ')') {
 					break
 				}
 				p.advance()
 			}
 		}
-		value := p.parse_value([',', '}', ':'], true, false, false)
+		value := p.parse_value([',', ')', ':'], true, false)
 		entries << MapEntry{
 			key:   key
 			value: value
@@ -2277,11 +2404,11 @@ fn (mut p Parser) parse_map() Expr {
 			p.advance()
 			continue
 		}
-		if t2.kind == .punct && t2.text == '}' {
+		if t2.kind == .punct && t2.text == ')' {
 			p.advance()
 			break
 		}
-		p.error(t2.span, 'expected "," or "}" in map')
+		p.error(t2.span, 'expected "," or ")" in map')
 		for {
 			if p.aborted {
 				break
@@ -2290,7 +2417,7 @@ fn (mut p Parser) parse_map() Expr {
 			if tt.kind == .eof {
 				break
 			}
-			if tt.kind == .punct && (tt.text == ',' || tt.text == '}') {
+			if tt.kind == .punct && (tt.text == ',' || tt.text == ')') {
 				if tt.text == ',' {
 					p.advance()
 				}
@@ -2332,11 +2459,11 @@ fn (mut p Parser) parse_map_key() Expr {
 				name_tok := p.peek()
 				name := p.advance().text
 				p.skip_comments()
-				args := p.parse_call_args('function arguments', false)
+				parsed_args := p.parse_call_args('function arguments', false, false)
 				return CallExpr{
 					namespace:      ns
 					name:           name
-					args:           args
+					args:           parsed_args.values
 					span:           t.span
 					name_span:      name_tok.span
 					namespace_span: ns_tok.span
