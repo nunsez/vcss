@@ -6,6 +6,15 @@ fn C.open(path &char, flags i32, mode ...int) i32
 fn C.write(fd i32, buf &char, count int) int
 fn C.close(fd i32) int
 fn C.fsync(fd i32) int
+fn C.umask(mask u32) u32
+
+// process_umask reads the current umask. The CLI is single-threaded while it
+// writes output, so the temporary zero mask cannot race another writer.
+fn process_umask() u32 {
+	old := C.umask(0)
+	C.umask(old)
+	return old
+}
 
 // write_new_file creates path exclusively (O_EXCL) and fsyncs it.
 fn write_new_file(path string, content string) ! {

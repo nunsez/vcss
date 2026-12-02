@@ -446,7 +446,11 @@ fn target_mode(path string) int {
 			return mode
 		}
 	}
-	return 0o644
+	$if windows {
+		return 0o644
+	} $else {
+		return 0o666 & ~int(process_umask())
+	}
 }
 
 fn write_output(path string, content string) ! {
@@ -682,6 +686,14 @@ fn emit_result(opts Options, result vcss.CompileResult) ! {
 		for dep in result.deps {
 			if out_norm == normalized(dep) {
 				fail_usage('-o must not overwrite a dependency: ${dep}')!
+			}
+		}
+		if opts.source_map && !opts.check && !opts.deps && !opts.deps_json {
+			map_norm := normalized(opts.out + '.map')
+			for dep in result.deps {
+				if map_norm == normalized(dep) {
+					fail_usage('source map must not overwrite a dependency: ${dep}')!
+				}
 			}
 		}
 	}

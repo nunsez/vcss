@@ -131,6 +131,13 @@ fn test_cli() {
 	perm_stat := os.stat(perm_out) or { panic(err.msg()) }
 	assert int(perm_stat.mode) & 0o777 == 0o644
 
+	// a restrictive umask applies to newly created output files
+	umask_out := os.join_path(dir, 'umask.css')
+	r_umask := sh('umask 077; "${bin}" "${inp}" -o "${umask_out}"')
+	assert r_umask.exit_code == 0
+	umask_stat := os.stat(umask_out) or { panic(err.msg()) }
+	assert int(umask_stat.mode) & 0o777 == 0o600
+
 	// deps JSON and source map
 	r15 := sh('"${bin}" --deps=json "${inp}"')
 	assert r15.exit_code == 0
@@ -158,6 +165,15 @@ fn test_cli() {
 	r16b := sh('"${bin}" --source-map -o "${map_sub_out}" "${inp}"')
 	assert r16b.exit_code == 0
 	assert (os.read_file(map_sub_out + '.map') or { '' }).contains('../a.vcss')
+
+	// a source map must not overwrite a raw CSS dependency
+	map_dep := os.join_path(dir, 'protected.css.map')
+	os.write_file(map_dep, 'KEEP') or { panic(err.msg()) }
+	map_dep_entry := os.join_path(dir, 'mapdep.vcss')
+	os.write_file(map_dep_entry, '@use "protected.css.map";\n') or { panic(err.msg()) }
+	r_map_dep := sh('"${bin}" --source-map -o "${os.join_path(dir, 'protected.css')}" "${map_dep_entry}"')
+	assert r_map_dep.exit_code == 2
+	assert (os.read_file(map_dep) or { '' }) == 'KEEP'
 
 	bad_out := os.join_path(dir, 'bad-out')
 	os.mkdir_all(bad_out) or { panic(err.msg()) }
