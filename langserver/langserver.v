@@ -565,6 +565,15 @@ fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, 
 				payload: json2.encode(json2.Any(document_symbols_payload(doc.parsed.index, task.text)))
 			}
 		}
+		.folding_range {
+			results <- LspResult{
+				kind:    .folding_range
+				id_json: task.id_json
+				uri:     task.uri
+				version: task.version
+				payload: json2.encode(json2.Any(folding_ranges_payload(doc)))
+			}
+		}
 	}
 }
 
@@ -645,6 +654,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 						'definitionProvider':         true
 						'documentFormattingProvider': true
 						'documentSymbolProvider':     true
+						'foldingRangeProvider':       true
 						'renameProvider':             map[string]json2.Any{
 							'prepareProvider': true
 						}
@@ -917,6 +927,22 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				})
 			}
 		}
+		'textDocument/foldingRange' {
+			if id := msg.id {
+				params := msg.params or { return false }
+				td := any_map(any_get(params, 'textDocument'))
+				uri := any_str(any_mget(td, 'uri'))
+				version := versions[uri] or { 0 }
+				enqueue_lsp(tasks, LspTask{
+					kind:    .folding_range
+					id_json: json2.encode(id)
+					uri:     uri
+					version: version
+					text:    docs[uri] or { '' }
+					roots:   roots
+				})
+			}
+		}
 		'textDocument/references' {
 			if id := msg.id {
 				params := msg.params or { return false }
@@ -1148,7 +1174,8 @@ pub fn run(version string) {
 							send_raw_notification('textDocument/publishDiagnostics', res.payload)
 						}
 					}
-					.completion, .hover, .definition, .signature_help, .document_symbol {
+					.completion, .hover, .definition, .signature_help, .document_symbol,
+					.folding_range {
 						if cancelled[res.id_json] {
 							cancelled.delete(res.id_json)
 							send_raw_cancelled(res.id_json)

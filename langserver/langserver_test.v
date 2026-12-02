@@ -1869,6 +1869,48 @@ fn test_lsp_completion_use_path_supports_parent_dir() {
 	assert any_str(any_mget(edit, 'newText')) == '"../tokens.vcss";'
 }
 
+fn test_lsp_folding_ranges_for_blocks() {
+	text := '.a {\n  color: red;\n  .b {\n    x: y;\n  }\n}\n'
+	items := folding_ranges_payload(doc_for(text, 'file:///tmp/fold.vcss'))
+	assert items.len == 2
+	outer := any_map(items[0])
+	assert any_int(any_mget(outer, 'startLine')) == 0
+	assert any_int(any_mget(outer, 'endLine')) == 5
+	inner := any_map(items[1])
+	assert any_int(any_mget(inner, 'startLine')) == 2
+	assert any_int(any_mget(inner, 'endLine')) == 4
+	assert any_str(any_mget(inner, 'kind')) == 'region'
+}
+
+fn test_lsp_folding_ranges_ignore_braces_in_literals_and_comments() {
+	text := '.a {\n  content: "}";\n  /* } */\n  x: y;\n}\n'
+	items := folding_ranges_payload(doc_for(text, 'file:///tmp/fold-lit.vcss'))
+	mut blocks := []json2.Any{}
+	for it in items {
+		if any_str(any_mget(any_map(it), 'kind')) == 'region' {
+			blocks << it
+		}
+	}
+	assert blocks.len == 1
+	assert any_int(any_mget(any_map(blocks[0]), 'endLine')) == 4
+}
+
+fn test_lsp_folding_ranges_for_comments() {
+	text := '// one\n// two\n// three\n.a { x: y; }\n/* a\n b */\n'
+	items := folding_ranges_payload(doc_for(text, 'file:///tmp/fold-comment.vcss'))
+	mut line_run := any_map(items[0])
+	assert any_str(any_mget(line_run, 'kind')) == 'comment'
+	assert any_int(any_mget(line_run, 'startLine')) == 0
+	assert any_int(any_mget(line_run, 'endLine')) == 2
+	mut block := any_map(items[1])
+	assert any_int(any_mget(block, 'startLine')) == 4
+	assert any_int(any_mget(block, 'endLine')) == 5
+}
+
+fn test_lsp_folding_ranges_skip_single_line_blocks() {
+	assert folding_ranges_payload(doc_for('.a { x: y; }\n', 'file:///tmp/fold-one.vcss')).len == 0
+}
+
 fn test_lsp_signature_help_include() {
 	uri := 'file:///tmp/vcss-sig.vcss'
 	text := '@mixin m($a, $b: 1px) { x: $a; }\n.a { @include m(1, 2); }\n'
