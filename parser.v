@@ -1040,7 +1040,11 @@ fn (mut p Parser) parse_each(at Token) Node {
 		dollar2 := p.peek()
 		p.expect_punct('$')
 		name_tok2 := p.peek()
-		names << p.expect_ident()
+		name2 := p.expect_ident()
+		if name2 == name1 {
+			p.error(name_tok2.span, 'duplicate loop variable "${name2}"')
+		}
+		names << name2
 		name_spans << name_tok2.span
 		dollar_spans << dollar2.span
 	}

@@ -637,3 +637,7 @@ fn test_missing_semicolon_after_use_does_not_swallow_at_rule() {
 	assert msg.contains('expected ";"')
 	assert !msg.contains('variable $i is not defined')
 }
+
+fn test_each_duplicate_loop_variable_rejected() {
+	expect_err('@each $a, $a in [x, y] { .a-$a { v: $a; } }\n', 'duplicate loop variable "a"')
+}
