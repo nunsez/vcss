@@ -611,22 +611,35 @@ through untouched.
 ## Lint (tooling)
 
 The `lint` module is an opt-in consumer of the same data. It is not part of
-`compile`, `--check` or the LSP diagnostics pipeline:
+`compile` or `--check`; the LSP exposes it only when `vcss.lint.enabled` is
+true:
 
 ```v
 import lint
 
 diagnostics := lint.lint_source(src, 'app.vcss',
-	rules: ['unknown-property', 'duplicate-property', 'empty-rule'])
+	rules: ['unknown-property', 'duplicate-property', 'empty-rule', 'important',
+		'unused-variable', 'unknown-at-rule'])
 for d in diagnostics {
 	println('${d.path}:${d.span.line}:${d.span.col}: ${d.message} [${d.rule}]')
 }
 ```
 
 `LintOptions.rules` is empty by default, which selects
-`default_lint_rules`. `is_known_rule()` lets a CLI validate user input.
-`LintDiagnostic` carries `rule`, `severity`, `path`, `span` and `message`; the
-module has no config-file discovery, so callers own rule selection.
+`default_lint_rules`; `all_lint_rules` lists every rule and `is_known_rule()`
+lets a CLI validate user input. `LintDiagnostic` carries `rule`, `severity`,
+`path`, `span` and `message`.
+
+`LintConfig` is the JSON shape used by `vcss lint`:
+
+```v
+cfg := lint.load_config('vcss-lint.json')!
+diagnostics := lint.lint_parsed(parsed, rules: cfg.rules)
+```
+
+`parse_config` decodes a string and `load_config` reads a file. The module does
+not discover config files itself; the CLI owns `vcss-lint.json` discovery so
+library callers keep explicit control.
 
 ## Formatting
 

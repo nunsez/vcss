@@ -1,6 +1,7 @@
 # Machine-readable JSON
 
-vcss exposes one stable JSON document: diagnostics. It carries `"version": 1`.
+vcss exposes two stable JSON documents: compiler diagnostics and lint
+findings. Both carry `"version": 1`.
 
 ## Diagnostics
 
@@ -25,3 +26,22 @@ Errors carry `snippet` and `includes`; warnings have an empty `snippet` and may
 carry `includes` when they cross a module or mixin boundary.
 
 Schema: [`schema/diagnostics-v1.schema.json`](schema/diagnostics-v1.schema.json).
+
+## Lint
+
+```sh
+vcss lint --format=json src/app.vcss
+```
+
+The report contains `diagnostic_count` and a flat `diagnostics` array. Every
+item has:
+
+| Field | Meaning |
+| --- | --- |
+| `rule` | lint rule name |
+| `severity` | `warning` (lint v2 has no error rules yet) |
+| `path`, `line`, `column` | Source location, 1-based |
+| `message` | Human-readable text |
+
+Lint JSON is separate from compiler diagnostics: lint is opt-in and never
+changes `--diagnostics=json`.

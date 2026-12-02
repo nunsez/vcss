@@ -176,9 +176,9 @@ Check caniuse for exact versions.
 - Source maps are token-level for selectors, at-rule preludes, declaration
   properties and values. Comments and raw `.css` modules are intentionally
   unmapped.
-- Long-lived `Compiler`/LSP caches have no automatic eviction. Call
-  `invalidate(path)` or `reset()` when the workspace changes substantially;
-  both keep unsaved `Overlay` buffers.
+- Long-lived `Compiler`/LSP caches other than the bounded selector map have no
+  automatic eviction. Call `invalidate(path)` or `reset()` when the workspace
+  changes substantially; both keep unsaved `Overlay` buffers.
 
 ## Tests
 
@@ -188,6 +188,13 @@ v test . ./tests
 
 The tests include a golden suite (`tests/golden/`), idempotence checks,
 negative cases by error category, loader tests, and CLI tests.
+
+Tooling smoke benchmark:
+
+```sh
+v run scripts/bench_tooling.vsh
+v run scripts/bench_tooling.vsh important,unused-variable
+```
 
 ## Features
 
@@ -200,8 +207,10 @@ negative cases by error category, loader tests, and CLI tests.
 - `vcss fmt` — idempotent formatting; `-w` writes in place, `--verify` for CI.
   It checks syntax/formatting only; use `--check` or a compile for semantics.
 - `vcss lint` — opt-in CSS lint (`unknown-property`, `duplicate-property`,
-  `empty-rule`) with text/JSON output and rule selection. It is separate from
-  builds, `--check` and `--warnings-as-errors`.
+  `empty-rule`, `important`, `unused-variable`, `unknown-at-rule`) with text/JSON
+  output, rule selection, a small `vcss-lint.json` config and recursive
+  directory mode. It is separate from builds, `--check` and
+  `--warnings-as-errors`.
 - `--deps`, `--deps=json`, `--watch` (native on Linux/macOS, polling fallback),
   `--check`.
 - `--max-warnings=N`, `--warnings-as-errors`, `--diagnostics=json` for CI.
@@ -216,15 +225,17 @@ negative cases by error category, loader tests, and CLI tests.
   `@include using` parameters, `@forward` chains, namespaces, module paths),
   completion (context-aware: directives and CSS at-rules after `@`, variables
   after `$`, mixins after `@include`, `ns.` members, CSS properties in
-  declaration position, CSS functions in values, pseudo-classes/elements after
-  `:`/`::`, units after numbers, `@use` paths and `with (...)` keys),
-  signature help, formatting, document symbols, document
-  highlights, workspace references and symbols, folding, clickable module
-  links, incremental sync, live refresh on watched files, quick-fix actions
-  (add `@use`, add a namespace, enable flatten) and workspace-wide rename that
-  follows the compiler's scope and `@forward` rules. Set
-  `vcss.css.unknownProperties` to `off`, `hint` or `warning` (default). Use
-  `vcss lsp` when `vcss` is built with `-d langserver`, or `vcss-lsp`.
+  declaration position, property-specific value keywords and functions,
+  pseudo-classes/elements after `:`/`::`, units after numbers, `@use` paths
+  and `with (...)` keys), signature help for vcss and CSS
+  functions, formatting, document symbols, document highlights, workspace
+  references and symbols, folding, clickable module links, incremental sync,
+  live refresh on watched files, quick-fix actions (add `@use`, add a
+  namespace, enable flatten) and workspace-wide rename that follows the
+  compiler's scope and `@forward` rules. Set `vcss.css.unknownProperties` to
+  `off`, `hint` or `warning` (default). Lint diagnostics are opt-in with
+  `vcss.lint.enabled` and `vcss.lint.rules`. Use `vcss lsp` when `vcss` is
+  built with `-d langserver`, or `vcss-lsp`.
 - Syntax highlighting for VS Code, Zed, and Helix in `editors/`.
 
 ```sh
@@ -237,9 +248,9 @@ vcss fmt --verify app.vcss
 
 ## What vcss deliberately does not do
 
-- No built-in lint in the build pipeline or `vcss.config`. `vcss lint` is an
-  opt-in CSS check; use an external linter for naming, `!important` and
-  unused-member policy.
+- No built-in lint in the build pipeline or a general `vcss.config`. `vcss
+  lint` is an opt-in CSS check with its own `vcss-lint.json`; use an external
+  linter for naming and broader style policy.
 - No CSS semantic validation; unknown CSS round-trips untouched. The LSP can
   optionally hint at unknown property names, but the compiler never rejects
   them.

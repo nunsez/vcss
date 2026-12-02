@@ -66,8 +66,9 @@ remain ordinary non-fatal diagnostics.
 
 - The module cache is always usable; a cache hit no longer skips diagnostics.
 - The LSP no longer discovers or watches config files.
-- External linters can enforce naming, `!important` and unused-member policy
-  without affecting compilation.
+- External linters can enforce naming and broader style policy.
+- ADR-008 later adds an opt-in `vcss lint` CLI. It does not restore lint facts
+  or a lint pass in the compiler; builds remain lint-free.
 
 ## ADR-003 — tooling reads the same source index as the compiler
 
@@ -250,7 +251,10 @@ document is incomplete, hover falls back to the lexical
 - The compiler, `--warnings-as-errors` and the golden corpus are unchanged.
 - CSS data is a tooling dependency, not a compiler dependency; core does not
   import `cssdata`.
-- `vcss lint` remains a separate opt-in consumer; it has no config file in v1
-  and never changes compiler diagnostics.
-- The selector map is bounded by the existing evaluator limits and is cached
+- `vcss lint` remains a separate opt-in consumer. It has a small
+  `vcss-lint.json` for rule selection and never changes compiler diagnostics.
+- The LSP can publish lint findings when `vcss.lint.enabled` is true; rule
+  selection is `vcss.lint.rules`, and `unknown-property` is suppressed from the
+  old `vcss.css.unknownProperties` path when the lint rule owns it.
+- The selector map is bounded per file and by a file-count limit, and is cached
   per document version by the LSP compiler.

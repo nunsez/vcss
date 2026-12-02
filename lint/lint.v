@@ -5,7 +5,7 @@ import json2
 import os
 import vcss
 
-// LintSeverity is the severity of one lint finding. Lint v1 only emits
+// LintSeverity is the severity of one lint finding. Lint v2 only emits
 // warnings; the enum keeps the JSON shape stable for future error rules.
 pub enum LintSeverity {
 	warning

@@ -94,25 +94,52 @@ to map the result back to them.
 ## Lint
 
 `vcss lint` is opt-in: `vcss build`, `--check` and `--warnings-as-errors`
-never run it. Lint v1 has three rules:
+never run it. Lint v2 has six rules:
 
 | rule | finding |
 |---|---|
 | `unknown-property` | a static CSS property name is absent from the MDN tables |
 | `duplicate-property` | the same property is declared twice in one scope |
 | `empty-rule` | a rule body has no declarations or nested statements (comments do not count) |
+| `important` | a declaration uses `!important` |
+| `unused-variable` | a local variable or loop variable is never referenced; top-level variables and `_` names are ignored |
+| `unknown-at-rule` | a static CSS at-rule name is absent from the MDN tables |
 
 ```sh
 vcss lint src/app.vcss
+vcss lint src/                  # recursive; every .vcss file
 vcss lint --rules unknown-property,empty-rule src/app.vcss
+vcss lint --rules=all src/app.vcss
 vcss lint --ignore duplicate-property src/app.vcss
+vcss lint --config ci/vcss-lint.json src/
 vcss lint --format=json src/app.vcss
 vcss lint --max-warnings=10 src/app.vcss
 ```
 
 Text output is `path:line:column: severity: message [rule]`. Exit code is `1`
-when findings exist, `0` when the file is clean, and `2` for usage errors.
-`--max-warnings <n>` changes the failure threshold to `> n` findings.
+when findings exist (or a file cannot be parsed/read), `0` when the target is
+clean, and `2` for usage errors. `--max-warnings <n>` changes the failure
+threshold to `> n` findings.
+
+A directory is walked recursively and only `.vcss` files are linted; output is
+stable by path. `--filename` is valid only for stdin.
+
+### Config
+
+`--config <path>` loads a JSON file. Without the flag, `vcss lint` uses
+`vcss-lint.json` from the current directory when it exists. CLI `--rules`
+overrides config `rules`; CLI `--ignore` and config `ignore` are merged:
+
+```json
+{
+  "rules": ["unknown-property", "duplicate-property", "important"],
+  "ignore": ["empty-rule"]
+}
+```
+
+`rules` is optional; an empty list means the default three rules. Unknown rule
+names are a usage error. The config is deliberately small: it is not a general
+`vcss.config` and does not affect builds.
 
 JSON output is one document:
 
@@ -133,9 +160,9 @@ JSON output is one document:
 }
 ```
 
-There is no `vcss.config` in lint v1; flags are the configuration API. Custom
-properties (`--*`), vendor-prefixed names and interpolated property names are
-skipped by `unknown-property`, matching the LSP.
+Custom properties (`--*`), vendor-prefixed names and interpolated property
+names are skipped by `unknown-property`, matching the LSP. `--fix` is not
+implemented: safe fixes need a separate design.
 
 ## Diagnostics JSON
 
