@@ -665,13 +665,28 @@ fn in_use_with(prefix string) bool {
 	return !rest.contains(')')
 }
 
-fn completion_use_path_names(dir string, dir_part string, exclude string) []string {
+// completion_use_path_names lists the entries of dir that continue the typed
+// path. Directories are returned with a trailing `/` so the next completion can
+// descend into them. Hidden entries are only offered once a `.` is typed.
+fn completion_use_path_names(dir string, dir_part string, prefix string, exclude string) []string {
 	mut out := []string{}
+	show_hidden := prefix.starts_with('.')
 	for name in os.ls(dir) or { []string{} } {
+		if !name.starts_with(prefix) {
+			continue
+		}
+		if name.starts_with('.') && !show_hidden {
+			continue
+		}
+		full := os.join_path(dir, name)
+		if os.is_dir(full) {
+			out << '${dir_part}${name}/'
+			continue
+		}
 		if !name.ends_with('.vcss') {
 			continue
 		}
-		if os.join_path(dir, name) == exclude {
+		if full == exclude {
 			continue
 		}
 		out << dir_part + name
@@ -680,9 +695,51 @@ fn completion_use_path_names(dir string, dir_part string, exclude string) []stri
 }
 
 fn completion_use_paths(uri string) []string {
-	mut out := completion_use_path_names(os.dir(uri_path(uri)), '', uri_path(uri))
+	mut out := completion_use_path_names(os.dir(uri_path(uri)), '', '', uri_path(uri))
 	out.sort()
 	return out
+}
+
+// completion_use_builtin_names returns the built-in `vcss:*` modules that match
+// the typed path prefix. A prefix with a directory separator never matches:
+// built-in modules live in a flat namespace.
+fn completion_use_builtin_names(typed string) []string {
+	if typed.contains('/') || typed.contains('\\') {
+		return []string{}
+	}
+	mut out := []string{}
+	for path in vcss.builtin_modules() {
+		if path.starts_with(typed) {
+			out << path
+		}
+	}
+	out.sort()
+	return out
+}
+
+fn completion_use_path_item(line int, start_col int, end_col int, ctx UsePathContext, name string, detail string, filter_text string, kind int, sort_text string, new_text string) json2.Any {
+	mut item := map[string]json2.Any{
+		'label':      name
+		'kind':       kind
+		'detail':     detail
+		'filterText': filter_text
+		'sortText':   sort_text
+	}
+	if ctx.quote_byte >= 0 {
+		item['textEdit'] = map[string]json2.Any{
+			'range':   lsp_range_map(line, start_col, line, end_col)
+			'newText': new_text
+		}
+	} else {
+		item['insertText'] = new_text
+	}
+	return json2.Any(item)
+}
+
+// completion_use_path_filter_text returns the part of a path the client matches
+// against the typed text: the last segment, without a trailing slash.
+fn completion_use_path_filter_text(name string) string {
+	return name.trim_right('/').all_after_last('/')
 }
 
 fn completion_use_path_items(doc Document, uri string, line int, character int, ctx UsePathContext, roots []string) []json2.Any {
@@ -704,6 +761,7 @@ fn completion_use_path_items(doc Document, uri string, line int, character int, 
 	}
 	slash := typed.last_index('/') or { -1 }
 	dir_part := if slash >= 0 { typed[..slash + 1] } else { '' }
+	segment := if slash >= 0 { typed[slash + 1..] } else { typed }
 	mut dirs := [os.join_path(os.dir(uri_path(uri)), dir_part)]
 	for root in roots {
 		dirs << os.join_path(root, dir_part)
@@ -711,7 +769,7 @@ fn completion_use_path_items(doc Document, uri string, line int, character int, 
 	mut seen := map[string]bool{}
 	mut names := []string{}
 	for dir in dirs {
-		for name in completion_use_path_names(dir, dir_part, uri_path(uri)) {
+		for name in completion_use_path_names(dir, dir_part, segment, uri_path(uri)) {
 			if name in seen {
 				continue
 			}
@@ -720,29 +778,41 @@ fn completion_use_path_items(doc Document, uri string, line int, character int, 
 		}
 	}
 	names.sort()
+	q := ctx.quote.ascii_str()
+	start_col := if ctx.quote_byte >= 0 {
+		rune_to_utf16_col(line_text.runes(), rune_col_for_byte_index(line_text, ctx.quote_byte))
+	} else {
+		0
+	}
+	cursor_col := utf16_col_at_byte(line_text, cursor_byte)
 	mut items := []json2.Any{}
+	// Local entries win over built-ins: `@use` usually targets a project module.
+	// Directories come first because they are a step in path navigation. The
+	// `sortText` prefixes keep this order even when the client re-sorts.
 	for name in names {
-		q := ctx.quote.ascii_str()
+		if !name.ends_with('/') {
+			continue
+		}
+		// A directory is not a complete path: keep the cursor inside the
+		// quotes so the user can keep typing (`@use "sub/`).
+		new_text := if ctx.quote_byte >= 0 { '${q}${name}' } else { '${q}${name}${q}' }
+		items << completion_use_path_item(line, start_col, cursor_col, ctx, name,
+			'vcss directory', completion_use_path_filter_text(name), 19, '0${name}', new_text)
+	}
+	for name in names {
+		if name.ends_with('/') {
+			continue
+		}
 		quoted := '${q}${name}${q}'
 		new_text := if need_semicolon { '${quoted};' } else { quoted }
-		basename := name.all_after_last('/')
-		mut item := map[string]json2.Any{
-			'label':      name
-			'kind':       9
-			'detail':     'vcss module'
-			'filterText': basename
-		}
-		if ctx.quote_byte >= 0 {
-			start_rune := rune_col_for_byte_index(line_text, ctx.quote_byte)
-			start := rune_to_utf16_col(line_text.runes(), start_rune)
-			item['textEdit'] = map[string]json2.Any{
-				'range':   lsp_range_map(line, start, line, end_col)
-				'newText': new_text
-			}
-		} else {
-			item['insertText'] = new_text
-		}
-		items << json2.Any(item)
+		items << completion_use_path_item(line, start_col, end_col, ctx, name, 'vcss module',
+			completion_use_path_filter_text(name), 9, '1${name}', new_text)
+	}
+	for name in completion_use_builtin_names(typed) {
+		quoted := '${q}${name}${q}'
+		new_text := if need_semicolon { '${quoted};' } else { quoted }
+		items << completion_use_path_item(line, start_col, end_col, ctx, name,
+			'vcss builtin module', name, 9, '2${name}', new_text)
 	}
 	return items
 }

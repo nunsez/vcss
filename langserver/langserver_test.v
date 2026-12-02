@@ -1166,9 +1166,180 @@ fn test_lsp_completion_use_path_without_quote_inserts_quoted_path() {
 	mut exports := map[string]LspExportEntry{}
 	payload := completion_payload(doc, uri, 0, 5, mut comp, mut exports, []string{})
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
-	assert items.len == 1
-	item := any_map(items[0])
+	mut local := []json2.Any{}
+	for it in items {
+		if any_str(any_mget(any_map(it), 'detail')) == 'vcss module' {
+			local << it
+		}
+	}
+	assert local.len == 1
+	item := any_map(local[0])
 	assert any_str(any_mget(item, 'insertText')) == '"tokens.vcss";'
+}
+
+fn test_lsp_completion_use_path_offers_builtin_modules() {
+	dir := temp_test_dir('completion-path-builtin')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(os.join_path(dir, 'variables.vcss'), '$brand: red;\n') or {
+		panic(err.msg())
+	}
+	uri := path_to_uri(main)
+	doc := doc_for('@use "v\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 0, 7, mut comp, mut exports, []string{})
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	mut labels := []string{}
+	mut builtin_labels := []string{}
+	for it in items {
+		item := any_map(it)
+		label := any_str(any_mget(item, 'label'))
+		labels << label
+		if any_str(any_mget(item, 'detail')) == 'vcss builtin module' {
+			builtin_labels << label
+		}
+	}
+	mut expected := vcss.builtin_modules()
+	expected.sort()
+	assert builtin_labels == expected
+	assert 'variables.vcss' in labels
+	// Local entries win over built-ins, and their `sortText` keeps that order
+	// even when the client re-sorts.
+	assert labels[0] == 'variables.vcss'
+	assert labels[labels.len - 1] == builtin_labels[builtin_labels.len - 1]
+	local_item := any_map(items[0])
+	assert any_str(any_mget(local_item, 'sortText')) == '1variables.vcss'
+	mut builtin_item := map[string]json2.Any{}
+	for it in items {
+		item := any_map(it)
+		if any_str(any_mget(item, 'label')) == 'vcss:list' {
+			builtin_item = item.clone()
+		}
+	}
+	assert any_str(any_mget(builtin_item, 'sortText')) == '2vcss:list'
+	edit := any_map(any_mget(builtin_item, 'textEdit'))
+	assert any_str(any_mget(edit, 'newText')) == '"vcss:list";'
+	range_ := any_map(any_mget(edit, 'range'))
+	start := any_map(any_mget(range_, 'start'))
+	assert any_int(any_mget(start, 'character')) == 5
+}
+
+fn test_lsp_completion_use_path_filters_builtin_modules_by_prefix() {
+	dir := temp_test_dir('completion-path-builtin-prefix')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	uri := path_to_uri(main)
+	// A directory prefix must not match the flat `vcss:*` namespace.
+	for text in ['@use "vcss:m\n', '@use "sub/v\n'] {
+		doc := doc_for(text, uri)
+		mut prov := vcss.new_disk_provider()
+		mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+		mut exports := map[string]LspExportEntry{}
+		cursor := text.len - 1
+		payload := completion_payload(doc, uri, 0, cursor, mut comp, mut exports, []string{})
+		items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+		mut builtin_labels := []string{}
+		for it in items {
+			item := any_map(it)
+			if any_str(any_mget(item, 'detail')) == 'vcss builtin module' {
+				builtin_labels << any_str(any_mget(item, 'label'))
+			}
+		}
+		if text.starts_with('@use "vcss:m') {
+			assert builtin_labels == ['vcss:map', 'vcss:math']
+		} else {
+			assert builtin_labels.len == 0
+		}
+	}
+}
+
+fn test_lsp_completion_use_path_offers_matching_files_and_directories() {
+	dir := temp_test_dir('completion-path-local-prefix')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(os.join_path(dir, 'variables.vcss'), '$brand: red;\n') or {
+		panic(err.msg())
+	}
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or {
+		panic(err.msg())
+	}
+	os.mkdir_all(os.join_path(dir, 'vendor'), os.MkdirParams{}) or { panic(err.msg()) }
+	os.mkdir_all(os.join_path(dir, 'parts'), os.MkdirParams{}) or { panic(err.msg()) }
+	os.mkdir_all(os.join_path(dir, '.cache'), os.MkdirParams{}) or { panic(err.msg()) }
+	uri := path_to_uri(main)
+	doc := doc_for('@use "v\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 0, 7, mut comp, mut exports, []string{})
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	mut local := []string{}
+	for it in items {
+		item := any_map(it)
+		if any_str(any_mget(item, 'detail')) in ['vcss module', 'vcss directory'] {
+			local << any_str(any_mget(item, 'label'))
+		}
+	}
+	// Only entries starting with the typed prefix; hidden directories are not
+	// offered until a `.` is typed. Directories come before files.
+	assert local == ['vendor/', 'variables.vcss']
+	assert any_str(any_mget(any_map(items[0]), 'sortText')) == '0vendor/'
+}
+
+fn test_lsp_completion_use_path_directory_keeps_cursor_inside_quotes() {
+	dir := temp_test_dir('completion-path-dir-descend')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	os.mkdir_all(os.join_path(dir, 'vendor'), os.MkdirParams{}) or { panic(err.msg()) }
+	os.write_file(os.join_path(dir, 'vendor', 'vars.vcss'), '$brand: red;\n') or {
+		panic(err.msg())
+	}
+	uri := path_to_uri(main)
+	// The editor auto-closed the quote: the cursor sits before the final `"`.
+	doc := doc_for('@use "v"\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 0, 7, mut comp, mut exports, []string{})
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	mut dir_item := map[string]json2.Any{}
+	for it in items {
+		item := any_map(it)
+		if any_str(any_mget(item, 'detail')) == 'vcss directory' {
+			dir_item = item.clone()
+		}
+	}
+	assert any_str(any_mget(dir_item, 'label')) == 'vendor/'
+	assert any_str(any_mget(dir_item, 'filterText')) == 'vendor'
+	assert any_int(any_mget(dir_item, 'kind')) == 19
+	assert any_str(any_mget(dir_item, 'sortText')) == '0vendor/'
+	edit := any_map(any_mget(dir_item, 'textEdit'))
+	assert any_str(any_mget(edit, 'newText')) == '"vendor/'
+	range_ := any_map(any_mget(edit, 'range'))
+	end := any_map(any_mget(range_, 'end'))
+	assert any_int(any_mget(end, 'character')) == 7
+
+	// Descending into the directory lists its modules.
+	doc2 := doc_for('@use "vendor/\n', uri)
+	payload2 := completion_payload(doc2, uri, 0, 13, mut comp, mut exports, []string{})
+	items2 := json2.decode[[]json2.Any](payload2) or { panic('invalid completion JSON') }
+	mut labels2 := []string{}
+	for it in items2 {
+		labels2 << any_str(any_mget(any_map(it), 'label'))
+	}
+	assert labels2 == ['vendor/vars.vcss']
+	edit2 := any_map(any_mget(any_map(items2[0]), 'textEdit'))
+	assert any_str(any_mget(edit2, 'newText')) == '"vendor/vars.vcss";'
 }
 
 fn test_lsp_completion_use_path_consumes_auto_closed_quote() {
