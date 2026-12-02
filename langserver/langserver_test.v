@@ -1661,6 +1661,79 @@ fn test_lsp_completion_orders_general_items_by_group() {
 	assert '$local' in by_group['3']
 }
 
+fn test_lsp_completion_namespace_member_replaces_qualified_prefix() {
+	dir := temp_test_dir('completion-ns-prefix')
+	defer {
+		remove_test_dir(dir)
+	}
+	lib := os.join_path(dir, 'lib.vcss')
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(lib, '$brand := red;\n@mixin primary($c) { color: $c; }\n') or {
+		panic(err.msg())
+	}
+	uri := path_to_uri(main)
+	text := '@use "lib.vcss";\n.a { color: lib.$br'
+	lines := text.split_into_lines()
+	character := lines[1].len
+	doc := doc_for(text, uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 1, character, mut comp, mut exports, []string{}, false)
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	item := item_by_label(items, 'lib.$brand')
+	assert item.len > 0
+	edit := any_map(any_mget(item, 'textEdit'))
+	assert any_str(any_mget(edit, 'newText')) == 'lib.$brand'
+	range_ := any_map(any_mget(edit, 'range'))
+	start := any_map(any_mget(range_, 'start'))
+	end := any_map(any_mget(range_, 'end'))
+	assert any_int(any_mget(start, 'character')) == (lines[1].index('lib.$br') or { panic('no prefix') })
+	assert any_int(any_mget(end, 'character')) == character
+}
+
+fn test_lsp_completion_namespace_and_mixin_replace_qualified_prefix() {
+	dir := temp_test_dir('completion-ns-edit')
+	defer {
+		remove_test_dir(dir)
+	}
+	lib := os.join_path(dir, 'lib.vcss')
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(lib, '$brand := red;\n@mixin primary($c) { color: $c; }\n') or {
+		panic(err.msg())
+	}
+	uri := path_to_uri(main)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	// `lib.` -> `lib.`
+	text := '@use "lib.vcss";\nlib.'
+	doc := doc_for(text, uri)
+	payload := completion_payload(doc, uri, 1, 4, mut comp, mut exports, []string{}, false)
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	item := item_by_label(items, 'lib.')
+	assert item.len > 0
+	edit := any_map(any_mget(item, 'textEdit'))
+	assert any_str(any_mget(edit, 'newText')) == 'lib.'
+	range_ := any_map(any_mget(edit, 'range'))
+	assert any_int(any_mget(any_map(any_mget(range_, 'start')), 'character')) == 0
+	assert any_int(any_mget(any_map(any_mget(range_, 'end')), 'character')) == 4
+	// `@include lib.pr` -> `@include lib.primary`
+	text2 := '@use "lib.vcss";\n.a { @include lib.pr'
+	lines2 := text2.split_into_lines()
+	character2 := lines2[1].len
+	doc2 := doc_for(text2, uri)
+	payload2 := completion_payload(doc2, uri, 1, character2, mut comp, mut exports, []string{}, false)
+	items2 := json2.decode[[]json2.Any](payload2) or { panic('invalid completion JSON') }
+	item2 := item_by_label(items2, '@include lib.primary')
+	assert item2.len > 0
+	edit2 := any_map(any_mget(item2, 'textEdit'))
+	assert any_str(any_mget(edit2, 'newText')) == '@include lib.primary'
+	range2 := any_map(any_mget(edit2, 'range'))
+	assert any_int(any_mget(any_map(any_mget(range2, 'start')), 'character')) == (lines2[1].index('@include') or { panic('no include') })
+	assert any_int(any_mget(any_map(any_mget(range2, 'end')), 'character')) == character2
+}
+
 fn test_lsp_snippet_support_is_negotiated() {
 	mut docs := map[string]string{}
 	mut versions := map[string]int{}

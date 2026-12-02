@@ -138,8 +138,10 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 		if decl.doc != '' {
 			item['documentation'] = completion_documentation(hover_markdown(decl, ''))
 		}
-		items << completion_item(doc, line, character, token_start, item)
+		items << completion_item(doc, line, character, completion_include_start(prefix, token_start), item)
 	}
+	ns_start := completion_namespace_start(prefix, token_start)
+	mixin_start := completion_include_start(prefix, ns_start)
 	mut seen_ns := map[string]bool{}
 	for use in doc.parsed.index.uses {
 		ns := use.namespace
@@ -147,7 +149,7 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 			continue
 		}
 		seen_ns[ns] = true
-		items << completion_item(doc, line, character, token_start, map[string]json2.Any{
+		items << completion_item(doc, line, character, ns_start, map[string]json2.Any{
 			'label':    '${ns}.'
 			'kind':     9
 			'detail':   'vcss module namespace'
@@ -164,7 +166,7 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 		if exports := cached_exports(resolved, mut export_cache, mut comp) {
 			for name in exports.variables {
 				label := '${ns}.\$${name}'
-				items << completion_item(doc, line, character, token_start, map[string]json2.Any{
+				items << completion_item(doc, line, character, ns_start, map[string]json2.Any{
 					'label':    label
 					'kind':     6
 					'detail':   'vcss module variable'
@@ -185,17 +187,17 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 					item['insertText'] = text
 					item['insertTextFormat'] = 2
 				}
-				items << completion_item(doc, line, character, token_start, item)
+				items << completion_item(doc, line, character, mixin_start, item)
 			}
 			for name in exports.functions {
 				label := '${ns}.${name}('
-				items << completion_item(doc, line, character, token_start,
+				items << completion_item(doc, line, character, ns_start,
 					call_completion_item(label, 'vcss module function', snippets, resolved, name))
 			}
 		} else {
 			for func in builtin_functions(ns) {
 				label := '${ns}.${func}('
-				items << completion_item(doc, line, character, token_start,
+				items << completion_item(doc, line, character, ns_start,
 					call_completion_item(label, 'vcss builtin function', snippets, resolved, func))
 			}
 		}
@@ -228,6 +230,38 @@ fn completion_token_start(prefix string) int {
 		i--
 	}
 	return i
+}
+
+// completion_namespace_start extends the token start over `ns.` segments so
+// accepting `tokens.$brand` replaces the whole qualified prefix.
+fn completion_namespace_start(prefix string, token_start int) int {
+	mut i := token_start
+	for i > 0 && prefix[i - 1] == `.` {
+		mut j := i - 1
+		for j > 0 && vcss.is_css_ident_char(prefix[j - 1]) {
+			j--
+		}
+		if j == i - 1 {
+			break
+		}
+		i = j
+	}
+	return i
+}
+
+// completion_include_start extends a start position over a preceding
+// `@include` keyword, so a module mixin replaces `@include ns.member`.
+fn completion_include_start(prefix string, start int) int {
+	mut end := start
+	for end > 0 && (prefix[end - 1] == ` ` || prefix[end - 1] == `\t`) {
+		end--
+	}
+	if end >= 8 && prefix[end - 8..end] == '@include' {
+		if end == 8 || !vcss.is_css_ident_char(prefix[end - 9]) {
+			return end - 8
+		}
+	}
+	return start
 }
 
 // completion_documentation wraps markdown text in the LSP documentation shape.
