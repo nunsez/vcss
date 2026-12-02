@@ -24,6 +24,9 @@ fn span_in_scope(span vcss.Span, scope vcss.SourceScope) bool {
 fn completion_payload(doc Document, uri string, line int, character int, mut comp vcss.Compiler, mut export_cache map[string]LspExportEntry, roots []string) string {
 	line_text := if line >= 0 && line < doc.lines.len { doc.lines[line] } else { '' }
 	prefix := line_text[..byte_index_for_rune_col(line_text, character)]
+	if comment := line_comment_before(doc, line, character) {
+		return json2.encode(completion_pragma_items(doc, line, character, comment))
+	}
 	use_path := use_path_context(prefix)
 	if use_path.found {
 		return json2.encode(completion_use_path_items(doc, uri, line, character, use_path, roots))
@@ -35,6 +38,10 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 		line: line + 1
 		col:  character + 1
 	}
+	// A directive, variable or namespace is being typed: the completion must
+	// replace that token instead of appending to it, otherwise `@` + `@use`
+	// becomes `@@use`.
+	token_start := completion_token_start(prefix)
 	mut items := []json2.Any{}
 	mut seen_vars := map[string]bool{}
 	for decl in doc.parsed.index.declarations {
@@ -42,7 +49,7 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 			continue
 		}
 		seen_vars[decl.name] = true
-		items << json2.Any(map[string]json2.Any{
+		items << completion_item(doc, line, character, token_start, map[string]json2.Any{
 			'label':  '\$${decl.name}'
 			'kind':   6
 			'detail': 'vcss variable'
@@ -54,7 +61,7 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 			continue
 		}
 		seen_mixins[decl.name] = true
-		items << json2.Any(map[string]json2.Any{
+		items << completion_item(doc, line, character, token_start, map[string]json2.Any{
 			'label':  '@include ${decl.name}'
 			'kind':   3
 			'detail': 'vcss mixin'
@@ -67,7 +74,7 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 			continue
 		}
 		seen_ns[ns] = true
-		items << json2.Any(map[string]json2.Any{
+		items << completion_item(doc, line, character, token_start, map[string]json2.Any{
 			'label':  '${ns}.'
 			'kind':   9
 			'detail': 'vcss module namespace'
@@ -82,21 +89,21 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 		}
 		if exports := cached_exports(resolved, mut export_cache, mut comp) {
 			for name in exports.variables {
-				items << json2.Any(map[string]json2.Any{
+				items << completion_item(doc, line, character, token_start, map[string]json2.Any{
 					'label':  '${ns}.\$${name}'
 					'kind':   6
 					'detail': 'vcss module variable'
 				})
 			}
 			for name in exports.mixins {
-				items << json2.Any(map[string]json2.Any{
+				items << completion_item(doc, line, character, token_start, map[string]json2.Any{
 					'label':  '@include ${ns}.${name}'
 					'kind':   3
 					'detail': 'vcss module mixin'
 				})
 			}
 			for name in exports.functions {
-				items << json2.Any(map[string]json2.Any{
+				items << completion_item(doc, line, character, token_start, map[string]json2.Any{
 					'label':  '${ns}.${name}('
 					'kind':   3
 					'detail': 'vcss module function'
@@ -104,7 +111,7 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 			}
 		} else {
 			for func in builtin_functions(ns) {
-				items << json2.Any(map[string]json2.Any{
+				items << completion_item(doc, line, character, token_start, map[string]json2.Any{
 					'label':  '${ns}.${func}('
 					'kind':   3
 					'detail': 'vcss builtin function'
@@ -113,16 +120,126 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 		}
 	}
 	for kw in ['@use', '@forward', '@mixin', '@include', '@content', '@if', '@each', '@warn', '@error'] {
-		items << json2.Any(map[string]json2.Any{
+		items << completion_item(doc, line, character, token_start, map[string]json2.Any{
 			'label':  kw
 			'kind':   14
 			'detail': 'vcss directive'
 		})
 	}
 	if in_use_with(prefix) {
-		items << completion_config_keys(doc, uri, at, mut comp, mut export_cache)
+		for item in completion_config_keys(doc, uri, at, mut comp, mut export_cache) {
+			items << completion_item(doc, line, character, token_start, any_map(item))
+		}
 	}
 	return json2.encode(items)
+}
+
+// completion_token_start returns the byte offset where the token under the
+// cursor begins. A leading `@` or `$` is part of the token so selecting a
+// completion replaces it rather than appending to it.
+fn completion_token_start(prefix string) int {
+	mut i := prefix.len
+	for i > 0 && vcss.is_css_ident_char(prefix[i - 1]) {
+		i--
+	}
+	if i > 0 && (prefix[i - 1] == `@` || prefix[i - 1] == `$`) {
+		i--
+	}
+	return i
+}
+
+// completion_item attaches a textEdit that replaces the partially typed token
+// when there is one. Without a token the client inserts the label at the
+// cursor, which is the desired behaviour.
+fn completion_item(doc Document, line int, character int, token_start int, item map[string]json2.Any) json2.Any {
+	line_text := if line >= 0 && line < doc.lines.len { doc.lines[line] } else { '' }
+	cursor_byte := byte_index_for_rune_col(line_text, character)
+	mut out := item.clone()
+	if token_start >= 0 && token_start < cursor_byte && 'textEdit' !in out {
+		start := utf16_col_at_byte(line_text, token_start)
+		out['textEdit'] = map[string]json2.Any{
+			'range':   lsp_range_map(line, start, line, character)
+			'newText': any_str(any_mget(out, 'label'))
+		}
+	}
+	return json2.Any(out)
+}
+
+fn utf16_col_at_byte(line string, byte int) int {
+	return rune_to_utf16_col(line.runes(), rune_col_for_byte_index(line, byte))
+}
+
+// line_comment_before returns the text after `//` when the cursor sits inside a
+// line comment. `//` inside a string, raw literal or block comment is not a
+// line comment and returns none.
+fn line_comment_before(doc Document, line int, character int) ?string {
+	if line < 0 || line >= doc.lines.len {
+		return none
+	}
+	line_text := doc.lines[line]
+	cursor_byte := byte_index_for_rune_col(line_text, character)
+	prefix := line_text[..cursor_byte]
+	idx := prefix.last_index('//') or { return none }
+	offset := doc_offset(doc, line, 0) + idx
+	if offset >= doc.code_mask.len || doc.code_mask[offset] {
+		return none
+	}
+	if offset > 0 && (offset - 1 >= doc.code_mask.len || !doc.code_mask[offset - 1]) {
+		return none
+	}
+	return prefix[idx + 2..]
+}
+
+// completion_pragma_items offers the `@vcss` header pragma inside comments.
+// Ordinary code completions are not useful there, so this replaces them.
+fn completion_pragma_items(doc Document, line int, character int, comment string) []json2.Any {
+	line_text := if line >= 0 && line < doc.lines.len { doc.lines[line] } else { '' }
+	cursor_byte := byte_index_for_rune_col(line_text, character)
+	comment_start := cursor_byte - comment.len
+	leading := comment.len - comment.trim_left(' \t').len
+	at_byte := comment_start + leading
+	if at_byte >= cursor_byte {
+		return []
+	}
+	typed := line_text[at_byte..cursor_byte]
+	if !typed.starts_with('@') {
+		return []
+	}
+	mut items := []json2.Any{}
+	labels := ['@vcss', '@vcss: flatten', '@vcss: no-flatten']
+	colon := typed.index(':') or { -1 }
+	if colon >= 0 {
+		if typed[1..colon] != 'vcss' {
+			return []
+		}
+		start_byte := at_byte + colon
+		start := utf16_col_at_byte(line_text, start_byte)
+		for label in ['@vcss: flatten', '@vcss: no-flatten'] {
+			items << json2.Any(map[string]json2.Any{
+				'label':    label
+				'kind':     14
+				'detail':   'vcss pragma'
+				'textEdit': map[string]json2.Any{
+					'range':   lsp_range_map(line, start, line, character)
+					'newText': label
+				}
+			})
+		}
+		return items
+	}
+	start := utf16_col_at_byte(line_text, at_byte)
+	for label in labels {
+		items << json2.Any(map[string]json2.Any{
+			'label':    label
+			'kind':     14
+			'detail':   'vcss pragma'
+			'textEdit': map[string]json2.Any{
+				'range':   lsp_range_map(line, start, line, character)
+				'newText': label
+			}
+		})
+	}
+	return items
 }
 
 struct UsePathContext {
@@ -210,6 +327,15 @@ fn completion_use_paths(uri string) []string {
 fn completion_use_path_items(doc Document, uri string, line int, character int, ctx UsePathContext, roots []string) []json2.Any {
 	line_text := if line >= 0 && line < doc.lines.len { doc.lines[line] } else { '' }
 	cursor_byte := byte_index_for_rune_col(line_text, character)
+	// Editors auto-close quotes, so the buffer may already contain the closing
+	// quote right after the cursor. Consume it to avoid `"tokens.vcss""`.
+	mut end_byte := cursor_byte
+	if end_byte < line_text.len && line_text[end_byte] == ctx.quote {
+		end_byte++
+	}
+	tail := line_text[end_byte..].trim_left(' \t')
+	need_semicolon := !tail.starts_with(';') && !tail.starts_with('with')
+	end_col := utf16_col_at_byte(line_text, end_byte)
 	typed := if ctx.quote_byte >= 0 && ctx.quote_byte + 1 <= cursor_byte {
 		line_text[ctx.quote_byte + 1..cursor_byte]
 	} else {
@@ -237,6 +363,7 @@ fn completion_use_path_items(doc Document, uri string, line int, character int, 
 	for name in names {
 		q := ctx.quote.ascii_str()
 		quoted := '${q}${name}${q}'
+		new_text := if need_semicolon { '${quoted};' } else { quoted }
 		basename := name.all_after_last('/')
 		mut item := map[string]json2.Any{
 			'label':      name
@@ -248,11 +375,11 @@ fn completion_use_path_items(doc Document, uri string, line int, character int, 
 			start_rune := rune_col_for_byte_index(line_text, ctx.quote_byte)
 			start := rune_to_utf16_col(line_text.runes(), start_rune)
 			item['textEdit'] = map[string]json2.Any{
-				'range':   lsp_range_map(line, start, line, character)
-				'newText': quoted
+				'range':   lsp_range_map(line, start, line, end_col)
+				'newText': new_text
 			}
 		} else {
-			item['insertText'] = quoted
+			item['insertText'] = new_text
 		}
 		items << json2.Any(item)
 	}

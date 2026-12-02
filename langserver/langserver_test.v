@@ -1132,7 +1132,7 @@ fn test_lsp_completion_use_path_edits_the_quoted_path() {
 	item := any_map(items[0])
 	assert any_str(any_mget(item, 'label')) == 'tokens.vcss'
 	edit := any_map(any_mget(item, 'textEdit'))
-	assert any_str(any_mget(edit, 'newText')) == '"tokens.vcss"'
+	assert any_str(any_mget(edit, 'newText')) == '"tokens.vcss";'
 	range_ := any_map(any_mget(edit, 'range'))
 	start := any_map(any_mget(range_, 'start'))
 	assert any_int(any_mget(start, 'character')) == 5
@@ -1156,7 +1156,106 @@ fn test_lsp_completion_use_path_without_quote_inserts_quoted_path() {
 	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
 	assert items.len == 1
 	item := any_map(items[0])
-	assert any_str(any_mget(item, 'insertText')) == '"tokens.vcss"'
+	assert any_str(any_mget(item, 'insertText')) == '"tokens.vcss";'
+}
+
+fn test_lsp_completion_use_path_consumes_auto_closed_quote() {
+	dir := temp_test_dir('completion-path-autoclose')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand: red;\n') or {
+		panic(err.msg())
+	}
+	uri := path_to_uri(main)
+	// The editor auto-closed the quote: the cursor sits before the final `"`.
+	doc := doc_for('@use "t"\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 0, 7, mut comp, mut exports, []string{})
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	assert items.len == 1
+	edit := any_map(any_mget(any_map(items[0]), 'textEdit'))
+	assert any_str(any_mget(edit, 'newText')) == '"tokens.vcss";'
+	range_ := any_map(any_mget(edit, 'range'))
+	start := any_map(any_mget(range_, 'start'))
+	end := any_map(any_mget(range_, 'end'))
+	assert any_int(any_mget(start, 'character')) == 5
+	assert any_int(any_mget(end, 'character')) == 8
+}
+
+fn test_lsp_completion_replaces_typed_directive_sigil() {
+	uri := 'file:///tmp/vcss-lsp-at.vcss'
+	doc := doc_for('@', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 0, 1, mut comp, mut exports, []string{})
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	mut use_item := map[string]json2.Any{}
+	for item in items {
+		m := any_map(item)
+		if any_str(any_mget(m, 'label')) == '@use' {
+			use_item = m.clone()
+		}
+	}
+	assert use_item.len > 0
+	edit := any_map(any_mget(use_item, 'textEdit'))
+	assert any_str(any_mget(edit, 'newText')) == '@use'
+	start := any_map(any_mget(any_map(any_mget(edit, 'range')), 'start'))
+	assert any_int(any_mget(start, 'character')) == 0
+}
+
+fn test_lsp_completion_offers_pragma_in_comment() {
+	uri := 'file:///tmp/vcss-lsp-pragma.vcss'
+	doc := doc_for('// @', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 0, 4, mut comp, mut exports, []string{})
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	mut labels := []string{}
+	for item in items {
+		labels << any_str(any_mget(any_map(item), 'label'))
+	}
+	assert '@vcss' in labels
+	assert '@vcss: flatten' in labels
+	mut pragma_item := map[string]json2.Any{}
+	for item in items {
+		m := any_map(item)
+		if any_str(any_mget(m, 'label')) == '@vcss' {
+			pragma_item = m.clone()
+		}
+	}
+	edit := any_map(any_mget(pragma_item, 'textEdit'))
+	assert any_str(any_mget(edit, 'newText')) == '@vcss'
+	start := any_map(any_mget(any_map(any_mget(edit, 'range')), 'start'))
+	assert any_int(any_mget(start, 'character')) == 3
+}
+
+fn test_lsp_completion_offers_pragma_values_in_comment() {
+	uri := 'file:///tmp/vcss-lsp-pragma-value.vcss'
+	doc := doc_for('// @vcss: f', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 0, 11, mut comp, mut exports, []string{})
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	assert items.len == 2
+	edit := any_map(any_mget(any_map(items[0]), 'textEdit'))
+	assert any_str(any_mget(edit, 'newText')) == '@vcss: flatten'
+}
+
+fn test_lsp_completion_ignores_plain_comments() {
+	uri := 'file:///tmp/vcss-lsp-comment.vcss'
+	doc := doc_for('// hello', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 0, 8, mut comp, mut exports, []string{})
+	assert payload == '[]'
 }
 
 fn test_lsp_code_action_enable_flatten() {
@@ -1309,7 +1408,7 @@ fn test_lsp_completion_use_path_supports_parent_dir() {
 	assert any_str(any_mget(item, 'label')) == '../tokens.vcss'
 	assert any_str(any_mget(item, 'filterText')) == 'tokens.vcss'
 	edit := any_map(any_mget(item, 'textEdit'))
-	assert any_str(any_mget(edit, 'newText')) == '"../tokens.vcss"'
+	assert any_str(any_mget(edit, 'newText')) == '"../tokens.vcss";'
 }
 
 fn test_lsp_signature_help_include() {
