@@ -1234,12 +1234,34 @@ fn in_use_with(prefix string) bool {
 	return !rest.contains(')')
 }
 
+// use_path_key normalises a path so the same entry found through the document
+// directory and through a workspace root is offered only once. It mirrors the
+// module key used by `@use` resolution: symlinks are resolved when the target
+// exists.
+fn use_path_key(path string) string {
+	return if os.exists(path) { os.real_path(path) } else { os.norm_path(os.abs_path(path)) }
+}
+
+// use_path_walks_up reports whether a typed path prefix leaves the document
+// directory. Such a prefix is resolved from the document only, so workspace
+// roots must not be joined onto it.
+fn use_path_walks_up(dir_part string) bool {
+	for part in dir_part.split('/') {
+		if part == '..' {
+			return true
+		}
+	}
+	return false
+}
+
 // completion_use_path_names lists the entries of dir that continue the typed
-// path. Directories are returned with a trailing `/` so the next completion can
-// descend into them. Hidden entries are only offered once a `.` is typed.
-fn completion_use_path_names(dir string, dir_part string, prefix string, exclude string) []string {
+// path. Names are relative to dir: directories carry a trailing `/` so the next
+// completion can descend into them, files are plain names. Hidden entries are
+// only offered once a `.` is typed.
+fn completion_use_path_names(dir string, prefix string, exclude string) []string {
 	mut out := []string{}
 	show_hidden := prefix.starts_with('.')
+	excluded := use_path_key(exclude)
 	for name in os.ls(dir) or { []string{} } {
 		if !name.starts_with(prefix) {
 			continue
@@ -1249,23 +1271,17 @@ fn completion_use_path_names(dir string, dir_part string, prefix string, exclude
 		}
 		full := os.join_path(dir, name)
 		if os.is_dir(full) {
-			out << '${dir_part}${name}/'
+			out << '${name}/'
 			continue
 		}
 		if !name.ends_with('.vcss') {
 			continue
 		}
-		if full == exclude {
+		if use_path_key(full) == excluded {
 			continue
 		}
-		out << dir_part + name
+		out << name
 	}
-	return out
-}
-
-fn completion_use_paths(uri string) []string {
-	mut out := completion_use_path_names(os.dir(uri_path(uri)), '', '', uri_path(uri))
-	out.sort()
 	return out
 }
 
@@ -1343,19 +1359,41 @@ fn completion_use_path_items(doc Document, uri string, line int, character int, 
 	slash := typed.last_index('/') or { -1 }
 	dir_part := if slash >= 0 { typed[..slash + 1] } else { '' }
 	segment := if slash >= 0 { typed[slash + 1..] } else { typed }
-	mut dirs := [os.join_path(os.dir(uri_path(uri)), dir_part)]
-	for root in roots {
-		dirs << os.join_path(root, dir_part)
-	}
+	path := uri_path(uri)
+	file_dir := os.dir(path)
+	local_dir := if dir_part == '' { file_dir } else { os.join_path(file_dir, dir_part) }
 	mut seen := map[string]bool{}
 	mut names := []string{}
-	for dir in dirs {
-		for name in completion_use_path_names(dir, dir_part, segment, uri_path(uri)) {
-			if name in seen {
-				continue
+	// The document directory is the base `@use` paths are resolved against, so
+	// its entries are offered with the typed prefix verbatim.
+	for name in completion_use_path_names(local_dir, segment, path) {
+		key := use_path_key(os.join_path(local_dir, name.trim_right('/')))
+		if key in seen {
+			continue
+		}
+		seen[key] = true
+		names << dir_part + name
+	}
+	// Workspace roots are a search convenience, not part of the resolution
+	// rule: their entries are re-anchored to the document directory so the
+	// inserted path compiles from the importing file. A prefix that walks up
+	// (`../`) is relative to the document only, so roots are skipped there.
+	if !use_path_walks_up(dir_part) {
+		for root in roots {
+			dir := if dir_part == '' { root } else { os.join_path(root, dir_part) }
+			for name in completion_use_path_names(dir, segment, path) {
+				target := os.join_path(dir, name.trim_right('/'))
+				key := use_path_key(target)
+				if key in seen {
+					continue
+				}
+				seen[key] = true
+				rel := relative_path_from(file_dir, target)
+				if rel == '' {
+					continue
+				}
+				names << if name.ends_with('/') { '${rel}/' } else { rel }
 			}
-			seen[name] = true
-			names << name
 		}
 	}
 	names.sort()

@@ -1281,19 +1281,6 @@ fn test_lsp_completion_context_helpers() {
 	assert !in_use_with('@use "x" with ($brand: red)')
 }
 
-fn test_lsp_completion_use_paths() {
-	dir := temp_test_dir('completion-paths')
-	defer {
-		remove_test_dir(dir)
-	}
-	main := os.join_path(dir, 'main.vcss')
-	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand := red;\n') or {
-		panic(err.msg())
-	}
-	items := completion_use_paths(path_to_uri(main))
-	assert items == ['tokens.vcss']
-}
-
 fn test_lsp_completion_use_path_edits_the_quoted_path() {
 	dir := temp_test_dir('completion-path-edit')
 	defer {
@@ -2474,6 +2461,104 @@ fn test_lsp_completion_use_path_supports_parent_dir() {
 	assert any_str(any_mget(item, 'filterText')) == 'tokens.vcss'
 	edit := any_map(any_mget(item, 'textEdit'))
 	assert any_str(any_mget(edit, 'newText')) == '"../tokens.vcss";'
+}
+
+// use_path_items_for runs an `@use` path completion request against the given
+// workspace roots and returns the decoded items.
+fn use_path_items_for(text string, uri string, line int, character int, roots []string) []json2.Any {
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc_for(text, uri), uri, line, character, mut comp, mut exports,
+		roots, false)
+	return json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+}
+
+// use_path_local_items keeps the document-relative items, dropping built-in
+// `vcss:` modules.
+fn use_path_local_items(items []json2.Any) []map[string]json2.Any {
+	mut out := []map[string]json2.Any{}
+	for it in items {
+		item := any_map(it)
+		if any_str(any_mget(item, 'detail')) in ['vcss module', 'vcss directory'] {
+			out << item.clone()
+		}
+	}
+	return out
+}
+
+fn test_lsp_completion_use_path_offers_root_modules_relative_to_file() {
+	dir := temp_test_dir('completion-path-root-relative')
+	defer {
+		remove_test_dir(dir)
+	}
+	sub := os.join_path(dir, 'sub')
+	os.mkdir_all(sub, os.MkdirParams{}) or { panic(err.msg()) }
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand := red;\n') or { panic(err.msg()) }
+	os.mkdir_all(os.join_path(dir, 'parts'), os.MkdirParams{}) or { panic(err.msg()) }
+	os.write_file(os.join_path(dir, 'parts', 'vars.vcss'), '$gap := 1px;\n') or {
+		panic(err.msg())
+	}
+	main := os.join_path(sub, 'main.vcss')
+	os.write_file(main, '') or { panic(err.msg()) }
+	uri := path_to_uri(main)
+
+	// `@use` resolves relative to the importing file, so a module that lives in
+	// the workspace root must be offered as `../tokens.vcss`, not `tokens.vcss`.
+	items := use_path_local_items(use_path_items_for('@use "\n', uri, 0, 6, [dir]))
+	mut labels := []string{}
+	for item in items {
+		labels << any_str(any_mget(item, 'label'))
+	}
+	assert labels == ['../parts/', '../tokens.vcss']
+	assert any_str(any_mget(items[1], 'filterText')) == 'tokens.vcss'
+	edit := any_map(any_mget(items[1], 'textEdit'))
+	assert any_str(any_mget(edit, 'newText')) == '"../tokens.vcss";'
+
+	// Descending into a root-only directory keeps the same anchoring.
+	items2 := use_path_local_items(use_path_items_for('@use "../parts/\n', uri, 0, 15, [dir]))
+	assert items2.len == 1
+	assert any_str(any_mget(items2[0], 'label')) == '../parts/vars.vcss'
+}
+
+fn test_lsp_completion_use_path_does_not_apply_parent_dir_to_roots() {
+	dir := temp_test_dir('completion-path-root-parent')
+	defer {
+		remove_test_dir(dir)
+	}
+	sub := os.join_path(dir, 'sub')
+	os.mkdir_all(sub, os.MkdirParams{}) or { panic(err.msg()) }
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand := red;\n') or { panic(err.msg()) }
+	main := os.join_path(sub, 'main.vcss')
+	os.write_file(main, '') or { panic(err.msg()) }
+	uri := path_to_uri(main)
+
+	// `../` walks up from the document: joining it onto a workspace root would
+	// escape the root and offer paths that do not exist.
+	items := use_path_local_items(use_path_items_for('@use "../to\n', uri, 0, 11, [dir]))
+	assert items.len == 1
+	assert any_str(any_mget(items[0], 'label')) == '../tokens.vcss'
+}
+
+fn test_lsp_completion_use_path_deduplicates_local_and_root_entries() {
+	dir := temp_test_dir('completion-path-root-dedupe')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(main, '') or { panic(err.msg()) }
+	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand := red;\n') or { panic(err.msg()) }
+	os.mkdir_all(os.join_path(dir, 'parts'), os.MkdirParams{}) or { panic(err.msg()) }
+	uri := path_to_uri(main)
+
+	// The document sits in the root, so the same entries are reachable through
+	// both searches and must be listed once.
+	items := use_path_local_items(use_path_items_for('@use "\n', uri, 0, 6, [dir]))
+	mut labels := []string{}
+	for item in items {
+		labels << any_str(any_mget(item, 'label'))
+	}
+	assert labels == ['parts/', 'tokens.vcss']
 }
 
 fn test_lsp_folding_ranges_for_blocks() {
