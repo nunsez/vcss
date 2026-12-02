@@ -98,6 +98,129 @@ fn test_lsp_completion_task_carries_document_version() {
 	assert task.version == 5
 }
 
+fn test_lsp_incremental_change_replaces_a_range() {
+	text := '.a { color: red; }\n'
+	change := map[string]json2.Any{
+		'range': map[string]json2.Any{
+			'start': map[string]json2.Any{
+				'line':      0
+				'character': 12
+			}
+			'end':   map[string]json2.Any{
+				'line':      0
+				'character': 15
+			}
+		}
+		'text':  'blue'
+	}
+	assert apply_lsp_change(text, change) == '.a { color: blue; }\n'
+}
+
+fn test_lsp_incremental_change_spans_lines() {
+	text := '.a {\n  color: red;\n}\n'
+	change := map[string]json2.Any{
+		'range': map[string]json2.Any{
+			'start': map[string]json2.Any{
+				'line':      1
+				'character': 2
+			}
+			'end':   map[string]json2.Any{
+				'line':      2
+				'character': 1
+			}
+		}
+		'text':  'x: y;'
+	}
+	// The edit starts after the indentation and consumes the closing brace.
+	assert apply_lsp_change(text, change) == '.a {\n  x: y;\n'
+}
+
+fn test_lsp_incremental_change_uses_utf16_columns() {
+	// The emoji is one rune but two UTF-16 code units, so the range in UTF-16
+	// columns must not slice it in half.
+	text := '.a { content: "😀"; }\n'
+	change := map[string]json2.Any{
+		'range': map[string]json2.Any{
+			'start': map[string]json2.Any{
+				'line':      0
+				'character': 15
+			}
+			'end':   map[string]json2.Any{
+				'line':      0
+				'character': 17
+			}
+		}
+		'text':  'x'
+	}
+	assert apply_lsp_change(text, change) == '.a { content: "x"; }\n'
+}
+
+fn test_lsp_change_without_range_replaces_the_document() {
+	change := map[string]json2.Any{
+		'text': '.b { x: y; }\n'
+	}
+	assert apply_lsp_change('.a { x: y; }\n', change) == '.b { x: y; }\n'
+	// A malformed range also falls back to the full text, never to a partial
+	// buffer that would drift from the editor.
+	broken := map[string]json2.Any{
+		'range': map[string]json2.Any{
+			'start': map[string]json2.Any{
+				'line':      -1
+				'character': 0
+			}
+			'end':   map[string]json2.Any{
+				'line':      0
+				'character': 0
+			}
+		}
+		'text':  'z'
+	}
+	assert apply_lsp_change('abc', broken) == 'z'
+}
+
+fn test_lsp_did_change_applies_incremental_edits() {
+	uri := 'file:///tmp/vcss-incremental.vcss'
+	mut docs := map[string]string{}
+	docs[uri] = '.a { color: red; }\n'
+	mut versions := map[string]int{}
+	versions[uri] = 1
+	mut roots := []string{}
+	mut cancelled := map[string]bool{}
+	mut config := ServerConfig{}
+	tasks := chan LspTask{cap: 1}
+	heavy := chan HeavyTask{cap: 1}
+	msg := RpcIn{
+		method: 'textDocument/didChange'
+		params: json2.Any(map[string]json2.Any{
+			'textDocument':   map[string]json2.Any{
+				'uri':     uri
+				'version': 2
+			}
+			'contentChanges': [
+				json2.Any(map[string]json2.Any{
+					'range': map[string]json2.Any{
+						'start': map[string]json2.Any{
+							'line':      0
+							'character': 12
+						}
+						'end':   map[string]json2.Any{
+							'line':      0
+							'character': 15
+						}
+					}
+					'text':  'blue'
+				}),
+			]
+		})
+	}
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
+		tasks, heavy, 'test')
+	assert docs[uri] == '.a { color: blue; }\n'
+	task := <-tasks
+	assert task.text == '.a { color: blue; }\n'
+	assert task.version == 2
+}
+
 fn test_lsp_result_is_stale_by_version() {
 	mut versions := map[string]int{}
 	versions['file:///a.vcss'] = 2

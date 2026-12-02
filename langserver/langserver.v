@@ -658,7 +658,12 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				}
 				send_response(id, map[string]json2.Any{
 					'capabilities': map[string]json2.Any{
-						'textDocumentSync':           1
+						'textDocumentSync':           map[string]json2.Any{
+							'openClose': true
+							// 2 = incremental: the client sends ranges instead of the
+							// whole buffer on every keystroke.
+							'change':    2
+						}
 						'hoverProvider':              true
 						'definitionProvider':         true
 						'documentFormattingProvider': true
@@ -799,7 +804,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			uri := any_str(any_mget(td, 'uri'))
 			changes := any_get(params, 'contentChanges')
 			if changes is []json2.Any && changes.len > 0 {
-				docs[uri] = any_str(any_get(changes[0], 'text'))
+				docs[uri] = apply_lsp_changes(docs[uri] or { '' }, changes)
 			}
 			mut version := any_int(any_mget(td, 'version'))
 			if version == 0 {

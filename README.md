@@ -222,7 +222,7 @@ negative cases by error category, loader tests, and CLI tests.
   document highlights, workspace-wide references, workspace symbols, completion
   for `ns.` members, `@use` paths and `with (...)` keys, signature help for
   `@include` and built-in function calls, folding ranges, clickable module
-  links, live refresh when
+  links, incremental document sync, live refresh when
   watched `.vcss`/`.css` files change, code actions (add an explicit namespace,
   extract a value, remove `!important`, enable flatten for the file)
   and workspace-wide rename. Rename follows the compiler's own scope and module
