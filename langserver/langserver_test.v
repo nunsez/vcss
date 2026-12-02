@@ -3041,3 +3041,41 @@ fn test_lsp_completion_resolve_css_property_documentation() {
 	assert resolved.contains('CSS property `color`')
 	assert resolved.contains('documentation')
 }
+
+fn test_lsp_hover_selector_tree_and_specificity() {
+	uri := 'file:///tmp/vcss-selector-hover.vcss'
+	text := '.as {\n  > h1 {\n    .clas { color: red; }\n  }\n}\n'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	hover := hover_at(text, uri, 2, 6, mut comp)
+	assert hover.contains('<element class="as">')
+	assert hover.contains('<h1>')
+	assert hover.contains('<element class="clas">')
+	assert hover.contains('[Selector Specificity]')
+	assert hover.contains('(0, 1, 0)')
+	assert hover.contains('Resolved specificity: (0, 2, 1)')
+}
+
+fn test_lsp_hover_selector_descendant_marker() {
+	uri := 'file:///tmp/vcss-selector-descendant.vcss'
+	text := '.as {\n  .clas { color: red; }\n}\n'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	hover := hover_at(text, uri, 1, 5, mut comp)
+	assert hover.contains('…')
+	assert hover.contains('(0, 1, 0)')
+	assert hover.contains('Resolved specificity: (0, 2, 0)')
+}
+
+fn test_lsp_hover_selector_list_uses_fragment_under_cursor() {
+	uri := 'file:///tmp/vcss-selector-list.vcss'
+	text := '.a, .b {\n  .c { color: red; }\n}\n'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	hover := hover_at(text, uri, 1, 5, mut comp)
+	assert hover.contains('<element class="a">')
+	assert hover.contains('<element class="b">')
+	assert hover.contains('<element class="c">')
+	assert hover.contains('(0, 1, 0)')
+	assert hover.contains('Resolved specificity: (0, 2, 0)')
+}

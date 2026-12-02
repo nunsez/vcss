@@ -26,6 +26,21 @@ fn flatten_limit_error(filename string, span Span, msg string) IError {
 
 fn combine_selectors(parents []string, prelude CssFragment, span Span, filename string) ![]string {
 	children := split_selector_fragment(prelude)
+	return combine_selector_parts(parents, children, span, filename)
+}
+
+// combine_selector_text combines already-split parent selectors with one
+// authored selector string. It is the tooling entry point for selector hover;
+// the compiler uses combine_selectors with a parsed fragment.
+pub fn combine_selector_text(parents []string, child string) ![]string {
+	scan := scan_selector_list(child)
+	if !scan.valid {
+		return flatten_error('', Span{}, scan.error)
+	}
+	return combine_selector_parts(parents, scan.parts, Span{}, '')
+}
+
+fn combine_selector_parts(parents []string, children []string, span Span, filename string) ![]string {
 	if children.len == 0 {
 		return flatten_error(filename, span, 'empty selector')
 	}

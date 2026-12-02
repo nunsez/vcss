@@ -274,6 +274,9 @@ fn hover_text(doc Document, uri string, line int, character int, mut comp vcss.C
 		}
 		return 'vcss variable `\$${name}`'
 	}
+	if selector := selector_hover_text(doc, line, character) {
+		return selector
+	}
 	if property := css_property_at(doc, line, character) {
 		if markdown := css_property_markdown_by_name(property) {
 			return markdown
