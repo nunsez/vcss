@@ -115,9 +115,9 @@ positions at the boundary.
 **Consequences.**
 
 - Code actions cannot resolve a name differently from a build.
-- Code actions are conservative: add an explicit namespace, extract a value
-  into a fresh name, delete a proven-unused single-line variable, or add an
-  explicit `// @vcss flatten` header. They do not rewrite CSS semantics.
+- Code actions are conservative quick fixes: add `@use`, add an explicit
+  namespace, or add an explicit `// @vcss flatten` header. They do not rewrite
+  CSS semantics and do not perform standalone value refactors.
 - The index is larger, but it is built once per document change and shared by
   every feature.
 

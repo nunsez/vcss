@@ -702,7 +702,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 						'documentHighlightProvider':  true
 						'workspaceSymbolProvider':    true
 						'codeActionProvider':         map[string]json2.Any{
-							'codeActionKinds': ['quickfix', 'refactor.extract', 'refactor.rewrite']
+							'codeActionKinds': ['quickfix']
 						}
 						'completionProvider':         map[string]json2.Any{
 							'triggerCharacters': lsp_completion_triggers()

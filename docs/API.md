@@ -505,9 +505,9 @@ for d in index.css_decls {
 }
 ```
 
-`SourceCssDeclaration` is used by LSP code actions: extract a value into a
-variable or remove `!important`. `property` is the authored property text. `SourceUse` carries the `@use` directive span in addition
-to the path and namespace spans, so a tool can add an explicit `as <ns>`.
+`SourceCssDeclaration` records the authored property text and value span for
+tooling. `SourceUse` carries the `@use` directive span in addition to the path
+and namespace spans, so a tool can add an explicit `as <ns>`.
 
 Named mixin arguments (`@include m($x: 1)`) participate in rename and
 find-references. Named `@content` arguments (`@content($x: 1)`) are evaluated

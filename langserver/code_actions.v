@@ -144,30 +144,6 @@ fn byte_index_for_rune_col(line string, col int) int {
 	return line.len
 }
 
-fn unique_extract_name(index vcss.SourceIndex, d vcss.SourceCssDeclaration) string {
-	mut n := 1
-	for {
-		candidate := if n == 1 { 'extracted' } else { 'extracted-${n}' }
-		mut conflict := false
-		for decl in index.declarations {
-			if decl.name == candidate && vcss.same_scope(decl.scope, d.scope) {
-				conflict = true
-				break
-			}
-		}
-		if !conflict {
-			if _ := vcss.find_variable_at(index.declarations, candidate, d.span) {
-				conflict = true
-			}
-		}
-		if !conflict {
-			return candidate
-		}
-		n++
-	}
-	return 'extracted'
-}
-
 fn suggest_namespace(path string, index vcss.SourceIndex, current vcss.SourceUse) string {
 	raw := vcss.default_module_namespace(path)
 	mut out := strings.Builder{}
@@ -273,39 +249,6 @@ fn directive_insert_line(index vcss.SourceIndex, text string) int {
 		break
 	}
 	return i
-}
-
-fn strip_important(text string) string {
-	res := vcss.parse_css(text)
-	if res.errors.len > 0 {
-		return text
-	}
-	tree := res.tree
-	mut significant := []i32{}
-	for i in 0 .. int(tree.root_count) {
-		idx := int(tree.root_start) + i
-		if idx < 0 || idx >= tree.children.len {
-			break
-		}
-		id := tree.children[idx]
-		n := tree.node(id)
-		if n.token_kind == .whitespace || n.token_kind == .comment {
-			continue
-		}
-		significant << id
-	}
-	if significant.len < 2 {
-		return text
-	}
-	last := tree.node(significant[significant.len - 1])
-	prev := tree.node(significant[significant.len - 2])
-	if last.token_kind != .ident || last.text.to_lower() != 'important' {
-		return text
-	}
-	if prev.token_kind != .delim || prev.text != '!' {
-		return text
-	}
-	return text[..prev.pos.start].trim_right(' \t\n\r')
 }
 
 fn has_flatten_directive(text string, path string) bool {
@@ -454,100 +397,6 @@ fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.S
 				end_line:   line
 				end_col:    col
 				text:       ' as ${ns}'
-			},
-		])
-	}
-	// Extract a declaration value into a variable. The declaration is inserted
-	// immediately before the target declaration, so the value sees exactly the
-	// same scope it saw before.
-	for d in index.css_decls {
-		if d.value_text.trim_space() == '' || d.value_span.line <= 0 || d.value_end.line <= 0 {
-			continue
-		}
-		start_line := d.value_span.line - 1
-		end_line := d.value_end.line - 1
-		if start_line < 0 || start_line >= lines.len || end_line < 0 || end_line >= lines.len {
-			continue
-		}
-		value_range := RuneRange{
-			start_line: start_line
-			start_col:  rune_to_utf16_col(lines[start_line], d.value_span.col - 1)
-			end_line:   end_line
-			end_col:    rune_to_utf16_col(lines[end_line], d.value_end.col - 1)
-		}
-		if !range_intersects(rr, value_range) {
-			continue
-		}
-		name := unique_extract_name(index, d)
-		decl_line := text_lines[d.span.line - 1]
-		prefix := decl_line[..byte_index_for_rune_col(decl_line, d.span.col - 1)]
-		mut edits := []CodeEdit{}
-		edits << CodeEdit{
-			path:       path
-			start_line: value_range.start_line
-			start_col:  value_range.start_col
-			end_line:   value_range.end_line
-			end_col:    value_range.end_col
-			text:       '$' + name
-		}
-		if prefix.trim_space() == '' {
-			edits << CodeEdit{
-				path:       path
-				start_line: d.span.line - 1
-				start_col:  0
-				end_line:   d.span.line - 1
-				end_col:    0
-				text:       '${d.indent}\$${name} := ${d.value_text};\n'
-			}
-		} else if !d.value_text.contains('\n') {
-			line := d.span.line - 1
-			col := rune_to_utf16_col(lines[line], d.span.col - 1)
-			edits << CodeEdit{
-				path:       path
-				start_line: line
-				start_col:  col
-				end_line:   line
-				end_col:    col
-				text:       '\$${name} := ${d.value_text}; '
-			}
-		} else {
-			continue
-		}
-		actions << code_action_json('Extract value to \$${name}', 'refactor.extract', false,
-			edits)
-	}
-	// Remove !important from a declaration under the cursor. This is a
-	// standalone refactor: it does not depend on a diagnostic.
-	for d in index.css_decls {
-		if d.value_text.trim_space() == '' || d.value_span.line <= 0 || d.value_end.line <= 0 {
-			continue
-		}
-		start_line := d.value_span.line - 1
-		end_line := d.value_end.line - 1
-		if start_line < 0 || start_line >= lines.len || end_line < 0 || end_line >= lines.len {
-			continue
-		}
-		value_range := RuneRange{
-			start_line: start_line
-			start_col:  rune_to_utf16_col(lines[start_line], d.value_span.col - 1)
-			end_line:   end_line
-			end_col:    rune_to_utf16_col(lines[end_line], d.value_end.col - 1)
-		}
-		if !range_intersects(rr, value_range) {
-			continue
-		}
-		new_value := strip_important(d.value_text)
-		if new_value == d.value_text || new_value.trim_space() == '' {
-			continue
-		}
-		actions << code_action_json('Remove !important', 'quickfix', true, [
-			CodeEdit{
-				path:       path
-				start_line: value_range.start_line
-				start_col:  value_range.start_col
-				end_line:   value_range.end_line
-				end_col:    value_range.end_col
-				text:       new_value
 			},
 		])
 	}

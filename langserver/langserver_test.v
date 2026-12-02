@@ -1232,68 +1232,6 @@ fn test_lsp_code_action_add_namespace_alias() {
 	assert any_str(any_mget(item, 'newText')) == ' as tokens'
 }
 
-fn test_lsp_code_action_extract_value() {
-	dir := temp_test_dir('action-extract')
-	defer {
-		remove_test_dir(dir)
-	}
-	main := os.join_path(dir, 'main.vcss')
-	src := '.a { color: red; }\n'
-	index := vcss.source_index(src, main)
-	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 12, 0, 15)),
-		index, json2.Any(map[string]json2.Any{}), []string{}, map[string]string{})
-	titles := action_titles(actions)
-	assert titles.any(it.contains('Extract value to $extracted'))
-	mut extract_index := -1
-	for i, title in titles {
-		if title.contains('Extract value') {
-			extract_index = i
-			break
-		}
-	}
-	assert extract_index >= 0
-	edits := action_edits(actions, extract_index, path_to_uri(main))
-	assert edits.len == 2
-	mut saw_decl := false
-	mut saw_ref := false
-	for edit in edits {
-		text := any_str(any_mget(any_map(edit), 'newText'))
-		if text.contains('$extracted := red;') {
-			saw_decl = true
-		}
-		if text == '$extracted' {
-			saw_ref = true
-		}
-	}
-	assert saw_decl
-	assert saw_ref
-}
-
-fn test_lsp_code_action_remove_important() {
-	dir := temp_test_dir('action-important')
-	defer {
-		remove_test_dir(dir)
-	}
-	main := os.join_path(dir, 'main.vcss')
-	src := '.a { color: red !important; }\n'
-	index := vcss.source_index(src, main)
-	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 12, 0, 23)),
-		index, json2.Any(map[string]json2.Any{}), []string{}, map[string]string{})
-	titles := action_titles(actions)
-	assert titles.any(it.contains('Remove !important'))
-	mut action_index := -1
-	for i, title in titles {
-		if title.contains('Remove !important') {
-			action_index = i
-			break
-		}
-	}
-	assert action_index >= 0
-	edits := action_edits(actions, action_index, path_to_uri(main))
-	assert edits.len == 1
-	assert any_str(any_mget(any_map(edits[0]), 'newText')) == 'red'
-}
-
 fn test_lsp_completion_context_helpers() {
 	assert in_use_path('@use "')
 	assert in_use_path("@forward 'to")
@@ -2232,12 +2170,6 @@ fn test_lsp_code_action_enable_flatten_is_idempotent() {
 	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(2, 2, 2, 10)),
 		index, context, []string{}, map[string]string{})
 	assert !action_titles(actions).any(it.contains('Enable flatten'))
-}
-
-fn test_strip_important_is_literal_aware() {
-	assert strip_important('red !important') == 'red'
-	assert strip_important('"!important"') == '"!important"'
-	assert strip_important('url("!important")') == 'url("!important")'
 }
 
 fn test_directive_insert_line_after_multiline_use_and_charset() {
