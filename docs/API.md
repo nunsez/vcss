@@ -627,8 +627,10 @@ for d in diagnostics {
 
 `LintOptions.rules` is empty by default, which selects
 `default_lint_rules`; `all_lint_rules` lists every rule and `is_known_rule()`
-lets a CLI validate user input. `LintDiagnostic` carries `rule`, `severity`,
-`path`, `span` and `message`.
+lets a CLI validate user input. `LintOptions.severity` maps rule names to
+`LintSeverity` (`off`, `hint`, `warning`, `error`); `off` drops the finding.
+`parse_severity()` decodes the config spelling. `LintDiagnostic` carries
+`rule`, `severity`, `path`, `span` and `message`.
 
 `LintConfig` is the JSON shape used by `vcss lint`:
 
@@ -636,6 +638,10 @@ lets a CLI validate user input. `LintDiagnostic` carries `rule`, `severity`,
 cfg := lint.load_config('vcss-lint.json')!
 diagnostics := lint.lint_parsed(parsed, rules: cfg.rules)
 ```
+
+`LintConfig` also has `ignore` and `severity` maps. The LSP reads the same
+file from the workspace root when `vcss.lint.enabled` is true; `vcss.lint.config`
+overrides the discovered path.
 
 `parse_config` decodes a string and `load_config` reads a file. The module does
 not discover config files itself; the CLI owns `vcss-lint.json` discovery so

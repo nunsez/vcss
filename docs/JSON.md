@@ -39,7 +39,7 @@ item has:
 | Field | Meaning |
 | --- | --- |
 | `rule` | lint rule name |
-| `severity` | `warning` (lint v2 has no error rules yet) |
+| `severity` | `hint`, `warning` or `error` from config; `off` findings are omitted |
 | `path`, `line`, `column` | Source location, 1-based |
 | `message` | Human-readable text |
 

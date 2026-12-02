@@ -224,18 +224,20 @@ v run scripts/bench_tooling.vsh important,unused-variable
   and specificity), go-to-definition (mixin parameters, `@each` variables,
   `@include using` parameters, `@forward` chains, namespaces, module paths),
   completion (context-aware: directives and CSS at-rules after `@`, variables
-  after `$`, mixins after `@include`, `ns.` members, CSS properties in
-  declaration position, property-specific value keywords and functions,
-  pseudo-classes/elements after `:`/`::`, units after numbers, `@use` paths
-  and `with (...)` keys), signature help for vcss and CSS
-  functions, formatting, document symbols, document highlights, workspace
-  references and symbols, folding, clickable module links, incremental sync,
-  live refresh on watched files, quick-fix actions (add `@use`, add a
-  namespace, enable flatten) and workspace-wide rename that follows the
-  compiler's scope and `@forward` rules. Set `vcss.css.unknownProperties` to
-  `off`, `hint` or `warning` (default). Lint diagnostics are opt-in with
-  `vcss.lint.enabled` and `vcss.lint.rules`. Use `vcss lsp` when `vcss` is
-  built with `-d langserver`, or `vcss-lsp`.
+  after `$`, CSS custom properties inside `var()`, mixins after `@include`,
+  `ns.` members, CSS properties in declaration position, property-specific
+  value keywords and functions, pseudo-classes/elements after `:`/`::`, units
+  after numbers, `@use` paths and `with (...)` keys), signature help for vcss
+  and CSS functions, hover/definition for CSS custom properties, formatting,
+  document symbols, document highlights, workspace references and symbols,
+  folding, clickable module links, incremental sync, live refresh on watched
+  files, quick-fix actions (add `@use`, add a namespace, enable flatten) and
+  workspace-wide rename that follows the compiler's scope and `@forward`
+  rules. Set `vcss.css.unknownProperties` to `off`, `hint` or `warning`
+  (default). Lint diagnostics are opt-in with `vcss.lint.enabled`,
+  `vcss.lint.rules`, `vcss.lint.ignore`, `vcss.lint.severity` and
+  `vcss.lint.config`. Use `vcss lsp` when `vcss` is built with `-d langserver`,
+  or `vcss-lsp`.
 - Syntax highlighting for VS Code, Zed, and Helix in `editors/`.
 
 ```sh

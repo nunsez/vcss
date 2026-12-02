@@ -116,7 +116,8 @@ vcss lint --format=json src/app.vcss
 vcss lint --max-warnings=10 src/app.vcss
 ```
 
-Text output is `path:line:column: severity: message [rule]`. Exit code is `1`
+Text output is `path:line:column: severity: message [rule]`, where severity is
+the configured `hint`, `warning` or `error`. Exit code is `1`
 when findings exist (or a file cannot be parsed/read), `0` when the target is
 clean, and `2` for usage errors. `--max-warnings <n>` changes the failure
 threshold to `> n` findings.
@@ -133,13 +134,22 @@ overrides config `rules`; CLI `--ignore` and config `ignore` are merged:
 ```json
 {
   "rules": ["unknown-property", "duplicate-property", "important"],
-  "ignore": ["empty-rule"]
+  "ignore": ["empty-rule"],
+  "severity": {
+    "important": "error",
+    "unused-variable": "hint"
+  }
 }
 ```
 
-`rules` is optional; an empty list means the default three rules. Unknown rule
-names are a usage error. The config is deliberately small: it is not a general
-`vcss.config` and does not affect builds.
+`rules` is optional; an empty list means the default three rules. `severity`
+accepts `off`, `hint`, `warning` or `error`; `off` suppresses the rule. Unknown
+rule names or severities are a usage error. The config is deliberately small:
+it is not a general `vcss.config` and does not affect builds.
+
+The LSP reads the same `vcss-lint.json` from workspace roots when lint is
+enabled. Its settings are `vcss.lint.enabled`, `vcss.lint.rules`,
+`vcss.lint.ignore`, `vcss.lint.severity` and `vcss.lint.config`.
 
 JSON output is one document:
 

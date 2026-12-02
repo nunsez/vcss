@@ -2,6 +2,13 @@
 
 This extension provides the `.vcss` language and a client for `vcss-lsp`.
 
+## Settings
+
+The extension contributes `vcss.css.unknownProperties`, `vcss.lint.enabled`,
+`vcss.lint.rules`, `vcss.lint.ignore`, `vcss.lint.severity` and
+`vcss.lint.config`. They are sent to the language server as the `vcss`
+configuration section.
+
 ## Development
 
 ```sh

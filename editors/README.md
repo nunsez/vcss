@@ -51,6 +51,9 @@ The same settings work in every editor. VS Code exposes them under
 | `vcss.css.unknownProperties` | `off`, `hint`, `warning` | `warning` | unknown CSS property diagnostics |
 | `vcss.lint.enabled` | boolean | `false` | publish opt-in lint findings |
 | `vcss.lint.rules` | array of rule names | `[]` (default rules) | rules used when lint is enabled |
+| `vcss.lint.ignore` | array of rule names | `[]` | rules to suppress |
+| `vcss.lint.severity` | object: rule -> `off`/`hint`/`warning`/`error` | `{}` | per-rule severity |
+| `vcss.lint.config` | path | `""` (discover) | explicit `vcss-lint.json` |
 
 Zed `settings.json`:
 
@@ -61,7 +64,11 @@ Zed `settings.json`:
       "settings": {
         "vcss": {
           "css": { "unknownProperties": "warning" },
-          "lint": { "enabled": true, "rules": ["unknown-property", "important"] }
+          "lint": {
+            "enabled": true,
+            "rules": ["unknown-property", "important"],
+            "severity": { "important": "error" }
+          }
         }
       }
     }
@@ -78,6 +85,9 @@ unknownProperties = "warning"
 [language-server.vcss-lsp.config.vcss.lint]
 enabled = true
 rules = ["unknown-property", "important"]
+
+[language-server.vcss-lsp.config.vcss.lint.severity]
+important = "error"
 ```
 
 ## Helix

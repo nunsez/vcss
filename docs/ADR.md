@@ -254,7 +254,8 @@ document is incomplete, hover falls back to the lexical
 - `vcss lint` remains a separate opt-in consumer. It has a small
   `vcss-lint.json` for rule selection and never changes compiler diagnostics.
 - The LSP can publish lint findings when `vcss.lint.enabled` is true; rule
-  selection is `vcss.lint.rules`, and `unknown-property` is suppressed from the
-  old `vcss.css.unknownProperties` path when the lint rule owns it.
+  selection is `vcss.lint.rules`, with `ignore` and per-rule `severity` from
+  settings or a discovered `vcss-lint.json`. `unknown-property` is suppressed
+  from the old `vcss.css.unknownProperties` path when the lint rule owns it.
 - The selector map is bounded per file and by a file-count limit, and is cached
   per document version by the LSP compiler.
