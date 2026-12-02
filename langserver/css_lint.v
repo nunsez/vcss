@@ -58,10 +58,12 @@ fn apply_lsp_settings(mut config ServerConfig, settings json2.Any) {
 // module's default rule set.
 struct LintSettings {
 mut:
-	enabled  bool
-	rules    []string
-	ignore   []string
-	severity map[string]lint.LintSeverity
+	enabled                 bool
+	rules                   []string
+	ignore                  []string
+	severity                map[string]lint.LintSeverity
+	known_custom_properties []string
+	used_custom_properties  []string
 }
 
 fn parse_lint_rule_list(v json2.Any) []string {
@@ -185,7 +187,12 @@ fn lint_lsp_diagnostics(doc Document, settings LintSettings) []json2.Any {
 		return []
 	}
 	mut out := []json2.Any{}
-	for d in lint.lint_parsed(doc.parsed, rules: settings.rules, severity: settings.severity) {
+	for d in lint.lint_parsed(doc.parsed,
+		rules:                   settings.rules
+		severity:                settings.severity
+		known_custom_properties: settings.known_custom_properties
+		used_custom_properties:  settings.used_custom_properties
+	) {
 		if d.rule in settings.ignore {
 			continue
 		}

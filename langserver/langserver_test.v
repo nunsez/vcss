@@ -3515,3 +3515,66 @@ fn test_lsp_lint_code_actions() {
 		[]string{}, map[string]string{})
 	assert action_titles(duplicate_actions).any(it.contains('Remove duplicate declaration'))
 }
+
+fn test_lsp_code_action_declare_custom_property() {
+	dir := temp_test_dir('lint-custom-action')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	src := '.a {\n  color: var(--missing);\n}\n'
+	index := vcss.source_index(src, main)
+	context := json2.Any(map[string]json2.Any{
+		'diagnostics': json2.Any([
+			json2.Any(map[string]json2.Any{
+				'code':    'lint/undefined-custom-property'
+				'message': "Undefined CSS custom property '--missing'"
+				'range':   lsp_range_map(1, 15, 1, 24)
+			}),
+		])
+	})
+	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(1, 0, 1, 25)), index,
+		context, []string{}, map[string]string{})
+	titles := action_titles(actions)
+	assert titles.any(it.contains('Declare "--missing"'))
+	for i, title in titles {
+		if title.contains('Declare "--missing"') {
+			edits := action_edits(actions, i, path_to_uri(main))
+			assert edits.len == 1
+			assert any_str(any_mget(any_map(edits[0]), 'newText')) == '  --missing: ;\n'
+		}
+	}
+}
+
+fn test_lsp_custom_property_registration_hover() {
+	uri := 'file:///tmp/vcss-custom-registration.vcss'
+	text := '@property --space {\n  syntax: "<length>";\n  inherits: false;\n}\n.a { margin: var(--space); }\n'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	hover := hover_at(text, uri, 4, 19, mut comp)
+	assert hover.contains('CSS custom property `--space`')
+	assert hover.contains('Registered with')
+	assert hover.contains('syntax')
+}
+
+fn test_lsp_workspace_custom_property_completion() {
+	dir := temp_test_dir('custom-workspace-completion')
+	defer {
+		remove_test_dir(dir)
+	}
+	other := os.join_path(dir, 'tokens.vcss')
+	os.write_file(other, ':root { --remote: red; }\n') or { panic(err.msg()) }
+	main := os.join_path(dir, 'main.vcss')
+	uri := path_to_uri(main)
+	doc := doc_for('.a {\n  color: var(--);\n}\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	payload := completion_payload(doc, uri, 1, 15, mut comp, mut exports, [dir], false)
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	mut labels := []string{}
+	for item in items {
+		labels << any_str(any_mget(any_map(item), 'label'))
+	}
+	assert '--remote' in labels
+}

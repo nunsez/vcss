@@ -173,7 +173,9 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 				return json2.encode(descriptor)
 			}
 			if custom := css_custom_completion_context(prefix) {
-				return json2.encode(css_custom_property_items(doc, line, character, custom))
+				workspace := vcss.collect_css_custom_property_workspace(roots: roots)
+				return json2.encode(css_custom_property_items(doc, line, character, custom,
+					workspace.declarations))
 			}
 			if args := completion_css_function_argument_items(doc, line, character, token_start,
 				prefix) {

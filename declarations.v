@@ -93,6 +93,15 @@ pub:
 	path      string
 }
 
+// SourceCssCustomRegistration is one `@property --name { ... }` declaration.
+pub struct SourceCssCustomRegistration {
+pub:
+	name      string
+	span      Span
+	name_span Span
+	path      string
+}
+
 // SourceStatementKind identifies one parsed statement in a source file.
 pub enum SourceStatementKind {
 	comment
@@ -150,13 +159,14 @@ pub mut:
 // SourceIndex is the tooling index of one source file.
 pub struct SourceIndex {
 pub mut:
-	declarations    []SourceDeclaration
-	references      []SourceReference
-	forwards        []SourceForward
-	uses            []SourceUse
-	css_decls       []SourceCssDeclaration
-	css_custom_refs []SourceCssCustomReference
-	statements      []SourceStatement
+	declarations             []SourceDeclaration
+	references               []SourceReference
+	forwards                 []SourceForward
+	uses                     []SourceUse
+	css_decls                []SourceCssDeclaration
+	css_custom_refs          []SourceCssCustomReference
+	css_custom_registrations []SourceCssCustomRegistration
+	statements               []SourceStatement
 	// source_len is the length of the parsed source. A cursor at the end of an
 	// unfinished statement sits exactly on its exclusive end.
 	source_len int
@@ -624,6 +634,29 @@ fn skip_css_custom_string(s string, start int) int {
 	return s.len
 }
 
+fn collect_css_custom_registration(prelude CssFragment, filename string, lines []string, offsets []int, mut out SourceIndex) {
+	text := fragment_text_strip_first(prelude)
+	if text == '' {
+		return
+	}
+	first := fragment_first_span(prelude) or { return }
+	start := text.index('--') or { return }
+	mut end := start + 2
+	for end < text.len && is_css_ident_char(rune(text[end])) {
+		end++
+	}
+	if end <= start + 2 {
+		return
+	}
+	name_span := span_at_offset(offsets, lines, first.offset + start)
+	out.css_custom_registrations << SourceCssCustomRegistration{
+		name:      text[start..end]
+		span:      name_span
+		name_span: name_span
+		path:      filename
+	}
+}
+
 fn collect_css_custom_refs(decl SourceCssDeclaration, filename string, lines []string, offsets []int, mut out SourceIndex) {
 	value := decl.value_text
 	if value == '' || decl.value_span.offset <= 0 {
@@ -743,6 +776,10 @@ fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines 
 			}
 			AtRule {
 				collect_fragment_refs(node.prelude, scope, filename, lines, mut out)
+				if node.name.trim_space().to_lower() == 'property' {
+					collect_css_custom_registration(node.prelude, filename, lines, offsets,
+						mut out)
+				}
 				if node.has_body && node.body_start.line > 0 {
 					body_scope := SourceScope{
 						start: node.body_start

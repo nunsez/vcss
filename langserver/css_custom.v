@@ -33,11 +33,23 @@ fn css_custom_completion_context(prefix string) ?CssCustomCompletion {
 	}
 }
 
-fn css_custom_property_items(doc Document, line int, character int, context CssCustomCompletion) []json2.Any {
+fn css_custom_property_items(doc Document, line int, character int, context CssCustomCompletion, extra_names []string) []json2.Any {
 	mut items := []json2.Any{}
 	mut seen := map[string]bool{}
 	for decl in doc.parsed.index.css_decls {
 		name := decl.property.trim_space()
+		if !name.starts_with('--') || name == '--' || seen[name] {
+			continue
+		}
+		seen[name] = true
+		items << completion_item(doc, line, character, context.start, map[string]json2.Any{
+			'label':    name
+			'kind':     6
+			'detail':   'CSS custom property'
+			'sortText': completion_sort_text(.variable, name)
+		})
+	}
+	for name in extra_names {
 		if !name.starts_with('--') || name == '--' || seen[name] {
 			continue
 		}
@@ -74,13 +86,34 @@ fn css_custom_property_declaration(doc Document, name string) ?vcss.SourceCssDec
 	return none
 }
 
+fn css_custom_property_registration_markdown(doc Document, name string) string {
+	for registration in doc.parsed.index.css_custom_registrations {
+		if registration.name != name {
+			continue
+		}
+		st := doc.parsed.index.statement_at(registration.span.offset) or { continue }
+		if st.start >= 0 && st.end <= doc.parsed.norm.len {
+			text := doc.parsed.norm[st.start..st.end].trim_space()
+			if text != '' {
+				return '\n\nRegistered with:\n\n```css\n${text}\n```'
+			}
+		}
+		return '\n\nRegistered with `@property`.'
+	}
+	return ''
+}
+
 fn css_custom_property_markdown(doc Document, name string) string {
+	registration := css_custom_property_registration_markdown(doc, name)
 	if decl := css_custom_property_declaration(doc, name) {
 		value := decl.value_text.trim_space()
 		if value == '' {
-			return 'CSS custom property `${name}`'
+			return 'CSS custom property `${name}`${registration}'
 		}
-		return 'CSS custom property `${name}`\n\n```css\n${name}: ${value};\n```'
+		return 'CSS custom property `${name}`\n\n```css\n${name}: ${value};\n```${registration}'
+	}
+	if registration != '' {
+		return 'CSS custom property `${name}`${registration}'
 	}
 	return 'CSS custom property `${name}`\n\nNot declared in this document.'
 }

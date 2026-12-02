@@ -39,8 +39,10 @@ pub:
 @[params]
 pub struct LintOptions {
 pub:
-	rules    []string
-	severity map[string]LintSeverity
+	rules                   []string
+	severity                map[string]LintSeverity
+	known_custom_properties []string
+	used_custom_properties  []string
 }
 
 pub const default_lint_rules = ['unknown-property', 'duplicate-property', 'empty-rule']
@@ -92,8 +94,12 @@ pub fn lint_parsed(parsed vcss.ParsedSource, opts LintOptions) []LintDiagnostic 
 			'important' { out << important_diagnostics(parsed) }
 			'unused-variable' { out << unused_variable_diagnostics(parsed) }
 			'unknown-at-rule' { out << unknown_at_rule_diagnostics(parsed) }
-			'undefined-custom-property' { out << undefined_custom_property_diagnostics(parsed) }
-			'unused-custom-property' { out << unused_custom_property_diagnostics(parsed) }
+			'undefined-custom-property' {
+				out << undefined_custom_property_diagnostics(parsed, opts.known_custom_properties)
+			}
+			'unused-custom-property' {
+				out << unused_custom_property_diagnostics(parsed, opts.used_custom_properties)
+			}
 			else {}
 		}
 	}
@@ -418,13 +424,19 @@ fn unused_variable_diagnostics(parsed vcss.ParsedSource) []LintDiagnostic {
 	return out
 }
 
-fn undefined_custom_property_diagnostics(parsed vcss.ParsedSource) []LintDiagnostic {
+fn undefined_custom_property_diagnostics(parsed vcss.ParsedSource, known []string) []LintDiagnostic {
 	mut declared := map[string]bool{}
 	for decl in parsed.index.css_decls {
 		property := decl.property.trim_space()
 		if property.starts_with('--') {
 			declared[property] = true
 		}
+	}
+	for registration in parsed.index.css_custom_registrations {
+		declared[registration.name] = true
+	}
+	for name in known {
+		declared[name] = true
 	}
 	mut out := []LintDiagnostic{}
 	for reference in parsed.index.css_custom_refs {
@@ -442,11 +454,14 @@ fn undefined_custom_property_diagnostics(parsed vcss.ParsedSource) []LintDiagnos
 	return out
 }
 
-fn unused_custom_property_diagnostics(parsed vcss.ParsedSource) []LintDiagnostic {
+fn unused_custom_property_diagnostics(parsed vcss.ParsedSource, known_used []string) []LintDiagnostic {
 	mut out := []LintDiagnostic{}
 	for decl in parsed.index.css_decls {
 		property := decl.property.trim_space()
 		if !property.starts_with('--') || decl.scope.depth == 0 {
+			continue
+		}
+		if property in known_used {
 			continue
 		}
 		mut used := false

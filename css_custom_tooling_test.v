@@ -20,8 +20,16 @@ fn test_css_custom_property_references_and_rename() {
 	other_src := '.b { background: var(--brand); }\n'
 	os.write_file(main, main_src) or { panic(err.msg()) }
 	os.write_file(other, other_src) or { panic(err.msg()) }
+	registered := os.join_path(dir, 'registered.vcss')
+	os.write_file(registered, '@property --space { syntax: "<length>"; inherits: false; }\n') or {
+		panic(err.msg())
+	}
 
 	assert css_custom_property_name_at(main, main_src, 2, 4) or { '' } == '--brand'
+	workspace := collect_css_custom_property_workspace(roots: [dir])
+	assert '--brand' in workspace.declarations
+	assert '--space' in workspace.declarations
+	assert '--brand' in workspace.references
 	refs := find_css_custom_property_references(main, main_src, 2, 4, ReferenceOptions{
 		roots: [dir]
 	})!

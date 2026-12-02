@@ -559,7 +559,14 @@ fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, 
 	doc := doc_cache.document(task.uri, task.text, task.version)
 	match task.kind {
 		.diagnostics {
-			payload := diagnostics_payload(doc, task.uri, task.version, mut comp, task.unknown_properties, task.lint_settings)
+			mut lint_settings := task.lint_settings
+			if lint_settings.enabled && task.roots.len > 0 {
+				workspace := vcss.collect_css_custom_property_workspace(roots: task.roots)
+				lint_settings.known_custom_properties = workspace.declarations
+				lint_settings.used_custom_properties = workspace.references
+			}
+			payload := diagnostics_payload(doc, task.uri, task.version, mut comp,
+				task.unknown_properties, lint_settings)
 			results <- LspResult{
 				kind:    .diagnostics
 				uri:     task.uri

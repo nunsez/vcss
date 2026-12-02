@@ -134,3 +134,21 @@ fn test_lint_suppression_comments() {
 	other := '// vcss-lint-disable-next-line empty-rule\na { color: red !important; }\n'
 	assert lint_source(other, 'test.vcss', rules: ['important']).len == 1
 }
+
+fn test_custom_property_workspace_options() {
+	undefined := lint_source('.a { color: var(--remote); }\n', 'test.vcss',
+		rules:                   ['undefined-custom-property']
+		known_custom_properties: ['--remote']
+	)
+	assert undefined.len == 0
+	unused := lint_source('.a {\n  --local: red;\n}\n', 'test.vcss',
+		rules:                  ['unused-custom-property']
+		used_custom_properties: ['--local']
+	)
+	assert unused.len == 0
+	registered := lint_source('@property --space { syntax: "<length>"; inherits: false; }\n.a { margin: var(--space); }\n',
+		'test.vcss',
+		rules: ['undefined-custom-property']
+	)
+	assert registered.len == 0
+}

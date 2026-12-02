@@ -409,6 +409,21 @@ fn remove_important_edit(path string, lines [][]rune, rr RuneRange) ?CodeEdit {
 	}
 }
 
+fn custom_property_from_message(message string) string {
+	first := message.index("'") or { return '' }
+	rest := message[first + 1..]
+	second := rest.index("'") or { return '' }
+	return rest[..second]
+}
+
+fn line_indent_text(line string) string {
+	mut i := 0
+	for i < line.len && (line[i] == ` ` || line[i] == `\t`) {
+		i++
+	}
+	return line[..i]
+}
+
 fn lint_quick_fixes(path string, lines [][]rune, request RuneRange, context json2.Any) []json2.Any {
 	diagnostics := any_get(context, 'diagnostics')
 	if diagnostics !is []json2.Any {
@@ -433,6 +448,21 @@ fn lint_quick_fixes(path string, lines [][]rune, request RuneRange, context json
 		} else if rule == 'important' {
 			if edit := remove_important_edit(path, lines, rr) {
 				out << code_action_json('Remove !important', 'quickfix', true, [edit])
+			}
+		} else if rule == 'undefined-custom-property' {
+			name := custom_property_from_message(any_str(any_mget(item, 'message')))
+			if name.starts_with('--') && rr.start_line >= 0 && rr.start_line < lines.len {
+				indent := line_indent_text(lines[rr.start_line].string())
+				out << code_action_json('Declare "${name}" before this line', 'quickfix', true, [
+					CodeEdit{
+						path:       path
+						start_line: rr.start_line
+						start_col:  0
+						end_line:   rr.start_line
+						end_col:    0
+						text:       '${indent}${name}: ;\n'
+					},
+				])
 			}
 		}
 		out << code_action_json('Suppress lint rule "${rule}" for this line', 'quickfix',

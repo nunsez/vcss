@@ -197,3 +197,58 @@ pub fn document_css_custom_property_highlights(index SourceIndex, line int, col 
 	})
 	return spans
 }
+
+// CssCustomPropertyWorkspace is the set of custom property declarations,
+// @property registrations and var() references found in a workspace.
+pub struct CssCustomPropertyWorkspace {
+pub:
+	declarations []string
+	references   []string
+}
+
+// CssCustomPropertyOptions bounds a workspace custom property scan.
+@[params]
+pub struct CssCustomPropertyOptions {
+pub:
+	roots     []string
+	overlay   map[string]string
+	max_files int             = 20000
+	cache     &WorkspaceCache = unsafe { nil }
+}
+
+// collect_css_custom_property_workspace scans roots for custom property
+// declarations, @property registrations and references. Results are sorted and
+// deduplicated.
+pub fn collect_css_custom_property_workspace(opts CssCustomPropertyOptions) CssCustomPropertyWorkspace {
+	mut w := new_workspace(RenameOptions{
+		roots:     opts.roots
+		overlay:   opts.overlay
+		max_files: opts.max_files
+		cache:     opts.cache
+	}, '', true)
+	mut declarations := map[string]bool{}
+	mut references := map[string]bool{}
+	for path in w.paths {
+		index := w.load(path) or { continue }
+		for decl in index.css_decls {
+			name := decl.property.trim_space()
+			if name.starts_with('--') && name != '--' {
+				declarations[name] = true
+			}
+		}
+		for registration in index.css_custom_registrations {
+			declarations[registration.name] = true
+		}
+		for reference in index.css_custom_refs {
+			references[reference.name] = true
+		}
+	}
+	mut decls := declarations.keys()
+	decls.sort()
+	mut refs := references.keys()
+	refs.sort()
+	return CssCustomPropertyWorkspace{
+		declarations: decls
+		references:   refs
+	}
+}
