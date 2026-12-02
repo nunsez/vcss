@@ -71,27 +71,9 @@ remain ordinary non-fatal diagnostics.
 
 ## ADR-003 — the CSS tree is a flat arena, built per fragment
 
-**Status:** accepted.
-
-**Context.** The component-value tree is parsed for every substituted value
-and selector. It is short-lived and often small. A pointer
-graph would allocate one object per node and make traversal cache-hostile; a
-process-wide arena would leak across compilations and complicate the API.
-
-**Decision.** One `CssTree` owns flat arrays `nodes []CvNode`,
-`children []i32` and `bridges []CvBridge`, plus a pointer to a
-`CvPayloadArena` for literal-only token data. `NodeId` is an `i32` (`-1` is the
-empty id) and a node stores its first child plus a child count into the shared
-child array. Positions are byte offsets; line and column are computed only when
-a diagnostic needs them. Parsing a fragment allocates one tree and drops it when
-validation finishes.
-
-**Consequences.**
-
-- Traversal is sequential memory access; no per-node allocations or cycles.
-- The tree is not shared across threads and needs no lock or global table.
-- `serialize()` walks the arena and reproduces the source exactly, including
-  broken input, which is what makes the round-trip safety net possible.
+**Status:** moved to
+[ARCHITECTURE.md](ARCHITECTURE.md#css-component-value-arena). The heading stays
+so the other records keep their numbers.
 
 ## ADR-004 — tooling reads the same source index as the compiler
 

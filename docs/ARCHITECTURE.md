@@ -41,6 +41,21 @@ because they exercise private helpers and invariants.
 Parsing is hybrid: files up to 8 MiB are parsed once, larger files use batched
 chunk parsing (ADR-008).
 
+## CSS component-value arena
+
+The component-value tree is short-lived: it is built for every substituted value
+and selector, validated and dropped. A pointer graph would allocate one object
+per node and make traversal cache-hostile; a process-wide arena would leak
+across compilations. One `CssTree` therefore owns flat arrays
+`nodes []CvNode`, `children []i32` and `bridges []CvBridge`, plus a pointer to a
+`CvPayloadArena` for literal-only token data. `NodeId` is an `i32` (`-1` is the
+empty id) and a node stores its first child plus a child count into the shared
+child array, so traversal is sequential and there are no per-node allocations or
+cycles. Positions are byte offsets; line and column are computed only when a
+diagnostic needs them. The tree is never shared across threads, so it needs no
+lock or global table, and `serialize()` walks the arena to reproduce the source
+exactly, broken input included.
+
 ## Dependency direction
 
 ```
