@@ -118,6 +118,10 @@ fn append_block_comment_folds(src string, mut folds []Fold) {
 				if src[i] == `\n` {
 					line++
 				} else if src[i] == `\\` {
+					// An escaped newline continues the literal on the next line.
+					if i + 1 < src.len && src[i + 1] == `\n` {
+						line++
+					}
 					i += 2
 					continue
 				} else if src[i] == quote {

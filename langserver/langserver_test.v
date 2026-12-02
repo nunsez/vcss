@@ -2124,6 +2124,22 @@ fn test_lsp_folding_ranges_for_comments() {
 	assert any_int(any_mget(block, 'endLine')) == 5
 }
 
+fn test_lsp_folding_ranges_count_escaped_newlines_in_strings() {
+	// The literal continues on the next line, so the block comment starts on
+	// line 3 and not on line 2.
+	text := '.a {\n  content: "a\\\n b";\n  /* one\n     two */\n}\n'
+	items := folding_ranges_payload(doc_for(text, 'file:///tmp/fold-escape.vcss'))
+	mut comment := map[string]json2.Any{}
+	for it in items {
+		m := any_map(it)
+		if any_str(any_mget(m, 'kind')) == 'comment' {
+			comment = m.clone()
+		}
+	}
+	assert any_int(any_mget(comment, 'startLine')) == 3
+	assert any_int(any_mget(comment, 'endLine')) == 4
+}
+
 fn test_lsp_folding_ranges_skip_single_line_blocks() {
 	assert folding_ranges_payload(doc_for('.a { x: y; }\n', 'file:///tmp/fold-one.vcss')).len == 0
 }
