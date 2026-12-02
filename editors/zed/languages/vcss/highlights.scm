@@ -16,8 +16,8 @@
 (float_value) @number
 (unit) @type
 (important) @keyword
-(variable_flag) @keyword
 (container_name) @variable.parameter
+
 
 ; Selectors
 (class_name) @type

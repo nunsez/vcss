@@ -33,6 +33,7 @@ module.exports = grammar(CSS, {
     _top_level_item: ($, original) => choice(
       original,
       $.postcss_statement,
+      $.variable_declaration,
       $.use_statement,
       $.forward_statement,
       $.mixin_statement,
@@ -58,6 +59,7 @@ module.exports = grammar(CSS, {
 
     _block_item: ($, original) => choice(
       original,
+      $.variable_declaration,
       $.mixin_statement,
       $.include_statement,
       $.container_statement,
@@ -111,7 +113,16 @@ module.exports = grammar(CSS, {
       ':',
       $._value,
       repeat(seq(optional(','), $._value)),
-      optional(choice($.important, $.variable_flag)),
+      optional($.important),
+      ';',
+    )),
+
+    variable_declaration: $ => prec(15, seq(
+      alias($.variable, $.property_name),
+      choice(':=', '='),
+      $._value,
+      repeat(seq(optional(','), $._value)),
+      optional($.important),
       ';',
     )),
 
@@ -123,11 +134,9 @@ module.exports = grammar(CSS, {
       ':',
       $._value,
       repeat(seq(optional(','), $._value)),
-      optional(choice($.important, $.variable_flag)),
+      optional($.important),
       ';',
     )),
-
-    variable_flag: _ => choice('!default', '!global'),
 
     // Media queries
 
@@ -514,12 +523,12 @@ module.exports = grammar(CSS, {
       ']',
     ),
 
-    map_value: $ => seq(
-      '{',
+    map_value: $ => prec(2, seq(
+      '(',
       sep1(',', seq($._map_key, ':', $._value)),
       optional(','),
-      '}',
-    ),
+      ')',
+    )),
 
     // Map keys are numbers or text. Do not use `$._value` here: its
     // `plain_value` token also matches ':' and would swallow the separator.
@@ -529,8 +538,10 @@ module.exports = grammar(CSS, {
       $.color_value,
       $.integer_value,
       $.float_value,
-      $.identifier,
+      alias($._map_key_identifier, $.identifier),
     ),
+
+    _map_key_identifier: _ => token(prec(2, /[a-zA-Z_-][a-zA-Z0-9_-]*/)),
 
     range_expression: $ => prec.left(seq($._value, '..', $._value)),
 

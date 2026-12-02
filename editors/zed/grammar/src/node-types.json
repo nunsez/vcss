@@ -1038,6 +1038,10 @@
           "named": true
         },
         {
+          "type": "variable_declaration",
+          "named": true
+        },
+        {
           "type": "warn_statement",
           "named": true
         },
@@ -1598,10 +1602,6 @@
           "named": true
         },
         {
-          "type": "variable_flag",
-          "named": true
-        },
-        {
           "type": "vcss_list_value",
           "named": true
         }
@@ -1793,10 +1793,6 @@
         },
         {
           "type": "variable",
-          "named": true
-        },
-        {
-          "type": "variable_flag",
           "named": true
         },
         {
@@ -5137,6 +5133,10 @@
           "named": true
         },
         {
+          "type": "variable_declaration",
+          "named": true
+        },
+        {
           "type": "warn_statement",
           "named": true
         },
@@ -5500,9 +5500,103 @@
     }
   },
   {
-    "type": "variable_flag",
+    "type": "variable_declaration",
     "named": true,
-    "fields": {}
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "binary_expression",
+          "named": true
+        },
+        {
+          "type": "call_expression",
+          "named": true
+        },
+        {
+          "type": "color_value",
+          "named": true
+        },
+        {
+          "type": "float_value",
+          "named": true
+        },
+        {
+          "type": "grid_value",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "important",
+          "named": true
+        },
+        {
+          "type": "integer_value",
+          "named": true
+        },
+        {
+          "type": "interpolated_unit",
+          "named": true
+        },
+        {
+          "type": "interpolation",
+          "named": true
+        },
+        {
+          "type": "list_value",
+          "named": true
+        },
+        {
+          "type": "map_value",
+          "named": true
+        },
+        {
+          "type": "nesting_selector",
+          "named": true
+        },
+        {
+          "type": "parenthesized_value",
+          "named": true
+        },
+        {
+          "type": "plain_value",
+          "named": true
+        },
+        {
+          "type": "property_name",
+          "named": true
+        },
+        {
+          "type": "range_expression",
+          "named": true
+        },
+        {
+          "type": "string_value",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "url_value",
+          "named": true
+        },
+        {
+          "type": "variable",
+          "named": true
+        },
+        {
+          "type": "vcss_list_value",
+          "named": true
+        }
+      ]
+    }
   },
   {
     "type": "vcss_list_value",
@@ -5802,14 +5896,6 @@
     "named": false
   },
   {
-    "type": "!default",
-    "named": false
-  },
-  {
-    "type": "!global",
-    "named": false
-  },
-  {
     "type": "\"",
     "named": false
   },
@@ -5879,6 +5965,10 @@
   },
   {
     "type": "::",
+    "named": false
+  },
+  {
+    "type": ":=",
     "named": false
   },
   {
