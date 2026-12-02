@@ -1,5 +1,6 @@
 module langserver
 
+import cssdata
 import json2
 import vcss
 
@@ -23,6 +24,11 @@ fn signature_help_payload(doc Document, uri string, line int, character int, mut
 	if call := function_call_at(doc, line, character) {
 		if sig := function_signature(doc, call) {
 			return signature_payload(sig, call.arg_index)
+		}
+		if call.namespace == '' {
+			if f := cssdata.css_function(call.name) {
+				return signature_payload(f.syntax, call.arg_index)
+			}
 		}
 	}
 	call := include_call_at(doc, line, character) or { return 'null' }

@@ -440,20 +440,20 @@ fn pseudo_completion_context(prefix string) ?PseudoCompletion {
 	}
 }
 
-fn completion_css_pseudo_items(doc Document, line int, character int, context PseudoCompletion) []json2.Any {
+fn completion_css_pseudo_items(doc Document, line int, character int, context PseudoCompletion, snippets bool) []json2.Any {
 	mut items := []json2.Any{}
 	if context.colon_count < 2 {
 		for p in cssdata.pseudo_classes() {
-			items << completion_css_pseudo_item(doc, line, character, context.start, p)
+			items << completion_css_pseudo_item(doc, line, character, context.start, p, snippets)
 		}
 	}
 	for p in cssdata.pseudo_elements() {
-		items << completion_css_pseudo_item(doc, line, character, context.start, p)
+		items << completion_css_pseudo_item(doc, line, character, context.start, p, snippets)
 	}
 	return items
 }
 
-fn completion_css_pseudo_item(doc Document, line int, character int, token_start int, p cssdata.CssSelector) json2.Any {
+fn completion_css_pseudo_item(doc Document, line int, character int, token_start int, p cssdata.CssSelector, snippets bool) json2.Any {
 	mut item := map[string]json2.Any{}
 	item['label'] = p.name
 	item['kind'] = 14
@@ -464,6 +464,10 @@ fn completion_css_pseudo_item(doc Document, line int, character int, token_start
 	}
 	item['sortText'] = completion_sort_text(.pseudo, p.name)
 	item['data'] = completion_css_data('cssPseudo', p.name)
+	if snippets && p.name.ends_with('()') {
+		item['insertText'] = p.name.trim_right('()') + '(\${1})'
+		item['insertTextFormat'] = 2
+	}
 	return completion_item(doc, line, character, token_start, item)
 }
 
@@ -522,7 +526,7 @@ fn unit_completion_context(prefix string) ?UnitCompletion {
 	}
 }
 
-fn completion_css_unit_items(doc Document, line int, character int, context UnitCompletion) []json2.Any {
+fn completion_css_unit_items(doc Document, line int, character int, context UnitCompletion, property string) []json2.Any {
 	mut items := []json2.Any{cap: cssdata.units().len + 1}
 	for u in cssdata.units() {
 		mut item := map[string]json2.Any{}
@@ -533,13 +537,15 @@ fn completion_css_unit_items(doc Document, line int, character int, context Unit
 		item['data'] = completion_css_data('cssUnit', u.name)
 		items << completion_item(doc, line, character, context.start, item)
 	}
-	mut percent := map[string]json2.Any{}
-	percent['label'] = '%'
-	percent['kind'] = 14
-	percent['detail'] = 'CSS percentage'
-	percent['sortText'] = completion_sort_text(.unit, '%')
-	percent['data'] = completion_css_data('cssUnit', '%')
-	items << completion_item(doc, line, character, context.start, percent)
+	if property == '' || property_allows_percentage(property) {
+		mut percent := map[string]json2.Any{}
+		percent['label'] = '%'
+		percent['kind'] = 14
+		percent['detail'] = 'CSS percentage'
+		percent['sortText'] = completion_sort_text(.unit, '%')
+		percent['data'] = completion_css_data('cssUnit', '%')
+		items << completion_item(doc, line, character, context.start, percent)
+	}
 	return items
 }
 

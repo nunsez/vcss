@@ -3177,6 +3177,17 @@ fn test_lsp_completion_pseudo_class_and_element() {
 	elem_labels := completion_labels(doc_elem, uri, 0, 4, mut comp, false)
 	assert '::before' in elem_labels
 	assert ':hover' !in elem_labels
+
+	snippet_doc := doc_for(':no {\n}\n', uri)
+	mut snippet_exports := map[string]LspExportEntry{}
+	snippet_payload := completion_payload(snippet_doc, uri, 0, 3, mut comp, mut snippet_exports, []string{}, true)
+	snippet_items := json2.decode[[]json2.Any](snippet_payload) or {
+		panic('invalid completion JSON')
+	}
+	not_item := item_by_label(snippet_items, ':not()')
+	not_edit := any_map(any_mget(not_item, 'textEdit'))
+	assert any_str(any_mget(not_edit, 'newText')) == ':not(\${1})'
+	assert any_int(any_mget(not_item, 'insertTextFormat')) == 2
 }
 
 fn test_lsp_hover_pseudo_class_and_element() {
@@ -3210,6 +3221,34 @@ fn test_lsp_completion_and_hover_units() {
 
 	hover := hover_at('a { width: 10px; }\n', uri, 0, 14, mut comp)
 	assert hover.contains('CSS unit `px`')
+
+	no_percent_doc := doc_for('a { z-index: 10; }\n', uri)
+	no_percent := completion_labels(no_percent_doc, uri, 0, 15, mut comp, false)
+	assert 'px' in no_percent
+	assert '%' !in no_percent
+	percent_doc := doc_for('a { width: 10; }\n', uri)
+	percent := completion_labels(percent_doc, uri, 0, 13, mut comp, false)
+	assert '%' in percent
+}
+
+fn test_lsp_css_function_signature_help() {
+	uri := 'file:///tmp/vcss-css-signature.vcss'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	doc := doc_for('a { width: calc(10px + 1); }\n', uri)
+	payload := signature_help_payload(doc, uri, 0, 16, mut comp)
+	root := any_map(json2.decode[json2.Any](payload) or { panic('invalid signature JSON') })
+	sigs := any_mget(root, 'signatures')
+	assert sigs is []json2.Any
+	if sigs is []json2.Any {
+		first := any_map(sigs[0])
+		assert any_str(any_mget(first, 'label')).contains('calc')
+		params := any_mget(first, 'parameters')
+		assert params is []json2.Any
+		if params is []json2.Any {
+			assert params.len == 1
+		}
+	}
 }
 
 fn test_lsp_property_value_completion_and_hover() {
@@ -3230,6 +3269,8 @@ fn test_lsp_property_value_completion_and_hover() {
 	assert 'rgba(' in functions
 	hover := hover_at(text, uri, 5, 13, mut comp)
 	assert hover.contains('CSS value `flex` for `display`')
+	type_hover := hover_at('a { width: <length>; }\n', uri, 0, 14, mut comp)
+	assert type_hover.contains('CSS type `length`')
 	candidates := property_value_candidates('display')
 	assert candidates.len > 0
 	assert candidates.len < 400

@@ -304,6 +304,9 @@ fn hover_text(doc Document, uri string, line int, character int, mut comp vcss.C
 			return markdown
 		}
 	}
+	if markdown := css_type_hover_at(doc, line, character) {
+		return markdown
+	}
 	if property, value := css_value_hover_at(doc, line, character) {
 		return css_value_markdown(property, value)
 	}

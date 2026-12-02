@@ -124,7 +124,7 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 		}
 		.variable, .selector {
 			if pseudo := pseudo_completion_context(prefix) {
-				return json2.encode(completion_css_pseudo_items(doc, line, character, pseudo))
+				return json2.encode(completion_css_pseudo_items(doc, line, character, pseudo, snippets))
 			}
 			return json2.encode(completion_local_variable_items(doc, line, character, token_start))
 		}
@@ -155,7 +155,8 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 			items << completion_css_function_items(doc, line, character, token_start, prefix,
 				snippets)
 			if unit := unit_completion_context(prefix) {
-				items << completion_css_unit_items(doc, line, character, unit)
+				property := declaration_property_at(doc, line, character) or { '' }
+				items << completion_css_unit_items(doc, line, character, unit, property)
 			}
 			return json2.encode(completion_dedupe_items(items))
 		}

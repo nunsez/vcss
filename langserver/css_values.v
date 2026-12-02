@@ -239,3 +239,121 @@ fn css_value_markdown(property string, value string) string {
 	}
 	return lines.join('\n')
 }
+
+// property_allows_percentage follows type and property references until it
+// finds a <percentage> or <length-percentage> token. Unknown properties keep
+// the permissive default so future CSS still gets `%`.
+fn property_allows_percentage(property string) bool {
+	p := cssdata.property(property.to_lower()) or { return true }
+	mut visited := map[string]bool{}
+	return syntax_allows_percentage(p.syntax, 0, mut visited)
+}
+
+fn syntax_allows_percentage(syntax string, depth int, mut visited map[string]bool) bool {
+	if depth > 6 {
+		return false
+	}
+	if syntax.to_lower().contains('percentage') {
+		return true
+	}
+	mut i := 0
+	for i < syntax.len {
+		if syntax[i] != `<` {
+			i++
+			continue
+		}
+		rel := syntax[i + 1..].index_u8(`>`)
+		if rel < 0 {
+			return false
+		}
+		end := i + 1 + rel
+		inner := syntax[i + 1..end].trim_space()
+		i = end + 1
+		if inner == '' {
+			continue
+		}
+		if inner.starts_with("'") {
+			quote_rel := inner[1..].index_u8(`'`)
+			if quote_rel < 0 {
+				continue
+			}
+			ref := inner[1..1 + quote_rel]
+			key := 'property:${ref}'
+			if visited[key] {
+				continue
+			}
+			visited[key] = true
+			if p := cssdata.property(ref.to_lower()) {
+				if syntax_allows_percentage(p.syntax, depth + 1, mut visited) {
+					return true
+				}
+			}
+			continue
+		}
+		name := inner.split(' ')[0].trim_space()
+		key := 'syntax:${name}'
+		if visited[key] {
+			continue
+		}
+		visited[key] = true
+		if s := cssdata.css_syntax(name) {
+			if syntax_allows_percentage(s.syntax, depth + 1, mut visited) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+fn css_type_hover_at(doc Document, line int, character int) ?string {
+	if line < 0 || line >= doc.runes.len {
+		return none
+	}
+	runes := doc.runes[line]
+	bounds := word_bounds_at(doc, line, character)
+	if bounds.word == '' {
+		return none
+	}
+	if bounds.start == 0 || bounds.start - 1 >= runes.len || runes[bounds.start - 1] != `<` {
+		return none
+	}
+	if bounds.end >= runes.len || runes[bounds.end] != `>` {
+		return none
+	}
+	name := runes[bounds.start..bounds.end].string()
+	if t := cssdata.css_type(name) {
+		return css_type_markdown(t)
+	}
+	if s := cssdata.css_syntax(name) {
+		return css_syntax_markdown(s)
+	}
+	return none
+}
+
+fn css_type_markdown(t cssdata.CssType) string {
+	mut lines := []string{}
+	lines << 'CSS type `${t.name}`'
+	lines << ''
+	lines << '```css\n<${t.name}>\n```'
+	if t.status != '' {
+		lines << ''
+		lines << 'Status: `${t.status}`'
+	}
+	if t.groups.len > 0 {
+		lines << ''
+		lines << 'Groups: ${t.groups.join(', ')}'
+	}
+	if t.mdn_url != '' {
+		lines << ''
+		lines << '[MDN](${t.mdn_url})'
+	}
+	return lines.join('\n')
+}
+
+fn css_syntax_markdown(s cssdata.CssSyntax) string {
+	mut lines := []string{}
+	lines << 'CSS syntax `${s.name}`'
+	lines << ''
+	lines << '```css\n${s.syntax}\n```'
+	return lines.join('\n')
+}
