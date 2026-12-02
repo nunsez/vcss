@@ -3211,3 +3211,28 @@ fn test_lsp_completion_and_hover_units() {
 	hover := hover_at('a { width: 10px; }\n', uri, 0, 14, mut comp)
 	assert hover.contains('CSS unit `px`')
 }
+
+fn test_lsp_property_value_completion_and_hover() {
+	uri := 'file:///tmp/vcss-values.vcss'
+	text := '.a {\n  display: fl;\n  border-style: da;\n  color: tra;\n  color: rg;\n  display: flex;\n}\n'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	doc := doc_for(text, uri)
+	display := completion_labels(doc, uri, 1, 13, mut comp, true)
+	assert 'flex' in display
+	assert 'flow' in display
+	border := completion_labels(doc, uri, 2, 18, mut comp, true)
+	assert 'dashed' in border
+	color := completion_labels(doc, uri, 3, 12, mut comp, true)
+	assert 'transparent' in color
+	functions := completion_labels(doc, uri, 4, 11, mut comp, true)
+	assert 'rgb(' in functions
+	assert 'rgba(' in functions
+	hover := hover_at(text, uri, 5, 13, mut comp)
+	assert hover.contains('CSS value `flex` for `display`')
+	candidates := property_value_candidates('display')
+	assert candidates.len > 0
+	assert candidates.len < 400
+	assert 'block' in candidates.map(it.text)
+	assert property_value_candidates('color').len > 0
+}

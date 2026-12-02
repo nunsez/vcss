@@ -148,12 +148,16 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 			mut items := completion_local_variable_items(doc, line, character, token_start)
 			items << completion_namespace_member_items(doc, uri, line, character, prefix,
 				token_start, .expression, mut comp, mut export_cache, snippets)
+			if property := declaration_property_at(doc, line, character) {
+				items << completion_property_value_items(doc, line, character, token_start,
+					prefix, property, snippets)
+			}
 			items << completion_css_function_items(doc, line, character, token_start, prefix,
 				snippets)
 			if unit := unit_completion_context(prefix) {
 				items << completion_css_unit_items(doc, line, character, unit)
 			}
-			return json2.encode(items)
+			return json2.encode(completion_dedupe_items(items))
 		}
 		.none {
 			return '[]'
@@ -652,6 +656,7 @@ enum CompletionGroup {
 	variable
 	at_rule
 	property
+	value_keyword
 	css_function
 	pseudo
 	unit
@@ -665,11 +670,28 @@ fn completion_sort_text(group CompletionGroup, label string) string {
 		.mixin { '2' }
 		.variable { '3' }
 		.property { '0' }
-		.css_function { '4' }
+		.value_keyword { '4a' }
+		.css_function { '4b' }
 		.pseudo { '0' }
 		.unit { '5' }
 	}
 	return '${prefix}${label}'
+}
+
+fn completion_dedupe_items(items []json2.Any) []json2.Any {
+	mut out := []json2.Any{}
+	mut seen := map[string]bool{}
+	for item in items {
+		label := any_str(any_mget(any_map(item), 'label'))
+		if label != '' && seen[label] {
+			continue
+		}
+		if label != '' {
+			seen[label] = true
+		}
+		out << item
+	}
+	return out
 }
 
 // completion_item attaches a textEdit that replaces the partially typed token
