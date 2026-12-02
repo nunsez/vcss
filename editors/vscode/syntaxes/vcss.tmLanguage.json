@@ -179,20 +179,16 @@
     "flags": {
       "patterns": [
         {
-          "name": "keyword.other.flag.vcss",
-          "match": "!(?:default|global|important)\\b"
+          "name": "keyword.other.important.vcss",
+          "match": "!important\\b"
         }
       ]
     },
     "keywords": {
       "patterns": [
         {
-          "name": "constant.language.vcss",
-          "match": "\\b(?:true|false|null)\\b"
-        },
-        {
           "name": "keyword.operator.word.vcss",
-          "match": "\\b(?:and|or|not|in)\\b"
+          "match": "\\bin\\b"
         },
         {
           "name": "keyword.control.vcss",
@@ -292,8 +288,12 @@
     "operators": {
       "patterns": [
         {
+          "name": "keyword.operator.assignment.vcss",
+          "match": ":=|(?<![=!<>])=(?!=)"
+        },
+        {
           "name": "keyword.operator.vcss",
-          "match": "==|!=|>=|<=|>|<|(?<=\\s)[-+*/%](?=\\s)"
+          "match": "==|!=|>=|<=|\\.\\.|>|<|(?<=\\s)[-+*/%](?=\\s)"
         }
       ]
     },

@@ -9,7 +9,10 @@
 
 All three highlight `$name` in values, selectors (`.col-$i`) and at-rule
 preludes; `#{expr}` keeps its own scope. Quoted and backtick raw strings are
-recognized, including raw strings that span lines. VS Code splits a custom
+recognized, including raw strings that span lines. The editor grammars follow
+the current syntax: `$x := value` declares, `$x = value` assigns, maps use
+`(key: value)` / `()`, and named arguments use `$name: value`. The removed
+`!default` / `!global` flags are not highlighted. VS Code splits a custom
 property name like `--bs-$name` into a property prefix and a variable; the
 Tree-sitter grammars keep it one `property_name` token.
 

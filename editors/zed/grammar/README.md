@@ -5,14 +5,15 @@ This grammar is derived from
 (MIT, Copyright (c) 2024 Amaan Qureshi) and adapted for vcss:
 
 - vcss lists use `[...]`;
-- vcss maps use `(...)`; `{}` is always a block;
+- vcss maps use `(...)`, including the empty map `()`, and `{}` is always a
+  block;
 - backtick raw literals are one `raw_string` token, so their braces and
   newlines never look like structure;
 - `//` line comments reuse the inherited `js_comment` node, so editors can
   highlight them without a custom rule;
 - `$name := value` / `$name = value`, `@use ... as` / `with`, `@forward`,
-  `@include ns.mixin` with named arguments, `@content(...)` and
-  `@include ... using (...)` are supported;
+  `@include ns.mixin` with named arguments, `@content(...)` with named
+  arguments, and `@include ... using (...)` are supported;
 - unsupported SCSS directives are still parsed so editors can highlight them.
 
 Only the files needed by Zed are kept here:

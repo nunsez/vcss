@@ -118,7 +118,7 @@ module.exports = grammar(CSS, {
     )),
 
     variable_declaration: $ => prec(15, seq(
-      alias($.variable, $.property_name),
+      field('name', $.variable),
       choice(':=', '='),
       $._value,
       repeat(seq(optional(','), $._value)),
@@ -384,7 +384,7 @@ module.exports = grammar(CSS, {
 
     content_statement: $ => seq(
       '@content',
-      optional($.arguments),
+      optional(alias($._include_arguments, $.arguments)),
       ';',
     ),
 
@@ -525,8 +525,10 @@ module.exports = grammar(CSS, {
 
     map_value: $ => prec(2, seq(
       '(',
-      sep1(',', seq($._map_key, ':', $._value)),
-      optional(','),
+      optional(seq(
+        sep1(',', seq($._map_key, ':', $._value)),
+        optional(','),
+      )),
       ')',
     )),
 
@@ -534,6 +536,7 @@ module.exports = grammar(CSS, {
     // `plain_value` token also matches ':' and would swallow the separator.
     _map_key: $ => choice(
       $.variable,
+      $.interpolation,
       $.string_value,
       $.color_value,
       $.integer_value,
@@ -578,7 +581,7 @@ module.exports = grammar(CSS, {
       ),
     ),
 
-    variable: _ => /([a-zA-Z_]+\.)?\$[a-zA-Z-_][a-zA-Z0-9-_]*/,
+    variable: _ => /([a-zA-Z_-][a-zA-Z0-9_-]*\.)?\$[a-zA-Z_-][a-zA-Z0-9_-]*/,
   },
 });
 

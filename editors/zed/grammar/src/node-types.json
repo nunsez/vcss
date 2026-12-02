@@ -3467,7 +3467,7 @@
     "fields": {},
     "children": {
       "multiple": true,
-      "required": true,
+      "required": false,
       "types": [
         {
           "type": "binary_expression",
@@ -5502,7 +5502,18 @@
   {
     "type": "variable_declaration",
     "named": true,
-    "fields": {},
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "variable",
+            "named": true
+          }
+        ]
+      }
+    },
     "children": {
       "multiple": true,
       "required": true,
@@ -5565,10 +5576,6 @@
         },
         {
           "type": "plain_value",
-          "named": true
-        },
-        {
-          "type": "property_name",
           "named": true
         },
         {

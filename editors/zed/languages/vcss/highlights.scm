@@ -10,6 +10,10 @@
 
 ; Variables and values
 (variable) @variable
+(parameter (variable) @variable.parameter)
+(argument name: (variable) @variable.parameter)
+(each_statement key: (variable) @variable.parameter)
+(each_statement value: (variable) @variable.parameter)
 (property_name) @property
 (color_value) @constant
 (integer_value) @number

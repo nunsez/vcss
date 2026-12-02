@@ -16,7 +16,6 @@
 (each_statement value: (variable) @variable.parameter)
 (property_name) @variable.other.member
 (important) @keyword
-(variable_flag) @keyword
 (unit) @type
 
 ; Selectors
