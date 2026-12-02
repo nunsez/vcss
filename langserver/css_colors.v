@@ -1,6 +1,7 @@
 module langserver
 
 import json2
+import math
 import vcss
 
 struct CssColorLiteral {
@@ -204,6 +205,245 @@ fn matching_paren(text string, open int) int {
 	return -1
 }
 
+fn clamp01(value f64) f64 {
+	if value < 0 {
+		return 0
+	}
+	if value > 1 {
+		return 1
+	}
+	return value
+}
+
+fn gamma_encode(value f64) f64 {
+	v := clamp01(value)
+	if v <= 0.0031308 {
+		return 12.92 * v
+	}
+	return 1.055 * math.pow(v, 1.0 / 2.4) - 0.055
+}
+
+fn linear_rgb_to_color(r f64, g f64, b f64, a f64) CssColorLiteral {
+	return CssColorLiteral{
+		red:   gamma_encode(r)
+		green: gamma_encode(g)
+		blue:  gamma_encode(b)
+		alpha: a
+	}
+}
+
+fn parse_oklab_function(inner string) ?CssColorLiteral {
+	parts := split_color_args(inner)
+	if parts.len < 3 {
+		return none
+	}
+	l := parse_color_number(parts[0]) or { return none }
+	a := parse_color_number(parts[1]) or { return none }
+	b := parse_color_number(parts[2]) or { return none }
+	alpha := if parts.len >= 4 { parse_color_number(parts[3]) or { 1.0 } } else { 1.0 }
+	l_ := l + 0.3963377774 * a + 0.2158037573 * b
+	m_ := l - 0.1055613458 * a - 0.0638541728 * b
+	s_ := l - 0.0894841775 * a - 1.291485548 * b
+	lc := l_ * l_ * l_
+	mc := m_ * m_ * m_
+	sc := s_ * s_ * s_
+	r := 4.0767416621 * lc - 3.3077115913 * mc + 0.2309699292 * sc
+	g := -1.2684380046 * lc + 2.6097574011 * mc - 0.3413193965 * sc
+	bl := -0.0041960863 * lc - 0.7034186147 * mc + 1.707614701 * sc
+	return linear_rgb_to_color(r, g, bl, alpha)
+}
+
+fn parse_oklch_function(inner string) ?CssColorLiteral {
+	parts := split_color_args(inner)
+	if parts.len < 3 {
+		return none
+	}
+	l := parse_color_number(parts[0]) or { return none }
+	c := parse_color_number(parts[1]) or { return none }
+	h := parse_color_number(parts[2]) or { return none }
+	alpha := if parts.len >= 4 { parse_color_number(parts[3]) or { 1.0 } } else { 1.0 }
+	rad := h * math.pi / 180.0
+	a := c * math.cos(rad)
+	b := c * math.sin(rad)
+	return parse_oklab_function('${l} ${a} ${b} ${alpha}')
+}
+
+fn lab_inverse(value f64) f64 {
+	delta := 6.0 / 29.0
+	if value > delta {
+		return value * value * value
+	}
+	return 3 * delta * delta * (value - 4.0 / 29.0)
+}
+
+fn parse_lab_function(inner string) ?CssColorLiteral {
+	parts := split_color_args(inner)
+	if parts.len < 3 {
+		return none
+	}
+	l := parse_color_number(parts[0]) or { return none }
+	a := parse_color_number(parts[1]) or { return none }
+	b := parse_color_number(parts[2]) or { return none }
+	alpha := if parts.len >= 4 { parse_color_number(parts[3]) or { 1.0 } } else { 1.0 }
+	fy := (l + 16.0) / 116.0
+	fx := fy + a / 500.0
+	fz := fy - b / 200.0
+	x := 0.96422 * lab_inverse(fx)
+	y := lab_inverse(fy)
+	z := 0.82521 * lab_inverse(fz)
+	r := 3.1338561 * x - 1.6168667 * y - 0.4906146 * z
+	g := -0.9787684 * x + 1.9161415 * y + 0.0334540 * z
+	bl := 0.0719453 * x - 0.2289914 * y + 1.4052427 * z
+	return linear_rgb_to_color(r, g, bl, alpha)
+}
+
+fn parse_lch_function(inner string) ?CssColorLiteral {
+	parts := split_color_args(inner)
+	if parts.len < 3 {
+		return none
+	}
+	l := parse_color_number(parts[0]) or { return none }
+	c := parse_color_number(parts[1]) or { return none }
+	h := parse_color_number(parts[2]) or { return none }
+	alpha := if parts.len >= 4 { parse_color_number(parts[3]) or { 1.0 } } else { 1.0 }
+	rad := h * math.pi / 180.0
+	a := c * math.cos(rad)
+	b := c * math.sin(rad)
+	return parse_lab_function('${l} ${a} ${b} ${alpha}')
+}
+
+fn parse_color_space_function(inner string) ?CssColorLiteral {
+	parts := split_color_args(inner)
+	if parts.len < 4 {
+		return none
+	}
+	space := parts[0].to_lower()
+	r := parse_color_number(parts[1]) or { return none }
+	g := parse_color_number(parts[2]) or { return none }
+	b := parse_color_number(parts[3]) or { return none }
+	alpha := if parts.len >= 5 { parse_color_number(parts[4]) or { 1.0 } } else { 1.0 }
+	if space == 'srgb' {
+		return CssColorLiteral{
+			red:   clamp01(r)
+			green: clamp01(g)
+			blue:  clamp01(b)
+			alpha: alpha
+		}
+	}
+	if space == 'display-p3' {
+		sr := 1.2249 * r - 0.2247 * g
+		sg := -0.0420 * r + 1.0419 * g
+		sb := -0.0197 * r - 0.0786 * g + 1.0983 * b
+		return CssColorLiteral{
+			red:   clamp01(sr)
+			green: clamp01(sg)
+			blue:  clamp01(sb)
+			alpha: alpha
+		}
+	}
+	return none
+}
+
+fn parse_color_token(text string) ?CssColorLiteral {
+	value := text.trim_space()
+	if value == '' {
+		return none
+	}
+	if value.starts_with('#') {
+		return parse_hex_literal(value)
+	}
+	if hex := css_named_colors[value.to_lower()] {
+		return parse_hex_literal(hex)
+	}
+	open := value.index('(') or { return none }
+	close := matching_paren(value, open)
+	if close < 0 {
+		return none
+	}
+	return parse_color_function(value[..open].to_lower(), value[open + 1..close])
+}
+
+fn parse_color_mix_function(inner string) ?CssColorLiteral {
+	mut parts := []string{}
+	for part in inner.split(',') {
+		parts << part.trim_space()
+	}
+	if parts.len < 3 {
+		return none
+	}
+	space := parts[0].to_lower()
+	if !space.starts_with('in ') {
+		return none
+	}
+	mut colors := []CssColorLiteral{}
+	mut weights := []f64{}
+	mut specified := []bool{}
+	for part in parts[1..] {
+		fields := part.split(' ')
+		if fields.len == 0 {
+			continue
+		}
+		if color := parse_color_token(fields[0]) {
+			mut weight := 0.0
+			has_weight := fields.len >= 2
+			if has_weight {
+				weight = parse_color_number(fields[1]) or { 0.0 }
+			}
+			colors << color
+			weights << weight
+			specified << has_weight
+		}
+	}
+	if colors.len != 2 {
+		return none
+	}
+	if !specified[0] && !specified[1] {
+		weights = [0.5, 0.5]
+	} else if specified[0] && !specified[1] {
+		weights[1] = clamp01(1.0 - weights[0])
+	} else if !specified[0] && specified[1] {
+		weights[0] = clamp01(1.0 - weights[1])
+	}
+	mut total := 0.0
+	for weight in weights {
+		total += weight
+	}
+	if total <= 0 {
+		total = 1.0
+	}
+	mut r := 0.0
+	mut g := 0.0
+	mut b := 0.0
+	mut a := 0.0
+	for i, color in colors {
+		weight := if total > 0 { weights[i] / total } else { 1.0 / colors.len }
+		r += color.red * weight
+		g += color.green * weight
+		b += color.blue * weight
+		a += color.alpha * weight
+	}
+	return CssColorLiteral{
+		red:   clamp01(r)
+		green: clamp01(g)
+		blue:  clamp01(b)
+		alpha: clamp01(a)
+	}
+}
+
+fn parse_color_function(name string, inner string) ?CssColorLiteral {
+	return match name {
+		'rgb', 'rgba' { parse_rgb_function(inner) }
+		'hsl', 'hsla' { parse_hsl_function(inner) }
+		'lab' { parse_lab_function(inner) }
+		'lch' { parse_lch_function(inner) }
+		'oklab' { parse_oklab_function(inner) }
+		'oklch' { parse_oklch_function(inner) }
+		'color' { parse_color_space_function(inner) }
+		'color-mix' { parse_color_mix_function(inner) }
+		else { none }
+	}
+}
+
 fn collect_value_colors(doc Document, value string, base_offset int) []CssColorLiteral {
 	mut out := []CssColorLiteral{}
 	mut i := 0
@@ -254,15 +494,27 @@ fn collect_value_colors(doc Document, value string, base_offset int) []CssColorL
 				j++
 			}
 			name := value[start..j].to_lower()
-			if name in ['rgb', 'rgba', 'hsl', 'hsla'] && j < value.len && value[j] == `(` {
+			if hex := css_named_colors[name] {
+				if color := parse_hex_literal(hex) {
+					out << CssColorLiteral{
+						text:       value[start..j]
+						red:        color.red
+						green:      color.green
+						blue:       color.blue
+						alpha:      color.alpha
+						start_span: doc_span_at_offset(doc, base_offset + start)
+						end_span:   doc_span_at_offset(doc, base_offset + j)
+					}
+				}
+				i = j
+				continue
+			}
+			if name in ['rgb', 'rgba', 'hsl', 'hsla', 'lab', 'lch', 'oklab', 'oklch', 'color',
+				'color-mix'] && j < value.len && value[j] == `(` {
 				close := matching_paren(value, j)
 				if close > j {
 					inner := value[j + 1..close]
-					parsed := if name.starts_with('rgb') {
-						parse_rgb_function(inner)
-					} else {
-						parse_hsl_function(inner)
-					}
+					parsed := parse_color_function(name, inner)
 					if color := parsed {
 						text := value[start..close + 1]
 						out << CssColorLiteral{

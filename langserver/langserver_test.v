@@ -3459,6 +3459,18 @@ fn test_lsp_css_colors_and_function_arguments() {
 	assert any_str(any_mget(any_map(presentations[0]), 'label')) == '#ff0000'
 	hover := hover_at(text, uri, 2, 10, mut comp)
 	assert hover.contains('CSS color `#06c`')
+	modern := '.a {\n  color: rebeccapurple;\n  outline-color: oklch(70% 0.1 200);\n  border-color: lab(50% 40 20);\n  background: color-mix(in srgb, red 50%, blue);\n  background-image: linear-gradient(red, hsl(210, 50%, 40%));\n}\n'
+	modern_doc := doc_for(modern, uri)
+	modern_colors := document_colors(modern_doc)
+	assert modern_colors.any(it.text == 'rebeccapurple')
+	assert modern_colors.any(it.text.starts_with('oklch('))
+	assert modern_colors.any(it.text.starts_with('lab('))
+	assert modern_colors.any(it.text.starts_with('color-mix('))
+	assert modern_colors.any(it.text == 'red')
+	named_doc := doc_for('.a {\n  color: re\n}\n', uri)
+	named_labels := completion_labels(named_doc, uri, 1, 11, mut comp, false)
+	assert 'red' in named_labels
+	assert 'rebeccapurple' in named_labels
 	calc_doc := doc_for('.a {\n  --gap: 8px;\n  width: calc(\n}\n', uri)
 	calc_labels := completion_labels(calc_doc, uri, 2, 14, mut comp, false)
 	assert 'var(--gap)' in calc_labels

@@ -193,6 +193,19 @@ fn completion_property_value_items(doc Document, line int, character int, token_
 		}
 		items << completion_item(doc, line, character, token_start, item)
 	}
+	if property_allows_color(property) {
+		for name, hex in css_named_colors {
+			if typed != '' && !name.starts_with(typed) {
+				continue
+			}
+			mut item := map[string]json2.Any{}
+			item['label'] = name
+			item['kind'] = 16
+			item['detail'] = 'CSS color ${hex}'
+			item['sortText'] = completion_sort_text(.value_keyword, name)
+			items << completion_item(doc, line, character, token_start, item)
+		}
+	}
 	return items
 }
 
@@ -247,6 +260,50 @@ fn property_allows_percentage(property string) bool {
 	p := cssdata.property(property.to_lower()) or { return true }
 	mut visited := map[string]bool{}
 	return syntax_allows_percentage(p.syntax, 0, mut visited)
+}
+
+fn property_allows_color(property string) bool {
+	p := cssdata.property(property.to_lower()) or { return false }
+	mut visited := map[string]bool{}
+	return syntax_mentions_color(p.syntax, 0, mut visited)
+}
+
+fn syntax_mentions_color(syntax string, depth int, mut visited map[string]bool) bool {
+	if depth > 6 {
+		return false
+	}
+	lower := syntax.to_lower()
+	if lower.contains('color') {
+		return true
+	}
+	mut i := 0
+	for i < syntax.len {
+		if syntax[i] != `<` {
+			i++
+			continue
+		}
+		rel := syntax[i + 1..].index_u8(`>`)
+		if rel < 0 {
+			return false
+		}
+		end := i + 1 + rel
+		inner := syntax[i + 1..end].trim_space()
+		i = end + 1
+		if inner == '' || inner.starts_with("'") {
+			continue
+		}
+		name := inner.split(' ')[0].trim_space()
+		if visited[name] {
+			continue
+		}
+		visited[name] = true
+		if s := cssdata.css_syntax(name) {
+			if syntax_mentions_color(s.syntax, depth + 1, mut visited) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 fn syntax_allows_percentage(syntax string, depth int, mut visited map[string]bool) bool {
