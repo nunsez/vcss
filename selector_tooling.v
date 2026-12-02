@@ -31,6 +31,7 @@ pub mut:
 	elements int
 }
 
+// add returns the component-wise sum of two specificity triples.
 pub fn (a Specificity) add(b Specificity) Specificity {
 	return Specificity{
 		ids:      a.ids + b.ids
@@ -39,6 +40,7 @@ pub fn (a Specificity) add(b Specificity) Specificity {
 	}
 }
 
+// max returns the lexicographically larger specificity triple.
 pub fn (a Specificity) max(b Specificity) Specificity {
 	if a.ids != b.ids {
 		return if a.ids > b.ids { a } else { b }
@@ -49,6 +51,7 @@ pub fn (a Specificity) max(b Specificity) Specificity {
 	return if a.elements >= b.elements { a } else { b }
 }
 
+// format renders the triple as `(ids, classes, elements)`.
 pub fn (s Specificity) format() string {
 	return '(${s.ids}, ${s.classes}, ${s.elements})'
 }
