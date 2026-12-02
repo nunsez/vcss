@@ -3406,3 +3406,36 @@ fn test_lsp_css_custom_properties() {
 		assert edits.len == 2
 	}
 }
+
+fn test_lsp_at_rule_contexts() {
+	uri := 'file:///tmp/vcss-at-rules.vcss'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	media := doc_for('@media (\n', uri)
+	media_labels := completion_labels(media, uri, 0, 8, mut comp, false)
+	assert 'min-width' in media_labels
+	assert 'orientation' in media_labels
+	media_value := doc_for('@media (orientation: \n', uri)
+	media_values := completion_labels(media_value, uri, 0, 21, mut comp, false)
+	assert 'landscape' in media_values
+	supports := doc_for('@supports (disp\n', uri)
+	supports_labels := completion_labels(supports, uri, 0, 15, mut comp, false)
+	assert 'display' in supports_labels
+	supports_value := doc_for('@supports (display: fl\n', uri)
+	supports_values := completion_labels(supports_value, uri, 0, 23, mut comp, false)
+	assert 'flex' in supports_values
+	font_face := doc_for('@font-face {\n  font-f\n}\n', uri)
+	font_labels := completion_labels(font_face, uri, 1, 8, mut comp, false)
+	assert 'font-family' in font_labels
+	assert 'color' !in font_labels
+	font_value := doc_for('@font-face {\n  font-display: sw\n}\n', uri)
+	font_values := completion_labels(font_value, uri, 1, 20, mut comp, false)
+	assert 'swap' in font_values
+	property := doc_for('@property --x {\n  inh\n}\n', uri)
+	property_labels := completion_labels(property, uri, 1, 5, mut comp, false)
+	assert 'inherits' in property_labels
+	property_value := doc_for('@property --x {\n  inherits: \n}\n', uri)
+	property_values := completion_labels(property_value, uri, 1, 13, mut comp, false)
+	assert 'true' in property_values
+	assert 'false' in property_values
+}

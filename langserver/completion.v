@@ -117,7 +117,19 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 			return json2.encode(module_items)
 		}
 	}
-	match completion_context(doc, line, character, prefix) {
+	ctx := completion_context(doc, line, character, prefix)
+	if at_rule_body_context(doc, line, character) != none {
+		typed := prefix[token_start..]
+		if !prefix.contains(':') && !typed.starts_with('$') && !typed.starts_with('@') {
+			if descriptors := completion_at_rule_descriptor_items(doc, line, character,
+				token_start) {
+				mut items := descriptors.clone()
+				items << completion_local_variable_items(doc, line, character, token_start)
+				return json2.encode(items)
+			}
+		}
+	}
+	match ctx {
 		.directive {
 			return json2.encode(completion_directive_items(doc, line, character, token_start,
 				snippets))
@@ -133,6 +145,12 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 			if typed.starts_with('$') {
 				return json2.encode(completion_local_variable_items(doc, line, character, token_start))
 			}
+			if descriptors := completion_at_rule_descriptor_items(doc, line, character,
+				token_start) {
+				mut items := descriptors.clone()
+				items << completion_local_variable_items(doc, line, character, token_start)
+				return json2.encode(items)
+			}
 			mut items := completion_css_property_items(doc, line, character, token_start)
 			items << completion_local_variable_items(doc, line, character, token_start)
 			return json2.encode(items)
@@ -145,6 +163,15 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 			return json2.encode(items)
 		}
 		.value {
+			if prelude := completion_at_rule_prelude_items(doc, line, character, token_start,
+				prefix, snippets) {
+				mut items := prelude.clone()
+				items << completion_local_variable_items(doc, line, character, token_start)
+				return json2.encode(completion_dedupe_items(items))
+			}
+			if descriptor := at_rule_descriptor_value_items(doc, line, character, token_start) {
+				return json2.encode(descriptor)
+			}
 			if custom := css_custom_completion_context(prefix) {
 				return json2.encode(css_custom_property_items(doc, line, character, custom))
 			}
