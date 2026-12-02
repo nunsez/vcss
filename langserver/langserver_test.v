@@ -2474,6 +2474,15 @@ fn test_lsp_completion_use_path_supports_parent_dir() {
 	assert any_str(any_mget(item, 'filterText')) == 'tokens.vcss'
 	edit := any_map(any_mget(item, 'textEdit'))
 	assert any_str(any_mget(edit, 'newText')) == '"../tokens.vcss";'
+
+	// `..` without a trailing slash already lists the parent directory, so the
+	// user can keep typing `/` to descend.
+	items2 := use_path_local_items(use_path_items_for('@use "..\n', uri, 0, 8, []string{}))
+	mut labels := []string{}
+	for it in items2 {
+		labels << any_str(any_mget(it, 'label'))
+	}
+	assert labels == ['../sub/', '../tokens.vcss']
 }
 
 // use_path_items_for runs an `@use` path completion request against the given
@@ -2518,20 +2527,24 @@ fn test_lsp_completion_use_path_offers_root_modules_relative_to_file() {
 
 	// `@use` resolves relative to the importing file, so a module that lives in
 	// the workspace root must be offered as `../tokens.vcss`, not `tokens.vcss`.
+	// An empty prefix browses the document directory only: the workspace root
+	// is a search convenience and must not surface as `../<root-dir>/` here.
 	items := use_path_local_items(use_path_items_for('@use "\n', uri, 0, 6, [dir]))
-	mut labels := []string{}
-	for item in items {
-		labels << any_str(any_mget(item, 'label'))
-	}
-	assert labels == ['../parts/', '../tokens.vcss']
-	assert any_str(any_mget(items[1], 'filterText')) == 'tokens.vcss'
-	edit := any_map(any_mget(items[1], 'textEdit'))
+	assert items.len == 0
+
+	// Once a name prefix is typed, root modules join the list, anchored relative
+	// to the importing file.
+	items2 := use_path_local_items(use_path_items_for('@use "to\n', uri, 0, 8, [dir]))
+	assert items2.len == 1
+	assert any_str(any_mget(items2[0], 'label')) == '../tokens.vcss'
+	assert any_str(any_mget(items2[0], 'filterText')) == 'tokens.vcss'
+	edit := any_map(any_mget(items2[0], 'textEdit'))
 	assert any_str(any_mget(edit, 'newText')) == '"../tokens.vcss";'
 
 	// Descending into a root-only directory keeps the same anchoring.
-	items2 := use_path_local_items(use_path_items_for('@use "../parts/\n', uri, 0, 15, [dir]))
-	assert items2.len == 1
-	assert any_str(any_mget(items2[0], 'label')) == '../parts/vars.vcss'
+	items3 := use_path_local_items(use_path_items_for('@use "../parts/\n', uri, 0, 15, [dir]))
+	assert items3.len == 1
+	assert any_str(any_mget(items3[0], 'label')) == '../parts/vars.vcss'
 }
 
 fn test_lsp_completion_use_path_does_not_apply_parent_dir_to_roots() {

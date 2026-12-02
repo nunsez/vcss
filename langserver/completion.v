@@ -1262,6 +1262,18 @@ fn use_path_walks_up(dir_part string) bool {
 	return false
 }
 
+// use_path_searches_roots reports whether workspace roots should contribute
+// entries for the current path. Roots are a search convenience, not a browse
+// source: an empty segment (just `@use "`) or an explicit relative/hidden
+// prefix (`.`, `..`) must list the document directory only, otherwise the
+// user is offered `../<root-dir>/` entries they did not ask for.
+fn use_path_searches_roots(dir_part string, segment string) bool {
+	if use_path_walks_up(dir_part) {
+		return false
+	}
+	return segment != '' && !segment.starts_with('.')
+}
+
 // completion_use_path_names lists the entries of dir that continue the typed
 // path. Names are relative to dir: directories carry a trailing `/` so the next
 // completion can descend into them, files are plain names. Hidden entries are
@@ -1367,10 +1379,19 @@ fn completion_use_path_items(doc Document, uri string, line int, character int, 
 	}
 	slash := typed.last_index('/') or { -1 }
 	dir_part := if slash >= 0 { typed[..slash + 1] } else { '' }
-	segment := if slash >= 0 { typed[slash + 1..] } else { typed }
+	mut segment := if slash >= 0 { typed[slash + 1..] } else { typed }
 	path := uri_path(uri)
 	file_dir := os.dir(path)
-	local_dir := if dir_part == '' { file_dir } else { os.join_path(file_dir, dir_part) }
+	mut local_dir := if dir_part == '' { file_dir } else { os.join_path(file_dir, dir_part) }
+	mut name_prefix := dir_part
+	// `..` without a trailing slash is already a directory step: list the
+	// parent directory so `@use "..` can continue with `/`, matching what
+	// `@use "../` offers. Roots are never joined onto a relative step.
+	if segment == '..' {
+		local_dir = os.join_path(local_dir, '..')
+		name_prefix = '${dir_part}../'
+		segment = ''
+	}
 	mut seen := map[string]bool{}
 	mut names := []string{}
 	// The document directory is the base `@use` paths are resolved against, so
@@ -1381,13 +1402,14 @@ fn completion_use_path_items(doc Document, uri string, line int, character int, 
 			continue
 		}
 		seen[key] = true
-		names << dir_part + name
+		names << name_prefix + name
 	}
 	// Workspace roots are a search convenience, not part of the resolution
 	// rule: their entries are re-anchored to the document directory so the
-	// inserted path compiles from the importing file. A prefix that walks up
-	// (`../`) is relative to the document only, so roots are skipped there.
-	if !use_path_walks_up(dir_part) {
+	// inserted path compiles from the importing file. They only join the list
+	// once the user starts typing a name; an empty or relative prefix browses
+	// the document directory alone.
+	if use_path_searches_roots(dir_part, segment) {
 		for root in roots {
 			dir := if dir_part == '' { root } else { os.join_path(root, dir_part) }
 			for name in completion_use_path_names(dir, segment, path) {
