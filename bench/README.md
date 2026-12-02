@@ -77,10 +77,9 @@ Measured 2026-12-02 on Apple Silicon macOS, V 0.5.2, Dart Sass 1.108.2,
 | decls 10000 | 207.4 | 405.3 | 1.95 |
 
 vcss is **1.9–3.8x faster** in every measured shape. The largest gain came from
-pre-sizing the Boehm heap for large CLI inputs: parsing declaration-heavy files
-was dominated by repeated full collections while token and AST arrays grew. A
-fast path for extracting simple property names removed another allocation-heavy
-step. See `vcsscli/gc_tune.v` and `fragment_text_strip_first`.
+pre-sizing the Boehm heap for large CLI inputs (`vcsscli/gc_tune.v`); a fast
+path for simple property names (`fragment_text_strip_first`) removed another
+allocation-heavy step.
 
 ### Memory
 
@@ -96,8 +95,8 @@ vcss uses roughly **2x more peak memory than dart-sass** on large inputs.
 
 ### Caveats
 
-- Wall-clock results on a laptop are noisy; medians of five are used, but
-  thermal throttling and memory pressure still move individual runs by 10–30%.
+- Medians of five damp laptop noise, but thermal throttling and memory pressure
+  still move individual runs by 10–30%.
 - Dart Sass has no check-only mode, so `--check` is not part of the comparison.
 - LSP diagnostics, module chains and cache reuse are not part of these tables;
   use `bench/modules.vsh` and `bench/cache.vsh` for those.
@@ -123,9 +122,8 @@ v run bench/cache.vsh
 
 It builds a 60-module chain, then reports the median of seven cold compiles
 (new cache each round) and seven warm compiles (cache hits), plus the hit/miss
-counters. A hit returns the cached module by reference, so the warm column
-should stay far below the cold one; if it tracked the cold column, hits would be
-copying modules.
+counters. A hit returns the cached module by reference, so the warm column must
+stay far below the cold one.
 
 ## Map literal scaling
 
@@ -150,10 +148,10 @@ Apple Silicon macOS, V 0.5.2, `-prod`:
 | single-pass limit 16 MiB | 23.2 s | 3.5 GB |
 | chunked, incremental GC | **5.2 s** | 2.6 GB |
 
-The CLI enables incremental collection at runtime for inputs ≥8 MiB. Keeping
+The CLI enables incremental collection at runtime for inputs ≥8 MiB; keeping
 the 8 MiB single-pass limit avoids the 3.5 GB peak of parsing the whole file at
-once. A full fix would stream parsed chunks through evaluation and emission
-instead of retaining the whole AST; that is still future work.
+once. Streaming parsed chunks through evaluation and emission is still future
+work.
 
 ## GC interval
 
@@ -169,6 +167,5 @@ emitting top-level chunks. Measured on a 60k-rule generated file (M1 Pro,
 | 4096 | 768 ms | 284 MB |
 | 8192 | 669 ms | 271 MB |
 
-The default is 2048: it removes most of the collection overhead without the
-memory jump seen at larger intervals. Re-measure on your target workload before
-changing it.
+The default is 2048: most of the collection overhead is gone without the memory
+jump seen at larger intervals. Re-measure before changing it.
