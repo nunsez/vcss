@@ -192,3 +192,25 @@ fn test_default_namespace_sanitizes_dotted_name() {
 	assert default_module_namespace('--.vcss') == 'module'
 	assert default_module_namespace('vcss:list') == 'list'
 }
+
+fn test_collect_files_ignores_symlink_cycles_and_hidden_entries() {
+	dir := regression_temp_dir('collect-files')
+	defer { os.rmdir_all(dir) or {} }
+	os.write_file(os.join_path(dir, 'a.vcss'), '.a { x: y; }\n') or { panic(err.msg()) }
+	os.write_file(os.join_path(dir, '.hidden.vcss'), '.b { x: y; }\n') or { panic(err.msg()) }
+	os.write_file(os.join_path(dir, 'tokens.VCSS'), '$x := red;\n') or { panic(err.msg()) }
+	os.write_file(os.join_path(dir, 'tokens.css'), '--x: red;\n') or { panic(err.msg()) }
+	sub := os.join_path(dir, 'sub')
+	os.mkdir_all(sub, os.MkdirParams{}) or { panic(err.msg()) }
+	os.symlink(dir, os.join_path(sub, 'up')) or { return }
+	result := collect_files(
+		roots:           [dir]
+		extensions:      ['.vcss', '.css']
+		follow_symlinks: true
+	)
+	assert !result.truncated
+	assert result.paths.len == 3
+	assert result.paths.any(it.ends_with('a.vcss'))
+	assert result.paths.any(it.ends_with('tokens.VCSS'))
+	assert result.paths.any(it.ends_with('tokens.css'))
+}

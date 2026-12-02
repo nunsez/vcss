@@ -553,17 +553,25 @@ fn document_colors(doc Document) []CssColorLiteral {
 	return out
 }
 
-fn css_color_range(color CssColorLiteral) map[string]json2.Any {
+fn css_color_range(doc Document, color CssColorLiteral) map[string]json2.Any {
 	start_line := if color.start_span.line > 0 { color.start_span.line - 1 } else { 0 }
 	end_line := if color.end_span.line > 0 { color.end_span.line - 1 } else { start_line }
-	return lsp_range_map(start_line, color.start_span.col - 1, end_line, color.end_span.col - 1)
+	mut start := if color.start_span.col > 0 { color.start_span.col - 1 } else { 0 }
+	mut end := if color.end_span.col > 0 { color.end_span.col - 1 } else { 0 }
+	if start_line >= 0 && start_line < doc.runes.len {
+		start = rune_to_utf16_col(doc.runes[start_line], start)
+	}
+	if end_line >= 0 && end_line < doc.runes.len {
+		end = rune_to_utf16_col(doc.runes[end_line], end)
+	}
+	return lsp_range_map(start_line, start, end_line, end)
 }
 
 fn document_color_payload(doc Document) []json2.Any {
 	mut out := []json2.Any{}
 	for color in document_colors(doc) {
 		out << json2.Any(map[string]json2.Any{
-			'range': css_color_range(color)
+			'range': css_color_range(doc, color)
 			'color': map[string]json2.Any{
 				'red':   color.red
 				'green': color.green

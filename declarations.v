@@ -73,14 +73,15 @@ pub:
 // SourceCssDeclaration is one emitted CSS declaration as seen by tooling.
 pub struct SourceCssDeclaration {
 pub:
-	span       Span
-	property   string
-	value_span Span
-	value_end  Span
-	value_text string
-	indent     string
-	scope      SourceScope
-	path       string
+	span               Span
+	property           string
+	value_span         Span
+	value_end          Span
+	value_text         string
+	indent             string
+	scope              SourceScope
+	path               string
+	descriptor_context bool
 }
 
 // SourceCssCustomReference is one `var(--name)` reference in a CSS value.
@@ -167,6 +168,8 @@ pub mut:
 	css_custom_refs          []SourceCssCustomReference
 	css_custom_registrations []SourceCssCustomRegistration
 	statements               []SourceStatement
+	// line_offsets are byte offsets of line starts, used for O(log n) spans.
+	line_offsets []int
 	// source_len is the length of the parsed source. A cursor at the end of an
 	// unfinished statement sits exactly on its exclusive end.
 	source_len int
@@ -445,7 +448,8 @@ fn parse_source_impl(src string, filename string, build_index bool) ParsedSource
 		}
 		line_docs := line_doc_map(doc.lines, doc.line_comments)
 		collect_source_index(items, root, filename, doc.lines, offsets, line_docs,
-			mut out)
+			false, mut out)
+		out.line_offsets = offsets
 	}
 	return ParsedSource{
 		filename: filename
@@ -531,7 +535,9 @@ fn source_directives(src string, filename string) SourceDirectives {
 	return out
 }
 
-fn span_at_offset(offsets []int, lines []string, offset int) Span {
+// span_at_offset converts a byte offset into a 1-based line and rune column
+// using precomputed line starts.
+pub fn span_at_offset(offsets []int, lines []string, offset int) Span {
 	mut line := 1
 	mut lo := 0
 	mut hi := offsets.len - 1
@@ -588,7 +594,7 @@ fn line_indent(line string) string {
 	return line[..i]
 }
 
-fn make_css_declaration(node Declaration, scope SourceScope, filename string, lines []string, offsets []int) SourceCssDeclaration {
+fn make_css_declaration(node Declaration, scope SourceScope, filename string, lines []string, offsets []int, descriptor_context bool) SourceCssDeclaration {
 	indent := if node.span.line >= 1 && node.span.line <= lines.len {
 		line_indent(lines[node.span.line - 1])
 	} else {
@@ -597,24 +603,26 @@ fn make_css_declaration(node Declaration, scope SourceScope, filename string, li
 	property := fragment_text_strip_first(node.prelude)
 	if fragment_empty(node.value) {
 		return SourceCssDeclaration{
-			span:     node.span
-			property: property
-			indent:   indent
-			scope:    scope
-			path:     filename
+			span:               node.span
+			property:           property
+			indent:             indent
+			scope:              scope
+			path:               filename
+			descriptor_context: descriptor_context
 		}
 	}
 	first := fragment_first_span(node.value) or { node.span }
 	end_offset := fragment_last_end_offset(node.value)
 	return SourceCssDeclaration{
-		span:       node.span
-		property:   property
-		value_span: first
-		value_end:  span_at_offset(offsets, lines, end_offset)
-		value_text: fragment_text_strip_first(node.value)
-		indent:     indent
-		scope:      scope
-		path:       filename
+		span:               node.span
+		property:           property
+		value_span:         first
+		value_end:          span_at_offset(offsets, lines, end_offset)
+		value_text:         fragment_text_strip_first(node.value)
+		indent:             indent
+		scope:              scope
+		path:               filename
+		descriptor_context: descriptor_context
 	}
 }
 
@@ -729,7 +737,40 @@ fn collect_css_custom_refs(decl SourceCssDeclaration, filename string, lines []s
 	}
 }
 
-fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines []string, offsets []int, line_docs map[int]string, mut out SourceIndex) {
+fn is_vendor_prefixed_property(name string) bool {
+	return name.starts_with('-webkit-') || name.starts_with('-moz-') || name.starts_with('-ms-')
+		|| name.starts_with('-o-')
+}
+
+// css_property_is_static_name reports whether a declaration name is a literal
+// CSS property that can be looked up in cssdata. Interpolated, custom and
+// vendor-prefixed names are intentionally skipped.
+pub fn css_property_is_static_name(name string) bool {
+	if name == '' || name.starts_with('--') || is_vendor_prefixed_property(name) {
+		return false
+	}
+	if name.contains('$') || name.contains('#') || name.contains('{') || name.contains('}') {
+		return false
+	}
+	for r in name.runes() {
+		if r == ` ` || r == `\t` || r == `\n` || r == `\r` {
+			return false
+		}
+	}
+	return true
+}
+
+// at_rule_has_descriptors reports whether the at-rule body uses descriptors
+// rather than CSS properties. Lint and LSP must not look these names up in the
+// property database.
+pub fn at_rule_has_descriptors(name string) bool {
+	return name.trim_space().to_lower() in ['font-face', 'font-palette-values', 'counter-style',
+		'property', 'page', 'viewport', 'color-profile', 'position-try', 'view-transition',
+		'font-feature-values', 'swash', 'ornaments', 'annotation', 'stylistic', 'styleset',
+		'character-variant']
+}
+
+fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines []string, offsets []int, line_docs map[int]string, descriptor_context bool, mut out SourceIndex) {
 	for node in nodes {
 		match node {
 			CommentNode {}
@@ -760,7 +801,7 @@ fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines 
 					}
 				}
 				collect_source_index(node.body, mixin_scope, filename, lines, offsets,
-					line_docs, mut out)
+					line_docs, descriptor_context, mut out)
 			}
 			Rule {
 				collect_fragment_refs(node.prelude, scope, filename, lines, mut out)
@@ -771,7 +812,7 @@ fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines 
 						depth: scope.depth + 1
 					}
 					collect_source_index(node.body, body_scope, filename, lines, offsets,
-						line_docs, mut out)
+						line_docs, descriptor_context, mut out)
 				}
 			}
 			AtRule {
@@ -786,14 +827,17 @@ fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines 
 						end:   scope_end(node.end_span, scope)
 						depth: scope.depth + 1
 					}
+					child_descriptor := descriptor_context
+						|| at_rule_has_descriptors(node.name)
 					collect_source_index(node.body, body_scope, filename, lines, offsets,
-						line_docs, mut out)
+						line_docs, child_descriptor, mut out)
 				}
 			}
 			Declaration {
 				collect_fragment_refs(node.prelude, scope, filename, lines, mut out)
 				collect_fragment_refs(node.value, scope, filename, lines, mut out)
-				decl := make_css_declaration(node, scope, filename, lines, offsets)
+				decl := make_css_declaration(node, scope, filename, lines, offsets,
+					descriptor_context)
 				out.css_decls << decl
 				collect_css_custom_refs(decl, filename, lines, offsets, mut out)
 			}
@@ -809,10 +853,10 @@ fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines 
 							depth: scope.depth + 1
 						}
 						collect_source_index(branch.body, branch_scope,
-							filename, lines, offsets, line_docs, mut out)
+							filename, lines, offsets, line_docs, descriptor_context, mut out)
 					} else {
 						collect_source_index(branch.body, scope, filename, lines,
-							offsets, line_docs, mut out)
+							offsets, line_docs, descriptor_context, mut out)
 					}
 				}
 			}
@@ -831,10 +875,10 @@ fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines 
 						}
 					}
 					collect_source_index(node.body, each_scope, filename, lines, offsets,
-						line_docs, mut out)
+						line_docs, descriptor_context, mut out)
 				} else {
 					collect_source_index(node.body, scope, filename, lines, offsets,
-						line_docs, mut out)
+						line_docs, descriptor_context, mut out)
 				}
 			}
 			IncludeDir {
@@ -863,10 +907,10 @@ fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines 
 						}
 					}
 					collect_source_index(node.content, content_scope, filename, lines, offsets,
-						line_docs, mut out)
+						line_docs, descriptor_context, mut out)
 				} else {
 					collect_source_index(node.content, scope, filename, lines, offsets,
-						line_docs, mut out)
+						line_docs, descriptor_context, mut out)
 				}
 			}
 			ContentDir {

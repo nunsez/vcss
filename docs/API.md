@@ -485,6 +485,23 @@ index.
 an entry when the source signature changes; it is not thread-safe, so use one
 cache per editor worker.
 
+Workspace tooling walks directories through `vcss.collect_files`:
+
+```v
+found := vcss.collect_files(
+	roots: ['.']
+	extensions: ['.vcss', '.css']
+	max_files: 20000
+)
+if found.truncated {
+	// report the limit instead of treating found.paths as complete
+}
+```
+
+The walker skips hidden entries and symlinks by default, deduplicates
+directories by real path, and bounds depth and file count. `RenameOptions`
+accepts `include_css: true` for tools that also need raw `.css` modules.
+
 ## CSS declaration facts (tooling)
 
 The same index also records every CSS declaration with its value span, value
@@ -591,8 +608,9 @@ spans := vcss.document_css_custom_property_highlights(index, line, col)
 ```
 
 `prepare_css_custom_property_rename` validates a target without scanning the
-workspace. Rename edits cover declarations and `var()` references; the LSP uses
-the same functions for workspace references, rename and document highlights.
+workspace. Rename edits cover declarations, `@property` registrations and
+`var()` references; the LSP uses the same functions for workspace references,
+rename and document highlights.
 
 `collect_css_custom_property_workspace` scans bounded workspace roots and
 returns sorted, deduplicated `declarations` (including `@property`) and

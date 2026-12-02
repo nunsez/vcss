@@ -144,7 +144,11 @@ pub fn lint_parsed(parsed vcss.ParsedSource, opts LintOptions) []LintDiagnostic 
 }
 
 fn lint_suppression_rules(line string, directive string) ?[]string {
-	idx := line.index('//') or { return none }
+	idx := line.last_index('//') or { return none }
+	if vcss.source_region_at(line, idx) != .code
+		|| vcss.source_region_at(line, idx + 1) != .comment {
+		return none
+	}
 	comment := line[idx + 2..].trim_space()
 	if !comment.starts_with(directive) {
 		return none
@@ -195,31 +199,14 @@ fn apply_lint_suppressions(parsed vcss.ParsedSource, diags []LintDiagnostic) []L
 	return out
 }
 
-fn is_vendor_prefixed_property(name string) bool {
-	return name.starts_with('-webkit-') || name.starts_with('-moz-') || name.starts_with('-ms-')
-		|| name.starts_with('-o-')
-}
-
-fn is_static_property(name string) bool {
-	if name == '' || name.starts_with('--') || is_vendor_prefixed_property(name) {
-		return false
-	}
-	if name.contains('$') || name.contains('#') || name.contains('{') || name.contains('}') {
-		return false
-	}
-	for r in name.runes() {
-		if r == ` ` || r == `\t` || r == `\n` || r == `\r` {
-			return false
-		}
-	}
-	return true
-}
-
 fn unknown_property_diagnostics(parsed vcss.ParsedSource) []LintDiagnostic {
 	mut out := []LintDiagnostic{}
 	for decl in parsed.index.css_decls {
+		if decl.descriptor_context {
+			continue
+		}
 		property := decl.property.trim_space().to_lower()
-		if !is_static_property(property) {
+		if !vcss.css_property_is_static_name(property) {
 			continue
 		}
 		if cssdata.property(property) != none {
@@ -301,17 +288,6 @@ fn body_is_empty(src string, start int, end int) bool {
 	return true
 }
 
-fn span_at_offset(src string, offset int) vcss.Span {
-	line := 1 + src[..offset].count('\n')
-	line_start := (src[..offset].last_index('\n') or { -1 }) + 1
-	col := src[line_start..offset].runes().len + 1
-	return vcss.Span{
-		offset: offset
-		line:   line
-		col:    col
-	}
-}
-
 fn empty_rule_diagnostics(parsed vcss.ParsedSource) []LintDiagnostic {
 	mut out := []LintDiagnostic{}
 	for st in parsed.index.statements {
@@ -328,17 +304,46 @@ fn empty_rule_diagnostics(parsed vcss.ParsedSource) []LintDiagnostic {
 			rule:     'empty-rule'
 			severity: .warning
 			path:     parsed.filename
-			span:     span_at_offset(parsed.norm, st.header_start)
+			span:     vcss.span_at_offset(parsed.index.line_offsets, parsed.lines, st.header_start)
 			message:  'Empty CSS rule'
 		}
 	}
 	return out
 }
 
+fn contains_code_important(text string) bool {
+	mask := vcss.build_code_mask(text)
+	mut pos := 0
+	for pos + 10 <= text.len {
+		if text[pos] == `!` && text[pos..pos + 10].to_lower() == '!important' {
+			mut code := true
+			for i in pos .. pos + 10 {
+				if i >= mask.len || !mask[i] {
+					code = false
+					break
+				}
+			}
+			if code {
+				return true
+			}
+		}
+		pos++
+	}
+	return false
+}
+
 fn important_diagnostics(parsed vcss.ParsedSource) []LintDiagnostic {
 	mut out := []LintDiagnostic{}
 	for decl in parsed.index.css_decls {
-		if !decl.value_text.to_lower().contains('!important') {
+		if decl.value_text == '' || decl.value_span.offset <= 0 {
+			continue
+		}
+		start := decl.value_span.offset
+		end := decl.value_end.offset
+		if end <= start || end > parsed.norm.len {
+			continue
+		}
+		if !contains_code_important(parsed.norm[start..end]) {
 			continue
 		}
 		out << LintDiagnostic{
@@ -375,7 +380,7 @@ fn unknown_at_rule_diagnostics(parsed vcss.ParsedSource) []LintDiagnostic {
 			rule:     'unknown-at-rule'
 			severity: .warning
 			path:     parsed.filename
-			span:     span_at_offset(parsed.norm, st.header_start)
+			span:     vcss.span_at_offset(parsed.index.line_offsets, parsed.lines, st.header_start)
 			message:  "Unknown CSS at-rule '@${name}'"
 		}
 	}
@@ -465,23 +470,24 @@ fn undefined_custom_property_diagnostics(parsed vcss.ParsedSource, known []strin
 }
 
 fn unused_custom_property_diagnostics(parsed vcss.ParsedSource, known_used []string) []LintDiagnostic {
+	// CSS custom properties inherit across DOM scopes, so a reference in a
+	// sibling rule can still consume a declaration in :root. Build one name set
+	// instead of scanning every reference for every declaration; false
+	// negatives are safer than false unused warnings.
+	mut used := map[string]bool{}
+	for name in known_used {
+		used[name] = true
+	}
+	for reference in parsed.index.css_custom_refs {
+		used[reference.name] = true
+	}
 	mut out := []LintDiagnostic{}
 	for decl in parsed.index.css_decls {
 		property := decl.property.trim_space()
 		if !property.starts_with('--') || decl.scope.depth == 0 {
 			continue
 		}
-		if property in known_used {
-			continue
-		}
-		mut used := false
-		for reference in parsed.index.css_custom_refs {
-			if reference.name == property && scope_contains(decl.scope, reference.scope) {
-				used = true
-				break
-			}
-		}
-		if used {
+		if property in used {
 			continue
 		}
 		out << LintDiagnostic{
@@ -489,7 +495,7 @@ fn unused_custom_property_diagnostics(parsed vcss.ParsedSource, known_used []str
 			severity: .warning
 			path:     parsed.filename
 			span:     decl.span
-			message:  "Unused CSS custom property '${property}' in this scope"
+			message:  "Unused CSS custom property '${property}'"
 		}
 	}
 	return out
@@ -554,6 +560,42 @@ pub fn parse_config(src string) !LintConfig {
 }
 
 // load_config reads and decodes a lint config file.
+// find_config_file searches start_dir and its parents for vcss-lint.json.
+pub fn find_config_file(start_dir string) ?string {
+	mut dir := os.abs_path(start_dir)
+	for {
+		candidate := os.join_path(dir, 'vcss-lint.json')
+		if os.exists(candidate) {
+			return candidate
+		}
+		parent := os.dir(dir)
+		if parent == '' || parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return none
+}
+
+// find_baseline_file searches start_dir and its parents for the default lint
+// baseline name.
+pub fn find_baseline_file(start_dir string) ?string {
+	mut dir := os.abs_path(start_dir)
+	for {
+		candidate := os.join_path(dir, 'vcss-lint-baseline.json')
+		if os.exists(candidate) {
+			return candidate
+		}
+		parent := os.dir(dir)
+		if parent == '' || parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return none
+}
+
+// load_config reads and decodes a lint config file.
 pub fn load_config(path string) !LintConfig {
 	src := os.read_file(path) or { return error('cannot read lint config ${path}: ${err.msg()}') }
 	return parse_config(src) or {
@@ -613,15 +655,27 @@ pub fn apply_baseline(diags []LintDiagnostic, baseline LintBaseline, opts Baseli
 	return out
 }
 
+const max_glob_steps = 100_000
+
+struct GlobSteps {
+mut:
+	count int
+}
+
 // match_glob matches a slash-separated path against a small glob language:
 // `*`, `?` and `**`. It is used by lint config overrides.
 pub fn match_glob(pattern string, path string) bool {
 	pat := pattern.replace('\\', '/').trim_space()
 	text := path.replace('\\', '/').trim_space()
-	return glob_match(pat, 0, text, 0)
+	mut steps := GlobSteps{}
+	return glob_match(pat, 0, text, 0, mut steps)
 }
 
-fn glob_match(pat string, pi int, text string, ti int) bool {
+fn glob_match(pat string, pi int, text string, ti int, mut steps GlobSteps) bool {
+	steps.count++
+	if steps.count > max_glob_steps {
+		return false
+	}
 	mut p := pi
 	mut t := ti
 	for p < pat.len {
@@ -635,7 +689,7 @@ fn glob_match(pat string, pi int, text string, ti int) bool {
 					return true
 				}
 				for k := t; k <= text.len; k++ {
-					if glob_match(pat, p, text, k) {
+					if glob_match(pat, p, text, k, mut steps) {
 						return true
 					}
 				}
@@ -643,7 +697,7 @@ fn glob_match(pat string, pi int, text string, ti int) bool {
 			}
 			mut k := t
 			for k <= text.len {
-				if glob_match(pat, p + 1, text, k) {
+				if glob_match(pat, p + 1, text, k, mut steps) {
 					return true
 				}
 				if k < text.len && text[k] == `/` {

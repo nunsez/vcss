@@ -23,6 +23,11 @@ fn span_in_scope(span vcss.Span, scope vcss.SourceScope) bool {
 }
 
 fn completion_payload(doc Document, uri string, line int, character int, mut comp vcss.Compiler, mut export_cache map[string]LspExportEntry, roots []string, snippets bool) string {
+	return completion_payload_cached(doc, uri, line, character, mut comp, mut export_cache,
+		roots, snippets, unsafe { nil })
+}
+
+fn completion_payload_cached(doc Document, uri string, line int, character int, mut comp vcss.Compiler, mut export_cache map[string]LspExportEntry, roots []string, snippets bool, cache &vcss.WorkspaceCache) string {
 	line_text := if line >= 0 && line < doc.lines.len { doc.lines[line] } else { '' }
 	prefix := line_text[..byte_index_for_rune_col(line_text, character)]
 	if comment := line_comment_before(doc, line, character) {
@@ -179,7 +184,10 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 				return json2.encode(descriptor)
 			}
 			if custom := css_custom_completion_context(prefix) {
-				workspace := vcss.collect_css_custom_property_workspace(roots: roots)
+				workspace := vcss.collect_css_custom_property_workspace(
+					roots: roots
+					cache: cache
+				)
 				return json2.encode(css_custom_property_items(doc, line, character, custom,
 					workspace.declarations))
 			}
@@ -1274,7 +1282,8 @@ fn completion_use_path_names(dir string, prefix string, exclude string) []string
 			out << '${name}/'
 			continue
 		}
-		if !name.ends_with('.vcss') {
+		lower := name.to_lower()
+		if !lower.ends_with('.vcss') && !lower.ends_with('.css') {
 			continue
 		}
 		if use_path_key(full) == excluded {

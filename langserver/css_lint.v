@@ -126,36 +126,28 @@ fn parse_lint_severity_map(v json2.Any) map[string]lint.LintSeverity {
 
 fn find_lint_config(roots []string) ?string {
 	for root in roots {
-		path := os.join_path(root, 'vcss-lint.json')
-		if os.exists(path) {
+		if path := lint.find_config_file(root) {
 			return path
 		}
 	}
-	if os.exists('vcss-lint.json') {
-		return 'vcss-lint.json'
-	}
-	return none
+	return lint.find_config_file(os.getwd())
 }
 
 fn load_lsp_baseline(mut settings LintSettings, config ServerConfig, roots []string) {
 	mut path := config.lint_baseline_path
 	if path == '' && settings.config_dir != '' {
-		candidate := os.join_path(settings.config_dir, 'vcss-lint-baseline.json')
-		if os.exists(candidate) {
-			path = candidate
-		}
+		path = lint.find_baseline_file(settings.config_dir) or { '' }
 	}
-	if path == '' || !os.exists(path) {
+	if path == '' {
 		for root in roots {
-			candidate := os.join_path(root, 'vcss-lint-baseline.json')
-			if os.exists(candidate) {
-				path = candidate
+			path = lint.find_baseline_file(root) or { '' }
+			if path != '' {
 				break
 			}
 		}
 	}
-	if path == '' && os.exists('vcss-lint-baseline.json') {
-		path = 'vcss-lint-baseline.json'
+	if path == '' {
+		path = lint.find_baseline_file(os.getwd()) or { '' }
 	}
 	if path == '' || !os.exists(path) {
 		return

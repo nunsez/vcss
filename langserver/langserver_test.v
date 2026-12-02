@@ -3756,3 +3756,71 @@ fn test_lsp_lint_baseline_and_overrides() {
 		path_to_uri(baseline_main)), baseline_settings)
 	assert baseline_diags.len == 0
 }
+
+fn test_lsp_document_color_uses_utf16_columns() {
+	uri := 'file:///tmp/vcss-color-utf16.vcss'
+	text := '.a { content: "😀"; color: #fff; }\n'
+	doc := doc_for(text, uri)
+	payload := document_color_payload(doc)
+	assert payload.len == 1
+	range_ := any_map(any_mget(any_map(payload[0]), 'range'))
+	start := any_map(any_mget(range_, 'start'))
+	end := any_map(any_mget(range_, 'end'))
+	assert any_int(any_mget(start, 'character')) == 27
+	assert any_int(any_mget(end, 'character')) == 31
+}
+
+fn test_lsp_declare_custom_property_inside_single_line_rule() {
+	dir := temp_test_dir('lint-custom-action-single-line')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	src := '.a { color: var(--missing); }\n'
+	index := vcss.source_index(src, main)
+	context := json2.Any(map[string]json2.Any{
+		'diagnostics': json2.Any([
+			json2.Any(map[string]json2.Any{
+				'code':    'lint/undefined-custom-property'
+				'message': "Undefined CSS custom property '--missing'"
+				'range':   lsp_range_map(0, 15, 0, 24)
+			}),
+		])
+	})
+	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 0, 0, 29)), index,
+		context, []string{}, map[string]string{})
+	titles := action_titles(actions)
+	for i, title in titles {
+		if title.contains('Declare "--missing"') {
+			edits := action_edits(actions, i, path_to_uri(main))
+			assert edits.len == 1
+			edit := any_map(edits[0])
+			assert any_str(any_mget(edit, 'newText')) == ' --missing: ;'
+			range_ := any_map(any_mget(edit, 'range'))
+			start := any_map(any_mget(range_, 'start'))
+			assert any_int(any_mget(start, 'line')) == 0
+			assert any_int(any_mget(start, 'character')) == 4
+			return
+		}
+	}
+	assert false
+}
+
+fn test_lsp_property_registration_is_a_custom_property_target() {
+	uri := 'file:///tmp/vcss-property-target.vcss'
+	text := '@property --x {\n  syntax: "<color>";\n  inherits: false;\n}\n.a { color: var(--x); }\n'
+	doc := doc_for(text, uri)
+	highlights := vcss.document_css_custom_property_highlights(doc.parsed.index, 1, 12) or {
+		panic('missing registration highlights')
+	}
+	assert highlights.len == 2
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	location := definition_at(text, uri, 4, 18, mut comp) or {
+		panic('missing registration definition')
+	}
+	range_ := any_map(any_mget(location, 'range'))
+	start := any_map(any_mget(range_, 'start'))
+	assert any_int(any_mget(start, 'line')) == 0
+	assert any_int(any_mget(start, 'character')) == 10
+}

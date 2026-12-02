@@ -307,11 +307,24 @@ fn find_module_candidates(roots []string, path string, ns string, docs map[strin
 	mut files := []string{}
 	mut seen := map[string]bool{}
 	for dir in dirs {
-		collect_vcss_files(dir, 0, mut files, mut seen)
+		result := vcss.collect_files(
+			roots:      [dir]
+			extensions: ['.vcss', '.css']
+			max_depth:  16
+			max_files:  2000
+		)
+		for file in result.paths {
+			if file in seen {
+				continue
+			}
+			seen[file] = true
+			files << file
+		}
 	}
 	for uri in docs.keys() {
 		p := uri_path(uri)
-		if p.ends_with('.vcss') && p !in seen {
+		lower := p.to_lower()
+		if (lower.ends_with('.vcss') || lower.ends_with('.css')) && p !in seen {
 			seen[p] = true
 			files << p
 		}
@@ -326,27 +339,6 @@ fn find_module_candidates(roots []string, path string, ns string, docs map[strin
 		}
 	}
 	return out
-}
-
-fn collect_vcss_files(dir string, depth int, mut out []string, mut seen map[string]bool) {
-	if depth > 16 || out.len >= 2000 {
-		return
-	}
-	for name in os.ls(dir) or { []string{} } {
-		if name.starts_with('.') {
-			continue
-		}
-		full := os.join_path(dir, name)
-		if os.is_dir(full) {
-			collect_vcss_files(full, depth + 1, mut out, mut seen)
-			continue
-		}
-		if !name.ends_with('.vcss') || full in seen {
-			continue
-		}
-		seen[full] = true
-		out << full
-	}
 }
 
 fn relative_path_from(from_dir string, to string) string {
@@ -395,8 +387,28 @@ fn remove_important_edit(path string, lines [][]rune, rr RuneRange) ?CodeEdit {
 	}
 	line := lines[rr.start_line]
 	text := line.string()
-	lower := text.to_lower()
-	idx := lower.index('!important') or { return none }
+	mask := vcss.build_code_mask(text)
+	mut idx := -1
+	mut pos := 0
+	for pos + 10 <= text.len {
+		if text[pos] == `!` && text[pos..pos + 10].to_lower() == '!important' {
+			mut code := true
+			for i in pos .. pos + 10 {
+				if i >= mask.len || !mask[i] {
+					code = false
+					break
+				}
+			}
+			if code {
+				idx = pos
+				break
+			}
+		}
+		pos++
+	}
+	if idx < 0 {
+		return none
+	}
 	start := text[..idx].runes().len
 	end := start + '!important'.runes().len
 	return CodeEdit{
@@ -422,6 +434,110 @@ fn line_indent_text(line string) string {
 		i++
 	}
 	return line[..i]
+}
+
+fn lines_source(lines [][]rune) string {
+	mut parts := []string{cap: lines.len}
+	for line in lines {
+		parts << line.string()
+	}
+	return parts.join('\n')
+}
+
+fn rune_pos_offset(lines [][]rune, line int, col int) int {
+	mut offset := 0
+	for i := 0; i < line && i < lines.len; i++ {
+		offset += lines[i].string().len + 1
+	}
+	if line < 0 || line >= lines.len {
+		return offset
+	}
+	mut rune_col := if col < 0 { 0 } else { col }
+	if rune_col > lines[line].len {
+		rune_col = lines[line].len
+	}
+	return offset + lines[line][..rune_col].string().len
+}
+
+fn offset_line_col(lines [][]rune, offset int) (int, int) {
+	mut remaining := offset
+	for i, line in lines {
+		text := line.string()
+		if remaining <= text.len {
+			return i, text[..remaining].runes().len
+		}
+		remaining -= text.len + 1
+	}
+	if lines.len == 0 {
+		return 0, 0
+	}
+	last := lines.len - 1
+	return last, lines[last].len
+}
+
+fn enclosing_rule(index vcss.SourceIndex, offset int) ?vcss.SourceStatement {
+	mut best := vcss.SourceStatement{}
+	mut found := false
+	for st in index.statements {
+		if st.kind != .rule || st.body_start <= 0 || st.body_end <= st.body_start {
+			continue
+		}
+		if offset < st.body_start || offset >= st.body_end {
+			continue
+		}
+		if !found || st.start >= best.start {
+			best = st
+			found = true
+		}
+	}
+	if !found {
+		return none
+	}
+	return best
+}
+
+fn custom_property_declaration_edit(path string, lines [][]rune, rr RuneRange, name string) ?CodeEdit {
+	src := lines_source(lines)
+	index := vcss.source_index(src, path)
+	offset := rune_pos_offset(lines, rr.start_line, rr.start_col)
+	if rule := enclosing_rule(index, offset) {
+		body_line, body_col := offset_line_col(lines, rule.body_start)
+		if rr.start_line <= body_line {
+			mut insert_line := body_line
+			mut insert_col := body_col
+			if rule.body_start < src.len && src[rule.body_start] == `{` {
+				insert_line, insert_col = offset_line_col(lines, rule.body_start + 1)
+			}
+			return code_edit_from_rune_range(path, lines, RuneRange{
+				start_line: insert_line
+				start_col:  insert_col
+				end_line:   insert_line
+				end_col:    insert_col
+			}, ' ${name}: ;')
+		}
+		indent := if rr.start_line >= 0 && rr.start_line < lines.len {
+			line_indent_text(lines[rr.start_line].string())
+		} else {
+			''
+		}
+		return code_edit_from_rune_range(path, lines, RuneRange{
+			start_line: rr.start_line
+			start_col:  0
+			end_line:   rr.start_line
+			end_col:    0
+		}, '${indent}${name}: ;\n')
+	}
+	indent := if rr.start_line >= 0 && rr.start_line < lines.len {
+		line_indent_text(lines[rr.start_line].string())
+	} else {
+		''
+	}
+	return code_edit_from_rune_range(path, lines, RuneRange{
+		start_line: rr.start_line
+		start_col:  0
+		end_line:   rr.start_line
+		end_col:    0
+	}, '${indent}:root { ${name}: ; }\n')
 }
 
 fn lint_quick_fixes(path string, lines [][]rune, request RuneRange, context json2.Any) []json2.Any {
@@ -452,17 +568,11 @@ fn lint_quick_fixes(path string, lines [][]rune, request RuneRange, context json
 		} else if rule == 'undefined-custom-property' {
 			name := custom_property_from_message(any_str(any_mget(item, 'message')))
 			if name.starts_with('--') && rr.start_line >= 0 && rr.start_line < lines.len {
-				indent := line_indent_text(lines[rr.start_line].string())
-				out << code_action_json('Declare "${name}" before this line', 'quickfix', true, [
-					CodeEdit{
-						path:       path
-						start_line: rr.start_line
-						start_col:  0
-						end_line:   rr.start_line
-						end_col:    0
-						text:       '${indent}${name}: ;\n'
-					},
-				])
+				if edit := custom_property_declaration_edit(path, lines, rr, name) {
+					out << code_action_json('Declare "${name}" before this line', 'quickfix', true, [
+						edit,
+					])
+				}
 			}
 		}
 		out << code_action_json('Suppress lint rule "${rule}" for this line', 'quickfix',

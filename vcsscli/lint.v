@@ -230,7 +230,8 @@ fn parse_lint_args(args []string) !LintCliOptions {
 	if o.filename != '' && o.input != '-' {
 		return lint_usage_error('--filename is only valid with stdin (-)')
 	}
-	if o.input != '-' && o.input != '' && !o.input.ends_with('.vcss') && !os.is_dir(o.input) {
+	if o.input != '-' && o.input != '' && !o.input.to_lower().ends_with('.vcss')
+		&& !os.is_dir(o.input) {
 		return lint_usage_error('input must be a .vcss file, a directory, or - for stdin')
 	}
 	return o
@@ -251,19 +252,7 @@ fn lint_config_path(o LintCliOptions) ?string {
 	if o.config != '' {
 		return o.config
 	}
-	mut dir := lint_start_dir(o)
-	for {
-		path := os.join_path(dir, 'vcss-lint.json')
-		if os.exists(path) {
-			return path
-		}
-		parent := os.dir(dir)
-		if parent == '' || parent == dir {
-			break
-		}
-		dir = parent
-	}
-	return none
+	return lint.find_config_file(lint_start_dir(o))
 }
 
 fn validate_lint_config(cfg lint.LintConfig, path string) ! {
@@ -324,17 +313,16 @@ fn resolve_lint_config(o LintCliOptions) !LintResolvedConfig {
 		dir := os.dir(config_path)
 		resolved.config_dir = if dir == '' { os.getwd() } else { os.abs_path(dir) }
 	}
-	if o.baseline != '' && !os.exists(o.baseline) {
-		return lint_usage_error('cannot read lint baseline ${o.baseline}')
-	}
-	baseline_path := if o.baseline != '' {
-		o.baseline
-	} else {
-		os.join_path(resolved.config_dir, 'vcss-lint-baseline.json')
-	}
-	if os.exists(baseline_path) {
+	if o.baseline != '' {
+		if !os.exists(o.baseline) {
+			return lint_usage_error('cannot read lint baseline ${o.baseline}')
+		}
+		resolved.baseline_path = o.baseline
+	} else if baseline_path := lint.find_baseline_file(resolved.config_dir) {
 		resolved.baseline_path = baseline_path
-		resolved.baseline = lint.load_baseline(baseline_path) or {
+	}
+	if resolved.baseline_path != '' {
+		resolved.baseline = lint.load_baseline(resolved.baseline_path) or {
 			return lint_usage_error(err.msg())
 		}
 	}
@@ -370,22 +358,30 @@ fn lint_options_for_path(resolved LintResolvedConfig, path string, known []strin
 	}
 }
 
+const lint_max_files = 20000
+
 fn collect_lint_files(dir string) ![]string {
-	mut out := []string{}
-	mut entries := os.ls(dir) or { return error('cannot read directory ${dir}: ${err.msg()}') }
-	entries.sort()
-	for name in entries {
-		if name.starts_with('.') {
-			continue
-		}
-		path := os.join_path(dir, name)
-		if os.is_dir(path) {
-			out << collect_lint_files(path)!
-		} else if name.ends_with('.vcss') {
-			out << path
-		}
+	result := vcss.collect_files(
+		roots:      [dir]
+		extensions: ['.vcss']
+		max_files:  lint_max_files
+	)
+	if result.truncated {
+		return error('directory has more than ${lint_max_files} .vcss files; lint a narrower path')
 	}
-	return out
+	return result.paths
+}
+
+fn collect_custom_property_files(dir string) ![]string {
+	result := vcss.collect_files(
+		roots:      [dir]
+		extensions: ['.vcss', '.css']
+		max_files:  lint_max_files
+	)
+	if result.truncated {
+		return error('directory has more than ${lint_max_files} source files; lint a narrower path')
+	}
+	return result.paths
 }
 
 fn (mut cache LintCache) load(path string) !vcss.ParsedSource {
@@ -510,25 +506,38 @@ fn run_lint(args []string) !int {
 		}
 	} else if os.is_dir(o.input) {
 		files := collect_lint_files(o.input)!
+		custom_files := collect_custom_property_files(o.input)!
+		mut lint_set := map[string]bool{}
+		for file in files {
+			lint_set[file] = true
+		}
 		mut cache := LintCache{}
 		mut declarations := map[string]bool{}
 		mut references := map[string]bool{}
 		mut parsed_files := []string{}
-		for file in files {
+		for file in custom_files {
 			parsed := cache.load(file) or {
 				eprintln('vcss: ${err.msg()}')
-				acc.had_error = true
+				if file in lint_set {
+					acc.had_error = true
+				}
 				continue
 			}
 			if parsed.errors.len > 0 {
-				for e in parsed.errors {
-					eprintln(e.msg())
+				// Raw CSS is a supported @use target, but lint itself only owns
+				// .vcss files. A parser error in .css must not fail the run.
+				if file in lint_set {
+					for e in parsed.errors {
+						eprintln(e.msg())
+					}
+					acc.had_error = true
 				}
-				acc.had_error = true
 				continue
 			}
 			add_workspace_custom_properties(parsed, mut declarations, mut references)
-			parsed_files << file
+			if file in lint_set {
+				parsed_files << file
+			}
 		}
 		known := declarations.keys()
 		used := references.keys()
@@ -542,6 +551,10 @@ fn run_lint(args []string) !int {
 		lint_path_into(mut acc, o.input, opts)
 	}
 	if o.write_baseline != '' {
+		if acc.had_error {
+			print_lint_findings(acc.findings, o.format)
+			return 1
+		}
 		write_lint_baseline(o.write_baseline, acc.findings, resolved.config_dir)!
 		println('wrote lint baseline ${o.write_baseline}')
 		return 0

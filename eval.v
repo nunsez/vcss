@@ -6,6 +6,9 @@ import strings
 fn (ctx &EvalCtx) value_to_text(v Value, span Span) !string {
 	match v {
 		VNumber {
+			if !math.is_finite(v.value) {
+				return ctx.err(span, .type_, 'number is not finite')
+			}
 			return v.text
 		}
 		VText {
@@ -271,6 +274,9 @@ fn (mut ctx EvalCtx) eval_css_text(e CssTextVal) !Value {
 fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 	match e {
 		NumberVal {
+			if !math.is_finite(e.value) {
+				return ctx.err(e.span, .type_, 'number is not finite')
+			}
 			return Value(VNumber{
 				text:  e.text
 				value: e.value
@@ -546,6 +552,9 @@ fn (mut ctx EvalCtx) apply_arith(op string, a Value, b Value, span Span) !Value 
 fn (mut ctx EvalCtx) eval_range_bound(b RangeBound) !VNumber {
 	match b {
 		NumberVal {
+			if !math.is_finite(b.value) {
+				return ctx.err(b.span, .type_, 'number is not finite')
+			}
 			return VNumber{
 				text:  b.text
 				value: b.value

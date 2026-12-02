@@ -195,3 +195,30 @@ fn test_lint_baseline() {
 	other := apply_baseline(diags, baseline, base_dir: '/other')
 	assert other.len == 1
 }
+
+fn test_unknown_property_skips_at_rule_descriptors() {
+	src := '@property --x {\n  syntax: "<color>";\n  inherits: false;\n  initial-value: red;\n}\n@font-face {\n  font-family: X;\n  src: url(x.woff2);\n  font-display: swap;\n}\n@page {\n  size: A4;\n  margin: 1cm;\n}\n.a { color: red; }\n'
+	diags := lint_source(src, 'test.vcss', rules: ['unknown-property'])
+	assert diags.len == 0
+}
+
+fn test_unused_custom_property_inherits_across_scopes() {
+	src := ':root { --brand: red; }\n.a { color: var(--brand); }\n'
+	diags := lint_source(src, 'test.vcss', rules: ['unused-custom-property'])
+	assert diags.len == 0
+}
+
+fn test_important_ignores_strings_and_comments() {
+	src := '.a { content: "!important"; }\n.b { color: red /* !important */; }\n.c { color: red !important; }\n'
+	diags := lint_source(src, 'test.vcss', rules: ['important'])
+	assert diags.len == 1
+	assert diags[0].span.line == 3
+}
+
+fn test_suppression_ignores_strings_and_block_comments() {
+	src := '.a { content: "// vcss-lint-disable-next-line important"; }\n.b { color: red !important; }\n/* // vcss-lint-disable-next-line important */\n.c { color: blue !important; }\n// vcss-lint-disable-next-line important\n.d { color: green !important; }\n'
+	diags := lint_source(src, 'test.vcss', rules: ['important'])
+	assert diags.len == 2
+	assert diags[0].span.line == 2
+	assert diags[1].span.line == 4
+}

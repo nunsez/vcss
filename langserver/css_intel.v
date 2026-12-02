@@ -238,26 +238,6 @@ fn completion_css_at_rule_items(doc Document, line int, character int, token_sta
 	return items
 }
 
-fn is_vendor_prefixed_property(name string) bool {
-	return name.starts_with('-webkit-') || name.starts_with('-moz-') || name.starts_with('-ms-')
-		|| name.starts_with('-o-')
-}
-
-fn css_property_is_static(name string) bool {
-	if name == '' || name.starts_with('--') || is_vendor_prefixed_property(name) {
-		return false
-	}
-	if name.contains('$') || name.contains('#') || name.contains('{') || name.contains('}') {
-		return false
-	}
-	for r in name.runes() {
-		if r == ` ` || r == `\t` || r == `\n` || r == `\r` {
-			return false
-		}
-	}
-	return true
-}
-
 // unknown_property_diagnostics reports static property names that are absent
 // from the MDN data. It is LSP-only and never runs in the compiler.
 fn unknown_property_diagnostics(doc Document, severity UnknownPropertySeverity) []json2.Any {
@@ -267,8 +247,11 @@ fn unknown_property_diagnostics(doc Document, severity UnknownPropertySeverity) 
 	level := if severity == .hint { 4 } else { 2 }
 	mut out := []json2.Any{}
 	for decl in doc.parsed.index.css_decls {
+		if decl.descriptor_context {
+			continue
+		}
 		property := decl.property.trim_space().to_lower()
-		if !css_property_is_static(property) {
+		if !vcss.css_property_is_static_name(property) {
 			continue
 		}
 		if cssdata.property(property) != none {

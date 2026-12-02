@@ -526,6 +526,11 @@ fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Comp
 }
 
 fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, mut export_cache map[string]LspExportEntry, mut doc_cache DocumentCache, results chan LspResult) {
+	process_task_cached(task, mut comp, mut overlay, mut export_cache, mut doc_cache,
+		unsafe { nil }, results)
+}
+
+fn process_task_cached(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, mut export_cache map[string]LspExportEntry, mut doc_cache DocumentCache, cache &vcss.WorkspaceCache, results chan LspResult) {
 	if task.kind == .invalidate {
 		for path in task.paths {
 			comp.invalidate(path)
@@ -562,7 +567,10 @@ fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, 
 		.diagnostics {
 			mut lint_settings := task.lint_settings
 			if lint_settings.enabled && task.roots.len > 0 {
-				workspace := vcss.collect_css_custom_property_workspace(roots: task.roots)
+				workspace := vcss.collect_css_custom_property_workspace(
+					roots: task.roots
+					cache: cache
+				)
 				lint_settings.known_custom_properties = workspace.declarations
 				lint_settings.used_custom_properties = workspace.references
 			}
@@ -577,8 +585,8 @@ fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, 
 		}
 		.completion {
 			character := utf16_to_rune_col_at(doc.runes, task.line, task.character)
-			payload := completion_payload(doc, task.uri, task.line, character, mut comp, mut export_cache,
-				task.roots, task.snippets)
+			payload := completion_payload_cached(doc, task.uri, task.line, character, mut comp,
+				mut export_cache, task.roots, task.snippets, cache)
 			results <- LspResult{
 				kind:    .completion
 				id_json: task.id_json
@@ -673,6 +681,7 @@ fn lsp_worker(tasks chan LspTask, results chan LspResult) {
 	})
 	mut export_cache := map[string]LspExportEntry{}
 	mut doc_cache := new_document_cache()
+	mut workspace_cache := vcss.new_workspace_cache()
 	for {
 		task := <-tasks
 		if task.kind == .diagnostics && !task.closed {
@@ -687,16 +696,19 @@ fn lsp_worker(tasks chan LspTask, results chan LspResult) {
 						if next.kind == .diagnostics && !next.closed {
 							latest = next
 						} else {
-							process_task(next, mut comp, mut overlay, mut export_cache, mut doc_cache, results)
+							process_task_cached(next, mut comp, mut overlay, mut export_cache, mut doc_cache,
+								workspace_cache, results)
 						}
 					} else {
 						break
 					}
 				}
 			}
-			process_task(latest, mut comp, mut overlay, mut export_cache, mut doc_cache, results)
+			process_task_cached(latest, mut comp, mut overlay, mut export_cache, mut doc_cache,
+				workspace_cache, results)
 		} else {
-			process_task(task, mut comp, mut overlay, mut export_cache, mut doc_cache, results)
+			process_task_cached(task, mut comp, mut overlay, mut export_cache, mut doc_cache,
+				workspace_cache, results)
 		}
 	}
 }
@@ -1289,6 +1301,7 @@ fn heavy_worker(tasks chan HeavyTask, results chan HeavyResult) {
 				mut location_cache := map[string][][]rune{}
 				lines := source_lines(task.text)
 				rune_col := utf16_to_rune_col_at(lines, task.line, task.character) + 1
+				mut err_msg := ''
 				refs := if _ := vcss.css_custom_property_name_at(task.path, task.text,
 					task.line + 1, rune_col) {
 					vcss.find_css_custom_property_references(task.path, task.text, task.line + 1,
@@ -1297,14 +1310,24 @@ fn heavy_worker(tasks chan HeavyTask, results chan HeavyResult) {
 						overlay:             overlay_from_docs(task.docs)
 						include_declaration: task.include
 						cache:               &cache
-					) or { []vcss.ReferenceLocation{} }
+					) or {
+						err_msg = err.msg()
+						[]vcss.ReferenceLocation{}
+					}
 				} else {
 					vcss.find_references(task.path, task.text, task.line + 1, rune_col,
 						roots:               task.roots
 						overlay:             overlay_from_docs(task.docs)
 						include_declaration: task.include
 						cache:               &cache
-					) or { []vcss.ReferenceLocation{} }
+					) or {
+						err_msg = err.msg()
+						[]vcss.ReferenceLocation{}
+					}
+				}
+				if err_msg != '' {
+					results <- heavy_error(task, err_msg)
+					continue
 				}
 				mut out := []json2.Any{cap: refs.len}
 				for r in refs {
@@ -1314,11 +1337,19 @@ fn heavy_worker(tasks chan HeavyTask, results chan HeavyResult) {
 			}
 			.workspace_symbol {
 				mut location_cache := map[string][][]rune{}
+				mut err_msg := ''
 				symbols := vcss.workspace_symbols(task.query,
 					roots:   task.roots
 					overlay: overlay_from_docs(task.docs)
 					cache:   &cache
-				) or { []vcss.WorkspaceSymbol{} }
+				) or {
+					err_msg = err.msg()
+					[]vcss.WorkspaceSymbol{}
+				}
+				if err_msg != '' {
+					results <- heavy_error(task, err_msg)
+					continue
+				}
 				mut out := []json2.Any{cap: symbols.len}
 				for symbol in symbols {
 					out << json2.Any(map[string]json2.Any{

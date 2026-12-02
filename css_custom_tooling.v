@@ -30,6 +30,15 @@ fn css_custom_target_at(path string, line int, col int, mut w Workspace) ?CssCus
 			}
 		}
 	}
+	for registration in index.css_custom_registrations {
+		if span_hit(registration.name_span, line, col, registration.name.runes().len) {
+			return CssCustomTarget{
+				name: registration.name
+				path: norm
+				span: registration.name_span
+			}
+		}
+	}
 	return none
 }
 
@@ -43,6 +52,11 @@ fn css_custom_name_in_index(index SourceIndex, line int, col int) ?string {
 	for r in index.css_custom_refs {
 		if span_hit(r.name_span, line, col, r.name.runes().len) {
 			return r.name
+		}
+	}
+	for registration in index.css_custom_registrations {
+		if span_hit(registration.name_span, line, col, registration.name.runes().len) {
+			return registration.name
 		}
 	}
 	return none
@@ -76,6 +90,19 @@ fn collect_css_custom_locations(mut w Workspace, target CssCustomTarget, include
 				}
 			}
 		}
+		for registration in index.css_custom_registrations {
+			if registration.name != target.name || !include_declaration {
+				continue
+			}
+			key := '${norm}:${registration.name_span.offset}'
+			if !seen[key] {
+				seen[key] = true
+				out << ReferenceLocation{
+					path: norm
+					span: registration.name_span
+				}
+			}
+		}
 		for r in index.css_custom_refs {
 			if r.name != target.name {
 				continue
@@ -103,10 +130,11 @@ fn collect_css_custom_locations(mut w Workspace, target CssCustomTarget, include
 // reference of the custom property at the cursor across the workspace.
 pub fn find_css_custom_property_references(path string, src string, line int, col int, opts ReferenceOptions) ![]ReferenceLocation {
 	mut w := new_workspace(RenameOptions{
-		roots:     opts.roots
-		overlay:   opts.overlay
-		max_files: opts.max_files
-		cache:     opts.cache
+		roots:       opts.roots
+		overlay:     opts.overlay
+		max_files:   opts.max_files
+		include_css: true
+		cache:       opts.cache
 	}, path, true)
 	if w.truncated {
 		return error('workspace has more than ${opts.max_files} files; raise max_files to find references safely')
@@ -121,7 +149,14 @@ pub fn find_css_custom_property_references(path string, src string, line int, co
 // prepare_css_custom_property_rename validates a rename target without
 // collecting edits.
 pub fn prepare_css_custom_property_rename(path string, src string, line int, col int, opts RenameOptions) ?RenameResult {
-	mut w := new_workspace(opts, path, false)
+	wopts := RenameOptions{
+		roots:       opts.roots
+		overlay:     opts.overlay
+		max_files:   opts.max_files
+		include_css: true
+		cache:       opts.cache
+	}
+	mut w := new_workspace(wopts, path, false)
 	w.set_current(path, src)
 	target := css_custom_target_at(path, line, col, mut w) or { return none }
 	return RenameResult{
@@ -148,7 +183,14 @@ pub fn rename_css_custom_property(path string, src string, line int, col int, ne
 	if !is_valid_css_custom_property_name(new_name) {
 		return error('invalid CSS custom property name "${new_name}"')
 	}
-	mut w := new_workspace(opts, path, true)
+	wopts := RenameOptions{
+		roots:       opts.roots
+		overlay:     opts.overlay
+		max_files:   opts.max_files
+		include_css: true
+		cache:       opts.cache
+	}
+	mut w := new_workspace(wopts, path, true)
 	if w.truncated {
 		return error('workspace has more than ${opts.max_files} files; raise max_files to rename safely')
 	}
@@ -192,6 +234,11 @@ pub fn document_css_custom_property_highlights(index SourceIndex, line int, col 
 			spans << r.name_span
 		}
 	}
+	for registration in index.css_custom_registrations {
+		if registration.name == name {
+			spans << registration.name_span
+		}
+	}
 	spans.sort_with_compare(fn (a &Span, b &Span) int {
 		return a.offset - b.offset
 	})
@@ -221,10 +268,11 @@ pub:
 // deduplicated.
 pub fn collect_css_custom_property_workspace(opts CssCustomPropertyOptions) CssCustomPropertyWorkspace {
 	mut w := new_workspace(RenameOptions{
-		roots:     opts.roots
-		overlay:   opts.overlay
-		max_files: opts.max_files
-		cache:     opts.cache
+		roots:       opts.roots
+		overlay:     opts.overlay
+		max_files:   opts.max_files
+		include_css: true
+		cache:       opts.cache
 	}, '', true)
 	mut declarations := map[string]bool{}
 	mut references := map[string]bool{}

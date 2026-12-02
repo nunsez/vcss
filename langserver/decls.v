@@ -447,6 +447,9 @@ fn definition_result(doc Document, uri string, line int, character int, mut comp
 		if decl := css_custom_property_declaration(doc, custom) {
 			return css_custom_property_location(doc, uri, decl)
 		}
+		if registration := css_custom_property_registration(doc, custom) {
+			return css_custom_property_registration_location(doc, uri, registration)
+		}
 	}
 	return none
 }

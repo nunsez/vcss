@@ -86,6 +86,15 @@ fn css_custom_property_declaration(doc Document, name string) ?vcss.SourceCssDec
 	return none
 }
 
+fn css_custom_property_registration(doc Document, name string) ?vcss.SourceCssCustomRegistration {
+	for registration in doc.parsed.index.css_custom_registrations {
+		if registration.name == name {
+			return registration
+		}
+	}
+	return none
+}
+
 fn css_custom_property_registration_markdown(doc Document, name string) string {
 	for registration in doc.parsed.index.css_custom_registrations {
 		if registration.name != name {
@@ -119,9 +128,16 @@ fn css_custom_property_markdown(doc Document, name string) string {
 }
 
 fn css_custom_property_location(doc Document, uri string, decl vcss.SourceCssDeclaration) map[string]json2.Any {
-	line := if decl.span.line > 0 { decl.span.line - 1 } else { 0 }
-	mut start := if decl.span.col > 0 { decl.span.col - 1 } else { 0 }
-	width := decl.property.runes().len
+	return css_custom_location(doc, uri, decl.span, decl.property.runes().len)
+}
+
+fn css_custom_property_registration_location(doc Document, uri string, registration vcss.SourceCssCustomRegistration) map[string]json2.Any {
+	return css_custom_location(doc, uri, registration.name_span, registration.name.runes().len)
+}
+
+fn css_custom_location(doc Document, uri string, span vcss.Span, width int) map[string]json2.Any {
+	line := if span.line > 0 { span.line - 1 } else { 0 }
+	mut start := if span.col > 0 { span.col - 1 } else { 0 }
 	if line >= 0 && line < doc.runes.len {
 		start = rune_to_utf16_col(doc.runes[line], start)
 	}

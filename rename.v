@@ -42,10 +42,11 @@ pub:
 @[params]
 pub struct RenameOptions {
 pub:
-	roots     []string
-	overlay   map[string]string
-	max_files int             = 20000
-	cache     &WorkspaceCache = unsafe { nil }
+	roots       []string
+	overlay     map[string]string
+	max_files   int = 20000
+	include_css bool
+	cache       &WorkspaceCache = unsafe { nil }
 }
 
 // WorkspaceCache caches parsed source indexes between tooling requests. It is
@@ -128,7 +129,12 @@ fn new_workspace(opts RenameOptions, current_path string, scan bool) &Workspace 
 		if roots.len == 0 && current_path != '' {
 			roots << os.dir(current_path)
 		}
-		paths, truncated = collect_workspace_files(roots, opts.overlay, opts.max_files)
+		if opts.include_css {
+			paths, truncated = collect_workspace_files_with(roots, opts.overlay,
+				opts.max_files, true)
+		} else {
+			paths, truncated = collect_workspace_files(roots, opts.overlay, opts.max_files)
+		}
 	}
 	return &Workspace{
 		comp:      comp
@@ -142,60 +148,34 @@ fn new_workspace(opts RenameOptions, current_path string, scan bool) &Workspace 
 }
 
 fn collect_workspace_files(roots []string, overlay map[string]string, max_files int) ([]string, bool) {
-	mut out := []string{}
+	return collect_workspace_files_with(roots, overlay, max_files, false)
+}
+
+fn collect_workspace_files_with(roots []string, overlay map[string]string, max_files int, include_css bool) ([]string, bool) {
+	extensions := if include_css { ['.vcss', '.css'] } else { ['.vcss'] }
+	result := collect_files(
+		roots:       roots
+		extensions:  extensions
+		max_files:   max_files
+		skip_hidden: true
+	)
+	mut out := result.paths.clone()
 	mut seen := map[string]bool{}
-	mut seen_dirs := map[string]bool{}
-	mut queue := roots.clone()
+	for path in out {
+		seen[path] = true
+	}
+	mut truncated := result.truncated
 	for path, _ in overlay {
 		key := os.norm_path(os.abs_path(path))
-		if key !in seen {
-			seen[key] = true
-			out << key
-		}
-	}
-	mut truncated := out.len > max_files
-	if truncated {
-		return out[..max_files], true
-	}
-	for queue.len > 0 {
-		dir := os.norm_path(os.abs_path(queue.pop()))
-		if !os.is_dir(dir) {
+		if key in seen {
 			continue
 		}
-		real := os.real_path(dir)
-		if real in seen_dirs {
-			continue
-		}
-		seen_dirs[real] = true
-		for name in os.ls(dir) or { continue } {
-			full := os.join_path(dir, name)
-			if os.is_link(full) {
-				continue
-			}
-			if os.is_dir(full) {
-				if name in ['.git', '.hg', '.svn', 'node_modules'] {
-					continue
-				}
-				queue << full
-				continue
-			}
-			if !name.ends_with('.vcss') {
-				continue
-			}
-			key := os.norm_path(os.abs_path(full))
-			if key in seen {
-				continue
-			}
-			if out.len >= max_files {
-				truncated = true
-				break
-			}
-			seen[key] = true
-			out << key
-		}
-		if truncated {
+		if out.len >= max_files {
+			truncated = true
 			break
 		}
+		seen[key] = true
+		out << key
 	}
 	out.sort()
 	return out, truncated
@@ -826,8 +806,8 @@ pub fn document_highlights_from_index(path string, src string, parsed_index Sour
 	return out
 }
 
-// workspace_symbols returns top-level and local declarations whose name
-// contains `query` (case-insensitive). The result is sorted by name and path.
+// workspace_symbols returns top-level declarations whose name contains `query`
+// (case-insensitive). The result is sorted by name and path.
 pub fn workspace_symbols(query string, opts WorkspaceSymbolOptions) ![]WorkspaceSymbol {
 	mut w := new_workspace(RenameOptions{
 		roots:     opts.roots
