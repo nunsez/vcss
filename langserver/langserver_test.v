@@ -26,7 +26,7 @@ fn doc_for(text string, uri string) Document {
 }
 
 fn diagnostics_for(doc Document, uri string, version int, mut comp vcss.Compiler) string {
-	return diagnostics_payload(doc, uri, version, mut comp, .off)
+	return diagnostics_payload(doc, uri, version, mut comp, .off, LintSettings{})
 }
 
 fn hover_at(text string, uri string, line int, character int, mut comp vcss.Compiler) string {
@@ -1141,7 +1141,7 @@ fn test_lsp_empty_overlay_replaces_previous_buffer() {
 		text:    ''
 	}, mut comp, mut overlay, mut cache, mut doc_cache, results)
 	_ := <-results
-	payload := diagnostics_payload(doc_for(main_text, main_uri), main_uri, 1, mut comp, .off)
+	payload := diagnostics_payload(doc_for(main_text, main_uri), main_uri, 1, mut comp, .off, LintSettings{})
 	assert payload.contains('not exported') || payload.contains('brand'), payload
 }
 
@@ -1155,7 +1155,7 @@ fn test_lsp_module_parse_error_points_at_later_include_site() {
 	os.write_file(main, text) or { panic(err.msg()) }
 	uri := path_to_uri(main)
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(vcss.new_disk_provider()) })
-	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp, .off)
+	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp, .off, LintSettings{})
 	params := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
 	diags := params['diagnostics'] or { json2.Any(json2.Null{}) }
 	assert diags is []json2.Any
@@ -2942,6 +2942,58 @@ fn test_lsp_unknown_property_setting() {
 	}
 	apply_lsp_settings(mut config, warning)
 	assert config.unknown_properties == .warning
+	lint_settings := json2.decode[json2.Any]('{"vcss":{"lint":{"enabled":true,"rules":["duplicate-property","empty-rule"]}}}') or {
+		panic('invalid settings JSON')
+	}
+	apply_lsp_settings(mut config, lint_settings)
+	assert config.lint_enabled
+	assert config.lint_rules == ['duplicate-property', 'empty-rule']
+	all_rules := json2.decode[json2.Any]('{"vcss":{"lint":{"rules":"all"}}}') or {
+		panic('invalid settings JSON')
+	}
+	apply_lsp_settings(mut config, all_rules)
+	assert 'unknown-property' in config.lint_rules
+	assert 'empty-rule' in config.lint_rules
+}
+
+fn diagnostic_codes(payload string) []string {
+	root := json2.decode[map[string]json2.Any](payload) or { panic('invalid diagnostics JSON') }
+	items := any_mget(root, 'diagnostics')
+	if items !is []json2.Any {
+		panic('invalid diagnostics array')
+	}
+	mut codes := []string{}
+	for item in items {
+		codes << any_str(any_mget(any_map(item), 'code'))
+	}
+	return codes
+}
+
+fn test_lsp_lint_diagnostics_and_unknown_property_suppression() {
+	uri := 'file:///tmp/vcss-lint-lsp.vcss'
+	text := 'a {\n  color: red;\n  color: blue;\n  colr: red;\n}\nb { }\n'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	settings := LintSettings{
+		enabled: true
+		rules:   ['unknown-property', 'duplicate-property', 'empty-rule']
+	}
+	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp, .warning, settings)
+	codes := diagnostic_codes(payload)
+	assert 'lint/unknown-property' in codes
+	assert 'lint/duplicate-property' in codes
+	assert 'lint/empty-rule' in codes
+	assert 'css-unknown-property' !in codes
+	assert codes.filter(it == 'lint/unknown-property').len == 1
+	// The old path still works when lint does not own unknown-property.
+	old := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp, .warning,
+		LintSettings{
+			enabled: true
+			rules:   ['empty-rule']
+		})
+	old_codes := diagnostic_codes(old)
+	assert 'css-unknown-property' in old_codes
+	assert 'lint/unknown-property' !in old_codes
 }
 
 fn test_lsp_completion_property_offers_css_properties_and_variables() {
@@ -3026,7 +3078,7 @@ fn test_lsp_unknown_property_diagnostics() {
 	assert unknown_property_diagnostics(doc, .off).len == 0
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
-	payload := diagnostics_payload(doc, uri, 1, mut comp, .warning)
+	payload := diagnostics_payload(doc, uri, 1, mut comp, .warning, LintSettings{})
 	assert payload.contains('css-unknown-property')
 	assert payload.contains('colr')
 }

@@ -287,6 +287,7 @@ struct LspTask {
 	paths              []string
 	snippets           bool
 	unknown_properties UnknownPropertySeverity
+	lint_settings      LintSettings
 	// item is the raw CompletionItem JSON for completionItem/resolve.
 	item string
 }
@@ -315,6 +316,8 @@ mut:
 	snippets              bool
 	dynamic_file_watchers bool
 	unknown_properties    UnknownPropertySeverity = .warning
+	lint_enabled          bool
+	lint_rules            []string
 }
 
 struct HeavyTask {
@@ -463,7 +466,7 @@ fn diagnostic_item(doc Document, span vcss.Span, severity int, category vcss.Err
 	return json2.Any(item)
 }
 
-fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Compiler, unknown_properties UnknownPropertySeverity) string {
+fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Compiler, unknown_properties UnknownPropertySeverity, lint_settings LintSettings) string {
 	mut out := []json2.Any{}
 	check := comp.check_parsed(doc.parsed)
 	doc_path := doc.parsed.filename
@@ -510,7 +513,10 @@ fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Comp
 			out << diagnostic_item(doc, span, 2, w.category, '${w.path}: ${w.message}', w.includes, comp.fs)
 		}
 	}
-	out << unknown_property_diagnostics(doc, unknown_properties)
+	if !lint_owns_unknown_property(lint_settings) {
+		out << unknown_property_diagnostics(doc, unknown_properties)
+	}
+	out << lint_lsp_diagnostics(doc, lint_settings)
 	return diagnostics_json(uri, version, out)
 }
 
@@ -549,7 +555,7 @@ fn process_task(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Overlay, 
 	doc := doc_cache.document(task.uri, task.text, task.version)
 	match task.kind {
 		.diagnostics {
-			payload := diagnostics_payload(doc, task.uri, task.version, mut comp, task.unknown_properties)
+			payload := diagnostics_payload(doc, task.uri, task.version, mut comp, task.unknown_properties, task.lint_settings)
 			results <- LspResult{
 				kind:    .diagnostics
 				uri:     task.uri
@@ -818,6 +824,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				enqueue_lsp(tasks, LspTask{
 					kind:               .diagnostics
 					unknown_properties: config.unknown_properties
+					lint_settings:      config.lint_settings()
 					uri:                uri
 					version:            version
 					text:               text
@@ -833,6 +840,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				enqueue_lsp(tasks, LspTask{
 					kind:               .diagnostics
 					unknown_properties: config.unknown_properties
+					lint_settings:      config.lint_settings()
 					uri:                uri
 					version:            version
 					text:               text
@@ -863,6 +871,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				enqueue_lsp(tasks, LspTask{
 					kind:               .diagnostics
 					unknown_properties: config.unknown_properties
+					lint_settings:      config.lint_settings()
 					uri:                uri
 					version:            version
 					text:               text
@@ -885,6 +894,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			enqueue_lsp(tasks, LspTask{
 				kind:               .diagnostics
 				unknown_properties: config.unknown_properties
+				lint_settings:      config.lint_settings()
 				uri:                uri
 				version:            version
 				text:               text
@@ -913,6 +923,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			enqueue_lsp(tasks, LspTask{
 				kind:               .diagnostics
 				unknown_properties: config.unknown_properties
+				lint_settings:      config.lint_settings()
 				uri:                uri
 				version:            version
 				debounce:           true
@@ -928,6 +939,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			enqueue_lsp(tasks, LspTask{
 				kind:               .diagnostics
 				unknown_properties: config.unknown_properties
+				lint_settings:      config.lint_settings()
 				uri:                uri
 				version:            version
 				text:               docs[uri] or { '' }
@@ -943,6 +955,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			enqueue_lsp(tasks, LspTask{
 				kind:               .diagnostics
 				unknown_properties: config.unknown_properties
+				lint_settings:      config.lint_settings()
 				uri:                uri
 				closed:             true
 			})
