@@ -324,6 +324,7 @@ fn test_property_dash_only() {
 fn test_duplicate_map_key() {
 	expect_err('$m := ( a: 1, "a": 2 );\n', 'duplicate map key')
 	expect_err('$m := ( 1: a, 1.0: b );\n', 'duplicate map key')
+	expect_err('$m := ( 0: a, -0: b );\n', 'duplicate map key')
 }
 
 fn test_index_unit() {

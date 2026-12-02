@@ -56,7 +56,8 @@ fn value_signature(v Value) string {
 		VNumber {
 			// Equality is by numeric value, not by spelling: `1` and `1.0`
 			// must produce the same configuration signature.
-			return 'n' + signature_part(v.value.str()) + signature_part(v.unit)
+			return 'n' + signature_part(canonical_number(v.value).str()) +
+				signature_part(v.unit)
 		}
 		VText {
 			raw := if v.raw { '1' } else { '0' }

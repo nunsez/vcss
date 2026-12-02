@@ -562,9 +562,15 @@ fn (mut ctx EvalCtx) eval_range_bound(b RangeBound) !VNumber {
 	}
 }
 
+// canonical_number removes the observable distinction between `0` and `-0`.
+// Equality already treats them as equal; map keys and cache signatures must too.
+fn canonical_number(value f64) f64 {
+	return if value == 0 { 0.0 } else { value }
+}
+
 fn map_key(v Value) string {
 	match v {
-		VNumber { return 'n:' + v.value.str() + ':' + v.unit }
+		VNumber { return 'n:' + canonical_number(v.value).str() + ':' + v.unit }
 		VText { return 't:' + v.text }
 		else { return '' }
 	}
