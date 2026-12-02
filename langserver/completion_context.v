@@ -87,13 +87,13 @@ fn completion_statement_context(st vcss.SourceStatement, src string, offset int)
 			return .none
 		}
 		.rule {
-			if completion_in_body(st, offset) {
+			if completion_in_body(st, src, offset) {
 				return .statement
 			}
 			return .selector
 		}
 		.at_rule {
-			if completion_in_body(st, offset) {
+			if completion_in_body(st, src, offset) {
 				return .statement
 			}
 			if offset <= st.name_end {
@@ -121,19 +121,19 @@ fn completion_statement_context(st vcss.SourceStatement, src string, offset int)
 			return .value
 		}
 		.mixin {
-			if completion_in_body(st, offset) {
+			if completion_in_body(st, src, offset) {
 				return .statement
 			}
 			return completion_mixin_context(st, src, offset)
 		}
 		.include {
-			if completion_in_body(st, offset) {
+			if completion_in_body(st, src, offset) {
 				return .statement
 			}
 			return completion_include_context(st, offset)
 		}
 		.each {
-			if completion_in_body(st, offset) {
+			if completion_in_body(st, src, offset) {
 				return .statement
 			}
 			// Until at least one name is parsed the header still defines
@@ -148,7 +148,7 @@ fn completion_statement_context(st vcss.SourceStatement, src string, offset int)
 			return .value
 		}
 		.if_branch {
-			if completion_in_body(st, offset) {
+			if completion_in_body(st, src, offset) {
 				return .statement
 			}
 			return .value
@@ -159,11 +159,26 @@ fn completion_statement_context(st vcss.SourceStatement, src string, offset int)
 	}
 }
 
+// completion_body_end_exclusive returns the offset just past the positions that
+// count as inside a block body. Rule-like bodies record body_end at the closing
+// brace, so the cursor directly before `}` is still inside. An unclosed block
+// runs to the end of the source, even though the parser may have recorded the
+// last statement as its body end.
+fn completion_body_end_exclusive(st vcss.SourceStatement, src string) int {
+	if st.kind == .if_branch {
+		return if st.closed { st.body_end } else { src.len + 1 }
+	}
+	if st.body_end > 0 && st.body_end < src.len && src[st.body_end] == `}` {
+		return st.body_end + 1
+	}
+	return src.len + 1
+}
+
 // completion_in_body reports whether offset is inside a block body. A body is
 // only meaningful when the parser opened it.
-fn completion_in_body(st vcss.SourceStatement, offset int) bool {
+fn completion_in_body(st vcss.SourceStatement, src string, offset int) bool {
 	return st.body_start > 0 && st.body_end > st.body_start && offset >= st.body_start
-		&& offset < st.body_end
+		&& offset < completion_body_end_exclusive(st, src)
 }
 
 // completion_include_context classifies `@include`: the name is a mixin, the
@@ -295,6 +310,7 @@ fn completion_block(doc Document, line int, character int) CompletionBlock {
 		}
 	}
 	index := doc.parsed.index
+	src := if doc.parsed.norm.len > 0 { doc.parsed.norm } else { doc.text }
 	mut best := -1
 	mut best_start := -1
 	for i, st in index.statements {
@@ -302,8 +318,9 @@ fn completion_block(doc Document, line int, character int) CompletionBlock {
 			continue
 		}
 		// An unclosed block runs to the end of the file, so the cursor at EOF is
-		// still inside it even when the parser recorded an empty body range.
-		body_end := if st.closed { st.body_end } else { index.source_len + 1 }
+		// still inside it even when the parser recorded the last statement as the
+		// body end. The closing brace itself is part of the body position.
+		body_end := completion_body_end_exclusive(st, src)
 		if body_end <= st.body_start {
 			continue
 		}

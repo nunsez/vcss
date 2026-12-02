@@ -34,33 +34,35 @@ fn completion_payload_cached(doc Document, uri string, line int, character int, 
 		return json2.encode(completion_pragma_items(doc, line, character, comment))
 	}
 	use_path := use_path_context(prefix)
-	if use_path.found {
-		return json2.encode(completion_use_path_items(doc, uri, line, character, use_path, roots))
-	}
-	if with := use_with_context(prefix) {
-		at := vcss.Span{
-			line: line + 1
-			col:  character + 1
+	if completion_use_keyword_in_code(doc, line, character) {
+		if use_path.found {
+			return json2.encode(completion_use_path_items(doc, uri, line, character, use_path, roots))
 		}
-		token_start := if with.close >= 0 {
-			start := last_config_token_start(line_text, with.open + 1, with.close)
-			if start >= 0 { start } else { with.close }
-		} else {
-			completion_token_start(prefix)
+		if with := use_with_context(prefix) {
+			at := vcss.Span{
+				line: line + 1
+				col:  character + 1
+			}
+			token_start := if with.close >= 0 {
+				start := last_config_token_start(line_text, with.open + 1, with.close)
+				if start >= 0 { start } else { with.close }
+			} else {
+				completion_token_start(prefix)
+			}
+			end_byte := if with.close >= 0 {
+				with.close
+			} else {
+				byte_index_for_rune_col(line_text, character)
+			}
+			mut items := []json2.Any{}
+			for item in completion_config_keys(doc, uri, at, mut comp, mut export_cache) {
+				items << completion_item_range(doc, line, token_start, end_byte, any_map(item))
+			}
+			return json2.encode(items)
 		}
-		end_byte := if with.close >= 0 {
-			with.close
-		} else {
-			byte_index_for_rune_col(line_text, character)
+		if clause := use_clause_statement(prefix) {
+			return json2.encode(completion_use_clause_items(doc, line, character, clause))
 		}
-		mut items := []json2.Any{}
-		for item in completion_config_keys(doc, uri, at, mut comp, mut export_cache) {
-			items << completion_item_range(doc, line, token_start, end_byte, any_map(item))
-		}
-		return json2.encode(items)
-	}
-	if clause := use_clause_statement(prefix) {
-		return json2.encode(completion_use_clause_items(doc, line, character, clause))
 	}
 	if !position_is_code(doc, line, character) {
 		if completion_in_string(doc, line, character) {
@@ -825,7 +827,8 @@ fn completion_item_inserts_call(item map[string]json2.Any) bool {
 
 // completion_item_call_text returns the plain call opening of an item. When a
 // call already exists in the document its snippet must not be inserted, or its
-// closing `)` would leave the existing arguments stranded.
+// closing `)` would leave the existing arguments stranded. Any leading
+// whitespace (the space after a property colon) is preserved.
 fn completion_item_call_text(item map[string]json2.Any) string {
 	insert := any_str(any_mget(item, 'insertText'))
 	if insert.ends_with('(') {
@@ -833,7 +836,8 @@ fn completion_item_call_text(item map[string]json2.Any) string {
 	}
 	label := any_str(any_mget(item, 'label'))
 	if label.ends_with('(') {
-		return label
+		trimmed := insert.trim_left(' \t')
+		return insert[..insert.len - trimmed.len] + label
 	}
 	return ''
 }
@@ -969,6 +973,39 @@ struct UsePathContext {
 	found      bool
 	quote_byte int
 	quote      u8
+}
+
+// completion_use_keyword_in_code reports whether the last `@use`/`@forward`
+// before the cursor is real code. The text heuristics below must not treat
+// `"@use "` inside an ordinary string or a block comment as a module path.
+fn completion_use_keyword_in_code(doc Document, line int, character int) bool {
+	if line < 0 || line >= doc.lines.len {
+		return false
+	}
+	line_text := doc.lines[line]
+	cursor_byte := byte_index_for_rune_col(line_text, character)
+	prefix := line_text[..cursor_byte]
+	mut best := -1
+	for kw in ['@use', '@forward'] {
+		idx := prefix.last_index(kw) or { continue }
+		if idx <= best || (idx > 0 && vcss.is_css_ident_char(prefix[idx - 1])) {
+			continue
+		}
+		end := idx + kw.len
+		if end < prefix.len && vcss.is_css_ident_char(prefix[end]) {
+			continue
+		}
+		best = idx
+	}
+	if best < 0 {
+		return false
+	}
+	src := if doc.parsed.norm.len > 0 { doc.parsed.norm } else { doc.text }
+	offset := doc_offset(doc, line, 0) + best
+	match vcss.source_region_at(src, offset) {
+		.code { return true }
+		else { return false }
+	}
 }
 
 // use_path_context recognises a cursor inside an `@use`/`@forward` path. It

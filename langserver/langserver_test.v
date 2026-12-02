@@ -1419,6 +1419,17 @@ fn test_lsp_completion_replaces_mid_token() {
 	before_range := any_map(any_mget(before_edit, 'range'))
 	assert any_int(any_mget(any_map(any_mget(before_range, 'start')), 'character')) == 12
 	assert any_int(any_mget(any_map(any_mget(before_range, 'end')), 'character')) == 16
+
+	// The space after a property colon survives the existing-call shortcut.
+	mut space_exports := map[string]LspExportEntry{}
+	space_payload := completion_payload(doc_for('.a { color:rgba(0 0 0); }\n', uri), uri, 0, 14,
+		mut comp, mut space_exports, []string{}, true)
+	space_items := json2.decode[[]json2.Any](space_payload) or { panic('invalid completion JSON') }
+	space_edit := any_map(any_mget(item_by_label(space_items, 'rgba('), 'textEdit'))
+	assert any_str(any_mget(space_edit, 'newText')) == ' rgba('
+	space_range := any_map(any_mget(space_edit, 'range'))
+	assert any_int(any_mget(any_map(any_mget(space_range, 'start')), 'character')) == 11
+	assert any_int(any_mget(any_map(any_mget(space_range, 'end')), 'character')) == 16
 }
 
 fn test_lsp_completion_use_path_without_quote_inserts_quoted_path() {
@@ -3349,6 +3360,47 @@ fn test_lsp_completion_block_offers_properties_and_valid_directives() {
 	selector := doc_for('.a {\n  .chi\n}\n', uri)
 	selector_labels := completion_labels(selector, uri, 1, 6, mut comp, false)
 	assert 'color' !in selector_labels
+}
+
+fn test_lsp_completion_use_path_ignores_strings_and_comments() {
+	uri := 'file:///tmp/vcss-use-path-context.vcss'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	// `@use` inside an ordinary string is not a module path.
+	string_doc := doc_for('$x := "@use ";\n', uri)
+	string_labels := completion_labels(string_doc, uri, 0, 12, mut comp, false)
+	assert string_labels == ['#{}']
+	// Neither is `@use` inside a block comment.
+	comment := doc_for('/* @use " */\n', uri)
+	comment_labels := completion_labels(comment, uri, 0, 9, mut comp, false)
+	assert comment_labels.len == 0
+}
+
+fn test_lsp_completion_at_closing_brace_offers_properties() {
+	uri := 'file:///tmp/vcss-closing-brace.vcss'
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	// Empty braces on one line: the position between them is inside the rule.
+	empty := doc_for('.a {}\n', uri)
+	empty_labels := completion_labels(empty, uri, 0, 4, mut comp, false)
+	assert 'color' in empty_labels
+	assert '@use' !in empty_labels
+	// The position directly before the closing brace is still in the body.
+	before := doc_for('.a { color: red; }\n', uri)
+	before_labels := completion_labels(before, uri, 0, 17, mut comp, false)
+	assert 'color' in before_labels
+	assert '@use' !in before_labels
+	// An unclosed rule runs to EOF even after a complete declaration.
+	open := doc_for('.a {\n  color: red;\n', uri)
+	open_labels := completion_labels(open, uri, 2, 0, mut comp, false)
+	assert 'color' in open_labels
+	assert '@use' !in open_labels
+	// An empty mixin body still offers its own directives and declarations.
+	mixin := doc_for('@mixin m() {}\n', uri)
+	mixin_labels := completion_labels(mixin, uri, 0, 12, mut comp, false)
+	assert '@content' in mixin_labels
+	assert 'color' in mixin_labels
+	assert '@use' !in mixin_labels
 }
 
 fn test_lsp_completion_mixin_body_offers_content() {
