@@ -2954,6 +2954,13 @@ fn test_lsp_unknown_property_setting() {
 	apply_lsp_settings(mut config, all_rules)
 	assert 'unknown-property' in config.lint_rules
 	assert 'empty-rule' in config.lint_rules
+	flat := json2.decode[json2.Any]('{"css":{"unknownProperties":"hint"},"lint":{"enabled":true,"rules":["important"]}}') or {
+		panic('invalid flat settings JSON')
+	}
+	apply_lsp_settings(mut config, flat)
+	assert config.unknown_properties == .hint
+	assert config.lint_enabled
+	assert config.lint_rules == ['important']
 }
 
 fn diagnostic_codes(payload string) []string {

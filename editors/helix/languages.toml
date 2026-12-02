@@ -18,6 +18,14 @@
 [language-server.vcss-lsp]
 command = "vcss-lsp"
 
+# Optional LSP settings. Helix passes these as initializationOptions.
+[language-server.vcss-lsp.config.vcss.css]
+unknownProperties = "warning"
+
+[language-server.vcss-lsp.config.vcss.lint]
+enabled = false
+rules = []
+
 [[language]]
 name = "vcss"
 scope = "source.vcss"

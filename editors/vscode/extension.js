@@ -10,6 +10,9 @@ function activate(context) {
   };
   const clientOptions = {
     documentSelector: [{ scheme: 'file', language: 'vcss' }],
+    synchronize: {
+      configurationSection: 'vcss',
+    },
   };
   client = new LanguageClient('vcss', 'vcss', serverOptions, clientOptions);
   context.subscriptions.push(client.start());

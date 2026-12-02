@@ -24,11 +24,13 @@ fn parse_unknown_property_severity(v json2.Any) ?UnknownPropertySeverity {
 // apply_lsp_settings reads `vcss.css.unknownProperties` from an LSP settings
 // object. Unknown or malformed values leave the current setting unchanged.
 fn apply_lsp_settings(mut config ServerConfig, settings json2.Any) {
-	css := any_get(any_get(settings, 'vcss'), 'css')
+	root := any_map(settings)
+	vcss := if 'vcss' in root { any_get(settings, 'vcss') } else { settings }
+	css := any_get(vcss, 'css')
 	if severity := parse_unknown_property_severity(any_get(css, 'unknownProperties')) {
 		config.unknown_properties = severity
 	}
-	lint_settings := any_get(any_get(settings, 'vcss'), 'lint')
+	lint_settings := any_get(vcss, 'lint')
 	enabled := any_get(lint_settings, 'enabled')
 	if enabled is bool {
 		config.lint_enabled = enabled

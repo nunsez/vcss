@@ -36,7 +36,43 @@
         "scopeName": "source.vcss",
         "path": "./syntaxes/vcss.tmLanguage.json"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "vcss",
+      "properties": {
+        "vcss.css.unknownProperties": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "warning"
+          ],
+          "default": "warning",
+          "description": "Severity for unknown CSS property diagnostics (LSP only)."
+        },
+        "vcss.lint.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Publish opt-in vcss lint findings as LSP diagnostics."
+        },
+        "vcss.lint.rules": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "unknown-property",
+              "duplicate-property",
+              "empty-rule",
+              "important",
+              "unused-variable",
+              "unknown-at-rule"
+            ]
+          },
+          "default": [],
+          "description": "Lint rules when vcss.lint.enabled is true; empty means the default rules."
+        }
+      }
+    }
   },
   "activationEvents": [
     "onLanguage:vcss"

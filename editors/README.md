@@ -41,6 +41,45 @@ Open `editors/vscode`, run `npm install`, then press `F5` to launch the
 extension development host. The extension starts `vcss-lsp` from `PATH`.
 Package it with `vsce package` for distribution.
 
+## LSP settings
+
+The same settings work in every editor. VS Code exposes them under
+`Settings > vcss`; Zed and Helix pass them as LSP `initializationOptions`.
+
+| setting | values | default | meaning |
+|---|---|---|---|
+| `vcss.css.unknownProperties` | `off`, `hint`, `warning` | `warning` | unknown CSS property diagnostics |
+| `vcss.lint.enabled` | boolean | `false` | publish opt-in lint findings |
+| `vcss.lint.rules` | array of rule names | `[]` (default rules) | rules used when lint is enabled |
+
+Zed `settings.json`:
+
+```json
+{
+  "lsp": {
+    "vcss-lsp": {
+      "settings": {
+        "vcss": {
+          "css": { "unknownProperties": "warning" },
+          "lint": { "enabled": true, "rules": ["unknown-property", "important"] }
+        }
+      }
+    }
+  }
+}
+```
+
+Helix `languages.toml` (also present in `helix/languages.toml`):
+
+```toml
+[language-server.vcss-lsp.config.vcss.css]
+unknownProperties = "warning"
+
+[language-server.vcss-lsp.config.vcss.lint]
+enabled = true
+rules = ["unknown-property", "important"]
+```
+
 ## Helix
 
 Helix has no extension mechanism, so the language is installed into the user
