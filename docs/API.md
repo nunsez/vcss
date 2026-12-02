@@ -15,8 +15,7 @@ css := vcss.compile(src, 'app.vcss')!
 `compile` returns CSS or an `IError` (usually `vcss.CompileErrors`).
 
 `CompileOptions` is a `@[params]` struct, so the argument is optional and its
-fields are passed as named arguments. There is no separate `*_with_options`
-variant: the same function covers both cases.
+fields are passed as named arguments.
 
 ```v
 css := vcss.compile(src, 'app.vcss',
@@ -110,15 +109,17 @@ pub:
 `SourceSig.same_content(other)` returns `false` if either signature is
 `.missing`; otherwise it compares `hash` only and ignores `origin`, `mtime` and
 `size`. Caches reuse entries when it is true, so a `touch` or a checkout that
-rewrites the same bytes does not force re-evaluation; `mtime` is carried for
-tools, not for change detection.
+rewrites the same bytes does not force re-evaluation.
 
 `SourceSig.str()` is a stable public format — `missing`, `disk:<hash>:<mtime>:<size>`
 or `overlay:<hash>` — usable as a cache key or for cross-process comparison.
 `origin` lets watch and CI tell an unsaved buffer from a file on disk. A virtual
 provider that serves in-memory content reports `.overlay`; there is no separate
-`.virtual` origin. `file_signature(path)` returns a `.disk` signature;
-`missing_sig` is the signature of a path a provider does not serve.
+`.virtual` origin. `file_signature(path)` returns a `.disk` signature with a
+content hash and `mtime`/`size` from `os.stat`; the hash is authoritative, so
+same-size edits stay predictable on filesystems with coarse timestamps. Callers
+that only need existence should use `os.stat` directly. `missing_sig` is the
+signature of a path a provider does not serve.
 
 A provider whose `is_virtual()` returns true makes the compiler filesystem-free:
 
@@ -247,8 +248,6 @@ in that mode the result uses `/` as the separator on every platform.
 ## Long-lived sessions
 
 ```v
-mut overlay := vcss.new_overlay(vcss.new_disk_provider())
-mut compiler := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(overlay) })
 overlay.set('tokens.vcss', '$brand := blue;\n')
 first := compiler.compile_file('app.vcss')!
 second := compiler.compile_file('app.vcss')!
@@ -256,11 +255,11 @@ println(compiler.cache_hits())
 exports := compiler.inspect_module('tokens.vcss')!
 ```
 
-`Compiler` owns a `ModuleCache`, an internal index cache and the `SourceProvider`. It is
-**not thread-safe**: use one compiler per goroutine/worker. Unsaved edits are
-visible when the provider is an `Overlay`. The caches have no automatic
-eviction; long-lived servers should call `invalidate(path)` for files they know
-changed and `reset()` when the compiler grows or changes shape.
+With the overlay-backed compiler from above, `Compiler` owns a `ModuleCache`, an
+internal index cache and the `SourceProvider`. It is **not thread-safe**: use
+one compiler per worker. The caches have no automatic eviction; long-lived
+servers call `invalidate(path)` for files they know changed and `reset()` when
+the compiler grows or changes shape.
 
 - `compile`, `compile_file`, `compile_parsed_result` and
   `Compiler.inspect_module` share the same `ModuleCache` object; inspect-only
@@ -268,8 +267,8 @@ changed and `reset()` when the compiler grows or changes shape.
 - `check_parsed` checks an already parsed document.
 - `invalidate(path)` drops cached state for one file; `reset()` drops every
   cached module and parsed index and clears the provider caches. Both keep
-  unsaved `Overlay` buffers; `Overlay.remove`/`remove_all` close documents.
-  Both need a mutable compiler; every other method accepts an immutable one.
+  unsaved `Overlay` buffers. Both need a mutable compiler; every other method
+  accepts an immutable one.
 - `cache_hits()` and `cache_misses()` expose cache state.
 
 There is one long-lived configuration type: `CompileOptions`. `new_compiler`
@@ -305,16 +304,6 @@ cached `Module` by reference: there is no copy and no clone. `Module` is
 immutable after it is cached, so the compiler enforces the invariant that a
 caller cannot mutate cached state. `bench/cache.vsh` measures the difference
 between a cold and a warm compile.
-
-## File signatures
-
-`vcss.file_signature(path)` returns the change detector used by the module
-cache, `--watch` and the LSP. It returns a `SourceSig` with `origin == .disk`,
-a content hash, and `mtime`/`size` from `os.stat`. The hash is authoritative and
-keeps same-size edits predictable even on filesystems with coarse timestamps;
-callers that only need existence should use `os.stat` directly. The
-implementation is portable across platforms and architectures (including ARM
-Linux and musl).
 
 ## Low-level CSS tree
 

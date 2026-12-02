@@ -21,4 +21,7 @@ array. Every item has:
 | `includes` | `included from` frames, each `{path, line, column}` |
 | `includes_truncated` | True when the include chain was cut at the limit |
 
+Errors carry `snippet` and `includes`; warnings have an empty `snippet` and may
+carry `includes` when they cross a module or mixin boundary.
+
 Schema: [`schema/diagnostics-v1.schema.json`](schema/diagnostics-v1.schema.json).

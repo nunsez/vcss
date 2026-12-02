@@ -69,16 +69,13 @@ A module-qualified variable works in CSS text without `#{}`:
 .a { color: t.$brand; }
 ```
 
-Both spellings share the same type rules: only a scalar (number or text) is
-substituted, a list or map is an error in either form. `$` takes the whole
-identifier, so `$name-suffix` is one variable — write `#{$name}-suffix` for a
-boundary. Identifiers are ASCII; Unicode is preserved in selectors, strings,
-comments and CSS text, but not in `$variable`, mixin or namespace names. `_`
-and `-` are distinct characters and are not normalized. A `$` that is not followed by an identifier is plain text, so
-`[href$=".pdf"]` passes through. In a string `$` stays literal; use `#{}`
-there. In `url()` a bare `$name` is an error; write `url(#{$name})` or put the
-literal `$` in a quoted string, `url("$name")`. `\#{` is an escape and is
-emitted literally.
+Both spellings substitute only a scalar; a list or map is an error in either
+form. `$` takes the whole identifier, so `$name-suffix` is one variable — write
+`#{$name}-suffix` for a boundary. A `$` not followed by an identifier is plain
+text, so `[href$=".pdf"]` passes through. In a string `$` stays literal; use
+`#{}` there. In `url()` a bare `$name` is an error: write `url(#{$name})` or
+`url("$name")`. `\#{` is an escape and is emitted literally. Identifiers are
+ASCII and `_` differs from `-` (SPEC §2).
 
 ## CSS text as a value
 
@@ -110,11 +107,9 @@ $neg := #{-$a};
 ```
 
 An indexed reference, a slice, a function call, unary minus on a reference and
-arithmetic are all computed values: unwrapped in a value position they are
-errors. In expression positions (conditions, indexes, range bounds, map keys,
-inside `#{}`) they stay bare. A bare parenthesized expression in a value
-position is also an error; write `#{...}` instead. Parentheses still group
-inside an expression.
+arithmetic are computed values: unwrapped in a value position they are errors,
+while in expression positions they stay bare. A bare parenthesized expression
+in a value position is also an error (SPEC §5).
 
 CSS text may contain `$name`, `ns.$name` and `#{}`:
 
@@ -161,16 +156,13 @@ $font := `system-ui,
 ```
 
 Use `'...'` for text that contains `"` and `"..."` for text that contains `'`.
-A quoted string is logical text: CSS escapes such as `\62` are decoded once, so
-`string.length("a\62 c")` is `3`. String builtins, comparisons and map keys use
-the decoded text; output is serialized and escaped for its context. A direct
-`$name` substitution in a value position keeps the quotes (`font-family: $s`
-emits `font-family: "..."`); `#{...}` always inserts unquoted logical text. A
-quoted string cannot hold a raw newline (CSS forbids it in a string); use `\a`
-for a newline in the value. A raw literal is emitted verbatim: no quotes are added,
-CSS escapes are not decoded, and a raw newline is allowed. `#{}` interpolates;
-`$` stays literal. `` \` `` writes a literal backtick and `\#{` escapes
-interpolation.
+A quoted string is logical text: escapes such as `\62` are decoded once, so
+`string.length("a\62 c")` is `3`, and builtins, comparisons and map keys see the
+decoded text. A direct `$name` substitution keeps the quotes
+(`font-family: $s` emits `font-family: "..."`); `#{...}` always inserts unquoted
+text. A quoted string cannot hold a raw newline; use `\a`. A raw literal is
+emitted verbatim, keeps its escapes and allows raw newlines. Escaping is
+normative in SPEC §3.
 
 ## Conditions and loops
 
@@ -293,16 +285,12 @@ that file only:
 
 `--flatten` / `--no-flatten` set the default for files without a directive; a
 directive overrides it for its own file, including files pulled in with `@use`,
-and the first use fixes a module's mode for that compilation, so one build can
-mix flat and nested files. A module without a directive
-inherits the mode of the file that includes it, so a component keeps one output
-mode together with its helpers. A mixin body follows the mode of the file that
-includes it, not of the file that defines it. Directives are read only from the
-file header
-and never reach the output. Available directives: `flatten`, `no-flatten` (also
-`flatten = true` / `flatten = false`). A block comment that looks like a
-directive is emitted as CSS and warns to use `//`; a duplicate directive warns
-and the last one wins; single-quoted string values are accepted.
+and the first use fixes a module's mode for that compilation. A module without
+a directive inherits the mode of the file that includes it; a mixin body
+follows the including file, not its definition. Directives never reach the
+output. Available: `flatten`, `no-flatten` (also `flatten = true` /
+`flatten = false`). A block comment that looks like a directive is emitted as
+CSS and warns to use `//`; a duplicate directive warns and the last one wins.
 
 ## Modules
 
@@ -348,12 +336,10 @@ Builtin modules are `vcss:list`, `vcss:map`, `vcss:string` and `vcss:math`.
 See [SPECIFICATION §7.7](../SPECIFICATION.md#77-built-in-modules) for the
 complete function list and signatures.
 
-`@import` is CSS passthrough and never reads the disk. `@charset`, `@import`,
-and `@namespace` are allowed only in the entry file, before `@use`/`@forward`
-and ordinary rules. `@charset` must be first and appear once; `@import` must
-precede style rules and `@namespace`; `@namespace` must precede style rules.
-They are rejected inside rules, group at-rules and conditional branches such as
-`@if`. `@use`/`@forward` are also top-level only.
+`@import` is CSS passthrough and never reads the disk. `@charset`, `@import` and
+`@namespace` belong to the entry file, before `@use`/`@forward` and ordinary
+rules; the exact ordering rules are in SPEC §7.1. `@use`/`@forward` are
+top-level only.
 
 A bundle is one entry file plus `@use` / `@forward`: every reachable module
 contributes its CSS once, in dependency order. See
@@ -383,16 +369,14 @@ vcss fmt - < styles.vcss
 The formatter re-indents structural blocks, collapses consecutive blank lines
 to one and normalizes separators in vcss statements (`$name`, `@use`,
 `@forward`, `@mixin`, `@include`, `@content`, `@if`, `@else`, `@each`, `@warn`,
-`@error`). In those statements it removes whitespace before `;`, `,`, `)` and
-`]`, after `(` and `[`, and before the colon of a parameter or config key. It
-keeps the spaces around `:=` and `=`. Ordinary CSS keeps its internal spacing.
-Multiline block comments, strings and
-raw literals are preserved verbatim; single-line comments are re-indented like
-ordinary lines. Braces, brackets and parentheses
-open a continuation level, so multi-line maps, lists and wrapped arguments stay
-aligned. A raw literal keeps its own newlines; the formatter never joins
-literals. The CLI formatter always uses tabs; LSP formatting maps the client's
-`insertSpaces`/`tabSize` options to the indent unit.
+`@error`): no whitespace before `;`, `,`, `)` or `]`, none after `(` or `[`, and
+none before the colon of a parameter or config key; the spaces around `:=` and
+`=` stay. Ordinary CSS keeps its internal spacing. Multiline block comments,
+strings and raw literals are preserved verbatim; single-line comments are
+re-indented like ordinary lines. Braces, brackets and parentheses open a
+continuation level, so multi-line maps, lists and wrapped arguments stay
+aligned. The CLI formatter always uses tabs; LSP formatting maps the client's
+`insertSpaces`/`tabSize` to the indent unit.
 
 
 ## Output formatting

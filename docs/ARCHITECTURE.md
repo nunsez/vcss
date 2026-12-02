@@ -17,8 +17,7 @@ public type through a second package, and the layers are mutually dependent:
   same resolver as the compiler.
 
 Splitting those into packages would either create import cycles or duplicate
-the resolver, which is exactly what ADR-004 forbids. The flat root is therefore
-a deliberate V constraint, not unfinished cleanup.
+the resolver, which is exactly what ADR-004 forbids.
 
 `tests/` is a separate `tests` module. It contains integration tests that use
 only the public `vcss` API. Root `*_test.v` files stay in the root module
@@ -39,8 +38,8 @@ because they exercise private helpers and invariants.
 | tests | `*_test.v`, `tests/*.v`, `tests/golden/` | unit invariants, public-API integration, golden output |
 | support | `bench/`, `scripts/`, `editors/`, `docs/` | benchmarks, version checks, editor grammars, documentation |
 
-Parsing is hybrid: files up to 8 MiB are parsed once and their AST is grouped
-for emission/GC; larger files use batched chunk parsing. See ADR-008.
+Parsing is hybrid: files up to 8 MiB are parsed once, larger files use batched
+chunk parsing (ADR-008).
 
 ## Dependency direction
 

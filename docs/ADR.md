@@ -50,7 +50,7 @@ and the CSS tree.
 
 ## ADR-002 — Lint and `vcss.config` were removed
 
-**Status:** superseded by the post-audit simplification.
+**Status:** applied; nothing replaced the subsystem.
 
 **Context.** Lint collected facts for every declaration and rule, disabled the
 module cache whenever it was enabled, and required a separate config-discovery
@@ -80,19 +80,16 @@ process-wide arena would leak across compilations and complicate the API.
 
 **Decision.** One `CssTree` owns flat arrays `nodes []CvNode`,
 `children []i32` and `bridges []CvBridge`, plus a pointer to a
-`CvPayloadArena` for literal-only token data. `NodeId` is an `i32`, `-1` is the
-empty id, and a node stores its first child plus a child count into the shared
-child array. Positions are byte offsets (`CssPos{start, end}`); line and column
-are computed only when a diagnostic needs them. Parsing a fragment allocates
-one tree and drops it when validation finishes. Accessors are
-`@[direct_array_access; inline]`.
+`CvPayloadArena` for literal-only token data. `NodeId` is an `i32` (`-1` is the
+empty id) and a node stores its first child plus a child count into the shared
+child array. Positions are byte offsets; line and column are computed only when
+a diagnostic needs them. Parsing a fragment allocates one tree and drops it when
+validation finishes.
 
 **Consequences.**
 
 - Traversal is sequential memory access; no per-node allocations or cycles.
 - The tree is not shared across threads and needs no lock or global table.
-- The arena backs both on-demand parsing and the `CssFragment` stored in the
-  language AST (ADR-007).
 - `serialize()` walks the arena and reproduces the source exactly, including
   broken input, which is what makes the round-trip safety net possible.
 
@@ -204,12 +201,10 @@ before building it.
   identity is preserved.
 - Pure CSS trees stay payload-free: `bridges` is empty and the language-token
   fields are zero for nodes created by `parse_css`.
-- `CvNode` stores only `lang_kind` and a `payload` index; `Token` stores a
-  `payload` pointer. Both point at a `TokenPayload` (`inner`, `inner_span`,
-  `cache_key`). `CssTree` owns a heap `TokenPayloadArena` referenced by
-  pointer, so `CssTree` stays small and pure CSS nodes carry no payload.
-  Tokens allocate a payload only for literals. `as_token(tree)` reconstructs
-  a `Token` at the few boundaries that still need one.
+- `CvNode` stores `lang_kind` and a payload index, `Token` a payload pointer;
+  both point at a `TokenPayload` in the `TokenPayloadArena` owned by
+  `CssTree`, so pure CSS nodes carry no payload and only literals allocate one.
+  `as_token(tree)` reconstructs a `Token` at the few boundaries that need one.
 - Selector scanning runs on the same fragment tree (`scan_selector_fragment`).
 - `fragment_from_tokens` has a flat fast path for token sequences without
   nesting or language bridges. The recursive builder remains the fallback, so

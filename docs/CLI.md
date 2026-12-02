@@ -16,7 +16,7 @@ vcss [options] <input>
 | `--diagnostics=json` | write errors and warnings as JSON to stdout; implies check-only and writes no CSS |
 | `--deps` | print a Make/Ninja depfile (no CSS is written; works on broken sources) |
 | `--deps=json` | print dependencies as JSON (no CSS is written; works on broken sources) |
-| `--watch` | recompile when a dependency changes; requires a file input (not `-`), uses an in-memory module cache, native inotify on Linux and FSEvents on macOS, polling fallback on Windows/unsupported filesystems, and discovers dependencies with the parser so missing modules are watched too; cannot be combined with `--deps`/`--deps=json` |
+| `--watch` | recompile when a dependency changes; needs a file input, keeps an in-memory module cache, uses native inotify/FSEvents with a polling fallback, and watches missing modules too; not with `--deps` |
 | `--source-map` | write `<out>.map` (requires `-o` when CSS is written); raw CSS modules are unmapped |
 | `--filename <path>` | virtual filename for stdin only |
 | `-h, --help` | help |
@@ -42,16 +42,14 @@ for diagnostics (and is rejected for file input), and `--` ends option parsing
 so a path may start with `-`.
 
 `fmt` normalizes line endings to LF, strips a UTF-8 BOM, guarantees a final
-newline and collapses consecutive blank lines to one. It also normalizes
-separators in vcss statements, while ordinary CSS keeps its internal spacing.
-An empty file stays empty, so `fmt --verify` succeeds on it. Input without a
-final newline is rewritten, and `--verify` reports it as unformatted.
+newline and collapses consecutive blank lines to one. It normalizes separators
+in vcss statements; ordinary CSS keeps its internal spacing. An empty file stays
+empty, so `fmt --verify` succeeds on it.
 
-`fmt` is deliberately syntax-only. It formats a syntactically valid document
-even when the compiler would later reject it for a semantic error (for example
-an empty normal declaration). Use `vcss --check` or a normal compile when the
-goal is semantic validation; `--verify` only answers whether formatting is
-up to date.
+`fmt` is syntax-only: it formats a syntactically valid document even when the
+compiler would later reject it for a semantic error. Use `vcss --check` or a
+compile when the goal is semantic validation; `--verify` only answers whether
+formatting is up to date.
 
 `lsp` is not part of the default `vcss` build. Either embed it:
 
@@ -108,10 +106,9 @@ vcss --diagnostics=json src/app.vcss > diagnostics.json
 }
 ```
 
-`category` keeps the internal spelling (`type_`), while `code` is the stable
-wire spelling (`type`) used by tooling. Errors carry `snippet` and `includes`;
-warnings have an empty `snippet` and may carry `includes` when they cross a
-module or mixin boundary.
+`category` keeps the internal spelling (`type_`); `code` is the wire spelling
+tooling should use. Field-by-field semantics and the schema live in
+[JSON.md](JSON.md).
 
 `--diagnostics=json` is mutually exclusive with `-o`, `--deps`, `--deps=json`,
 `--watch` and `--source-map`. `--max-warnings` and `--warnings-as-errors` still
@@ -119,7 +116,7 @@ control the exit code. With `--warnings-as-errors`, warnings are reported with
 `"severity": "error"`.
 
 This JSON is an internal stable format, not a GitHub/GitLab native annotation
-format. SARIF and GitLab Code Quality adapters can be added on top of it later.
+format.
 
 ## Security
 
