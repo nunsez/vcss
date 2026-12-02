@@ -1911,6 +1911,52 @@ fn test_lsp_folding_ranges_skip_single_line_blocks() {
 	assert folding_ranges_payload(doc_for('.a { x: y; }\n', 'file:///tmp/fold-one.vcss')).len == 0
 }
 
+fn test_lsp_document_links_for_module_paths() {
+	dir := temp_test_dir('document-links')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(os.join_path(dir, 'a.vcss'), '$x: 1;\n') or { panic(err.msg()) }
+	os.write_file(os.join_path(dir, 'b.vcss'), '$y: 2;\n') or { panic(err.msg()) }
+	uri := path_to_uri(main)
+	text := '@use "a.vcss";\n@forward "b.vcss";\n@use "vcss:list";\n'
+	links := document_links_payload(doc_for(text, uri), uri)
+	// Builtin modules have no file to link to.
+	assert links.len == 2
+	first := any_map(links[0])
+	assert any_str(any_mget(first, 'target')).ends_with('a.vcss')
+	range_ := any_map(any_mget(first, 'range'))
+	start := any_map(any_mget(range_, 'start'))
+	end := any_map(any_mget(range_, 'end'))
+	assert any_int(any_mget(start, 'line')) == 0
+	assert any_int(any_mget(start, 'character')) == 6
+	assert any_int(any_mget(end, 'character')) == 12
+	second := any_map(links[1])
+	assert any_str(any_mget(second, 'target')).ends_with('b.vcss')
+	second_range := any_map(any_mget(second, 'range'))
+	second_start := any_map(any_mget(second_range, 'start'))
+	assert any_int(any_mget(second_start, 'line')) == 1
+	assert any_int(any_mget(second_start, 'character')) == 10
+}
+
+fn test_lsp_document_links_use_single_quotes() {
+	dir := temp_test_dir('document-links-single')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	os.write_file(os.join_path(dir, 'a.vcss'), '$x: 1;\n') or { panic(err.msg()) }
+	uri := path_to_uri(main)
+	links := document_links_payload(doc_for("@use 'a.vcss';\n", uri), uri)
+	assert links.len == 1
+	range_ := any_map(any_mget(any_map(links[0]), 'range'))
+	start := any_map(any_mget(range_, 'start'))
+	end := any_map(any_mget(range_, 'end'))
+	assert any_int(any_mget(start, 'character')) == 6
+	assert any_int(any_mget(end, 'character')) == 12
+}
+
 fn test_lsp_signature_help_include() {
 	uri := 'file:///tmp/vcss-sig.vcss'
 	text := '@mixin m($a, $b: 1px) { x: $a; }\n.a { @include m(1, 2); }\n'

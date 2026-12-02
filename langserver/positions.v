@@ -182,6 +182,7 @@ enum LspTaskKind {
 	signature_help
 	document_symbol
 	folding_range
+	document_link
 	invalidate
 }
 
