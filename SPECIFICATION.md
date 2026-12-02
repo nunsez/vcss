@@ -3,8 +3,7 @@
 A CSS preprocessor written in V: variables, conditionals, loops, mixins,
 modules, and interpolation. One binary, zero dependencies, no Node.
 
-Status: **0.1.0, implemented**. This document describes current behavior, not
-a plan.
+Status: **0.1.0, implemented**; this describes current behavior, not a plan.
 
 This is the **normative reference**. The examples-first guide is
 [`docs/LANGUAGE.md`](docs/LANGUAGE.md); if the two disagree, this file wins.
@@ -22,11 +21,11 @@ This is the **normative reference**. The examples-first guide is
 
 Non-goals: minifier, autoprefixer, CSS validator, full Sass replacement,
 user-defined functions, and a language-plugin API.
+
 The compiler validates its own language and CSS **structure** — balanced
-blocks, safe interpolation, selector shape. It never validates CSS property
-grammar or browser support: unknown properties, vendor prefixes and future
-syntax pass through untouched. That boundary is deliberate and is recorded in
-`docs/ADR.md`.
+blocks, safe interpolation, selector shape — never CSS property grammar or
+browser support: unknown properties, vendor prefixes and future syntax pass
+through untouched. The boundary is recorded in `docs/ADR.md`.
 
 ---
 
@@ -64,7 +63,7 @@ syntax pass through untouched. That boundary is deliberate and is recorded in
   are checked for structural characters. A direct `$name`/`ns.$name`
   substitution in a value position keeps a quoted string quoted; `#{...}`
   always inserts unquoted logical text. Raw text keeps its escapes and is
-  emitted verbatim. `\#{` is an escaped interpolation, not a CSS escape.
+  emitted verbatim.
 - A string cannot contain a raw newline: CSS rejects an unescaped newline
   inside a string. Use the `\a` escape for a newline in the value, or a raw
   literal for verbatim multi-line text.
@@ -129,8 +128,7 @@ The final `;` before `}` may be omitted.
 | hash | `#06c` | scalar |
 
 `$name` and `#{expr}` substitute only a scalar. A list or map is an error in
-either form; to serialize a list, use `list.to-text($list, $sep)`. Both
-spellings share one code path, so their type and structure rules are identical.
+either form; to serialize a list, use `list.to-text($list, $sep)`.
 
 In CSS text a plain `$name` and a module-qualified `ns.$name` substitute a
 scalar. Indexing is an expression form: write `#{$list[1]}` or
@@ -175,10 +173,9 @@ $neg := #{-$a};
 
 An indexed reference, a slice, a function call, unary minus on a reference and
 arithmetic are computed values: unwrapped in a value position they are errors.
-In expression positions (conditions, indexes, range bounds, map keys, inside
-`#{}`) they stay bare. A bare parenthesized expression in a value position is
-also an error; write `#{...}` instead. Parentheses still group inside an
-expression.
+In expression positions they stay bare. A bare parenthesized expression in a
+value position is also an error; write `#{...}` instead. Parentheses still group
+inside an expression.
 
 `!important` is part of the value. Language flags such as `!default` and
 `!global` no longer exist; a top-level `!ident` other than `!important` is an
@@ -191,8 +188,7 @@ $x := red !default;                                  /* error: flag removed */
 .a { x: red !default; }                              /* CSS passthrough */
 ```
 
-Module configuration is expressed by `@use ... with` and `@forward ... with`,
-not by flags on the initializer.
+Module configuration is expressed by `@use ... with` and `@forward ... with`.
 
 Value positions are: variable declarations, map values, list items, mixin
 arguments and `@use ... with` configuration values. Expression positions are:
@@ -211,13 +207,11 @@ $icon := `url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'></svg>
 $content := `"\2014"`;
 ```
 
-A raw literal is a text value emitted verbatim: no surrounding quotes are
-added, CSS escapes are not decoded, and a raw newline is allowed. `#{}`
-interpolates; `$` stays literal. `` \` `` writes a literal backtick and `\#{`
-escapes interpolation. A raw value bypasses the structure check when it is
-substituted, because the author opted out of vcss's quoting and escaping rules.
-The language keeps one text value with two literal spellings: a quoted string
-for data and escaped text, a raw literal for verbatim CSS text.
+A raw literal adds no quotes, keeps its CSS escapes, and `$` stays literal
+inside it. It bypasses the structure check when substituted, because the author
+opted out of the quoting and escaping rules. The language keeps one text value
+with two literal spellings: a quoted string for data and escaped text, a raw
+literal for verbatim CSS text.
 
 ## 6. Variables
 
@@ -283,13 +277,11 @@ $gap = 16px;      /* assignment to the nearest visible binding */
   the disk.
 - `@import` is CSS passthrough; it does not read the disk.
 - `@charset`, `@import`, and `@namespace` are allowed only in the entry file,
-  before `@use`/`@forward` and before ordinary rules. In a module they are an
-  error; the CSS prelude belongs to the entry file. The same file may be an
-  entry in one compilation and a module in another.
-- `@charset` must be the first CSS rule and may appear once. `@import` must
-  precede style rules and `@namespace`; `@namespace` must precede style rules.
-  These at-rules are rejected inside a rule, a group at-rule, or a conditional
-  branch such as `@if`.
+  before `@use`/`@forward` and ordinary rules; in a module they are an error.
+  The same file may be an entry in one compilation and a module in another.
+- `@charset` comes first and appears once; `@import` precedes style rules and
+  `@namespace`; `@namespace` precedes style rules. All three are rejected
+  inside a rule, a group at-rule or a conditional branch such as `@if`.
 
 ### 7.2 `@forward`
 
@@ -429,7 +421,6 @@ the CLI to stderr. `@error` stops compilation with a source position.
   `math.pow` and `math.percentage` require unitless numbers. `percentage(0.5)`
   is `50%`. All math results must be finite; `inf` and `nan` are errors, not CSS.
 - Built-in modules do not read the disk and emit no CSS.
-- `vcss:color` is not supported.
 
 ---
 
@@ -560,7 +551,7 @@ warnings are non-fatal diagnostics; all other categories are errors.
 The total collection limit counts every produced value, so a loop that appends
 thousands of items can hit the limit before the final collection itself is
 large. Use literals for large collections and incremental append for small
-updates; `=` only changes where the result is stored, not the cost of the copy.
+updates.
 
 ---
 
@@ -591,13 +582,12 @@ The compiler is a pipeline of small modules with one job each:
 1. **Source normalization** strips the BOM, normalizes line endings and
    validates UTF-8.
 2. **Hybrid parsing** keeps ordinary files fast and large files bounded. Files
-   up to 8 MiB are lexed and parsed once; the resulting top-level AST nodes are
-   grouped into 64-node chunks for evaluation, emission and GC. Files above
-   that threshold are split into top-level statements and parsed in batches of
-   64 statements with one lexer/parser per batch. In both paths tokens are
-   dropped after parsing; the AST is retained in `ParsedSource` groups so a
-   parsed document can be checked or compiled without reparsing. Doc-comment
-   data is collected across all parse chunks, so a comment and its declaration
+   up to 8 MiB are lexed and parsed once; the top-level AST nodes are grouped
+   into 64-node chunks for evaluation, emission and GC. Larger files are split
+   into top-level statements and parsed in batches of 64 with one lexer/parser
+   per batch. Tokens are dropped after parsing; the AST stays in `ParsedSource`
+   groups, so a parsed document can be checked or compiled without reparsing.
+   Doc comments are collected across chunks, so a comment and its declaration
    may cross a group boundary.
 3. **Lexing and parsing** turn source into tokens and an AST. The tooling
    parser also builds a source index (declarations, scopes, `@use`/`@forward`)
@@ -620,20 +610,15 @@ The compiler is a pipeline of small modules with one job each:
    namespaced `ns.$var`, a `with` config key and a `show`/`hide` list all move
    together.
 
-Memory: hybrid parsing (single pass for ordinary files, batched chunking above
-8 MiB) and a streaming emitter. Tokens are not retained; the AST is retained in
-64-node groups for the document. For single-pass files the whole token stream is
-live during parse, so peak memory is higher than the old per-chunk token
-lifetime; the chunked fallback bounds it for larger files. Modules are cached in
-`ModuleCache` and emitted once. Recursive module loading is limited to depth
-128. `Compiler` reuses `ModuleCache` across compilations in the LSP and watch.
-`ModuleCache` reuses modules across compilations (`--watch`, API), invalidating
-by source signature, configuration, and emitter options. The CLI pre-sizes the
-Boehm heap for inputs above 128 KiB (`vcsscli/gc_tune.v`); without it, growing
-token and AST arrays trigger repeated full collections. Inputs above the 8 MiB
-single-pass limit also switch to incremental collection, because the chunked
-path keeps a large AST alive and full collections rescan it repeatedly. The LSP
-keeps the default policy because it is long-lived.
+Memory: tokens are not retained; the AST is retained in 64-node groups. A
+single-pass file keeps the whole token stream live during parse, so the chunked
+path above 8 MiB bounds peak memory. Modules are cached in `ModuleCache`, which
+reuses them across compilations (`--watch`, API, LSP) and invalidates by source
+signature, configuration and emitter options; recursive loading stops at depth
+128. The CLI pre-sizes the Boehm heap above 128 KiB (`vcsscli/gc_tune.v`) and
+switches to incremental collection above 8 MiB, where full collections would
+rescan the retained AST; the LSP keeps the default policy because it is
+long-lived.
 
 All source scanning goes through one set of primitives (`scan.v`): strings,
 raw literals, comments, escapes and `#{...}` interpolation. The lexer, chunker,
