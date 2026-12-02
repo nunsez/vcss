@@ -17,7 +17,7 @@ public type through a second package, and the layers are mutually dependent:
   same resolver as the compiler.
 
 Splitting those into packages would either create import cycles or duplicate
-the resolver, which is exactly what ADR-004 forbids.
+the resolver, which is exactly what ADR-003 forbids.
 
 `tests/` is a separate `tests` module. It contains integration tests that use
 only the public `vcss` API. Root `*_test.v` files stay in the root module
@@ -39,7 +39,7 @@ because they exercise private helpers and invariants.
 | support | `bench/`, `scripts/`, `editors/`, `docs/` | benchmarks, version checks, editor grammars, documentation |
 
 Parsing is hybrid: files up to 8 MiB are parsed once, larger files use batched
-chunk parsing (ADR-008).
+chunk parsing (ADR-007).
 
 ## CSS component-value arena
 

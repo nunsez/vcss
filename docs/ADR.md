@@ -5,7 +5,7 @@ the context, the decision and its consequences.
 
 ## ADR-001 — CSS component values are a structural layer, not a validator
 
-**Status:** accepted; the storage decision is superseded by ADR-007.
+**Status:** accepted; the storage decision is superseded by ADR-006.
 
 **Context.** A preprocessor sees CSS it does not own: vendor prefixes, future
 properties, custom syntax, values produced by other tools. Validating property
@@ -45,7 +45,7 @@ and the CSS tree.
 - A validating CSS parser: rejects valid future CSS and needs a property
   database.
 - Storing the tree in the AST with bridge nodes: rejected at the time; later
-  adopted for preludes and values in ADR-007 after the tooling layer made the
+  adopted for preludes and values in ADR-006 after the tooling layer made the
   bridge payloads worth owning.
 
 ## ADR-002 — Lint and `vcss.config` were removed
@@ -69,13 +69,7 @@ remain ordinary non-fatal diagnostics.
 - External linters can enforce naming, `!important` and unused-member policy
   without affecting compilation.
 
-## ADR-003 — the CSS tree is a flat arena, built per fragment
-
-**Status:** moved to
-[ARCHITECTURE.md](ARCHITECTURE.md#css-component-value-arena). The heading stays
-so the other records keep their numbers.
-
-## ADR-004 — tooling reads the same source index as the compiler
+## ADR-003 — tooling reads the same source index as the compiler
 
 **Status:** accepted.
 
@@ -100,7 +94,7 @@ positions at the boundary.
 - The index is larger, but it is built once per document change and shared by
   every feature.
 
-## ADR-005 — source maps are token-level, not declaration-level
+## ADR-004 — source maps are token-level, not declaration-level
 
 **Status:** accepted.
 
@@ -127,7 +121,7 @@ vcss does not own; they stay intentionally unmapped.
 - Output bytes are unchanged: mappings are metadata only, and the golden corpus
   stays byte-identical.
 
-## ADR-006 — workspace tooling is bounded, read-only and honest
+## ADR-005 — workspace tooling is bounded, read-only and honest
 
 **Status:** accepted.
 
@@ -151,7 +145,7 @@ never scans.
   owns one cache; a changed file invalidates its entry without a global
   invalidation sweep.
 
-## ADR-007 — language AST stores component-value fragments
+## ADR-006 — language AST stores component-value fragments
 
 **Status:** accepted.
 
@@ -195,7 +189,7 @@ before building it.
   because it intentionally preserves line contents and already shares the
   lexer.
 
-## ADR-008 — hybrid parsing: one pass for ordinary files, chunked fallback
+## ADR-007 — hybrid parsing: one pass for ordinary files, chunked fallback
 
 **Status:** accepted.
 
