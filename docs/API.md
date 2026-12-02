@@ -509,6 +509,11 @@ for d in index.css_decls {
 variable or remove `!important`. `property` is the authored property text. `SourceUse` carries the `@use` directive span in addition
 to the path and namespace spans, so a tool can add an explicit `as <ns>`.
 
+Named mixin arguments (`@include m($x: 1)`) participate in rename and
+find-references. Named `@content` arguments (`@content($x: 1)`) are evaluated
+but are not indexed for rename: their `using (...)` parameters are declared by
+the caller, so the link is not lexical in the mixin definition.
+
 ## Formatting
 
 ```v
