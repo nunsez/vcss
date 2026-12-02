@@ -16,7 +16,7 @@ vcss [options] <input>
 | `--diagnostics=json` | write errors and warnings as JSON to stdout; implies check-only and writes no CSS |
 | `--deps` | print a Make/Ninja depfile (no CSS is written; works on broken sources) |
 | `--deps=json` | print dependencies as JSON (no CSS is written; works on broken sources) |
-| `--watch` | recompile when a dependency changes; requires a file input (not `-`), uses an in-memory module cache, adaptive 50–200 ms polling, and discovers dependencies with the parser so missing modules are watched too; cannot be combined with `--deps`/`--deps=json` |
+| `--watch` | recompile when a dependency changes; requires a file input (not `-`), uses an in-memory module cache, native inotify on Linux and FSEvents on macOS, polling fallback on Windows/unsupported filesystems, and discovers dependencies with the parser so missing modules are watched too; cannot be combined with `--deps`/`--deps=json` |
 | `--source-map` | write `<out>.map` (requires `-o` when CSS is written); raw CSS modules are unmapped |
 | `--filename <path>` | virtual filename for stdin only |
 | `-h, --help` | help |
@@ -32,6 +32,9 @@ vcss fmt - < styles.vcss    # read from stdin
 vcss fmt --filename styles.vcss - < styles.vcss
 vcss lsp                    # only when built with -d langserver
 ```
+
+Set `VCSS_WATCH_BACKEND=poll` to force the polling backend (used by tests and
+for debugging native watchers).
 
 `fmt -w` and `fmt --verify` are mutually exclusive. `fmt -w -` is rejected
 because stdin has no file to rewrite. `--filename` gives stdin a virtual name

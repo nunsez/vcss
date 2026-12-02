@@ -507,7 +507,7 @@ change the file.
 | `--warnings-as-errors` | treat warnings as errors |
 | `--diagnostics=json` | errors and warnings as JSON; check-only |
 | `--deps`, `--deps=json` | dependency graph; works on broken sources |
-| `--watch` | rebuild when a dependency changes (stat fast path + content hash) |
+| `--watch` | rebuild when a dependency changes (native inotify/FSEvents; polling fallback with stat fast path + content hash) |
 | `--source-map` | `<out>.map` (requires `-o` when writing CSS) |
 | `--filename <path>` | name for stdin only |
 | `-h`, `-V` | help/version |
