@@ -274,18 +274,19 @@ fn read_message(mut input LspInput) ?string {
 }
 
 struct LspTask {
-	kind      LspTaskKind
-	id_json   string
-	uri       string
-	version   int
-	line      int
-	character int
-	debounce  bool
-	text      string
-	roots     []string
-	closed    bool
-	paths     []string
-	snippets  bool
+	kind               LspTaskKind
+	id_json            string
+	uri                string
+	version            int
+	line               int
+	character          int
+	debounce           bool
+	text               string
+	roots              []string
+	closed             bool
+	paths              []string
+	snippets           bool
+	unknown_properties UnknownPropertySeverity
 	// item is the raw CompletionItem JSON for completionItem/resolve.
 	item string
 }
@@ -313,6 +314,7 @@ struct ServerConfig {
 mut:
 	snippets              bool
 	dynamic_file_watchers bool
+	unknown_properties    UnknownPropertySeverity = .warning
 }
 
 struct HeavyTask {
@@ -703,6 +705,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				watchers := any_map(any_get(any_get(any_get(params, 'capabilities'), 'workspace'),
 					'didChangeWatchedFiles'))
 				config.dynamic_file_watchers = any_bool(any_mget(watchers, 'dynamicRegistration'))
+				apply_lsp_settings(mut config, any_mget(any_map(params), 'initializationOptions'))
 				root_uri := any_str(any_mget(any_map(params), 'rootUri'))
 				if root_uri != '' {
 					roots << uri_path(root_uri)
@@ -812,11 +815,27 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			for uri, text in docs {
 				version := versions[uri] or { 0 }
 				enqueue_lsp(tasks, LspTask{
-					kind:    .diagnostics
-					uri:     uri
-					version: version
-					text:    text
-					roots:   roots
+					kind:               .diagnostics
+					unknown_properties: config.unknown_properties
+					uri:                uri
+					version:            version
+					text:               text
+					roots:              roots
+				})
+			}
+		}
+		'workspace/didChangeConfiguration' {
+			params := msg.params or { return false }
+			apply_lsp_settings(mut config, any_mget(any_map(params), 'settings'))
+			for uri, text in docs {
+				version := versions[uri] or { 0 }
+				enqueue_lsp(tasks, LspTask{
+					kind:               .diagnostics
+					unknown_properties: config.unknown_properties
+					uri:                uri
+					version:            version
+					text:               text
+					roots:              roots
 				})
 			}
 		}
@@ -841,11 +860,12 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			for uri, text in docs {
 				version := versions[uri] or { 0 }
 				enqueue_lsp(tasks, LspTask{
-					kind:    .diagnostics
-					uri:     uri
-					version: version
-					text:    text
-					roots:   roots
+					kind:               .diagnostics
+					unknown_properties: config.unknown_properties
+					uri:                uri
+					version:            version
+					text:               text
+					roots:              roots
 				})
 			}
 		}
@@ -862,11 +882,12 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			version := any_int(any_mget(td, 'version'))
 			versions[uri] = version
 			enqueue_lsp(tasks, LspTask{
-				kind:    .diagnostics
-				uri:     uri
-				version: version
-				text:    text
-				roots:   roots
+				kind:               .diagnostics
+				unknown_properties: config.unknown_properties
+				uri:                uri
+				version:            version
+				text:               text
+				roots:              roots
 			})
 		}
 		'textDocument/didChange' {
@@ -889,12 +910,13 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			versions[uri] = version
 			text := docs[uri] or { '' }
 			enqueue_lsp(tasks, LspTask{
-				kind:     .diagnostics
-				uri:      uri
-				version:  version
-				debounce: true
-				text:     text
-				roots:    roots
+				kind:               .diagnostics
+				unknown_properties: config.unknown_properties
+				uri:                uri
+				version:            version
+				debounce:           true
+				text:               text
+				roots:              roots
 			})
 		}
 		'textDocument/didSave' {
@@ -903,11 +925,12 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			uri := any_str(any_mget(td, 'uri'))
 			version := versions[uri] or { 0 }
 			enqueue_lsp(tasks, LspTask{
-				kind:    .diagnostics
-				uri:     uri
-				version: version
-				text:    docs[uri] or { '' }
-				roots:   roots
+				kind:               .diagnostics
+				unknown_properties: config.unknown_properties
+				uri:                uri
+				version:            version
+				text:               docs[uri] or { '' }
+				roots:              roots
 			})
 		}
 		'textDocument/didClose' {
@@ -917,9 +940,10 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			docs.delete(uri)
 			versions.delete(uri)
 			enqueue_lsp(tasks, LspTask{
-				kind:   .diagnostics
-				uri:    uri
-				closed: true
+				kind:               .diagnostics
+				unknown_properties: config.unknown_properties
+				uri:                uri
+				closed:             true
 			})
 		}
 		'textDocument/hover' {
@@ -1300,7 +1324,9 @@ pub fn run(version string) {
 	spawn heavy_worker(heavy, heavy_results)
 	spawn heavy_worker(heavy, heavy_results)
 	mut running := true
-	mut config := ServerConfig{}
+	mut config := ServerConfig{
+		unknown_properties: .warning
+	}
 	mut doc_cache := new_document_cache()
 	for running {
 		select {

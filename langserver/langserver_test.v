@@ -2914,3 +2914,29 @@ fn test_lsp_completion_context_pseudo_selector_offers_variables_only() {
 	assert '@use' !in labels
 	assert '@include mine' !in labels
 }
+
+fn test_lsp_unknown_property_setting() {
+	mut config := ServerConfig{
+		unknown_properties: .warning
+	}
+	settings := json2.decode[json2.Any]('{"vcss":{"css":{"unknownProperties":"hint"}}}') or {
+		panic('invalid settings JSON')
+	}
+	apply_lsp_settings(mut config, settings)
+	assert config.unknown_properties == .hint
+	off := json2.decode[json2.Any]('{"vcss":{"css":{"unknownProperties":"off"}}}') or {
+		panic('invalid settings JSON')
+	}
+	apply_lsp_settings(mut config, off)
+	assert config.unknown_properties == .off
+	invalid := json2.decode[json2.Any]('{"vcss":{"css":{"unknownProperties":"nope"}}}') or {
+		panic('invalid settings JSON')
+	}
+	apply_lsp_settings(mut config, invalid)
+	assert config.unknown_properties == .off
+	warning := json2.decode[json2.Any]('{"vcss":{"css":{"unknownProperties":"warning"}}}') or {
+		panic('invalid settings JSON')
+	}
+	apply_lsp_settings(mut config, warning)
+	assert config.unknown_properties == .warning
+}
