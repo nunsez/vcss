@@ -1,6 +1,8 @@
 module lint
 
 import cssdata
+import json2
+import os
 import vcss
 
 // LintSeverity is the severity of one lint finding. Lint v1 only emits
@@ -38,9 +40,10 @@ pub:
 
 pub const default_lint_rules = ['unknown-property', 'duplicate-property', 'empty-rule']
 
-pub const all_lint_rules = ['unknown-property', 'duplicate-property', 'empty-rule']
+pub const all_lint_rules = ['unknown-property', 'duplicate-property', 'empty-rule', 'important',
+	'unused-variable', 'unknown-at-rule']
 
-// is_known_rule reports whether name is a rule implemented by lint v1.
+// is_known_rule reports whether name is a rule implemented by lint.
 pub fn is_known_rule(name string) bool {
 	return name in all_lint_rules
 }
@@ -81,6 +84,9 @@ pub fn lint_parsed(parsed vcss.ParsedSource, opts LintOptions) []LintDiagnostic 
 			'unknown-property' { out << unknown_property_diagnostics(parsed) }
 			'duplicate-property' { out << duplicate_property_diagnostics(parsed) }
 			'empty-rule' { out << empty_rule_diagnostics(parsed) }
+			'important' { out << important_diagnostics(parsed) }
+			'unused-variable' { out << unused_variable_diagnostics(parsed) }
+			'unknown-at-rule' { out << unknown_at_rule_diagnostics(parsed) }
 			else {}
 		}
 	}
@@ -234,4 +240,125 @@ fn empty_rule_diagnostics(parsed vcss.ParsedSource) []LintDiagnostic {
 		}
 	}
 	return out
+}
+
+fn important_diagnostics(parsed vcss.ParsedSource) []LintDiagnostic {
+	mut out := []LintDiagnostic{}
+	for decl in parsed.index.css_decls {
+		if !decl.value_text.to_lower().contains('!important') {
+			continue
+		}
+		out << LintDiagnostic{
+			rule:     'important'
+			severity: .warning
+			path:     parsed.filename
+			span:     decl.value_span
+			message:  "Avoid !important on '${decl.property.trim_space()}'"
+		}
+	}
+	return out
+}
+
+fn is_vendor_prefixed_at_rule(name string) bool {
+	return name.starts_with('-webkit-') || name.starts_with('-moz-') || name.starts_with('-ms-')
+		|| name.starts_with('-o-')
+}
+
+fn unknown_at_rule_diagnostics(parsed vcss.ParsedSource) []LintDiagnostic {
+	mut out := []LintDiagnostic{}
+	for st in parsed.index.statements {
+		if st.kind != .at_rule {
+			continue
+		}
+		name := st.name.trim_space().to_lower()
+		if name == '' || name.contains('$') || name.contains('#') || name.contains('{')
+			|| is_vendor_prefixed_at_rule(name) {
+			continue
+		}
+		if cssdata.at_rule(name) != none {
+			continue
+		}
+		out << LintDiagnostic{
+			rule:     'unknown-at-rule'
+			severity: .warning
+			path:     parsed.filename
+			span:     span_at_offset(parsed.norm, st.header_start)
+			message:  "Unknown CSS at-rule '@${name}'"
+		}
+	}
+	return out
+}
+
+fn scope_contains(outer vcss.SourceScope, inner vcss.SourceScope) bool {
+	if inner.start.line < outer.start.line || inner.end.line > outer.end.line {
+		return false
+	}
+	if inner.start.line == outer.start.line && inner.start.col < outer.start.col {
+		return false
+	}
+	if inner.end.line == outer.end.line && inner.end.col > outer.end.col {
+		return false
+	}
+	return true
+}
+
+fn unused_variable_diagnostics(parsed vcss.ParsedSource) []LintDiagnostic {
+	mut out := []LintDiagnostic{}
+	for decl in parsed.index.declarations {
+		if decl.kind != .variable && decl.kind != .loop_variable {
+			continue
+		}
+		if decl.name == '' || decl.name.starts_with('_') {
+			continue
+		}
+		if decl.kind == .variable && decl.scope.depth == 0 {
+			continue
+		}
+		mut used := false
+		for reference in parsed.index.references {
+			if reference.name != decl.name {
+				continue
+			}
+			if reference.kind != .variable && reference.kind != .parameter {
+				continue
+			}
+			if scope_contains(decl.scope, reference.scope) {
+				used = true
+				break
+			}
+		}
+		if used {
+			continue
+		}
+		out << LintDiagnostic{
+			rule:     'unused-variable'
+			severity: .warning
+			path:     parsed.filename
+			span:     decl.span
+			message:  "Unused variable '\$${decl.name}'"
+		}
+	}
+	return out
+}
+
+// LintConfig is the JSON shape accepted by `--config` and discovered as
+// `vcss-lint.json` in the current directory. Rule names are validated by the
+// caller so the file format stays a thin data container.
+pub struct LintConfig {
+pub:
+	rules  []string
+	ignore []string
+}
+
+// parse_config decodes a lint config document.
+pub fn parse_config(src string) !LintConfig {
+	return json2.decode[LintConfig](src)
+}
+
+// load_config reads and decodes a lint config file.
+pub fn load_config(path string) !LintConfig {
+	src := os.read_file(path) or { return error('cannot read lint config ${path}: ${err.msg()}') }
+	return parse_config(src) or {
+		return error('invalid lint config ${path}: ${err.msg()}')
+	}
 }

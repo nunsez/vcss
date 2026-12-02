@@ -1,5 +1,7 @@
 module lint
 
+import vcss
+
 fn rules_of(diags []LintDiagnostic) []string {
 	mut out := []string{}
 	for d in diags {
@@ -42,4 +44,48 @@ fn test_default_rules_and_selection() {
 	assert only.len == 0
 	assert is_known_rule('unknown-property')
 	assert !is_known_rule('not-a-rule')
+}
+
+fn test_important_rule() {
+	src := 'a {\n  color: red !important;\n  width: 1px;\n}\n'
+	diags := lint_source(src, 'test.vcss', rules: ['important'])
+	assert diags.len == 1
+	assert diags[0].rule == 'important'
+	assert diags[0].span.line == 2
+}
+
+fn test_unknown_at_rule() {
+	src := '@media (min-width: 1px) {\n  a { color: red; }\n}\n@made-up {\n  b { color: red; }\n}\n'
+	diags := lint_source(src, 'test.vcss', rules: ['unknown-at-rule'])
+	assert diags.len == 1
+	assert diags[0].message.contains('@made-up')
+}
+
+fn test_unused_variable_rule() {
+	src := 'a {\n  $used := 1;\n  $unused := 2;\n  color: $used;\n}\n'
+	parsed := vcss.parse_source(src, 'test.vcss')
+	assert parsed.errors.len == 0
+	assert unused_variable_diagnostics(parsed).len == 1
+	assert lint_parsed(parsed, rules: ['unused-variable']).len == 1
+	diags := lint_source(src, 'test.vcss', rules: ['unused-variable'])
+	assert diags.len == 1
+	assert diags[0].message.contains('$unused')
+	top := lint_source('$exported := 1;\n', 'test.vcss', rules: ['unused-variable'])
+	assert top.len == 0
+	loop := lint_source('@each $item in [a] {\n  b { color: red; }\n}\n', 'test.vcss',
+		rules: [
+			'unused-variable',
+		]
+	)
+	assert loop.len == 1
+	assert loop[0].message.contains('$item')
+}
+
+fn test_lint_config_parse() {
+	cfg := parse_config('{"rules":["important"],"ignore":["empty-rule"]}') or {
+		panic('invalid config')
+	}
+	assert cfg.rules == ['important']
+	assert cfg.ignore == ['empty-rule']
+	assert parse_config('{"rules":["nope"]}') or { LintConfig{} }.rules == ['nope']
 }

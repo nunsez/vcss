@@ -398,6 +398,48 @@ fn test_cli() {
 	os.write_file(lint_bad, 'a { color: red; } }\n') or { panic(err.msg()) }
 	r_lint_bad := sh('"${bin}" lint "${lint_bad}"')
 	assert r_lint_bad.exit_code == 1
+
+	lint_v2 := os.join_path(dir, 'lint-v2.vcss')
+	os.write_file(lint_v2, 'a {\n\t$unused := 1;\n\tcolor: red !important;\n}\n@made-up {\n\tb { color: red; }\n}\n') or {
+		panic(err.msg())
+	}
+	r_lint_v2 := sh('"${bin}" lint --rules=all "${lint_v2}"')
+	assert r_lint_v2.exit_code == 1
+	assert r_lint_v2.output.contains('[important]')
+	assert r_lint_v2.output.contains('[unused-variable]')
+	assert r_lint_v2.output.contains('[unknown-at-rule]')
+	lint_cfg := os.join_path(dir, 'vcss-lint.json')
+	os.write_file(lint_cfg, '{"rules":["important"],"ignore":[]}') or { panic(err.msg()) }
+	r_lint_cfg := sh('"${bin}" lint --config "${lint_cfg}" "${lint_v2}"')
+	assert r_lint_cfg.exit_code == 1
+	assert r_lint_cfg.output.contains('[important]')
+	assert !r_lint_cfg.output.contains('[unused-variable]')
+	r_lint_cfg_discover := sh('cd "${dir}" && "${bin}" lint lint-v2.vcss')
+	assert r_lint_cfg_discover.exit_code == 1
+	assert r_lint_cfg_discover.output.contains('[important]')
+	assert !r_lint_cfg_discover.output.contains('[unknown-at-rule]')
+	lint_bad_cfg := os.join_path(dir, 'bad-config.json')
+	os.write_file(lint_bad_cfg, '{"rules":["nope"]}') or { panic(err.msg()) }
+	r_lint_bad_cfg := sh('"${bin}" lint --config "${lint_bad_cfg}" "${lint_v2}"')
+	assert r_lint_bad_cfg.exit_code == 2
+	lint_dir := os.join_path(dir, 'lint-dir')
+	os.mkdir_all(os.join_path(lint_dir, 'nested'), os.MkdirParams{}) or { panic(err.msg()) }
+	os.write_file(os.join_path(lint_dir, 'a.vcss'), 'a { color: red !important; }\n') or {
+		panic(err.msg())
+	}
+	os.write_file(os.join_path(lint_dir, 'nested', 'b.vcss'), 'b { color: blue !important; }\n') or {
+		panic(err.msg())
+	}
+	r_lint_dir := sh('"${bin}" lint --rules=important "${lint_dir}"')
+	assert r_lint_dir.exit_code == 1
+	assert r_lint_dir.output.contains('a.vcss')
+	assert r_lint_dir.output.contains('b.vcss')
+	r_lint_dir_json := sh('"${bin}" lint --rules=important --format=json "${lint_dir}"')
+	assert r_lint_dir_json.exit_code == 1
+	dir_report := json2.decode[LintJsonReport](r_lint_dir_json.output) or {
+		panic('invalid directory lint JSON')
+	}
+	assert dir_report.diagnostic_count == 2
 }
 
 fn test_depfile_escapes_make_specials() {

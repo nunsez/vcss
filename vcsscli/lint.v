@@ -2,9 +2,10 @@ module vcsscli
 
 import json2
 import lint
+import os
 import vcss
 
-const lint_help_text = 'usage: vcss lint [options] <path>\n\narguments:\n  <path>               path to a .vcss file, or - for stdin\n\noptions:\n  --rules <list>       comma-separated rules (default: unknown-property,\n                       duplicate-property,empty-rule); all selects every rule\n  --ignore <list>      comma-separated rules to suppress\n  --format <format>    text (default) or json\n  --max-warnings <n>   exit 1 only when findings exceed <n>\n  --filename <path>    virtual filename for stdin diagnostics\n  -h, --help           show this help\n  --                   end of options; everything after is <path>\n\nlint is opt-in: vcss build, --check and --warnings-as-errors never run it.\n'
+const lint_help_text = 'usage: vcss lint [options] <path>\n\narguments:\n  <path>               a .vcss file, a directory, or - for stdin\n\noptions:\n  --rules <list>       comma-separated rules (default: unknown-property,\n                       duplicate-property,empty-rule); all selects every rule\n  --ignore <list>      comma-separated rules to suppress\n  --config <path>      JSON config; defaults to vcss-lint.json when present\n  --format <format>    text (default) or json\n  --max-warnings <n>   exit 1 only when findings exceed <n>\n  --filename <path>    virtual filename for stdin diagnostics\n  -h, --help           show this help\n  --                   end of options; everything after is <path>\n\nrules: unknown-property, duplicate-property, empty-rule, important,\n       unused-variable, unknown-at-rule\n\nlint is opt-in: vcss build, --check and --warnings-as-errors never run it.\n'
 
 struct LintCliOptions {
 mut:
@@ -12,6 +13,7 @@ mut:
 	has_input    bool
 	rules        []string
 	ignore       []string
+	config       string
 	format       string = 'text'
 	max_warnings ?int
 	filename     string
@@ -31,6 +33,12 @@ struct LintJsonReport {
 	version          int
 	diagnostic_count int @[json: 'diagnostic_count']
 	diagnostics      []LintJsonDiagnostic
+}
+
+struct LintAccumulator {
+mut:
+	findings  []lint.LintDiagnostic
+	had_error bool
 }
 
 fn lint_usage_error(msg string) IError {
@@ -107,6 +115,19 @@ fn parse_lint_args(args []string) !LintCliOptions {
 				i++
 				continue
 			}
+			if a == '--config' {
+				if i + 1 >= args.len {
+					return lint_usage_error('option ${a} requires a value')
+				}
+				o.config = args[i + 1]
+				i += 2
+				continue
+			}
+			if a.starts_with('--config=') {
+				o.config = a['--config='.len..]
+				i++
+				continue
+			}
 			if a == '--format' {
 				if i + 1 >= args.len {
 					return lint_usage_error('option ${a} requires a value')
@@ -166,47 +187,106 @@ fn parse_lint_args(args []string) !LintCliOptions {
 	if o.filename != '' && o.input != '-' {
 		return lint_usage_error('--filename is only valid with stdin (-)')
 	}
-	if o.input != '-' && o.input != '' && !o.input.ends_with('.vcss') {
-		return lint_usage_error('input must be a .vcss file (or - for stdin)')
+	if o.input != '-' && o.input != '' && !o.input.ends_with('.vcss') && !os.is_dir(o.input) {
+		return lint_usage_error('input must be a .vcss file, a directory, or - for stdin')
 	}
 	return o
 }
 
-fn run_lint(args []string) !int {
-	o := parse_lint_args(args)!
-	if o.help {
-		print(lint_help_text)
-		return 0
+fn lint_config_path(o LintCliOptions) ?string {
+	if o.config != '' {
+		return o.config
 	}
-	source := if o.input == '-' {
-		read_stdin() or { return error(err.msg()) }
-	} else {
-		read_source_file(o.input) or { return error(err.msg()) }
+	if os.exists('vcss-lint.json') {
+		return 'vcss-lint.json'
 	}
-	filename := if o.input == '-' && o.filename != '' {
-		o.filename
-	} else if o.input == '-' {
-		'<stdin>'
-	} else {
-		o.input
+	return none
+}
+
+fn validate_lint_config(cfg lint.LintConfig, path string) ! {
+	for rule in cfg.rules {
+		if rule != 'all' && !lint.is_known_rule(rule) {
+			return lint_usage_error('unknown lint rule "${rule}" in ${path}')
+		}
 	}
+	for rule in cfg.ignore {
+		if rule != 'all' && !lint.is_known_rule(rule) {
+			return lint_usage_error('unknown lint rule "${rule}" in ${path}')
+		}
+	}
+}
+
+fn resolve_lint_rules(o LintCliOptions) !([]string, []string) {
+	mut rules := o.rules.clone()
+	mut ignore := o.ignore.clone()
+	if path := lint_config_path(o) {
+		cfg := lint.load_config(path) or { return lint_usage_error(err.msg()) }
+		validate_lint_config(cfg, path)!
+		if rules.len == 0 {
+			rules = cfg.rules.clone()
+		}
+		for rule in cfg.ignore {
+			if rule !in ignore {
+				ignore << rule
+			}
+		}
+	}
+	mut deduped := []string{}
+	for rule in rules {
+		if rule !in deduped {
+			deduped << rule
+		}
+	}
+	return deduped, ignore
+}
+
+fn collect_lint_files(dir string) ![]string {
+	mut out := []string{}
+	mut entries := os.ls(dir) or { return error('cannot read directory ${dir}: ${err.msg()}') }
+	entries.sort()
+	for name in entries {
+		if name.starts_with('.') {
+			continue
+		}
+		path := os.join_path(dir, name)
+		if os.is_dir(path) {
+			out << collect_lint_files(path)!
+		} else if name.ends_with('.vcss') {
+			out << path
+		}
+	}
+	return out
+}
+
+fn lint_into(mut acc LintAccumulator, source string, filename string, rules []string, ignore []string) {
 	tune_gc(source.len)
 	parsed := vcss.parse_source(source, filename)
 	if parsed.errors.len > 0 {
 		for e in parsed.errors {
 			eprintln(e.msg())
 		}
-		return 1
+		acc.had_error = true
+		return
 	}
-	diagnostics := lint.lint_parsed(parsed, rules: o.rules)
-	mut findings := []lint.LintDiagnostic{cap: diagnostics.len}
-	for d in diagnostics {
-		if d.rule in o.ignore {
+	for d in lint.lint_parsed(parsed, rules: rules) {
+		if d.rule in ignore {
 			continue
 		}
-		findings << d
+		acc.findings << d
 	}
-	if o.format == 'json' {
+}
+
+fn lint_path_into(mut acc LintAccumulator, path string, rules []string, ignore []string) {
+	source := read_source_file(path) or {
+		eprintln('vcss: ${err.msg()}')
+		acc.had_error = true
+		return
+	}
+	lint_into(mut acc, source, path, rules, ignore)
+}
+
+fn print_lint_findings(findings []lint.LintDiagnostic, format string) {
+	if format == 'json' {
 		mut items := []LintJsonDiagnostic{cap: findings.len}
 		for d in findings {
 			items << LintJsonDiagnostic{
@@ -224,16 +304,42 @@ fn run_lint(args []string) !int {
 			diagnostics:      items
 		}
 		println(json2.encode(report, escape_unicode: true, time_as_unix: true))
-	} else {
-		for d in findings {
-			println('${d.path}:${d.span.line}:${d.span.col}: ${d.severity.str()}: ${d.message} [${d.rule}]')
+		return
+	}
+	for d in findings {
+		println('${d.path}:${d.span.line}:${d.span.col}: ${d.severity.str()}: ${d.message} [${d.rule}]')
+	}
+}
+
+fn run_lint(args []string) !int {
+	o := parse_lint_args(args)!
+	if o.help {
+		print(lint_help_text)
+		return 0
+	}
+	rules, ignore := resolve_lint_rules(o)!
+	mut acc := LintAccumulator{}
+	if o.input == '-' {
+		source := read_stdin() or { return error(err.msg()) }
+		filename := if o.filename != '' { o.filename } else { '<stdin>' }
+		lint_into(mut acc, source, filename, rules, ignore)
+	} else if os.is_dir(o.input) {
+		files := collect_lint_files(o.input)!
+		for file in files {
+			lint_path_into(mut acc, file, rules, ignore)
 		}
+	} else {
+		lint_path_into(mut acc, o.input, rules, ignore)
+	}
+	print_lint_findings(acc.findings, o.format)
+	if acc.had_error {
+		return 1
 	}
 	if max := o.max_warnings {
-		if findings.len > max {
+		if acc.findings.len > max {
 			return 1
 		}
 		return 0
 	}
-	return if findings.len > 0 { 1 } else { 0 }
+	return if acc.findings.len > 0 { 1 } else { 0 }
 }
