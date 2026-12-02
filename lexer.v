@@ -2,18 +2,27 @@ module vcss
 
 struct Lexer {
 mut:
-	src      string
-	runes    []rune
-	base_off int
-	lines    []string
-	filename string
-	i        int
-	n        int
-	line     int
-	col      int
-	byte_off int
-	tokens   []Token
-	errors   []CompileError
+	src                string
+	runes              []rune
+	base_off           int
+	lines              []string
+	filename           string
+	i                  int
+	n                  int
+	line               int
+	col                int
+	byte_off           int
+	tokens             []Token
+	errors             []CompileError
+	keep_line_comments bool
+	line_comments      []LineComment
+}
+
+// LineComment is a `//` comment captured for tooling. The compiler discards
+// them; the source index uses them as documentation for declarations.
+struct LineComment {
+	line int
+	text string
 }
 
 fn normalize_source(src string) string {
@@ -235,10 +244,18 @@ fn (mut l Lexer) tokenize() []Token {
 }
 
 fn (mut l Lexer) skip_line_comment() {
+	start := l.pos()
+	start_off := l.byte_off
 	l.advance() // '/'
 	l.advance() // '/'
 	for l.i < l.n && l.runes[l.i] != `\n` {
 		l.advance()
+	}
+	if l.keep_line_comments {
+		l.line_comments << LineComment{
+			line: start.line
+			text: l.src_slice(start_off, l.byte_off)
+		}
 	}
 }
 

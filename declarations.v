@@ -98,12 +98,13 @@ enum ParseMode {
 }
 
 struct ParsedDocument {
-	norm     string
-	lines    []string
-	pragma   Pragma
-	warnings []CompileWarning
-	chunks   [][]Node
-	errors   []CompileError
+	norm          string
+	lines         []string
+	pragma        Pragma
+	warnings      []CompileWarning
+	chunks        [][]Node
+	errors        []CompileError
+	line_comments []LineComment
 }
 
 // single_pass_parse_limit is the hybrid cut-off: ordinary files are lexed and
@@ -120,8 +121,9 @@ const parse_chunk_group = 64
 // parse_whole_items lexes and parses the normalized source in one pass. The
 // parser already understands top-level statement boundaries, so the chunker
 // does not need to scan the source a second time for ordinary files.
-fn parse_whole_items(norm string, filename string, lines []string) ([]Node, []CompileError) {
+fn parse_whole_items(norm string, filename string, lines []string, keep_line_comments bool) ([]Node, []CompileError, []LineComment) {
 	mut lx := new_lexer(norm, filename, 0, 1, 1, lines)
+	lx.keep_line_comments = keep_line_comments
 	toks := lx.tokenize()
 	mut errors := lx.errors.clone()
 	mut p := Parser{
@@ -131,14 +133,14 @@ fn parse_whole_items(norm string, filename string, lines []string) ([]Node, []Co
 	}
 	items := p.parse_items(false)
 	errors << p.errors
-	return items, errors
+	return items, errors, lx.line_comments
 }
 
 // parse_document is the single parsing pipeline for entry files, modules and
 // raw CSS. It applies the source-size and UTF-8 limits before any other work,
 // parses header directives once, and returns every syntax error instead of
 // stopping at the first chunk. Callers decide how to consume chunks or items.
-fn parse_document(src string, filename string, mode ParseMode) ParsedDocument {
+fn parse_document(src string, filename string, mode ParseMode, keep_line_comments bool) ParsedDocument {
 	if src.len > max_source_bytes {
 		return ParsedDocument{
 			errors: [CompileError{
@@ -171,7 +173,8 @@ fn parse_document(src string, filename string, mode ParseMode) ParsedDocument {
 	mut chunks := [][]Node{}
 	mut errors := []CompileError{}
 	if norm.len <= single_pass_parse_limit {
-		items, mut errs := parse_whole_items(norm, filename, lines)
+		items, mut errs, line_comments := parse_whole_items(norm, filename, lines,
+			keep_line_comments)
 		if errs.len > max_errors {
 			errs = errs[..max_errors]
 			errs << CompileError{
@@ -196,14 +199,16 @@ fn parse_document(src string, filename string, mode ParseMode) ParsedDocument {
 			sort_errors(mut errs)
 		}
 		return ParsedDocument{
-			norm:     norm
-			lines:    lines
-			pragma:   pragma
-			warnings: warnings
-			chunks:   chunks
-			errors:   errs
+			norm:          norm
+			lines:         lines
+			pragma:        pragma
+			warnings:      warnings
+			chunks:        chunks
+			errors:        errs
+			line_comments: line_comments
 		}
 	}
+	mut line_comments := []LineComment{}
 	mut batch := []SourceChunk{}
 	for chunk in split_top_level_chunks(norm) {
 		if chunk.text.trim_space() == '' {
@@ -213,9 +218,11 @@ fn parse_document(src string, filename string, mode ParseMode) ParsedDocument {
 		if batch.len < parse_chunk_group {
 			continue
 		}
-		items, mut errs := parse_chunk_batch(batch, norm, filename, lines)
+		items, mut errs, comments := parse_chunk_batch(batch, norm, filename, lines,
+			keep_line_comments)
 		errors << errs
 		chunks << items
+		line_comments << comments
 		batch.clear()
 		if errors.len >= max_errors {
 			errors = errors[..max_errors]
@@ -229,20 +236,23 @@ fn parse_document(src string, filename string, mode ParseMode) ParsedDocument {
 		}
 	}
 	if batch.len > 0 && errors.len < max_errors {
-		items, mut errs := parse_chunk_batch(batch, norm, filename, lines)
+		items, mut errs, comments := parse_chunk_batch(batch, norm, filename, lines,
+			keep_line_comments)
 		errors << errs
 		chunks << items
+		line_comments << comments
 	}
 	if errors.len > 0 {
 		sort_errors(mut errors)
 	}
 	return ParsedDocument{
-		norm:     norm
-		lines:    lines
-		pragma:   pragma
-		warnings: warnings
-		chunks:   chunks
-		errors:   errors
+		norm:          norm
+		lines:         lines
+		pragma:        pragma
+		warnings:      warnings
+		chunks:        chunks
+		errors:        errors
+		line_comments: line_comments
 	}
 }
 
@@ -259,7 +269,7 @@ fn parse_source_compile(src string, filename string) ParsedSource {
 }
 
 fn parse_source_impl(src string, filename string, build_index bool) ParsedSource {
-	doc := parse_document(src, filename, .root)
+	doc := parse_document(src, filename, .root, build_index)
 	mut out := SourceIndex{}
 	mut offsets := []int{}
 	mut root := SourceScope{}
@@ -284,14 +294,16 @@ fn parse_source_impl(src string, filename string, build_index bool) ParsedSource
 			end:   root_end
 			depth: 0
 		}
-		// Doc comments may sit in a different top-level chunk than the
-		// declaration they document, so index the whole top-level stream at
-		// once instead of resetting pending comments per chunk.
+		// Index the whole top-level stream at once so a declaration and the
+		// `//` documentation above it are handled even when they land in
+		// different parse chunks.
 		mut items := []Node{}
 		for chunk in doc.chunks {
 			items << chunk
 		}
-		collect_source_index(items, root, root, filename, doc.lines, offsets, mut out)
+		line_docs := line_doc_map(doc.lines, doc.line_comments)
+		collect_source_index(items, root, root, filename, doc.lines, offsets, line_docs,
+			mut out)
 	}
 	return ParsedSource{
 		filename: filename
@@ -306,8 +318,8 @@ fn parse_source_impl(src string, filename string, build_index bool) ParsedSource
 }
 
 // source_index parses src once and returns its declarations, @forward and @use
-// directives. Doc comments are the `/* ... */` blocks directly above a
-// declaration; a blank line breaks the association.
+// directives. Doc comments are the `//` lines directly above a declaration; a
+// blank line, code or a `/* ... */` comment breaks the association.
 pub fn source_index(src string, filename string) SourceIndex {
 	return parse_source(src, filename).index
 }
@@ -363,7 +375,7 @@ mut:
 // @use/@forward edges. Dependency discovery does not need declarations, scopes
 // or doc comments, so it must not pay for the full tooling index.
 fn source_directives(src string, filename string) SourceDirectives {
-	doc := parse_document(src, filename, .root)
+	doc := parse_document(src, filename, .root, false)
 	mut out := SourceDirectives{}
 	for items in doc.chunks {
 		for node in items {
@@ -464,33 +476,21 @@ fn make_css_declaration(node Declaration, scope SourceScope, filename string, li
 	}
 }
 
-fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope, filename string, lines []string, offsets []int, mut out SourceIndex) {
-	mut pending := []CommentNode{}
+fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope, filename string, lines []string, offsets []int, line_docs map[int]string, mut out SourceIndex) {
 	for node in nodes {
 		match node {
-			CommentNode {
-				if pending.len > 0 {
-					last := pending[pending.len - 1]
-					last_end := last.span.line + last.text.count('\n')
-					if node.span.line > last_end + 1 {
-						pending.clear()
-					}
-				}
-				pending << node
-			}
+			CommentNode {}
 			VarDecl {
-				doc := doc_comment(pending, node.span.line)
+				doc := line_doc_comment(line_docs, node.span.line)
 				decl_scope := if node.is_global { root_scope } else { scope }
 				out.declarations << make_source_declaration(.variable, node.name, node.span,
 					node.name_span, doc, lines, decl_scope)
-				pending.clear()
 				collect_expr_refs(*node.expr, scope, mut out)
 			}
 			MixinDir {
-				doc := doc_comment(pending, node.span.line)
+				doc := line_doc_comment(line_docs, node.span.line)
 				out.declarations << make_source_declaration(.mixin, node.name, node.span,
 					node.name_span, doc, lines, scope)
-				pending.clear()
 				mixin_scope := SourceScope{
 					start: node.span
 					end:   scope_end(node.end_span, scope)
@@ -502,10 +502,10 @@ fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope,
 						collect_expr_refs(param.default, mixin_scope, mut out)
 					}
 				}
-				collect_source_index(node.body, mixin_scope, root_scope, filename, lines, offsets, mut out)
+				collect_source_index(node.body, mixin_scope, root_scope, filename, lines, offsets,
+					line_docs, mut out)
 			}
 			Rule {
-				pending.clear()
 				collect_fragment_refs(node.prelude, scope, filename, lines, mut out)
 				if node.body_start.line > 0 {
 					body_scope := SourceScope{
@@ -513,11 +513,11 @@ fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope,
 						end:   scope_end(node.end_span, scope)
 						depth: scope.depth + 1
 					}
-					collect_source_index(node.body, body_scope, root_scope, filename, lines, offsets, mut out)
+					collect_source_index(node.body, body_scope, root_scope, filename, lines, offsets,
+						line_docs, mut out)
 				}
 			}
 			AtRule {
-				pending.clear()
 				collect_fragment_refs(node.prelude, scope, filename, lines, mut out)
 				if node.has_body && node.body_start.line > 0 {
 					body_scope := SourceScope{
@@ -525,26 +525,25 @@ fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope,
 						end:   scope_end(node.end_span, scope)
 						depth: scope.depth + 1
 					}
-					collect_source_index(node.body, body_scope, root_scope, filename, lines, offsets, mut out)
+					collect_source_index(node.body, body_scope, root_scope, filename, lines, offsets,
+						line_docs, mut out)
 				}
 			}
 			Declaration {
-				pending.clear()
 				collect_fragment_refs(node.prelude, scope, filename, lines, mut out)
 				collect_fragment_refs(node.value, scope, filename, lines, mut out)
 				out.css_decls << make_css_declaration(node, scope, filename, lines, offsets)
 			}
 			IfDir {
-				pending.clear()
 				for branch in node.branches {
 					if cond := branch.cond {
 						collect_condition_refs(cond, scope, mut out)
 					}
-					collect_source_index(branch.body, scope, root_scope, filename, lines, offsets, mut out)
+					collect_source_index(branch.body, scope, root_scope, filename, lines, offsets,
+						line_docs, mut out)
 				}
 			}
 			EachDir {
-				pending.clear()
 				collect_expr_refs(*node.source, scope, mut out)
 				if node.body_start.line > 0 {
 					each_scope := SourceScope{
@@ -558,13 +557,14 @@ fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope,
 								node.name_spans[i], each_scope)
 						}
 					}
-					collect_source_index(node.body, each_scope, root_scope, filename, lines, offsets, mut out)
+					collect_source_index(node.body, each_scope, root_scope, filename, lines, offsets,
+						line_docs, mut out)
 				} else {
-					collect_source_index(node.body, scope, root_scope, filename, lines, offsets, mut out)
+					collect_source_index(node.body, scope, root_scope, filename, lines, offsets,
+						line_docs, mut out)
 				}
 			}
 			IncludeDir {
-				pending.clear()
 				add_reference(mut out, .mixin, node.name, node.name_span, node.namespace,
 					node.namespace_span, scope)
 				for arg in node.args {
@@ -582,27 +582,25 @@ fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope,
 								node.using_spans[i], content_scope)
 						}
 					}
-					collect_source_index(node.content, content_scope, root_scope, filename, lines, offsets, mut out)
+					collect_source_index(node.content, content_scope, root_scope, filename, lines, offsets,
+						line_docs, mut out)
 				} else {
-					collect_source_index(node.content, scope, root_scope, filename, lines, offsets, mut out)
+					collect_source_index(node.content, scope, root_scope, filename, lines, offsets,
+						line_docs, mut out)
 				}
 			}
 			ContentDir {
-				pending.clear()
 				for arg in node.args {
 					collect_expr_refs(arg, scope, mut out)
 				}
 			}
 			WarnDir {
-				pending.clear()
 				collect_seg_refs(node.segments, scope, mut out)
 			}
 			ErrorDir {
-				pending.clear()
 				collect_seg_refs(node.segments, scope, mut out)
 			}
 			UseDir {
-				pending.clear()
 				out.uses << make_source_use(node)
 				for entry in node.config {
 					collect_expr_refs(entry.value, scope, mut out)
@@ -610,7 +608,6 @@ fn collect_source_index(nodes []Node, scope SourceScope, root_scope SourceScope,
 				}
 			}
 			ForwardDir {
-				pending.clear()
 				out.forwards << make_source_forward(node)
 				for name in node.show {
 					add_forward_member(mut out, name, node.path, scope)
@@ -641,50 +638,50 @@ fn scope_end(end_span Span, parent SourceScope) Span {
 	return parent.end
 }
 
-fn doc_comment(pending []CommentNode, decl_line int) string {
-	if pending.len == 0 {
-		return ''
-	}
-	last := pending[pending.len - 1]
-	last_end := last.span.line + last.text.count('\n')
-	if decl_line != last_end + 1 {
-		return ''
-	}
-	mut parts := []string{}
-	for c in pending {
-		doc := clean_doc_comment(c.text)
-		if doc != '' {
-			parts << doc
+// line_doc_map keeps the full-line `//` comments that can document a
+// declaration, keyed by their 1-based line. Trailing comments and `@vcss`
+// pragmas are not documentation.
+fn line_doc_map(lines []string, comments []LineComment) map[int]string {
+	mut out := map[int]string{}
+	for c in comments {
+		if c.line < 1 || c.line > lines.len {
+			continue
 		}
+		line := lines[c.line - 1]
+		if line.trim_left(' \t') != c.text {
+			continue
+		}
+		body := c.text[2..].trim_space()
+		if body.starts_with('@vcss') {
+			continue
+		}
+		out[c.line] = body
 	}
-	return parts.join('\n')
+	return out
 }
 
-fn clean_doc_comment(text string) string {
-	mut body := text
-	if body.starts_with('/*') {
-		body = body[2..]
-	}
-	if body.ends_with('*/') {
-		body = body[..body.len - 2]
-	}
-	mut lines := []string{}
-	for line in body.split_into_lines() {
-		mut l := line.trim_space()
-		if l.starts_with('*') {
-			l = l[1..].trim_space()
+// line_doc_comment returns the contiguous `//` block directly above decl_line.
+// A blank line, code or a `/* ... */` comment breaks the association.
+fn line_doc_comment(line_docs map[int]string, decl_line int) string {
+	mut parts := []string{}
+	mut ln := decl_line - 1
+	for ln >= 1 {
+		if ln !in line_docs {
+			break
 		}
-		lines << l
+		parts << line_docs[ln]
+		ln--
 	}
+	parts = parts.reverse()
 	mut start := 0
-	mut end := lines.len
-	for start < end && lines[start] == '' {
+	mut end := parts.len
+	for start < end && parts[start] == '' {
 		start++
 	}
-	for end > start && lines[end - 1] == '' {
+	for end > start && parts[end - 1] == '' {
 		end--
 	}
-	return lines[start..end].join('\n')
+	return parts[start..end].join('\n')
 }
 
 fn make_source_declaration(kind DeclarationKind, name string, span Span, name_span Span, doc string, lines []string, scope SourceScope) SourceDeclaration {

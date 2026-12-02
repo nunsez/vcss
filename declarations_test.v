@@ -1,7 +1,7 @@
 module vcss
 
 fn test_source_declarations_docs_and_spans() {
-	src := '/* Brand color */\n$brand: #06c;\n\n/* Button */\n@mixin button($bg: #333) {\n  color: $bg;\n}\n'
+	src := '// Brand color\n$brand: #06c;\n\n// Button\n@mixin button($bg: #333) {\n  color: $bg;\n}\n'
 	decls := source_declarations(src, 'test.vcss')
 	assert decls.len == 3
 	assert decls[0].kind == .variable
@@ -27,13 +27,13 @@ fn test_source_declarations_docs_and_spans() {
 }
 
 fn test_source_declarations_blank_line_breaks_doc() {
-	decls := source_declarations('/* old */\n\n/* new */\n$x: 1;\n', 'test.vcss')
+	decls := source_declarations('// old\n\n// new\n$x: 1;\n', 'test.vcss')
 	assert decls.len == 1
 	assert decls[0].doc == 'new'
 }
 
 fn test_source_declarations_merges_adjacent_comments() {
-	decls := source_declarations('/* first */\n/* second */\n$x: 1;\n', 'test.vcss')
+	decls := source_declarations('// first\n// second\n$x: 1;\n', 'test.vcss')
 	assert decls.len == 1
 	assert decls[0].doc == 'first\nsecond'
 }
@@ -48,11 +48,46 @@ fn test_source_declarations_ignores_map_keys_and_finds_nested() {
 	assert names == ['map', 'nested', 'key']
 }
 
-fn test_source_declarations_multiline_comment() {
-	src := '/**\n * Line one.\n * Line two.\n */\n$brand: red;\n'
+fn test_source_declarations_multiline_doc() {
+	src := '// Line one.\n// Line two.\n$brand: red;\n'
 	decls := source_declarations(src, 'test.vcss')
 	assert decls.len == 1
 	assert decls[0].doc == 'Line one.\nLine two.'
+}
+
+fn test_source_declarations_block_comment_is_not_doc() {
+	decls := source_declarations('/* Brand color */\n$brand: red;\n', 'test.vcss')
+	assert decls.len == 1
+	assert decls[0].doc == ''
+}
+
+fn test_source_declarations_line_doc_without_space() {
+	decls := source_declarations('//Brand\n$brand: red;\n', 'test.vcss')
+	assert decls[0].doc == 'Brand'
+}
+
+fn test_source_declarations_line_doc_breaks_on_block_comment() {
+	after := source_declarations('// text\n/* css */\n$x: 1;\n', 'test.vcss')
+	assert after[0].doc == ''
+	before := source_declarations('/* css */\n// text\n$x: 1;\n', 'test.vcss')
+	assert before[0].doc == 'text'
+}
+
+fn test_source_declarations_pragma_is_not_doc() {
+	decls := source_declarations('// @vcss: flatten\n$x: 1;\n', 'test.vcss')
+	assert decls[0].doc == ''
+}
+
+fn test_source_declarations_indented_line_doc() {
+	decls := source_declarations('.a {\n\t// Nested\n\t$nested: 1;\n}\n', 'test.vcss')
+	assert decls.len == 1
+	assert decls[0].doc == 'Nested'
+}
+
+fn test_source_declarations_trailing_comment_is_not_doc() {
+	decls := source_declarations('$a: 1; // note\n$b: 2;\n', 'test.vcss')
+	assert decls.len == 2
+	assert decls[1].doc == ''
 }
 
 fn test_source_forwards() {

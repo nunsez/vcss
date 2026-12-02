@@ -550,8 +550,8 @@ The compiler is a pipeline of small modules with one job each:
    64 statements with one lexer/parser per batch. In both paths tokens are
    dropped after parsing; the AST is retained in `ParsedSource` groups so a
    parsed document can be checked or compiled without reparsing. Doc-comment
-   indexing walks the whole top-level node stream, so a comment and its
-   declaration may cross a group boundary.
+   data is collected across all parse chunks, so a comment and its declaration
+   may cross a group boundary.
 3. **Lexing and parsing** turn source into tokens and an AST. The tooling
    parser also builds a source index (declarations, scopes, `@use`/`@forward`)
    in the same pass.

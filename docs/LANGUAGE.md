@@ -15,10 +15,16 @@ useful for accumulators inside `@each` or a mixin.
 
 ## Comments
 
-`/* ... */` is a preserved CSS comment: it is emitted to the output. `//` is
-a silent line comment: it runs to the end of the line and never reaches the
-output. A `//` inside a string, a raw literal or `url(...)` is literal text,
-not a comment. Header directives use `//` too, so they never leak into the CSS.
+`/* ... */` is a preserved CSS comment: it is emitted to the output and is
+never documentation. `//` is a silent line comment: it runs to the end of the
+line and never reaches the output. A `//` inside a string, a raw literal or
+`url(...)` is literal text, not a comment. Header directives use `//` too, so
+they never leak into the CSS.
+
+A contiguous block of `//` lines directly above a variable or mixin declaration
+is its documentation: tooling shows it on hover. A blank line, code or a
+`/* ... */` comment between the block and the declaration breaks the
+association. `// @vcss:` pragmas are not documentation.
 
 ```vcss
 // not emitted

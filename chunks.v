@@ -186,8 +186,9 @@ fn split_top_level_chunks(src string) []SourceChunk {
 	return out
 }
 
-fn parse_chunk(chunk SourceChunk, filename string, lines []string) ([]Node, []CompileError) {
+fn parse_chunk(chunk SourceChunk, filename string, lines []string, keep_line_comments bool) ([]Node, []CompileError, []LineComment) {
 	mut lx := new_lexer(chunk.text, filename, chunk.offset, chunk.line, chunk.col, lines)
+	lx.keep_line_comments = keep_line_comments
 	toks := lx.tokenize()
 	mut errs := lx.errors.clone()
 	mut p := Parser{
@@ -197,13 +198,13 @@ fn parse_chunk(chunk SourceChunk, filename string, lines []string) ([]Node, []Co
 	}
 	items := p.parse_items(false)
 	errs << p.errors
-	return items, errs
+	return items, errs, lx.line_comments
 }
 
 // parse_chunk_batch parses several adjacent top-level chunks with one lexer and
 // parser. It keeps the chunker's memory bound while avoiding one parser setup
 // per statement on large files.
-fn parse_chunk_batch(batch []SourceChunk, src string, filename string, lines []string) ([]Node, []CompileError) {
+fn parse_chunk_batch(batch []SourceChunk, src string, filename string, lines []string, keep_line_comments bool) ([]Node, []CompileError, []LineComment) {
 	first := batch[0]
 	last := batch[batch.len - 1]
 	end := last.offset + last.text.len
@@ -212,5 +213,5 @@ fn parse_chunk_batch(batch []SourceChunk, src string, filename string, lines []s
 		offset: first.offset
 		line:   first.line
 		col:    first.col
-	}, filename, lines)
+	}, filename, lines, keep_line_comments)
 }

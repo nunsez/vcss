@@ -199,7 +199,7 @@ fn test_lsp_background_diagnostics_and_completion() {
 	build := sh('${@VEXE} -d langserver -o "${bin}" "${cli_src_dir()}"')
 	assert build.exit_code == 0, build.output
 	main_file := os.join_path(dir, 'main.vcss')
-	os.write_file(main_file, '/* Brand */\n$brand: red;\n.a { color: #{$brand}; }\n') or { panic(err.msg()) }
+	os.write_file(main_file, '// Brand\n$brand: red;\n.a { color: #{$brand}; }\n') or { panic(err.msg()) }
 	uri := path_to_uri(main_file)
 	mut p := os.new_process(bin)
 	p.set_args(['lsp'])
@@ -225,7 +225,7 @@ fn test_lsp_background_diagnostics_and_completion() {
 				'uri':        uri
 				'languageId': 'vcss'
 				'version':    1
-				'text':       '/* Brand */\n$brand: red;\n.a { color: #{$brand}; }\n'
+				'text':       '// Brand\n$brand: red;\n.a { color: #{$brand}; }\n'
 			}
 		}
 	}))
@@ -288,7 +288,7 @@ fn test_lsp_background_diagnostics_and_completion() {
 				'version': 2
 			}
 			'contentChanges': [map[string]json2.Any{
-				'text': '/* Changed */\n$brand: red;\n.a { color: #{$brand}; }\n'
+				'text': '// Changed\n$brand: red;\n.a { color: #{$brand}; }\n'
 			}]
 		}
 	}))
@@ -372,7 +372,7 @@ fn test_lsp_standalone_binary() {
 }
 
 fn test_lsp_hover_and_definition_for_local_declarations() {
-	text := '/* Brand color */\n$brand: #06c;\n\n/* Button */\n@mixin button($bg: #333) {\n  color: $bg;\n}\n.a {\n  color: #{$brand};\n  @include button(#333);\n}\n'
+	text := '// Brand color\n$brand: #06c;\n\n// Button\n@mixin button($bg: #333) {\n  color: $bg;\n}\n.a {\n  color: #{$brand};\n  @include button(#333);\n}\n'
 	uri := 'file:///tmp/vcss-lsp-local.vcss'
 	mut prov := vcss.new_disk_provider()
 	mut cache := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
@@ -405,7 +405,7 @@ fn test_lsp_definition_follows_forward_chain() {
 	base := os.join_path(dir, 'base.vcss')
 	index := os.join_path(dir, 'index.vcss')
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(base, '/* Base brand */\n$brand: #06c;\n') or { panic(err.msg()) }
+	os.write_file(base, '// Base brand\n$brand: #06c;\n') or { panic(err.msg()) }
 	os.write_file(index, '@forward "base.vcss" as p-*;\n') or { panic(err.msg()) }
 	text := '@use "index.vcss";\n.a { color: #{$index.$p-brand}; }\n'
 	uri := path_to_uri(main)
@@ -454,7 +454,7 @@ fn test_lsp_module_mixin_hover_and_definition() {
 	defer { remove_test_dir(dir) }
 	parts := os.join_path(dir, 'parts.vcss')
 	main := os.join_path(dir, 'main.vcss')
-	os.write_file(parts, '/* Primary button */\n@mixin primary($c) { color: $c; }\n') or {
+	os.write_file(parts, '// Primary button\n@mixin primary($c) { color: $c; }\n') or {
 		panic(err.msg())
 	}
 	text := '@use "parts.vcss";\n.a { @include parts.primary(#06c); }\n'

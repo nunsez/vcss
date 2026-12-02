@@ -393,10 +393,10 @@ wrappers for callers that only need one side. `SourceForward.show` and
 distinguish `$brand` from `brand`.
 
 Declarations cover variables, mixins, mixin parameters, `@each` variables and
-`@include ... using (...)` content parameters, with their immediate
-`/* ... */` doc comments, declaration spans, name spans and lexical
-`SourceScope`. `SourceScope` contains `start`, `end` and `depth`; depth 0 means
-top level.
+`@include ... using (...)` content parameters, with their immediate `//` doc
+comments, declaration spans, name spans and lexical `SourceScope`. `/* ... */`
+is a plain CSS comment: it is emitted to the output and is never documentation.
+`SourceScope` contains `start`, `end` and `depth`; depth 0 means top level.
 
 Scope-aware lookup helpers:
 

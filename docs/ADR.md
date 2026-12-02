@@ -234,8 +234,8 @@ AST chunks for emission and GC; the parser still sees the whole file, so
 statement boundaries, `@else` chains and comments are handled by the normal
 parser. Files above the limit keep the chunked path, but parse adjacent chunks
 in batches with one lexer/parser (`parse_chunk_batch`) and group their AST the
-same way. Doc-comment indexing walks the whole top-level node stream, not each
-chunk independently, because a comment and its declaration may be in different
+same way. Doc-comment data is collected across all parse chunks, not per chunk
+independently, because a comment and its declaration may be in different
 chunks.
 
 **Consequences.**
