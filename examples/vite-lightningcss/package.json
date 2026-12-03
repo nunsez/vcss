@@ -1,0 +1,17 @@
+{
+  "name": "vcss-vite-lightningcss-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "browserslist": "^4.24.0",
+    "lightningcss": "^1.27.0",
+    "vite": "^7.0.0"
+  },
+  "devDependencies": {
+    "@vcss/vite": "file:../../packages/vite"
+  }
+}

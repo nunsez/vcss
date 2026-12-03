@@ -4,11 +4,13 @@ A CSS preprocessor written in V: variables, conditionals, loops, mixins,
 modules and interpolation — plus a typed, tooling-first compile layer. It
 validates its own language and CSS *structure* (balanced blocks, safe
 interpolation, selector shape), never CSS property grammar or browser support.
-One binary, zero dependencies, no Node.
+The core is one binary with zero dependencies; the optional Vite plugin is a
+thin adapter over `vcss transform --json`.
 
 Language specification: [SPECIFICATION.md](SPECIFICATION.md). Architecture decisions:
 [docs/ADR.md](docs/ADR.md). Source layout:
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Toolchain integration:
+[docs/INTEGRATION.md](docs/INTEGRATION.md).
 
 ## Install
 
@@ -46,6 +48,9 @@ vcss app.vcss                 # stdout
 vcss app.vcss -o app.css      # atomic write to a file
 vcss - -o app.css             # stdin -> file
 ```
+
+For Vite/Rollup, use the `transform --json` contract or `@vcss/vite`; see
+[docs/INTEGRATION.md](docs/INTEGRATION.md).
 
 `-o` creates parent directories. On a compile error, the output file is left
 untouched.
@@ -215,6 +220,10 @@ v run scripts/bench_tooling.vsh important,unused-variable
   generated from pinned `mdn-data`; `scripts/check_cssdata.vsh` verifies the
   committed table and runs in CI.
 - `--deps`, `--deps=json`, `--check`.
+- `vcss transform --json` — headless CSS + source map + deps + diagnostics for
+  Vite/Rollup and other tools.
+- `@vcss/vite` — Vite plugin with source maps, dependency watching and HMR
+  invalidation; pair it with Lightning CSS for targets/minification.
 - `--max-warnings=N`, `--warnings-as-errors`, `--diagnostics=json` for CI.
 - `--source-map` (sidecar `<out>.map`) with token-level mappings for selectors,
   at-rule preludes, declaration properties and values, including interpolated
