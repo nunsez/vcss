@@ -112,21 +112,30 @@ fn load_dependency_text(fs SourceProvider, path string) string {
 	return fs.load(path) or { Source{} }.text
 }
 
-fn is_external_url(ref string) bool {
-	lower := ref.to_lower()
-	return lower.starts_with('http://') || lower.starts_with('https://') || ref.starts_with('//')
-		|| lower.starts_with('data:')
+// DependencyGraph is the result of collect_dependency_graph. A truncated graph
+// is partial: callers must not treat it as a complete rebuild set.
+pub struct DependencyGraph {
+pub:
+	paths     []string
+	truncated bool
 }
 
-// collect_dependencies returns the dependency graph of a document without
+// collect_dependencies returns just the paths from collect_dependency_graph.
+pub fn collect_dependencies(src string, filename string, opts CompileOptions) []string {
+	return collect_dependency_graph(src, filename, opts).paths
+}
+
+// collect_dependency_graph returns the dependency graph of a document without
 // compiling it. Paths are resolved like `@use`/`@forward`: built-in `vcss:*`
 // modules are skipped, missing files are kept so tooling can wait for them,
-// and raw CSS modules are listed without being parsed. `root` is enforced:
+// and raw CSS modules are listed without being parsed. `@import` is CSS
+// passthrough and is deliberately not a dependency edge. `root` is enforced:
 // paths outside it are skipped. The result is deduplicated and starts with
 // `filename` unless it is stdin. Parse errors are tolerated: the graph is
 // best-effort, which is what incremental rebuilders need after a failed
-// compilation.
-pub fn collect_dependencies(src string, filename string, opts CompileOptions) []string {
+// compilation. Hitting max_dependency_files or max_loaded_bytes sets
+// `truncated` instead of silently returning a complete-looking partial graph.
+pub fn collect_dependency_graph(src string, filename string, opts CompileOptions) DependencyGraph {
 	fs := provider_or_disk(opts.fs)
 	virtual := fs.is_virtual()
 	mut out := []string{}
@@ -135,6 +144,7 @@ pub fn collect_dependencies(src string, filename string, opts CompileOptions) []
 	mut texts := map[string]string{}
 	mut queue := []string{}
 	mut loaded_bytes := 0
+	mut truncated := false
 	max_deps := opts.limit_dependency_files()
 	max_bytes := opts.limit_loaded_bytes()
 	root := if opts.root != '' { canonical_path(opts.root, virtual) } else { '' }
@@ -149,6 +159,7 @@ pub fn collect_dependencies(src string, filename string, opts CompileOptions) []
 	mut i := 0
 	for i < queue.len {
 		if out.len >= max_deps {
+			truncated = true
 			break
 		}
 		current := queue[i]
@@ -159,6 +170,7 @@ pub fn collect_dependencies(src string, filename string, opts CompileOptions) []
 		}
 		loaded_bytes += text.len
 		if loaded_bytes > max_bytes {
+			truncated = true
 			break
 		}
 		directives := source_directives(text, current)
@@ -168,11 +180,6 @@ pub fn collect_dependencies(src string, filename string, opts CompileOptions) []
 		}
 		for f in directives.forwards {
 			refs << f.path
-		}
-		for ref in directives.imports {
-			if !is_external_url(ref) {
-				refs << ref
-			}
 		}
 		for ref in refs {
 			if ref.starts_with('vcss:') {
@@ -184,6 +191,7 @@ pub fn collect_dependencies(src string, filename string, opts CompileOptions) []
 			}
 			if resolved !in seen {
 				if out.len >= max_deps {
+					truncated = true
 					break
 				}
 				seen[resolved] = true
@@ -196,5 +204,8 @@ pub fn collect_dependencies(src string, filename string, opts CompileOptions) []
 			queue << resolved
 		}
 	}
-	return out
+	return DependencyGraph{
+		paths:     out
+		truncated: truncated
+	}
 }

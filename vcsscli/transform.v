@@ -17,12 +17,13 @@ mut:
 
 struct TransformResponse {
 mut:
-	version    int = 1
-	css        string
-	source_map string @[json: 'sourceMap']
-	deps       []string
-	warnings   []JsonDiagnostic
-	errors     []JsonDiagnostic
+	version        int = 1
+	css            string
+	source_map     string @[json: 'sourceMap']
+	deps           []string
+	deps_truncated bool @[json: 'depsTruncated']
+	warnings       []JsonDiagnostic
+	errors         []JsonDiagnostic
 }
 
 fn transform_error(message string) TransformResponse {
@@ -141,16 +142,17 @@ fn run_transform(args []string) !int {
 		aliases:    aliases
 		source_map: request.source_map
 	) or {
-		deps := vcss.collect_dependencies(request.source, request.filename,
+		graph := vcss.collect_dependency_graph(request.source, request.filename,
 			root:    root
 			aliases: aliases
 		)
 		errors, warnings := transform_error_diagnostics(err, request.filename)
 		transform_print(TransformResponse{
-			version:  1
-			deps:     deps
-			warnings: warnings
-			errors:   errors
+			version:        1
+			deps:           graph.paths
+			deps_truncated: graph.truncated
+			warnings:       warnings
+			errors:         errors
 		})
 		return 1
 	}

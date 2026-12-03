@@ -230,10 +230,15 @@ while a `@use` target does not exist yet:
 deps := vcss.collect_dependencies(src, 'app.vcss')
 ```
 
-`collect_dependencies` walks `@use` and `@forward` with the real parser, so
-comments, `with (...)` and multi-line directives are handled correctly. Local
-`@import` URLs are included as graph edges; external `http(s)://`, `//` and
-`data:` URLs are skipped. Built-in `vcss:*` modules are skipped, raw CSS modules
+`collect_dependency_graph` returns `DependencyGraph { paths, truncated }`.
+`truncated` is true when `max_dependency_files` or `max_loaded_bytes` was hit;
+the paths are then a partial graph, not a complete rebuild set.
+`collect_dependencies` is the convenience form that returns only the paths.
+
+`collect_dependency_graph` walks `@use` and `@forward` with the real parser, so
+comments, `with (...)` and multi-line directives are handled correctly.
+`@import` is CSS passthrough and is not a dependency edge, because it never
+reads the disk. Built-in `vcss:*` modules are skipped, raw CSS modules
 are listed but not parsed, missing files are kept so tooling can wait for
 them, and parse errors do not abort the walk. `CompileOptions.root` is enforced; paths outside the root are skipped. The
 result is deduplicated and starts with `filename` unless it is stdin. It never

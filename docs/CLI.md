@@ -82,6 +82,8 @@ missing modules. Add `--check` to validate as well.
 `--deps` keeps the entry path exactly as written on the command line; module
 paths are resolved and printed in the same relative or absolute form returned by
 `resolve_module_path`. `compile_result.deps` in the API follows the same rule.
+If the graph hits the dependency-file or loaded-byte limit, `--deps` fails
+instead of printing a partial rebuild set.
 
 ## One input
 
@@ -102,8 +104,8 @@ vcss src/index.vcss -o dist/bundle.css
 Each reachable module contributes its CSS once, dependencies first, so a barrel
 file that only `@forward`s other modules still produces one stylesheet. Raw
 `.css` modules are inserted verbatim and `@import` is emitted as written, never
-resolved. Use `--deps` to list the files a bundle pulls in and `--source-map`
-to map the result back to them.
+resolved or read. Use `--deps` to list the `@use`/`@forward` files a bundle
+actually reads and `--source-map` to map the result back to them.
 
 `.css` modules are raw `@use` data, not lint or format targets: `vcss lint`
 and `vcss fmt` accept `.vcss` files and directories. A directory lint still

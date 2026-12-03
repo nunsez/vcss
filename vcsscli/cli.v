@@ -763,12 +763,15 @@ fn run_deps(opts Options, input string, output string) ! {
 	}
 	source, filename := input_source(input, opts.filename)!
 	tune_gc(source.len)
-	deps := vcss.collect_dependencies(source, filename, root: opts.root, aliases: opts.aliases)
+	graph := vcss.collect_dependency_graph(source, filename, root: opts.root, aliases: opts.aliases)
+	if graph.truncated {
+		return error('dependency graph truncated at ${graph.paths.len} files')
+	}
 	if opts.deps_json {
-		println(json2.encode(deps, escape_unicode: true, time_as_unix: true))
+		println(json2.encode(graph.paths, escape_unicode: true, time_as_unix: true))
 		return
 	}
-	println(depfile(output, deps))
+	println(depfile(output, graph.paths))
 }
 
 fn report_warnings(opts Options, result vcss.CompileResult) ! {

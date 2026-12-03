@@ -612,8 +612,8 @@ fn test_collect_dependencies_uses_the_parser() {
 	assert os.join_path(dir, 'tokens.vcss') in deps
 	assert os.join_path(dir, 'reset.css') in deps
 	assert os.join_path(dir, 'missing.vcss') in deps
-	assert os.join_path(dir, 'theme.css') in deps
-	assert os.join_path(dir, 'print.css') in deps
+	assert os.join_path(dir, 'theme.css') !in deps
+	assert os.join_path(dir, 'print.css') !in deps
 	assert os.join_path(dir, 'commented.vcss') !in deps
 	assert deps.any(!it.contains('cdn.example'))
 }

@@ -87,9 +87,10 @@ fn test_collect_dependencies_limit() {
 	mut overlay := new_overlay(EmptyProvider{})
 	overlay.set('a.vcss', '@use "b.vcss";\n')
 	overlay.set('b.vcss', '$brand := red;\n')
-	deps := collect_dependencies('@use "a.vcss";\n', '', CompileOptions{
+	graph := collect_dependency_graph('@use "a.vcss";\n', '', CompileOptions{
 		fs:                   SourceProvider(overlay)
 		max_dependency_files: 1
 	})
-	assert deps.len == 1
+	assert graph.paths.len == 1
+	assert graph.truncated
 }

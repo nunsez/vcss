@@ -460,7 +460,6 @@ struct SourceDirectives {
 mut:
 	uses     []SourceUse
 	forwards []SourceForward
-	imports  []string
 }
 
 // source_directives parses a file only far enough to collect its top-level
@@ -474,55 +473,11 @@ fn source_directives(src string, filename string) SourceDirectives {
 			match node {
 				UseDir { out.uses << make_source_use(node) }
 				ForwardDir { out.forwards << make_source_forward(node) }
-				AtRule {
-					if node.name.to_lower() == 'import' {
-						if url := import_url(fragment_text_strip_first(node.prelude)) {
-							out.imports << url
-						}
-					}
-				}
 				else {}
 			}
 		}
 	}
 	return out
-}
-
-// import_url extracts the URL from an @import prelude. It understands
-// `@import "x.css"`, `@import url("x.css")` and `@import url(x.css)`; media
-// queries and layer()/supports() clauses after the URL are ignored.
-fn import_url(prelude string) ?string {
-	text := prelude.trim_space()
-	if text == '' {
-		return none
-	}
-	if text.starts_with('url(') {
-		end := text.index_u8(`)`)
-		if end < 0 {
-			return none
-		}
-		inner := text[4..end].trim_space()
-		return unquote_import_url(inner)
-	}
-	if text[0] == `"` || text[0] == `'` {
-		quote := text[0]
-		end := text[1..].index_u8(quote)
-		if end < 0 {
-			return none
-		}
-		return text[1..end + 1]
-	}
-	return none
-}
-
-fn unquote_import_url(text string) ?string {
-	if text.len >= 2 && (text[0] == `"` || text[0] == `'`) && text[text.len - 1] == text[0] {
-		return text[1..text.len - 1]
-	}
-	if text != '' {
-		return text
-	}
-	return none
 }
 
 // span_at_offset converts a byte offset into a 1-based line and rune column
