@@ -155,6 +155,7 @@ mut:
 	// by_path maps a module key (real absolute path) to every cache key that
 	// stores it, including inspect-only variants.
 	by_path map[string][]string
+	order   []string
 	hits    int
 	misses  int
 }
@@ -173,12 +174,21 @@ pub fn (c &ModuleCache) misses() int {
 pub fn (mut c ModuleCache) clear() {
 	c.entries.clear()
 	c.by_path.clear()
+	c.order.clear()
 	c.hits = 0
 	c.misses = 0
 }
 
+fn cache_order_remove(mut order []string, key string) {
+	idx := order.index(key)
+	if idx >= 0 {
+		order.delete(idx)
+	}
+}
+
 fn (mut c ModuleCache) remove_key(key string) {
 	entry := c.entries[key] or { return }
+	cache_order_remove(mut c.order, key)
 	path_keys := c.by_path[entry.mod.key] or { []string{} }
 	mut kept := []string{cap: path_keys.len}
 	for path_key in path_keys {
@@ -215,6 +225,7 @@ pub fn new_module_cache() &ModuleCache {
 	return &ModuleCache{
 		entries: map[string]ModuleCacheEntry{}
 		by_path: map[string][]string{}
+		order:   []string{}
 	}
 }
 

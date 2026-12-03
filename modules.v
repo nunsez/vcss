@@ -277,10 +277,16 @@ fn (mut c ModuleCache) put(key string, mod &Module) {
 	c.entries[key] = ModuleCacheEntry{
 		mod: mod
 	}
+	c.order << key
 	if mod.key != '' {
 		mut keys := c.by_path[mod.key] or { []string{} }
 		keys << key
 		c.by_path[mod.key] = keys
+	}
+	if c.order.len > max_module_cache_entries {
+		oldest := c.order[0]
+		c.order.delete(0)
+		c.remove_key(oldest)
 	}
 }
 

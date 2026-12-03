@@ -210,6 +210,7 @@ pub fn (p &EmptyProvider) revision() int {
 pub struct SigCache {
 mut:
 	entries map[string]SourceSig
+	order   []string
 	mutex   sync.Mutex
 }
 
@@ -217,6 +218,7 @@ mut:
 pub fn new_sig_cache() &SigCache {
 	return &SigCache{
 		entries: map[string]SourceSig{}
+		order:   []string{}
 	}
 }
 
@@ -238,7 +240,16 @@ pub fn (mut c SigCache) put(path string, sig SourceSig) {
 	defer {
 		c.mutex.unlock()
 	}
-	c.entries[os.norm_path(path)] = sig
+	key := os.norm_path(path)
+	if key !in c.entries {
+		c.order << key
+	}
+	c.entries[key] = sig
+	if c.order.len > max_sig_cache_entries {
+		oldest := c.order[0]
+		c.order.delete(0)
+		c.entries.delete(oldest)
+	}
 }
 
 // invalidate drops the cached signature for path.
@@ -247,7 +258,9 @@ pub fn (mut c SigCache) invalidate(path string) {
 	defer {
 		c.mutex.unlock()
 	}
-	c.entries.delete(os.norm_path(path))
+	key := os.norm_path(path)
+	cache_order_remove(mut c.order, key)
+	c.entries.delete(key)
 }
 
 // clear drops every cached signature.
@@ -257,6 +270,7 @@ pub fn (mut c SigCache) clear() {
 		c.mutex.unlock()
 	}
 	c.entries.clear()
+	c.order.clear()
 }
 
 // len returns the number of cached signatures.

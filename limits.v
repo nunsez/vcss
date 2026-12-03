@@ -31,6 +31,12 @@ const snippet_context_runes = 80
 // Directory listings are for completion only; a huge directory must not turn
 // one keystroke into an unbounded sort/allocation.
 pub const max_completion_dir_entries = 1000
+// Long-lived tooling caches are bounded so an editor session cannot grow them
+// without limit. Eviction is FIFO; correctness never depends on a cache hit.
+pub const max_module_cache_entries = 2048
+pub const max_index_cache_entries = 1024
+pub const max_sig_cache_entries = 4096
+pub const max_workspace_cache_entries = 2048
 
 fn (opts CompileOptions) limit_eval_steps() int {
 	return if opts.max_eval_steps > 0 { opts.max_eval_steps } else { max_eval_steps }

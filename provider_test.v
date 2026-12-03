@@ -318,6 +318,39 @@ fn test_cached_provider_invalidates_only_changed_overlay_path() {
 	assert cached_b.hash == first_b.hash
 }
 
+fn test_long_lived_caches_are_bounded() {
+	mut modules := new_module_cache()
+	for i in 0 .. max_module_cache_entries + 2 {
+		modules.put('cache-${i}', &Module{
+			key:  'module-${i}'
+			path: 'module-${i}'
+		})
+	}
+	assert modules.entries.len == max_module_cache_entries
+	mut sigs := new_sig_cache()
+	for i in 0 .. max_sig_cache_entries + 2 {
+		sigs.put('sig-${i}', missing_sig)
+	}
+	assert sigs.len() == max_sig_cache_entries
+	mut workspace := new_workspace_cache()
+	for i in 0 .. max_workspace_cache_entries + 2 {
+		workspace.put('workspace-${i}', CachedWorkspaceIndex{})
+	}
+	assert workspace.indexes.len == max_workspace_cache_entries
+	mut indexes := new_index_cache()
+	mut files := map[string]string{}
+	for i in 0 .. max_index_cache_entries + 2 {
+		files['/virtual/f${i}.vcss'] = '$x := ${i};\n'
+	}
+	prov := &MapProvider{
+		files: files
+	}
+	for i in 0 .. max_index_cache_entries + 2 {
+		_ := indexes.load_with('/virtual/f${i}.vcss', prov)
+	}
+	assert indexes.entries.len == max_index_cache_entries
+}
+
 fn test_compiler_invalidate_keeps_overlay_buffer() {
 	dir := prov_temp_dir('invalidate-overlay')
 	defer {

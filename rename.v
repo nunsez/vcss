@@ -55,11 +55,11 @@ pub:
 pub struct WorkspaceCache {
 mut:
 	indexes map[string]CachedWorkspaceIndex
+	order   []string
 }
 
 struct CachedWorkspaceIndex {
 	sig   SourceSig
-	text  string
 	index SourceIndex
 }
 
@@ -67,6 +67,7 @@ struct CachedWorkspaceIndex {
 pub fn new_workspace_cache() &WorkspaceCache {
 	return &WorkspaceCache{
 		indexes: map[string]CachedWorkspaceIndex{}
+		order:   []string{}
 	}
 }
 
@@ -236,7 +237,6 @@ fn (mut w Workspace) load(path string) ?SourceIndex {
 		if cached := w.cache.indexes[key] {
 			if cached.sig.same_content(sig) {
 				w.indexes[key] = cached.index
-				w.texts[key] = cached.text
 				return cached.index
 			}
 		}
@@ -249,13 +249,24 @@ fn (mut w Workspace) load(path string) ?SourceIndex {
 	w.indexes[key] = index
 	w.texts[key] = text
 	if w.cache != unsafe { nil } {
-		w.cache.indexes[key] = CachedWorkspaceIndex{
+		w.cache.put(key, CachedWorkspaceIndex{
 			sig:   w.overlay.sig(key)
-			text:  text
 			index: index
-		}
+		})
 	}
 	return index
+}
+
+fn (mut c WorkspaceCache) put(key string, entry CachedWorkspaceIndex) {
+	if key !in c.indexes {
+		c.order << key
+	}
+	c.indexes[key] = entry
+	if c.order.len > max_workspace_cache_entries {
+		oldest := c.order[0]
+		c.order.delete(0)
+		c.indexes.delete(oldest)
+	}
 }
 
 fn span_hit(span Span, line int, col int, name_len int) bool {
