@@ -41,6 +41,21 @@ v run bench/check.vsh
 It compiles 2000 and 4000 generated rules and compares the per-rule cost. A
 per-rule ratio above 1.3x is reported as a warning.
 
+## Source map scaling
+
+```sh
+v run bench/source_map.vsh
+```
+
+It compiles 2000 and 4000 generated rules with `--source-map` and compares the
+per-rule cost. Generation records the generated position while writing, so
+doubling the rule count should roughly double the time. A per-rule ratio above
+1.3x is reported as a warning.
+
+Reference on Apple Silicon macOS, V 0.5.2, `-prod`: 2k **~95 ms**, 4k
+**~167 ms**, per-rule **~0.88x**. The previous rescan-based implementation was
+superlinear (1.88x per-rule, 5.8 s at 4k rules); the current one stays linear.
+
 ## Compare with Dart Sass
 
 Use the native Dart Sass executable, not the npm JS wrapper, so process startup
@@ -61,26 +76,26 @@ process time, including startup and CSS generation.
 
 ### Compile time
 
-Measured 2026-12-02 on Apple Silicon macOS, V 0.5.2, Dart Sass 1.108.2,
+Measured 2026-12-03 on Apple Silicon macOS, V 0.5.2, Dart Sass 1.108.2,
 `-prod` (`sass/vcss` above 1 means vcss is faster):
 
 | workload | vcss ms | sass ms | sass/vcss |
 |---|---:|---:|---:|
-| flat 2000 | 22.9 | 83.3 | 3.64 |
-| flat 10000 | 55.0 | 178.7 | 3.25 |
-| nested 2000 | 37.7 | 130.7 | 3.47 |
-| nested 10000 | 133.8 | 347.8 | 2.60 |
-| mixins 2000 | 20.2 | 72.7 | 3.61 |
-| mixins 10000 | 53.7 | 142.7 | 2.66 |
-| loops 2000 | 42.0 | 160.5 | 3.82 |
-| loops 10000 | 148.1 | 494.4 | 3.34 |
-| decls 2000 | 50.8 | 139.9 | 2.76 |
-| decls 10000 | 207.4 | 405.3 | 1.95 |
+| flat 2000 | 25.0 | 86.0 | 3.44 |
+| flat 10000 | 70.9 | 182.2 | 2.57 |
+| nested 2000 | 43.2 | 128.6 | 2.98 |
+| nested 10000 | 145.8 | 346.0 | 2.37 |
+| mixins 2000 | 28.1 | 79.6 | 2.83 |
+| mixins 10000 | 77.7 | 140.9 | 1.81 |
+| loops 2000 | 61.2 | 155.9 | 2.55 |
+| loops 10000 | 266.1 | 499.2 | 1.88 |
+| decls 2000 | 67.3 | 140.0 | 2.08 |
+| decls 10000 | 372.8 | 406.5 | 1.09 |
 
-vcss is **1.9–3.8x faster** in every measured shape. The largest gain came from
-pre-sizing the Boehm heap for large CLI inputs (`vcsscli/gc_tune.v`); a fast
-path for simple property names (`fragment_text_strip_first`) removed another
-allocation-heavy step.
+vcss is **1.1–3.4x faster** in every measured shape. This run was taken while
+the machine was busy; vcss is more sensitive to load than Dart Sass, so
+absolute times are higher than an idle run. Re-measure on an idle machine
+before publishing numbers.
 
 ### Memory
 
@@ -111,7 +126,7 @@ v run bench/modules.vsh
 ```
 
 On macOS it uses `/usr/bin/time -l`, on Linux `/usr/bin/time -v`. Example
-result on an M1 Pro (`-prod`): **~115 ms**, **~39 MB max RSS** for 120 modules.
+result on an M1 Pro (`-prod`): **~115 ms**, **~47 MB max RSS** for 120 modules.
 
 ## Module cache reuse
 
