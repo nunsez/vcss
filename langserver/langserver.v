@@ -455,28 +455,73 @@ fn diagnostics_json(uri string, version int, diagnostics []json2.Any) string {
 	return json2.encode(params)
 }
 
-fn diagnostic_item(doc Document, span vcss.Span, severity int, category vcss.ErrCategory, message string, includes []vcss.IncludeFrame, fs ?vcss.SourceProvider) json2.Any {
+fn diagnostic_item_model(doc Document, d vcss.Diagnostic, span vcss.Span, message string, fs ?vcss.SourceProvider) json2.Any {
+	severity := match d.severity {
+		.error { 1 }
+		.warning { 2 }
+		.info { 3 }
+		.hint { 4 }
+	}
 	mut item := map[string]json2.Any{
 		'range':    diagnostic_range(doc.runes, span)
 		'severity': severity
-		'source':   'vcss'
-		'code':     category.diagnostic_code()
+		'source':   d.source
+		'code':     d.code
 		'message':  message
 	}
-	if includes.len > 0 {
+	if d.related.len > 0 {
 		mut related := []json2.Any{}
-		for inc in includes {
+		for frame in d.related {
+			line := frame.range.start.line
+			col := frame.range.start.column
 			related << json2.Any(map[string]json2.Any{
 				'location': map[string]json2.Any{
-					'uri':   path_to_uri(inc.path)
-					'range': lsp_range_for_source(inc.path, inc.line, inc.col, 1, fs)
+					'uri':   path_to_uri(frame.path)
+					'range': lsp_range_for_source(frame.path, line, col, 1, fs)
 				}
-				'message':  'included from'
+				'message':  frame.message
 			})
 		}
 		item['relatedInformation'] = json2.Any(related)
 	}
 	return json2.Any(item)
+}
+
+fn diagnostic_item(doc Document, span vcss.Span, severity int, category vcss.ErrCategory, message string, includes []vcss.IncludeFrame, fs ?vcss.SourceProvider) json2.Any {
+	mut related := []vcss.DiagnosticRelated{cap: includes.len}
+	for frame in includes {
+		pos := vcss.DiagnosticPosition{
+			line:   frame.line
+			column: frame.col
+		}
+		related << vcss.DiagnosticRelated{
+			path:    frame.path
+			range:   vcss.DiagnosticRange{
+				start: pos
+				end:   pos
+			}
+			message: 'included from'
+		}
+	}
+	d := vcss.Diagnostic{
+		severity: if severity == 1 { .error } else { .warning }
+		code:     category.diagnostic_code()
+		source:   'vcss'
+		category: category.str()
+		range:    vcss.DiagnosticRange{
+			start: vcss.DiagnosticPosition{
+				line:   span.line
+				column: span.col
+			}
+			end:   vcss.DiagnosticPosition{
+				line:   span.line
+				column: span.col
+			}
+		}
+		message:  message
+		related:  related
+	}
+	return diagnostic_item_model(doc, d, span, message, fs)
 }
 
 fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Compiler, unknown_properties UnknownPropertySeverity, lint_settings LintSettings) string {
@@ -490,7 +535,8 @@ fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Comp
 	doc_path := doc.parsed.filename
 	for e in check.errors {
 		if e.path == doc_path || e.path == '' {
-			out << diagnostic_item(doc, e.span, 1, e.category, e.message, e.includes, comp.fs)
+			d := vcss.diagnostic_from_compile_error(e)
+			out << diagnostic_item_model(doc, d, e.span, d.message, comp.fs)
 			continue
 		}
 		// Errors from imported modules have a span in that module. Point at the
@@ -509,11 +555,13 @@ fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Comp
 				break
 			}
 		}
-		out << diagnostic_item(doc, span, 1, e.category, '${e.path}: ${e.message}', e.includes, comp.fs)
+		d := vcss.diagnostic_from_compile_error(e)
+		out << diagnostic_item_model(doc, d, span, '${e.path}: ${d.message}', comp.fs)
 	}
 	for w in check.warnings {
 		if w.path == doc_path || w.path == '' {
-			out << diagnostic_item(doc, w.span, 2, w.category, w.message, w.includes, comp.fs)
+			d := vcss.diagnostic_from_compile_warning(w, false)
+			out << diagnostic_item_model(doc, d, w.span, d.message, comp.fs)
 		} else {
 			mut span := vcss.Span{
 				line: 1
@@ -528,7 +576,8 @@ fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Comp
 					break
 				}
 			}
-			out << diagnostic_item(doc, span, 2, w.category, '${w.path}: ${w.message}', w.includes, comp.fs)
+			d := vcss.diagnostic_from_compile_warning(w, false)
+			out << diagnostic_item_model(doc, d, span, '${w.path}: ${d.message}', comp.fs)
 		}
 	}
 	if !lint_owns_unknown_property(lint_settings) {

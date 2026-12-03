@@ -2,7 +2,8 @@
 
 vcss exposes two stable JSON documents: compiler diagnostics and lint
 findings. Both carry `"version": 1` and are compatibility views over the shared
-`Diagnostic` envelope in `diagnostics.v`.
+`Diagnostic` envelope in `diagnostics.v`. The compiler and lint build that
+model directly; the LSP converts it to protocol diagnostics.
 
 ## Diagnostics
 
