@@ -2,7 +2,6 @@ module langserver
 
 import json2
 import lint
-import os
 import strconv
 import time
 import vcss
@@ -853,20 +852,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 						}
 					}
 				}
-				mut config_errors := apply_project_config(mut config, roots)
-				if roots.len == 0 {
-					if cfg := vcss.project_config_for(os.getwd()) {
-						for input in cfg.input {
-							dir := os.dir(cfg.resolve_project_path(input))
-							if dir != '' && dir !in roots {
-								roots << dir
-							}
-						}
-						if roots.len > 0 {
-							config_errors << apply_project_config(mut config, roots)
-						}
-					}
-				}
+				config_errors := apply_project_config(mut config, roots)
 				send_response(id, map[string]json2.Any{
 					'capabilities': map[string]json2.Any{
 						// Positions are converted to and from UTF-16 code units.

@@ -4019,7 +4019,7 @@ fn test_lsp_project_config_roots_aliases_and_errors() {
 	defer {
 		remove_test_dir(bad)
 	}
-	os.write_file(os.join_path(bad, '.vcss.json5'), '{ output: { fileNames: "main.css" } }') or {
+	os.write_file(os.join_path(bad, '.vcss.json5'), '{ aliases: { "src/*": "x" } }') or {
 		panic(err.msg())
 	}
 	mut bad_config := ServerConfig{}

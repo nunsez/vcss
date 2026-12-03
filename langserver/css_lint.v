@@ -119,6 +119,11 @@ fn (config &ServerConfig) project_for_uri(roots []string, path string) vcss.Proj
 	if cfg := config.project_configs[key] {
 		return cfg
 	}
+	if config.project_configs.len == 0 {
+		if cfg := vcss.project_config_for(path) {
+			return cfg
+		}
+	}
 	return vcss.ProjectConfig{}
 }
 
