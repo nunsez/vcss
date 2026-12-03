@@ -458,6 +458,18 @@ fn test_cli() {
 	assert r_lint.output.contains('[unknown-property]')
 	assert r_lint.output.contains('[duplicate-property]')
 	assert r_lint.output.contains('[empty-rule]')
+	r_lint_filename := sh('printf \'a { colr: red; }\\n\' | "${bin}" lint --filename src/app.vcss -')
+	assert r_lint_filename.exit_code == 1
+	assert r_lint_filename.output.contains('src/app.vcss:1:')
+	assert !r_lint_filename.output.contains('<stdin>')
+	filename_cfg := os.join_path(dir, 'filename-config.vcss.json5')
+	os.write_file(filename_cfg, '{ lint: { rules: ["unknown-property"], overrides: [{ files: ["src/*.vcss"], rules: ["important"] }] } }') or {
+		panic(err.msg())
+	}
+	r_lint_filename_override := sh('cd "${dir}" && printf \'a { color: red !important; }\\n\' | "${bin}" lint --config filename-config.vcss.json5 --filename src/app.vcss -')
+	assert r_lint_filename_override.exit_code == 1
+	assert r_lint_filename_override.output.contains('src/app.vcss:1:')
+	assert r_lint_filename_override.output.contains('[important]')
 	r_lint_empty := sh('"${bin}" lint --rules empty-rule "${lint_src}"')
 	assert r_lint_empty.exit_code == 1
 	assert r_lint_empty.output.contains('[empty-rule]')

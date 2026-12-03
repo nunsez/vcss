@@ -45,14 +45,15 @@ mut:
 
 struct LintResolvedConfig {
 mut:
-	config        lint.LintConfig
-	config_dir    string
-	cli_rules     []string
-	cli_ignore    []string
-	baseline_path string
-	baseline      lint.LintBaseline
-	max_warnings  ?int
-	inputs        []string
+	config         lint.LintConfig
+	config_dir     string
+	cli_rules      []string
+	cli_ignore     []string
+	baseline_path  string
+	baseline       lint.LintBaseline
+	max_warnings   ?int
+	inputs         []string
+	stdin_filename string
 }
 
 struct LintCache {
@@ -324,10 +325,11 @@ fn validate_lint_config(cfg lint.LintConfig, path string) ! {
 fn resolve_lint_config(o LintCliOptions) !LintResolvedConfig {
 	loaded := load_lint_project(o)!
 	mut resolved := LintResolvedConfig{
-		config_dir:   os.getwd()
-		cli_rules:    o.rules.clone()
-		cli_ignore:   o.ignore.clone()
-		max_warnings: o.max_warnings
+		config_dir:     os.getwd()
+		cli_rules:      o.rules.clone()
+		cli_ignore:     o.ignore.clone()
+		max_warnings:   o.max_warnings
+		stdin_filename: o.filename
 	}
 	mut project := vcss.ProjectConfig{}
 	if loaded.found {
@@ -536,7 +538,7 @@ fn write_lint_baseline(path string, findings []lint.LintDiagnostic, config_dir s
 fn lint_target_into(mut acc LintAccumulator, resolved LintResolvedConfig, target string) ! {
 	if target == '-' {
 		source := read_stdin() or { return error(err.msg()) }
-		filename := '<stdin>'
+		filename := if resolved.stdin_filename != '' { resolved.stdin_filename } else { '<stdin>' }
 		parsed := vcss.parse_source(source, filename)
 		if parsed.errors.len > 0 {
 			for e in parsed.errors {
