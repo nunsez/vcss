@@ -111,7 +111,9 @@ pub fn parse_project_config(text string) !ProjectConfig {
 pub fn load_project_config(path string) !ProjectConfig {
 	text := os.read_file(path) or { return error('cannot read config "${path}": ${err.msg()}') }
 	mut cfg := parse_project_config(text)!
-	cfg.path = path
+	// Keep config_dir() absolute even when the caller passed a relative
+	// --config path; lint override globs are matched against it.
+	cfg.path = os.abs_path(path)
 	return cfg
 }
 

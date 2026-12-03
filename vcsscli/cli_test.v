@@ -573,6 +573,11 @@ fn test_cli() {
 	assert r_override.exit_code == 1
 	assert r_override.output.contains('[unknown-property]')
 	assert !r_override.output.contains('[important]')
+	// A relative --config path must still resolve override globs.
+	r_override_rel := sh('cd "${dir}" && "${bin}" lint --config ./override-config.vcss.json5 override.vcss')
+	assert r_override_rel.exit_code == 1
+	assert r_override_rel.output.contains('[unknown-property]')
+	assert !r_override_rel.output.contains('[important]')
 
 	baseline := os.join_path(dir, 'lint-baseline.json')
 	r_write_baseline := sh('"${bin}" lint --rules=all --write-baseline "${baseline}" "${lint_v2}"')
