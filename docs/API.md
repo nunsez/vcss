@@ -396,9 +396,10 @@ for u in index.uses {
 ```
 
 `source_index` parses the source once and returns declarations, `@forward` and
-`@use` directives. `source_declarations` and `source_forwards` are thin
-wrappers for callers that only need one side. `SourceForward` contains only the
-directive span and path.
+`@use` directives. The index is built from the lossless CST: scope and child
+traversal use CST nodes, while language payloads provide names and expressions.
+`source_declarations` and `source_forwards` are thin wrappers for callers that
+only need one side. `SourceForward` contains only the directive span and path.
 
 Declarations cover variables, mixins, mixin parameters and `@each` variables,
 with their immediate `//` doc

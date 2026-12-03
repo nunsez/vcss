@@ -408,42 +408,9 @@ fn parse_source_impl(src string, filename string, build_index bool) ParsedSource
 	keep_line_comments := build_index
 	doc := parse_document(src, filename, .root, keep_line_comments, build_index)
 	mut out := SourceIndex{}
-	mut offsets := []int{}
-	mut root := SourceScope{}
 	if build_index {
-		out.statements = doc.statements
-		out.source_len = doc.norm.len
-		offsets = []int{len: doc.lines.len}
-		mut off := 0
-		for i, line in doc.lines {
-			offsets[i] = off
-			off += line.len + 1
-		}
-		root_end := Span{
-			offset: doc.norm.len
-			line:   if doc.lines.len > 0 { doc.lines.len } else { 1 }
-			col:    if doc.lines.len > 0 { doc.lines[doc.lines.len - 1].runes().len + 1 } else { 1 }
-		}
-		root = SourceScope{
-			start: Span{
-				offset: 0
-				line:   1
-				col:    1
-			}
-			end:   root_end
-			depth: 0
-		}
-		// Index the whole top-level stream at once so a declaration and the
-		// `//` documentation above it are handled even when they land in
-		// different parse chunks.
-		mut items := []Node{}
-		for chunk in doc.chunks {
-			items << chunk
-		}
-		line_docs := line_doc_map(doc.lines, doc.line_comments)
-		collect_source_index(items, root, filename, doc.lines, offsets, line_docs,
-			false, mut out)
-		out.line_offsets = offsets
+		cst := cst_from_document(doc)
+		out = source_index_from_cst(&cst, &doc, filename)
 	}
 	return ParsedSource{
 		filename: filename
@@ -617,38 +584,6 @@ fn line_indent(line string) string {
 	return line[..i]
 }
 
-fn make_css_declaration(node Declaration, scope SourceScope, filename string, lines []string, offsets []int, descriptor_context bool) SourceCssDeclaration {
-	indent := if node.span.line >= 1 && node.span.line <= lines.len {
-		line_indent(lines[node.span.line - 1])
-	} else {
-		''
-	}
-	property := fragment_text_strip_first(node.prelude)
-	if fragment_empty(node.value) {
-		return SourceCssDeclaration{
-			span:               node.span
-			property:           property
-			indent:             indent
-			scope:              scope
-			path:               filename
-			descriptor_context: descriptor_context
-		}
-	}
-	first := fragment_first_span(node.value) or { node.span }
-	end_offset := fragment_last_end_offset(node.value)
-	return SourceCssDeclaration{
-		span:               node.span
-		property:           property
-		value_span:         first
-		value_end:          span_at_offset(offsets, lines, end_offset)
-		value_text:         fragment_text_strip_first(node.value)
-		indent:             indent
-		scope:              scope
-		path:               filename
-		descriptor_context: descriptor_context
-	}
-}
-
 fn skip_css_custom_string(s string, start int) int {
 	quote := s[start]
 	mut i := start + 1
@@ -663,29 +598,6 @@ fn skip_css_custom_string(s string, start int) int {
 		i++
 	}
 	return s.len
-}
-
-fn collect_css_custom_registration(prelude CssFragment, filename string, lines []string, offsets []int, mut out SourceIndex) {
-	text := fragment_text_strip_first(prelude)
-	if text == '' {
-		return
-	}
-	first := fragment_first_span(prelude) or { return }
-	start := text.index('--') or { return }
-	mut end := start + 2
-	for end < text.len && is_css_ident_char(rune(text[end])) {
-		end++
-	}
-	if end <= start + 2 {
-		return
-	}
-	name_span := span_at_offset(offsets, lines, first.offset + start)
-	out.css_custom_registrations << SourceCssCustomRegistration{
-		name:      text[start..end]
-		span:      name_span
-		name_span: name_span
-		path:      filename
-	}
 }
 
 fn collect_css_custom_refs(decl SourceCssDeclaration, filename string, lines []string, offsets []int, mut out SourceIndex) {
@@ -798,164 +710,6 @@ pub fn at_rule_has_descriptors(name string) bool {
 		'property', 'page', 'viewport', 'color-profile', 'position-try', 'view-transition',
 		'font-feature-values', 'swash', 'ornaments', 'annotation', 'stylistic', 'styleset',
 		'character-variant']
-}
-
-fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines []string, offsets []int, line_docs map[int]string, descriptor_context bool, mut out SourceIndex) {
-	for node in nodes {
-		match node {
-			CommentNode {}
-			VarDecl {
-				if node.is_assignment {
-					add_reference(mut out, .variable, node.name, node.name_span, '', Span{},
-						scope)
-				} else {
-					doc := line_doc_comment(line_docs, node.span.line)
-					out.declarations << make_source_declaration(.variable, node.name,
-						node.span, node.name_span, doc, lines, scope)
-				}
-				collect_expr_refs(*node.expr, scope, mut out)
-			}
-			MixinDir {
-				doc := line_doc_comment(line_docs, node.span.line)
-				out.declarations << make_source_declaration(.mixin, node.name, node.span,
-					node.name_span, doc, lines, scope)
-				mixin_scope := SourceScope{
-					start: node.span
-					end:   scope_end(node.end_span, scope)
-					depth: scope.depth + 1
-				}
-				for param in node.params {
-					out.declarations << make_parameter_declaration(param, mixin_scope, lines)
-					if param.has_default {
-						collect_expr_refs(param.default, mixin_scope, mut out)
-					}
-				}
-				collect_source_index(node.body, mixin_scope, filename, lines, offsets,
-					line_docs, descriptor_context, mut out)
-			}
-			Rule {
-				collect_fragment_refs(node.prelude, scope, filename, lines, mut out)
-				if node.body_start.line > 0 {
-					body_scope := SourceScope{
-						start: node.body_start
-						end:   scope_end(node.end_span, scope)
-						depth: scope.depth + 1
-					}
-					collect_source_index(node.body, body_scope, filename, lines, offsets,
-						line_docs, descriptor_context, mut out)
-				}
-			}
-			AtRule {
-				collect_fragment_refs(node.prelude, scope, filename, lines, mut out)
-				if node.name.trim_space().to_lower() == 'property' {
-					collect_css_custom_registration(node.prelude, filename, lines, offsets,
-						mut out)
-				}
-				if node.has_body && node.body_start.line > 0 {
-					body_scope := SourceScope{
-						start: node.body_start
-						end:   scope_end(node.end_span, scope)
-						depth: scope.depth + 1
-					}
-					child_descriptor := descriptor_context
-						|| at_rule_has_descriptors(node.name)
-					collect_source_index(node.body, body_scope, filename, lines, offsets,
-						line_docs, child_descriptor, mut out)
-				}
-			}
-			Declaration {
-				collect_fragment_refs(node.prelude, scope, filename, lines, mut out)
-				collect_fragment_refs(node.value, scope, filename, lines, mut out)
-				decl := make_css_declaration(node, scope, filename, lines, offsets,
-					descriptor_context)
-				out.css_decls << decl
-				collect_css_custom_refs(decl, filename, lines, offsets, mut out)
-			}
-			IfDir {
-				for branch in node.branches {
-					if cond := branch.cond {
-						collect_condition_refs(cond, scope, mut out)
-					}
-					if branch.body_start.line > 0 {
-						branch_scope := SourceScope{
-							start: branch.body_start
-							end:   scope_end(branch.end_span, scope)
-							depth: scope.depth + 1
-						}
-						collect_source_index(branch.body, branch_scope,
-							filename, lines, offsets, line_docs, descriptor_context, mut out)
-					} else {
-						collect_source_index(branch.body, scope, filename, lines,
-							offsets, line_docs, descriptor_context, mut out)
-					}
-				}
-			}
-			EachDir {
-				collect_expr_refs(*node.source, scope, mut out)
-				if node.body_start.line > 0 {
-					each_scope := SourceScope{
-						start: node.body_start
-						end:   scope_end(node.end_span, scope)
-						depth: scope.depth + 1
-					}
-					for i, name in node.names {
-						if i < node.dollar_spans.len && i < node.name_spans.len {
-							out.declarations << make_loop_declaration(name, node.dollar_spans[i],
-								node.name_spans[i], each_scope)
-						}
-					}
-					collect_source_index(node.body, each_scope, filename, lines, offsets,
-						line_docs, descriptor_context, mut out)
-				} else {
-					collect_source_index(node.body, scope, filename, lines, offsets,
-						line_docs, descriptor_context, mut out)
-				}
-			}
-			IncludeDir {
-				add_reference(mut out, .mixin, node.name, node.name_span, node.namespace,
-					node.namespace_span, scope)
-				for i, arg in node.args {
-					collect_expr_refs(arg, scope, mut out)
-					if node.arg_names.len == node.args.len && i < node.arg_spans.len {
-						name := node.arg_names[i]
-						if name != '' {
-							add_parameter_reference(mut out, name, node.arg_spans[i],
-								node.name, node.namespace, node.namespace_span, scope)
-						}
-					}
-				}
-				if node.has_content && node.content_start.line > 0 {
-					content_scope := SourceScope{
-						start: node.content_start
-						end:   scope_end(node.content_end, scope)
-						depth: scope.depth + 1
-					}
-					collect_source_index(node.content, content_scope, filename, lines, offsets,
-						line_docs, descriptor_context, mut out)
-				} else {
-					collect_source_index(node.content, scope, filename, lines, offsets,
-						line_docs, descriptor_context, mut out)
-				}
-			}
-			ContentDir {}
-			WarnDir {
-				collect_seg_refs(node.segments, scope, mut out)
-			}
-			ErrorDir {
-				collect_seg_refs(node.segments, scope, mut out)
-			}
-			UseDir {
-				out.uses << make_source_use(node)
-				for entry in node.config {
-					collect_expr_refs(entry.value, scope, mut out)
-					add_config_key(mut out, entry, node.path, scope)
-				}
-			}
-			ForwardDir {
-				out.forwards << make_source_forward(node)
-			}
-		}
-	}
 }
 
 fn use_namespace(path string, explicit string) string {

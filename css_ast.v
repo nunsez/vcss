@@ -167,6 +167,9 @@ pub:
 	name_span Span
 	names     []string
 	expr      Expr
+	// node_id indexes CssTree.source_nodes for the parsed language node. It is
+	// -1 for structural wrappers such as prelude/value/expression.
+	node_id int = -1
 }
 
 pub struct CstPayloadArena {
@@ -187,6 +190,9 @@ pub mut:
 	bridges      []CvBridge
 	payloads     &TokenPayloadArena = unsafe { nil }
 	cst_payloads &CstPayloadArena   = unsafe { nil }
+	// source_nodes keeps the parsed language nodes alive for the tooling CST.
+	// CSS-only trees leave it empty.
+	source_nodes []Node
 	root_start   i32
 	root_count   i32
 }

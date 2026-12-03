@@ -11,6 +11,10 @@ pub type Cst = CssTree
 // language nodes and merges each CSS fragment into one arena.
 pub fn parse_cst(src string, filename string) Cst {
 	doc := parse_document(src, filename, .root, true, false)
+	return cst_from_document(doc)
+}
+
+fn cst_from_document(doc ParsedDocument) Cst {
 	mut b := new_cst_builder(doc.norm)
 	mut roots := []i32{}
 	mut items := []Node{}
@@ -22,13 +26,15 @@ pub fn parse_cst(src string, filename string) Cst {
 	b.tree.root_start = i32(b.tree.children.len)
 	b.tree.children << 0
 	b.tree.root_count = 1
+	b.tree.source_nodes = b.nodes
 	return b.tree
 }
 
 struct CstBuilder {
 mut:
-	tree CssTree
-	src  string
+	tree  CssTree
+	src   string
+	nodes []Node
 }
 
 fn new_cst_builder(src string) CstBuilder {
@@ -73,13 +79,15 @@ fn (mut b CstBuilder) add_nodes(items []Node, parent_start int, parent_end int) 
 			// Leading trivia stays on the node as pre_ws.
 		}
 		pre_ws := if start > prev { b.src[prev..start] } else { '' }
-		out << b.add_node(n, pre_ws, start, end)
+		node_id := b.nodes.len
+		b.nodes << n
+		out << b.add_node(n, node_id, pre_ws, start, end)
 		prev = end
 	}
 	return out
 }
 
-fn (mut b CstBuilder) add_node(n Node, pre_ws string, start int, end int) i32 {
+fn (mut b CstBuilder) add_node(n Node, node_id int, pre_ws string, start int, end int) i32 {
 	match n {
 		Rule {
 			mut children := []i32{}
@@ -87,7 +95,7 @@ fn (mut b CstBuilder) add_node(n Node, pre_ws string, start int, end int) i32 {
 			body_start := if n.body_start.offset > 0 { n.body_start.offset + 1 } else { start }
 			body_end := if n.end_span.offset > 0 { n.end_span.offset } else { end }
 			children << b.add_nodes(n.body, body_start, body_end)
-			id := b.add_lang_node(.rule, n.span, pre_ws, start, end, CstPayload{})
+			id := b.add_lang_node(.rule, n.span, pre_ws, start, end, CstPayload{ node_id: node_id })
 			b.set_children(id, children)
 			return id
 		}
@@ -95,7 +103,7 @@ fn (mut b CstBuilder) add_node(n Node, pre_ws string, start int, end int) i32 {
 			mut children := []i32{}
 			children << b.add_fragment_node(n.prelude, .prelude)
 			children << b.add_fragment_node(n.value, .value)
-			id := b.add_lang_node(.declaration, n.span, pre_ws, start, end, CstPayload{})
+			id := b.add_lang_node(.declaration, n.span, pre_ws, start, end, CstPayload{ node_id: node_id })
 			b.set_children(id, children)
 			return id
 		}
@@ -107,7 +115,7 @@ fn (mut b CstBuilder) add_node(n Node, pre_ws string, start int, end int) i32 {
 				body_end := if n.end_span.offset > 0 { n.end_span.offset } else { end }
 				children << b.add_nodes(n.body, body_start, body_end)
 			}
-			id := b.add_lang_node(.at_rule, n.span, pre_ws, start, end, CstPayload{})
+			id := b.add_lang_node(.at_rule, n.span, pre_ws, start, end, CstPayload{ node_id: node_id })
 			b.set_children(id, children)
 			return id
 		}
@@ -117,12 +125,13 @@ fn (mut b CstBuilder) add_node(n Node, pre_ws string, start int, end int) i32 {
 			id := b.add_lang_node(.var_decl, n.span, pre_ws, start, end, CstPayload{
 				name:      n.name
 				name_span: n.name_span
+				node_id:   node_id
 			})
 			b.set_children(id, children)
 			return id
 		}
 		CommentNode {
-			return b.add_lang_node(.comment, n.span, pre_ws, start, end, CstPayload{})
+			return b.add_lang_node(.comment, n.span, pre_ws, start, end, CstPayload{ node_id: node_id })
 		}
 		UseDir {
 			mut children := []i32{}
@@ -132,6 +141,7 @@ fn (mut b CstBuilder) add_node(n Node, pre_ws string, start int, end int) i32 {
 			id := b.add_lang_node(.use, n.span, pre_ws, start, end, CstPayload{
 				name:      n.path
 				name_span: n.path_span
+				node_id:   node_id
 			})
 			b.set_children(id, children)
 			return id
@@ -140,6 +150,7 @@ fn (mut b CstBuilder) add_node(n Node, pre_ws string, start int, end int) i32 {
 			return b.add_lang_node(.forward, n.span, pre_ws, start, end, CstPayload{
 				name:      n.path
 				name_span: n.path_span
+				node_id:   node_id
 			})
 		}
 		IfDir {
@@ -167,7 +178,7 @@ fn (mut b CstBuilder) add_node(n Node, pre_ws string, start int, end int) i32 {
 				b.set_children(bid, body)
 				children << bid
 			}
-			id := b.add_lang_node(.if_chain, n.span, pre_ws, start, end, CstPayload{})
+			id := b.add_lang_node(.if_chain, n.span, pre_ws, start, end, CstPayload{ node_id: node_id })
 			b.set_children(id, children)
 			return id
 		}
@@ -178,16 +189,17 @@ fn (mut b CstBuilder) add_node(n Node, pre_ws string, start int, end int) i32 {
 			body_end := if n.end_span.offset > 0 { n.end_span.offset } else { end }
 			children << b.add_nodes(n.body, body_start, body_end)
 			id := b.add_lang_node(.each, n.span, pre_ws, start, end, CstPayload{
-				names: n.names
+				names:   n.names
+				node_id: node_id
 			})
 			b.set_children(id, children)
 			return id
 		}
 		WarnDir {
-			return b.add_lang_node(.warn, n.span, pre_ws, start, end, CstPayload{})
+			return b.add_lang_node(.warn, n.span, pre_ws, start, end, CstPayload{ node_id: node_id })
 		}
 		ErrorDir {
-			return b.add_lang_node(.error, n.span, pre_ws, start, end, CstPayload{})
+			return b.add_lang_node(.error, n.span, pre_ws, start, end, CstPayload{ node_id: node_id })
 		}
 		MixinDir {
 			mut children := []i32{}
@@ -197,6 +209,7 @@ fn (mut b CstBuilder) add_node(n Node, pre_ws string, start int, end int) i32 {
 			id := b.add_lang_node(.mixin, n.span, pre_ws, start, end, CstPayload{
 				name:      n.name
 				name_span: n.name_span
+				node_id:   node_id
 			})
 			b.set_children(id, children)
 			return id
@@ -218,12 +231,13 @@ fn (mut b CstBuilder) add_node(n Node, pre_ws string, start int, end int) i32 {
 			id := b.add_lang_node(.include, n.span, pre_ws, start, end, CstPayload{
 				name:      n.name
 				name_span: n.name_span
+				node_id:   node_id
 			})
 			b.set_children(id, children)
 			return id
 		}
 		ContentDir {
-			return b.add_lang_node(.content, n.span, pre_ws, start, end, CstPayload{})
+			return b.add_lang_node(.content, n.span, pre_ws, start, end, CstPayload{ node_id: node_id })
 		}
 	}
 }
@@ -275,7 +289,7 @@ fn (mut b CstBuilder) add_lang_node(kind CstKind, span Span, pre_ws string, star
 
 fn (mut b CstBuilder) add_cst_payload(payload CstPayload) i32 {
 	if payload.name == '' && payload.name_span.offset == 0 && payload.names.len == 0
-		&& !expr_present(payload.expr) {
+		&& payload.node_id < 0 && !expr_present(payload.expr) {
 		return -1
 	}
 	if b.tree.cst_payloads == unsafe { nil } {
