@@ -785,8 +785,8 @@ fn lsp_worker(tasks chan LspTask, results chan LspResult) {
 		fs: vcss.SourceProvider(overlay)
 	})
 	mut export_cache := map[string]LspExportEntry{}
-	mut doc_cache := new_document_cache()
 	mut workspace_cache := vcss.new_workspace_cache()
+	mut doc_cache := new_document_cache()
 	for {
 		task := <-tasks
 		if task.kind == .diagnostics {
@@ -839,7 +839,7 @@ fn lsp_text_document_uri(params json2.Any) string {
 	return any_str(any_mget(td, 'uri'))
 }
 
-fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut roots []string, mut cancelled map[string]bool, mut config ServerConfig, mut doc_cache DocumentCache, tasks chan LspTask, heavy chan HeavyTask, server_version string) bool {
+fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut roots []string, mut cancelled map[string]bool, mut config ServerConfig, tasks chan LspTask, heavy chan HeavyTask, server_version string) bool {
 	method := msg.method or { '' }
 	match method {
 		'initialize' {
@@ -1097,7 +1097,6 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			uri := any_str(any_mget(td, 'uri'))
 			docs.delete(uri)
 			versions.delete(uri)
-			doc_cache.remove(uri)
 			enqueue_lsp(tasks, config, LspTask{
 				kind:               .diagnostics
 				unknown_properties: config.unknown_properties
@@ -1559,7 +1558,6 @@ pub fn run(version string) {
 	mut config := ServerConfig{
 		unknown_properties: .warning
 	}
-	mut doc_cache := new_document_cache()
 	for running {
 		select {
 			body := <-input {
@@ -1567,7 +1565,7 @@ pub fn run(version string) {
 					running = false
 				} else if msg := json2.decode[RpcIn](body) {
 					if handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled,
-						mut config, mut doc_cache, tasks, heavy, version)
+						mut config, tasks, heavy, version)
 					{
 						running = false
 					}

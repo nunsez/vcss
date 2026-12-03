@@ -104,8 +104,7 @@ fn test_lsp_completion_task_carries_document_version() {
 		})
 	}
 	mut config := ServerConfig{}
-	mut doc_cache := new_document_cache()
-	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config, mut doc_cache,
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
 		tasks, heavy, 'test')
 	task := <-tasks
 	assert task.version == 5
@@ -262,51 +261,12 @@ fn test_lsp_did_change_applies_incremental_edits() {
 			]
 		})
 	}
-	mut doc_cache := new_document_cache()
-	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config, mut doc_cache,
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
 		tasks, heavy, 'test')
 	assert docs[uri] == '.a { color: blue; }\n'
 	task := <-tasks
 	assert task.text == '.a { color: blue; }\n'
 	assert task.version == 2
-}
-
-fn test_lsp_did_close_releases_document_cache() {
-	uri := 'file:///tmp/vcss-lsp-close.vcss'
-	mut docs := map[string]string{}
-	mut versions := map[string]int{}
-	mut roots := []string{}
-	mut cancelled := map[string]bool{}
-	mut config := ServerConfig{}
-	tasks := chan LspTask{cap: 4}
-	heavy := chan HeavyTask{cap: 1}
-	mut doc_cache := new_document_cache()
-	assert !handle_lsp_message(RpcIn{
-		method: 'textDocument/didOpen'
-		params: json2.Any(map[string]json2.Any{
-			'textDocument': map[string]json2.Any{
-				'uri':        uri
-				'languageId': 'vcss'
-				'version':    1
-				'text':       '.a { color: red; }\n'
-			}
-		})
-	}, mut docs, mut versions, mut roots, mut cancelled, mut config, mut doc_cache, tasks,
-		heavy, 'test')
-	_ := <-tasks
-	_ := doc_cache.document(uri, '.a { color: red; }\n', 1)
-	assert doc_cache.entries.len == 1
-	assert !handle_lsp_message(RpcIn{
-		method: 'textDocument/didClose'
-		params: json2.Any(map[string]json2.Any{
-			'textDocument': map[string]json2.Any{
-				'uri': uri
-			}
-		})
-	}, mut docs, mut versions, mut roots, mut cancelled, mut config, mut doc_cache, tasks,
-		heavy, 'test')
-	_ := <-tasks
-	assert doc_cache.entries.len == 0
 }
 
 fn test_lsp_result_is_stale_by_version() {
@@ -335,8 +295,7 @@ fn test_lsp_cancel_request_records_id() {
 		})
 	}
 	mut config := ServerConfig{}
-	mut doc_cache := new_document_cache()
-	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config, mut doc_cache,
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
 		tasks, heavy, 'test')
 	assert cancelled['7']
 }
@@ -1872,8 +1831,7 @@ fn test_lsp_reads_project_config_lint_defaults() {
 			'rootUri':      path_to_uri(dir)
 		})
 	}
-	mut doc_cache := new_document_cache()
-	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config, mut doc_cache,
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
 		tasks, heavy, 'test')
 	project := config.project_for_uri(roots, os.join_path(dir, 'a.vcss'))
 	assert project.lint.rules == ['important']
@@ -1907,8 +1865,7 @@ fn test_lsp_snippet_support_is_negotiated() {
 			}
 		})
 	}
-	mut doc_cache := new_document_cache()
-	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config, mut doc_cache,
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
 		tasks, heavy, 'test')
 	assert config.snippets
 	assert !config.dynamic_file_watchers
@@ -1927,7 +1884,7 @@ fn test_lsp_snippet_support_is_negotiated() {
 		})
 	}
 	assert !handle_lsp_message(completion, mut docs, mut versions, mut roots, mut cancelled,
-		mut config, mut doc_cache, tasks, heavy, 'test')
+		mut config, tasks, heavy, 'test')
 	task := <-tasks
 	assert task.snippets
 }
@@ -1953,8 +1910,7 @@ fn test_lsp_capabilities_advertise_utf16_and_incremental_sync() {
 			}
 		})
 	}
-	mut doc_cache := new_document_cache()
-	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config, mut doc_cache,
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
 		tasks, heavy, 'test')
 	assert config.dynamic_file_watchers
 }
@@ -1998,8 +1954,7 @@ fn test_lsp_did_save_revalidates_the_buffer() {
 			}
 		})
 	}
-	mut doc_cache := new_document_cache()
-	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config, mut doc_cache,
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
 		tasks, heavy, 'test')
 	task := <-tasks
 	assert task.kind == .diagnostics
@@ -2120,8 +2075,7 @@ fn test_lsp_completion_resolve_task_has_no_document() {
 			}
 		})
 	}
-	mut doc_cache := new_document_cache()
-	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config, mut doc_cache,
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
 		tasks, heavy, 'test')
 	task := <-tasks
 	assert task.kind == .completion_resolve
