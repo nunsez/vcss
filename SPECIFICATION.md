@@ -430,10 +430,11 @@ the CLI to stderr. `@error` stops compilation with a source position.
   (for example only variable declarations or a false `@if`): the rule is kept.
   An empty declaration keeps the space after the colon (`--x: ;`): `--x:;` has
   no value token and is not a valid CSS declaration.
-- Format: always two spaces in the output; `.vcss` sources are formatted with
-  tabs (`vcss fmt`). Continuation lines are re-indented by the emitter; a raw
-  literal keeps its own newlines.
-- Simple rules preserve the author's layout (one-line/multi-line).
+- Format: canonical multi-line output with two spaces of indentation. Every
+  rule, at-rule, declaration and comment is emitted on its own line; author
+  one-line vs multi-line layout is not preserved. `.vcss` sources are formatted
+  with tabs (`vcss fmt`). Continuation lines inside selectors and values are
+  re-indented; a raw literal keeps its own newlines.
 - The emitted selector structure follows the authored nesting; no selector is
   hoisted or flattened.
 
@@ -610,7 +611,8 @@ language AST as `CssFragment`: a `CssTree` plus bridge nodes for `$var` and
 `#{...}`. Substituted text is reparsed into component values before emit, so
 generated CSS is subject to the same structural rules as authored CSS.
 Whitespace lives on nodes as `pre_ws`, so serialization stays byte-exact and the
-emitter keeps the author's continuation layout. Expression values that are CSS
-text use the same fragment representation. Selector splitting and `&` detection
+emitter can re-indent continuation lines. Rule bodies use canonical block
+layout, not the author's line breaks. Expression values that are CSS text use
+the same fragment representation. Selector splitting and `&` detection
 also run on the fragment tree. The formatter remains line-based because it
 deliberately preserves line contents.

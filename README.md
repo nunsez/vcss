@@ -90,8 +90,8 @@ vcss example.vcss
 The output preserves native CSS nesting. `&` is allowed inside a rule and
 rejected at the root; it must be followed by a combinator, pseudo-class,
 attribute selector or `.`/`#`. Concatenation such as `&__title` is not
-supported. A rule written on one line stays on one line; a rule written across
-lines stays multi-line.
+supported. The compiler emits every rule, at-rule and declaration as a
+multi-line block with two-space indentation.
 
 BEM users should write the flat selector or use `@scope`:
 
