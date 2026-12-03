@@ -98,6 +98,7 @@ fn test_cst_incremental_reparse_boundary() {
 	offset := src.index('.b') or { -1 }
 	span := cst.top_level_span_at(offset) or { panic('no boundary') }
 	assert span.offset == offset
-	assert cst.reparse_end(offset) == src.len
+	// The final newline is trailing trivia, not part of the statement.
+	assert cst.reparse_end(offset) == src.len - 1
 	assert cst.top_level_span_at(src.len + 1) == none
 }

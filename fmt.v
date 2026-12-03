@@ -47,12 +47,13 @@ fn collapse_code_ws(text string) string {
 
 struct CstFormatter {
 mut:
-	src       string
-	filename  string
-	indent    string
-	out       strings.Builder
-	depth     int
-	max_bytes int
+	src                string
+	filename           string
+	indent             string
+	out                strings.Builder
+	depth              int
+	max_bytes          int
+	at_container_start bool
 }
 
 fn (mut f CstFormatter) write(text string) ! {
@@ -76,12 +77,78 @@ fn (mut f CstFormatter) line(text string) ! {
 	f.write(f.indent.repeat(f.depth) + text + '\n')!
 }
 
-fn (mut f CstFormatter) pre_ws(text string) ! {
-	for raw in text.split_into_lines() {
-		t := raw.trim_space()
-		if t.starts_with('//') {
-			f.line(t)!
+struct TriviaLine {
+	blank bool
+	text  string
+}
+
+// parse_trivia turns leading/trailing trivia into blank and line-comment
+// entries. The first and last whitespace-only lines are the tail of the
+// previous line and the indentation/trailing newline before the next one, so
+// they are dropped. Consecutive blank lines collapse into one.
+fn parse_trivia(text string) []TriviaLine {
+	raw := text.split('\n')
+	mut lines := []string{}
+	for i, line in raw {
+		if (i == 0 || i == raw.len - 1) && line.trim_space() == '' {
+			continue
 		}
+		lines << line
+	}
+	mut out := []TriviaLine{}
+	for line in lines {
+		t := line.trim_space()
+		if t == '' {
+			if out.len == 0 || !out.last().blank {
+				out << TriviaLine{ blank: true }
+			}
+		} else if t.starts_with('//') {
+			out << TriviaLine{ text: t }
+		}
+	}
+	return out
+}
+
+fn (mut f CstFormatter) pre_ws(text string) ! {
+	if text != '' {
+		lines := parse_trivia(text)
+		mut first := true
+		for line in lines {
+			if line.blank {
+				if first && f.at_container_start {
+					continue
+				}
+				f.write('\n')!
+			} else {
+				f.line(line.text)!
+			}
+			first = false
+		}
+	}
+	f.at_container_start = false
+}
+
+// trailing emits the trivia between the last child and a closing `}` (or the
+// end of the file). Comments are kept; trailing blank lines are removed.
+fn (mut f CstFormatter) trailing(text string, has_children bool) ! {
+	if text == '' {
+		return
+	}
+	mut lines := parse_trivia(text)
+	for lines.len > 0 && lines.last().blank {
+		lines.pop()
+	}
+	mut first := true
+	for line in lines {
+		if line.blank {
+			if first && !has_children {
+				continue
+			}
+			f.write('\n')!
+		} else {
+			f.line(line.text)!
+		}
+		first = false
 	}
 }
 
@@ -101,14 +168,22 @@ fn (mut f CstFormatter) block(cst &Cst, id i32, n &CvNode, header_end int) ! {
 	if n.cst_kind == .if_branch && start > 0 && f.src[start - 1] == `@` {
 		start--
 	}
+	if header_end <= start {
+		f.statement(n.text)!
+		return
+	}
 	header := f.src[start..header_end].trim_space()
 	f.line(block_header(header))!
 	f.depth++
-	for child in cst_language_children(cst, id) {
+	children := cst_language_children(cst, id)
+	f.at_container_start = true
+	for child in children {
 		f.node(cst, child)!
 	}
+	f.trailing(n.close_pre_ws, children.len > 0)!
 	f.depth--
 	f.line('}')!
+	f.at_container_start = false
 }
 
 fn block_header(header string) string {
@@ -280,8 +355,11 @@ pub fn format_source(src string, filename string, indent string) !string {
 		indent:    indent
 		max_bytes: max_output_bytes
 	}
-	for child in cst_language_children(&cst, root) {
+	children := cst_language_children(&cst, root)
+	f.at_container_start = true
+	for child in children {
 		f.node(&cst, child)!
 	}
+	f.trailing(cst.node(root).close_pre_ws, children.len > 0)!
 	return f.out.str()
 }

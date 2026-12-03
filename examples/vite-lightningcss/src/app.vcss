@@ -1,10 +1,10 @@
 @use "tokens:colors.vcss" as colors;
 
 :root {
-  --brand: colors.$brand;
+	--brand: colors.$brand;
 }
 
 .hero {
-  color: colors.$brand;
-  padding: 1rem;
+	color: colors.$brand;
+	padding: 1rem;
 }

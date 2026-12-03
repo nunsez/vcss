@@ -27,3 +27,35 @@ fn test_fmt_cst_control_flow() {
 	assert out.contains('@else {')
 	assert format_source(out, '<stdin>', '  ')! == out
 }
+
+fn test_fmt_cst_preserves_blank_lines() {
+	src := '.a {\n\tx: y;\n\n\tz: w;\n}\n\n.b { q: r; }\n'
+	out := format_source(src, '<stdin>', '\t')!
+	assert out == '.a {\n\tx: y;\n\n\tz: w;\n}\n\n.b {\n\tq: r;\n}\n'
+	assert format_source(out, '<stdin>', '\t')! == out
+}
+
+fn test_fmt_cst_collapses_extra_blank_lines() {
+	src := '\n\n.a { x: y; }\n\n\n\n.b { z: w; }\n\n'
+	out := format_source(src, '<stdin>', '\t')!
+	assert out == '.a {\n\tx: y;\n}\n\n.b {\n\tz: w;\n}\n'
+	assert format_source(out, '<stdin>', '\t')! == out
+}
+
+fn test_fmt_cst_preserves_trailing_line_comments() {
+	src := '.a {\n\tcolor: red;\n\t// last in block\n}\n// eof comment\n'
+	out := format_source(src, '<stdin>', '\t')!
+	assert out == '.a {\n\tcolor: red;\n\t// last in block\n}\n// eof comment\n'
+	assert format_source(out, '<stdin>', '\t')! == out
+}
+
+fn test_fmt_cst_preserves_line_comments_between_declarations() {
+	src := '.a {\n\tx: y; // note\n\t// own line\n\tz: w;\n}\n'
+	out := format_source(src, '<stdin>', '\t')!
+	assert out == '.a {\n\tx: y;\n\t// note\n\t// own line\n\tz: w;\n}\n'
+	assert format_source(out, '<stdin>', '\t')! == out
+}
+
+fn test_fmt_cst_comment_only_file() {
+	assert format_source('// only comment\n', '<stdin>', '\t')! == '// only comment\n'
+}

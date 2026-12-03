@@ -460,6 +460,17 @@ fn (p &Parser) statement_end(start_idx int) int {
 	return p.peek().span.offset
 }
 
+// last_token_end returns the exclusive byte end of the most recently consumed
+// token. Parsers use it to record a node's real end so trailing trivia can be
+// separated from the node.
+fn (p &Parser) last_token_end() int {
+	if p.i <= 0 {
+		return 0
+	}
+	t := p.tokens[p.i - 1]
+	return t.span.offset + t.text.len
+}
+
 // statement_closed reports whether the statement that started at start_idx
 // ended with its terminator instead of running into the next token.
 fn (p &Parser) statement_closed(start_idx int) bool {
@@ -828,6 +839,7 @@ fn (mut p Parser) parse_var_decl() Node {
 		name_span:     name_tok.span
 		expr:          &expr
 		is_assignment: is_assignment
+		end_offset:    p.last_token_end()
 	}
 }
 
@@ -1095,9 +1107,10 @@ fn (mut p Parser) parse_error_dir(at Token) Node {
 		p.error(t.span, 'expected string message after @error')
 		p.consume_semicolon()
 		return ErrorDir{
-			span:     at.span
-			segments: []StringSeg{}
-			quote:    '"'
+			span:       at.span
+			segments:   []StringSeg{}
+			quote:      '"'
+			end_offset: p.last_token_end()
 		}
 	}
 	p.advance()
@@ -1106,9 +1119,10 @@ fn (mut p Parser) parse_error_dir(at Token) Node {
 	p.consume_semicolon()
 	quote := if t.text.len > 0 { t.text[0..1] } else { '"' }
 	return ErrorDir{
-		span:     at.span
-		segments: segs
-		quote:    quote
+		span:       at.span
+		segments:   segs
+		quote:      quote
+		end_offset: p.last_token_end()
 	}
 }
 
@@ -1119,9 +1133,10 @@ fn (mut p Parser) parse_warn_dir(at Token) Node {
 		p.error(t.span, 'expected string message after @warn')
 		p.consume_semicolon()
 		return WarnDir{
-			span:     at.span
-			segments: []StringSeg{}
-			quote:    '"'
+			span:       at.span
+			segments:   []StringSeg{}
+			quote:      '"'
+			end_offset: p.last_token_end()
 		}
 	}
 	p.advance()
@@ -1130,9 +1145,10 @@ fn (mut p Parser) parse_warn_dir(at Token) Node {
 	p.consume_semicolon()
 	quote := if t.text.len > 0 { t.text[0..1] } else { '"' }
 	return WarnDir{
-		span:     at.span
-		segments: segs
-		quote:    quote
+		span:       at.span
+		segments:   segs
+		quote:      quote
+		end_offset: p.last_token_end()
 	}
 }
 
@@ -1394,7 +1410,8 @@ fn (mut p Parser) parse_content(at Token) Node {
 	p.skip_comments()
 	p.consume_semicolon()
 	return ContentDir{
-		span: at.span
+		span:       at.span
+		end_offset: p.last_token_end()
 	}
 }
 
@@ -1608,8 +1625,10 @@ fn (mut p Parser) parse_generic_at(at Token, name string) Node {
 			body:       body
 		}
 	}
+	end_span := if p.i > 0 { p.tokens[p.i - 1].span } else { at.span }
 	return AtRule{
 		span:     at.span
+		end_span: end_span
 		name:     name
 		prelude:  prelude
 		has_body: false
@@ -1621,6 +1640,7 @@ fn (mut p Parser) parse_prelude_item() Node {
 	start_idx := p.i
 	scan := p.scan_prelude(true, '', true)
 	prelude_tokens := unsafe { p.tokens[start_idx..scan.end_idx] }
+	end_offset := p.last_token_end()
 	if scan.ended == 'block' {
 		p.check_rule_prelude(prelude_tokens)
 		prelude := fragment_from_tokens(prelude_tokens, p.filename)
@@ -1650,9 +1670,10 @@ fn (mut p Parser) parse_prelude_item() Node {
 	if colon_idx < 0 {
 		p.error(first.span, 'expected ":" in declaration')
 		return Declaration{
-			span:    first.span
-			prelude: fragment_from_tokens(prelude_tokens, p.filename)
-			value:   fragment_from_tokens([]Token{}, p.filename)
+			span:       first.span
+			prelude:    fragment_from_tokens(prelude_tokens, p.filename)
+			value:      fragment_from_tokens([]Token{}, p.filename)
+			end_offset: end_offset
 		}
 	}
 	name_tokens := prelude_tokens[..colon_idx]
@@ -1660,9 +1681,10 @@ fn (mut p Parser) parse_prelude_item() Node {
 	p.check_no_bare_ref(name_tokens, 'property names')
 	p.check_declaration_value(value_tokens)
 	return Declaration{
-		span:    first.span
-		prelude: fragment_from_tokens(name_tokens, p.filename)
-		value:   fragment_from_tokens(value_tokens, p.filename)
+		span:       first.span
+		prelude:    fragment_from_tokens(name_tokens, p.filename)
+		value:      fragment_from_tokens(value_tokens, p.filename)
+		end_offset: end_offset
 	}
 }
 

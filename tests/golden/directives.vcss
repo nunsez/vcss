@@ -3,7 +3,8 @@ $gap := 8px;
 
 @if $theme == dark {
 	$gap = 16px;
-} @else {
+}
+@else {
 	$gap = 4px;
 }
 

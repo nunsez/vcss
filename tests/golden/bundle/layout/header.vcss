@@ -1,2 +1,4 @@
 @use "../tokens.vcss";
-.header { color: #{tokens.$brand}; }
+.header {
+	color: #{tokens.$brand};
+}

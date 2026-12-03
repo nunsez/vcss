@@ -16,12 +16,12 @@ pub fn parse_cst(src string, filename string) Cst {
 
 fn cst_from_document(doc ParsedDocument) Cst {
 	mut b := new_cst_builder(doc.norm)
-	mut roots := []i32{}
 	mut items := []Node{}
 	for chunk in doc.chunks {
 		items << chunk
 	}
-	roots = b.add_nodes(items, 0, doc.norm.len)
+	roots, root_trailing := b.add_nodes(items, 0, doc.norm.len)
+	b.set_trailing(0, root_trailing)
 	b.set_children(0, roots)
 	b.tree.root_start = i32(b.tree.children.len)
 	b.tree.children << 0
@@ -58,7 +58,7 @@ fn new_cst_builder(src string) CstBuilder {
 	return b
 }
 
-fn (mut b CstBuilder) add_nodes(items []Node, parent_start int, parent_end int) []i32 {
+fn (mut b CstBuilder) add_nodes(items []Node, parent_start int, parent_end int) ([]i32, string) {
 	mut out := []i32{}
 	mut prev := parent_start
 	for i, n in items {
@@ -69,14 +69,12 @@ fn (mut b CstBuilder) add_nodes(items []Node, parent_start int, parent_end int) 
 			if end <= start || end > next_start {
 				end = next_start
 			}
-		} else if end < parent_end {
+		}
+		if end > parent_end {
 			end = parent_end
 		}
 		if start < parent_start {
 			prev = start
-		}
-		if start > prev {
-			// Leading trivia stays on the node as pre_ws.
 		}
 		pre_ws := if start > prev { b.src[prev..start] } else { '' }
 		node_id := b.nodes.len
@@ -84,7 +82,17 @@ fn (mut b CstBuilder) add_nodes(items []Node, parent_start int, parent_end int) 
 		out << b.add_node(n, node_id, pre_ws, start, end)
 		prev = end
 	}
-	return out
+	// Anything after the last child (or the whole body of an empty block) is
+	// trailing trivia. It stays on the container so the formatter can emit
+	// trailing line comments before `}`.
+	trailing := if prev < parent_end { b.src[prev..parent_end] } else { '' }
+	return out, trailing
+}
+
+// header_end_of returns the byte offset just after an opening `{`. A zero
+// span means the node has no body, so the formatter treats it as a statement.
+fn header_end_of(open Span) int {
+	return if open.offset > 0 { open.offset + 1 } else { 0 }
 }
 
 fn (mut b CstBuilder) add_node(n Node, node_id int, pre_ws string, start int, end int) i32 {
@@ -94,11 +102,13 @@ fn (mut b CstBuilder) add_node(n Node, node_id int, pre_ws string, start int, en
 			children << b.add_fragment_node(n.prelude, .prelude)
 			body_start := if n.body_start.offset > 0 { n.body_start.offset + 1 } else { start }
 			body_end := if n.end_span.offset > 0 { n.end_span.offset } else { end }
-			children << b.add_nodes(n.body, body_start, body_end)
+			body, trailing := b.add_nodes(n.body, body_start, body_end)
+			children << body
 			id := b.add_lang_node(.rule, n.span, pre_ws, start, end, CstPayload{
 				node_id:    node_id
-				header_end: n.body_start.offset + 1
+				header_end: header_end_of(n.body_start)
 			})
+			b.set_trailing(id, trailing)
 			b.set_children(id, children)
 			return id
 		}
@@ -113,15 +123,19 @@ fn (mut b CstBuilder) add_node(n Node, node_id int, pre_ws string, start int, en
 		AtRule {
 			mut children := []i32{}
 			children << b.add_fragment_node(n.prelude, .prelude)
+			mut trailing := ''
 			if n.has_body {
 				body_start := if n.body_start.offset > 0 { n.body_start.offset + 1 } else { start }
 				body_end := if n.end_span.offset > 0 { n.end_span.offset } else { end }
-				children << b.add_nodes(n.body, body_start, body_end)
+				body, body_trailing := b.add_nodes(n.body, body_start, body_end)
+				children << body
+				trailing = body_trailing
 			}
 			id := b.add_lang_node(.at_rule, n.span, pre_ws, start, end, CstPayload{
 				node_id:    node_id
-				header_end: n.body_start.offset + 1
+				header_end: header_end_of(n.body_start)
 			})
+			b.set_trailing(id, trailing)
 			b.set_children(id, children)
 			return id
 		}
@@ -178,11 +192,12 @@ fn (mut b CstBuilder) add_node(n Node, node_id int, pre_ws string, start int, en
 				} else {
 					branch_end
 				}
-				body := b.add_nodes(branch.body, body_start, body_end)
+				body, body_trailing := b.add_nodes(branch.body, body_start, body_end)
 				bid := b.add_lang_node(.if_branch, branch.span, '', branch_start, branch_end,
 					CstPayload{
-						header_end: branch.body_start.offset + 1
+						header_end: header_end_of(branch.body_start)
 					})
+				b.set_trailing(bid, body_trailing)
 				b.set_children(bid, body)
 				children << bid
 			}
@@ -195,12 +210,14 @@ fn (mut b CstBuilder) add_node(n Node, node_id int, pre_ws string, start int, en
 			children << b.add_expr_node(*n.source, end)
 			body_start := if n.body_start.offset > 0 { n.body_start.offset + 1 } else { start }
 			body_end := if n.end_span.offset > 0 { n.end_span.offset } else { end }
-			children << b.add_nodes(n.body, body_start, body_end)
+			body, trailing := b.add_nodes(n.body, body_start, body_end)
+			children << body
 			id := b.add_lang_node(.each, n.span, pre_ws, start, end, CstPayload{
 				names:      n.names
 				node_id:    node_id
-				header_end: n.body_start.offset + 1
+				header_end: header_end_of(n.body_start)
 			})
+			b.set_trailing(id, trailing)
 			b.set_children(id, children)
 			return id
 		}
@@ -214,13 +231,15 @@ fn (mut b CstBuilder) add_node(n Node, node_id int, pre_ws string, start int, en
 			mut children := []i32{}
 			body_start := if n.body_start.offset > 0 { n.body_start.offset + 1 } else { start }
 			body_end := if n.end_span.offset > 0 { n.end_span.offset } else { end }
-			children << b.add_nodes(n.body, body_start, body_end)
+			body, trailing := b.add_nodes(n.body, body_start, body_end)
+			children << body
 			id := b.add_lang_node(.mixin, n.span, pre_ws, start, end, CstPayload{
 				name:       n.name
 				name_span:  n.name_span
 				node_id:    node_id
-				header_end: n.body_start.offset + 1
+				header_end: header_end_of(n.body_start)
 			})
+			b.set_trailing(id, trailing)
 			b.set_children(id, children)
 			return id
 		}
@@ -229,6 +248,7 @@ fn (mut b CstBuilder) add_node(n Node, node_id int, pre_ws string, start int, en
 			for arg in n.args {
 				children << b.add_expr_node(arg, end)
 			}
+			mut trailing := ''
 			if n.has_content {
 				content_start := if n.content_start.offset > 0 {
 					n.content_start.offset + 1
@@ -236,14 +256,17 @@ fn (mut b CstBuilder) add_node(n Node, node_id int, pre_ws string, start int, en
 					start
 				}
 				content_end := if n.content_end.offset > 0 { n.content_end.offset } else { end }
-				children << b.add_nodes(n.content, content_start, content_end)
+				content, content_trailing := b.add_nodes(n.content, content_start, content_end)
+				children << content
+				trailing = content_trailing
 			}
 			id := b.add_lang_node(.include, n.span, pre_ws, start, end, CstPayload{
 				name:       n.name
 				name_span:  n.name_span
 				node_id:    node_id
-				header_end: n.content_start.offset + 1
+				header_end: header_end_of(n.content_start)
 			})
+			b.set_trailing(id, trailing)
 			b.set_children(id, children)
 			return id
 		}
@@ -296,6 +319,12 @@ fn (mut b CstBuilder) add_lang_node(kind CstKind, span Span, pre_ws string, star
 		cst_kind:    kind
 		cst_payload: payload_index
 	})
+}
+
+fn (mut b CstBuilder) set_trailing(id i32, text string) {
+	if id >= 0 && int(id) < b.tree.nodes.len {
+		b.tree.nodes[int(id)].close_pre_ws = text
+	}
 }
 
 fn (mut b CstBuilder) add_cst_payload(payload CstPayload) i32 {
@@ -405,11 +434,15 @@ fn node_end(n Node, fallback int) int {
 		Rule {
 			if n.end_span.offset > 0 { n.end_span.offset + 1 } else { fallback }
 		}
-		Declaration { fallback }
+		Declaration {
+			if n.end_offset > 0 { n.end_offset } else { fallback }
+		}
 		AtRule {
 			if n.end_span.offset > 0 { n.end_span.offset + 1 } else { fallback }
 		}
-		VarDecl { fallback }
+		VarDecl {
+			if n.end_offset > 0 { n.end_offset } else { fallback }
+		}
 		CommentNode { n.span.offset + n.text.len }
 		UseDir {
 			if n.end_span.offset > 0 { n.end_span.offset + 1 } else { fallback }
@@ -427,8 +460,12 @@ fn node_end(n Node, fallback int) int {
 		EachDir {
 			if n.end_span.offset > 0 { n.end_span.offset + 1 } else { fallback }
 		}
-		WarnDir { fallback }
-		ErrorDir { fallback }
+		WarnDir {
+			if n.end_offset > 0 { n.end_offset } else { fallback }
+		}
+		ErrorDir {
+			if n.end_offset > 0 { n.end_offset } else { fallback }
+		}
 		MixinDir {
 			if n.end_span.offset > 0 { n.end_span.offset + 1 } else { fallback }
 		}
@@ -439,7 +476,9 @@ fn node_end(n Node, fallback int) int {
 				fallback
 			}
 		}
-		ContentDir { fallback }
+		ContentDir {
+			if n.end_offset > 0 { n.end_offset } else { fallback }
+		}
 	}
 }
 

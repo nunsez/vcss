@@ -4,7 +4,12 @@ $theme := light;
 	color: $fg;
 }
 @if $theme == light {
-	body { @include surface; }
-} @else {
-	body { @include surface(#111, #fff); }
+	body {
+		@include surface;
+	}
+}
+@else {
+	body {
+		@include surface(#111, #fff);
+	}
 }

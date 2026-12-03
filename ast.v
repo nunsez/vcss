@@ -267,6 +267,9 @@ pub:
 	source  string
 	prelude CssFragment
 	value   CssFragment
+	// end_offset is the exclusive byte end of the statement, including its
+	// `;` terminator when present. It separates trailing trivia from the node.
+	end_offset int
 }
 
 struct VarDecl {
@@ -277,6 +280,7 @@ pub:
 	// Pointer workaround for the V pointer-sum-type bug.
 	expr          &Expr
 	is_assignment bool
+	end_offset    int
 }
 
 struct CommentNode {
@@ -356,16 +360,18 @@ pub:
 
 struct WarnDir {
 pub:
-	span     Span
-	segments []StringSeg
-	quote    string
+	span       Span
+	segments   []StringSeg
+	quote      string
+	end_offset int
 }
 
 struct ErrorDir {
 pub:
-	span     Span
-	segments []StringSeg
-	quote    string
+	span       Span
+	segments   []StringSeg
+	quote      string
+	end_offset int
 }
 
 struct MixinParam {
@@ -411,5 +417,6 @@ pub:
 
 struct ContentDir {
 pub:
-	span Span
+	span       Span
+	end_offset int
 }
