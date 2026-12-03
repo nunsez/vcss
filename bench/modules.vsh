@@ -14,7 +14,7 @@ fn main() {
 		os.rmdir_all(work) or {}
 	}
 	for i in 0 .. module_count {
-		mut src := '$v${i}: ${i};\n.m${i} { v: #{$v${i}}; }\n'
+		mut src := '$v${i} := ${i};\n.m${i} { v: #{$v${i}}; }\n'
 		if i + 1 < module_count {
 			src = '@use "m${i + 1}.vcss";\n' + src
 		}
