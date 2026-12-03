@@ -2,8 +2,7 @@
 
 - `tokens.vcss` — shared variables. It only declares variables, so compiling it
 alone produces empty CSS; use it from another file via `@use`.
-- `bem.vcss` — BEM component with `&`; it declares `// @vcss flatten`, so it
-needs no flag.
+- `bem.vcss` — BEM component with native nesting and flat BEM selectors.
 - `utilities.vcss` — utility classes with `@each`.
 - `theme.vcss` — mixin + conditional theme.
 - `index.vcss` — barrel file: `@use` of all of the above, so one compile

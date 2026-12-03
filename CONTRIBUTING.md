@@ -30,7 +30,7 @@ v ci.vsh all        # full gate: fast gate + both binaries
 - Keep the public API stable within a minor version. Renames and signature
   changes need a note in the pull request.
 - Options structs: mark the struct `@[params]` and keep one function. Callers
-  omit it or pass named fields (`compile(src, 'app.vcss', flatten: true)`); a
+  omit it or pass named fields (`compile(src, 'app.vcss', source_map: true)`); a
   `CompileOptions{...}` literal is fine when the value is built once and reused.
   No `*_with_options` twin, or any function that only passes the options
   struct. V constraints: the params struct goes last and cannot be `mut` —

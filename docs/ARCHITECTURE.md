@@ -27,11 +27,11 @@ because they exercise private helpers and invariants.
 
 | layer | files | responsibility |
 |---|---|---|
-| syntax | `lexer.v`, `scan.v`, `chunks.v`, `parser.v`, `ast.v`, `source.v`, `pragma.v` | source normalization, tokens, hybrid parse/chunks, language AST, header directives |
+| syntax | `lexer.v`, `scan.v`, `chunks.v`, `parser.v`, `ast.v`, `source.v` | source normalization, tokens, hybrid parse/chunks, language AST |
 | diagnostics | `errors.v`, `limits.v` | error categories, snippets, include frames, hard limits |
 | CSS component values | `css_ast.v`, `css_parse.v`, `css_serialize.v`, `css_fragment.v`, `selector_scan.v` | syntax-preserving CSS tree, fragments, selector scanning |
 | evaluation | `eval.v`, `evaluator.v`, `context.v`, `atrules.v`, `mixins.v`, `builtins.v` | scopes, expressions, control flow, modules, builtins |
-| emit | `emitter.v`, `flatten.v`, `source_map.v` | CSS text, flattening, token-level source maps |
+| emit | `emitter.v`, `source_map.v` | CSS text and token-level source maps |
 | modules and caches | `loader.v`, `modules.v`, `compiler.v`, `api.v`, `provider.v`, `file_sig.v`, `index_cache.v` | `@use`/`@forward`, module cache, providers, public API |
 | tooling | `declarations.v`, `rename.v`, `fmt.v` | `SourceIndex`, rename/references, formatter |
 | entry points | `cmd/cli`, `cmd/lsp`, `vcsscli/`, `langserver/` | CLI, LSP transport and protocol adapters |
@@ -59,13 +59,13 @@ exactly, broken input included.
 ## Dependency direction
 
 ```
-lexer / scan / chunks / source / pragma
+lexer / scan / chunks / source
         ↓
 parser → ast → css_fragment → selector_scan
         ↓
 eval / evaluator / modules / loader
         ↓
-emitter / flatten / source_map
+emitter / source_map
         ↓
 compiler / api
 

@@ -33,9 +33,7 @@ through untouched. The boundary is recorded in `docs/ADR.md`.
 
 - The language is `.vcss` and stdin. A file with any other extension is **not
   parsed**: on `@use`/`@forward` it is inserted into the output as raw CSS once.
-- The default output preserves nesting (native CSS Nesting). `--flatten`
-  flattens selectors and resolves `&`. A `// @vcss ...` header directive
-  overrides the default for its own file.
+- The output preserves nesting (native CSS Nesting) and emits `&` as written.
 - Encoding is UTF-8. BOM is stripped; `\r\n`/`\r` are normalized to `\n`
   everywhere, including raw literals and comments.
 - Identifiers are ASCII: letters, digits, `_` and `-`, with a letter, `_` or
@@ -420,49 +418,24 @@ the CLI to stderr. `@error` stops compilation with a source position.
 
 ## 8. Selectors, `&`, and output
 
-- By default, nesting is preserved; `&` is allowed in nested rules and is an
-  error at the root.
-- `--flatten`:
-  - joins selectors and resolves `&` (`&__title`, `&:hover`, `& + &`);
-  - group at-rules (`@media`, `@supports`, `@container`, `@layer`, `@scope`,
-    `@starting-style`) are bubbled out of the parent rule.
-- Empty blocks are preserved in both modes: `.a {}` emits `.a {
-}` and
-  `@media (...) {}` emits its empty block. This also applies to a rule whose
-  body produced no CSS (for example only variable declarations or a false
-  `@if`): the rule is kept. An empty declaration keeps the space after the
-  colon (`--x: ;`): `--x:;` has no value token and is not a valid CSS
-  declaration.
+- Nesting is preserved; `&` is allowed in nested rules and is an error at the
+  root.
+- `&` must be followed by a combinator, pseudo-class, attribute selector or
+  `.`/`#`. Concatenation such as `&__title` is not supported.
+- Group at-rules (`@media`, `@supports`, `@container`, `@layer`, `@scope`,
+  `@starting-style`) stay inside their parent rule in the output.
+- Empty blocks are preserved: `.a {}` emits `.a {
+}` and `@media (...) {}`
+  emits its empty block. This also applies to a rule whose body produced no CSS
+  (for example only variable declarations or a false `@if`): the rule is kept.
+  An empty declaration keeps the space after the colon (`--x: ;`): `--x:;` has
+  no value token and is not a valid CSS declaration.
 - Format: always two spaces in the output; `.vcss` sources are formatted with
   tabs (`vcss fmt`). Continuation lines are re-indented by the emitter; a raw
   literal keeps its own newlines.
 - Simple rules preserve the author's layout (one-line/multi-line).
-- `--flatten` changes only selector expansion. A file without nesting is
-  byte-identical with and without `--flatten`. A parent rule that becomes empty
-  only because its nested rules were hoisted is not emitted; an explicitly
-  empty rule and a rule emptied by evaluation are kept.
-
-### Header directives
-
-- A file may declare directives in `//` line comments, before the first
-  non-comment content: `// @vcss name` or `// @vcss name = value`. Block
-  comments are ordinary CSS comments and are never directives.
-- Directives apply to the file they are written in, including when it is
-  pulled in with `@use`, so one output can mix flat and nested files. A module
-  without a directive inherits the mode of the file that includes it. A mixin
-  body follows the mode of the file that includes it, not of its definition.
-- `--flatten` / `--no-flatten` set the default for files without a directive;
-  a directive overrides that default for its own file.
-- Directives are never emitted to CSS. Unknown, malformed or misplaced
-  directives produce a warning and are ignored. A block comment that looks
-  like a directive is emitted as CSS and warns to use `//`.
-- A duplicate directive warns; the last one wins.
-- `flatten` / `no-flatten` (also `flatten = true` / `flatten = false`) are the
-  only directives. Directive values use `name = word|number|"string"`;
-  single-quoted strings are also accepted.
-- If a module without a directive is used from both flat and nested contexts in
-  one compilation, the first use fixes its effective mode; the module is loaded
-  and emitted once.
+- The emitted selector structure follows the authored nesting; no selector is
+  hoisted or flattened.
 
 ---
 
@@ -486,8 +459,6 @@ change the file.
 |---|---|
 | `-o, --out <path>` | output; `-` = stdout |
 | `--root <dir>` | restrict file modules |
-| `--flatten` | flat CSS + `&` |
-| `--no-flatten` | keep nesting (default); header directives still apply |
 | `--check` | check only |
 | `--max-warnings <n>` | fail after more than `<n>` warnings |
 | `--warnings-as-errors` | treat warnings as errors |
@@ -514,8 +485,8 @@ CSS. `--max-warnings=N` and `--warnings-as-errors` gate the exit code.
 An error contains a path, line, column, category, and snippet. Categories:
 `lexical`, `parse`, `structure`, `name`, `type_`, `io`, `limit`, `user`,
 `unsupported`. Tooling uses `ErrCategory.diagnostic_code()`, which spells
-`type_` as `type`; the LSP `code` field carries this value. `@warn` and pragma
-warnings are non-fatal diagnostics; all other categories are errors.
+`type_` as `type`; the LSP `code` field carries this value. `@warn` warnings
+are non-fatal diagnostics; all other categories are errors.
 
 | limit | value |
 |---|---|
@@ -594,7 +565,7 @@ The compiler is a pipeline of small modules with one job each:
 4. **Evaluation** owns scopes, expressions, values and the module registry.
    `@use`/`@forward` load modules, apply configuration and cache results.
 5. **Emission** streams CSS through one emitter that handles indentation,
-   nesting, `--flatten`, `@content` and source-map positions. Source-map
+   nesting, `@content` and source-map positions. Source-map
    entries are recorded per token, so a property or value points at its own
    authored span (interpolations point at the `#{...}` span), not only at the
    declaration start.
@@ -621,7 +592,7 @@ long-lived.
 
 All source scanning goes through one set of primitives (`scan.v`): strings,
 raw literals, comments, escapes and `#{...}` interpolation. The lexer, chunker,
-selector scanner, pragma parser and structure checker use those primitives, so
+selector scanner and structure checker use those primitives, so
 quote/escape/interpolation rules cannot drift between passes. Entry files and
 modules share `parse_document`; a module parse error carries the same
 `included from` frames as an evaluation error.

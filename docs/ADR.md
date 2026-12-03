@@ -35,8 +35,8 @@ and the CSS tree.
 
 - Unknown CSS passes through untouched; the golden corpus pins byte identity.
 - Structural errors are reported before emit; CSS semantics stay out of core.
-- The same lexical rules serve the lexer, selector scanner, pragma parser and
-  component-value parser, so quote/escape/interpolation behavior cannot drift.
+- The same lexical rules serve the lexer, selector scanner and component-value
+  parser, so quote/escape/interpolation behavior cannot drift.
 - A full CSS-semantic validator is explicitly out of scope.
 
 **Alternatives rejected.**
@@ -59,8 +59,8 @@ with an external linter. The maintenance and performance cost outweighed the val
 core product.
 
 **Decision.** Remove the lint subsystem, `LintPass`, lint facts, the
-`DiagnosticLayer`/`pass` fields and `vcss.config`. `@warn` and pragma warnings
-remain ordinary non-fatal diagnostics.
+`DiagnosticLayer`/`pass` fields and `vcss.config`. `@warn` warnings remain ordinary
+non-fatal diagnostics.
 
 **Consequences.**
 
@@ -89,9 +89,9 @@ positions at the boundary.
 **Consequences.**
 
 - Code actions cannot resolve a name differently from a build.
-- Code actions are conservative quick fixes: add `@use`, add an explicit
-  namespace, or add an explicit `// @vcss flatten` header. They do not rewrite
-  CSS semantics and do not perform standalone value refactors.
+- Code actions are conservative quick fixes: add `@use` or add an explicit
+  namespace. They do not rewrite CSS semantics and do not perform standalone
+  value refactors.
 - The index is larger, but it is built once per document change and shared by
   every feature.
 

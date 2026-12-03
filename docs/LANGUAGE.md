@@ -31,7 +31,7 @@ they never leak into the CSS.
 A contiguous block of `//` lines directly above a variable or mixin declaration
 is its documentation: tooling shows it on hover. A blank line, code or a
 `/* ... */` comment between the block and the declaration breaks the
-association. `// @vcss` pragmas are not documentation.
+association.
 
 ```vcss
 // not emitted
@@ -245,48 +245,27 @@ definitions are rejected.
 }
 ```
 
-## Flattening
+## Nesting
 
-By default output keeps nesting. Use `--flatten` to emit flat CSS and resolve `&`:
+Output preserves native CSS Nesting. `&` is allowed inside a rule and rejected
+at the root:
 
 ```vcss
 .card {
 	color: red;
-	&__title { font-weight: bold; }
-	&--wide { width: 100%; }
 	&:hover { color: blue; }
 	& + & { margin: 0; }
 	@media (min-width: 40rem) { color: green; }
 }
 ```
 
-`&` is rejected at the root in both default and `--flatten` modes. Group
-at-rules (`@media`, `@supports`, `@container`, `@layer`, `@scope`,
-`@starting-style`) are bubbled out of their parent rule.
+`&` must be followed by a combinator, pseudo-class, attribute selector or
+`.`/`#`. Concatenation such as `&__title` or `&--wide` is not supported: write
+the flat selector instead, or use `@scope` for a scoped subtree. Group
+at-rules stay inside their parent rule in the output.
 
-Empty blocks are preserved in both modes. A rule that produces no CSS (for
-example only variable declarations or a false `@if`) is kept as an empty block.
-
-## Header directives
-
-A file may start with directive comments that override the build defaults for
-that file only:
-
-```vcss
-// @vcss flatten
-.card {
-	&__title { font-weight: bold; }
-}
-```
-
-`--flatten` / `--no-flatten` set the default for files without a directive; a
-directive overrides it for its own file, including files pulled in with `@use`,
-and the first use fixes a module's mode for that compilation. A module without
-a directive inherits the mode of the file that includes it; a mixin body
-follows the including file, not its definition. Directives never reach the
-output. Available: `flatten`, `no-flatten` (also `flatten = true` /
-`flatten = false`). A block comment that looks like a directive is emitted as
-CSS and warns to use `//`; a duplicate directive warns and the last one wins.
+Empty blocks are preserved. A rule that produces no CSS (for example only
+variable declarations or a false `@if`) is kept as an empty block.
 
 ## Modules
 

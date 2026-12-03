@@ -19,7 +19,6 @@ fields are passed as named arguments.
 
 ```v
 css := vcss.compile(src, 'app.vcss',
-	flatten: true
 	source_map: true
 	source_map_file: 'app.css'
 )!
@@ -29,7 +28,7 @@ A `CompileOptions` value is still a normal struct, so it can be built once and
 reused:
 
 ```v
-opts := vcss.CompileOptions{ flatten: true }
+opts := vcss.CompileOptions{ source_map: true }
 css := vcss.compile(src, 'app.vcss', opts)!
 ```
 
@@ -38,7 +37,6 @@ css := vcss.compile(src, 'app.vcss', opts)!
 | field | meaning |
 |---|---|
 | `root` | restrict file modules to this directory |
-| `flatten` | flatten nesting and resolve `&` |
 | `source_map` | generate a minimal source map |
 | `source_map_file` | value of the `file` field in the source map |
 | `source_map_base` | optional directory used to relativize `sources` (the CLI passes the output directory) |
@@ -153,23 +151,6 @@ POSIX. A root that does not exist on disk is
 accepted; a module path outside the prefix is still rejected. `EmptyProvider` is
 virtual; `DiskProvider`, `CachedProvider` and `Overlay` report the virtualness of
 the layer they serve.
-
-## Header directives
-
-`// @vcss ...` directives from a document header are parsed into
-`ParsedSource.pragma` and applied on top of `CompileOptions` by `compile_result`
-and `check_parsed`, so they also affect LSP diagnostics. `Pragma` holds typed
-option values and is not tied to `CompileOptions`. The current directive is
-`flatten` (`@vcss flatten` / `@vcss no-flatten`); `Pragma.apply` maps it to
-`CompileOptions.flatten`. Adding another directive means adding a field and an
-`apply` branch. `Pragma.is_empty()` reports whether the document declares any
-directive. Directive diagnostics are returned in `ParsedSource.warnings`.
-
-```v
-parsed := vcss.parse_source('// @vcss flatten\n.card { &__el { x: y; } }\n', 'app.vcss')
-assert !parsed.pragma.is_empty()
-css := vcss.compile_parsed_result(parsed)!
-```
 
 ## Results and dependencies
 
@@ -305,15 +286,11 @@ cache.clear()
 
 `ModuleCache` reuses evaluated modules across compilations. Entries are
 invalidated by the `SourceSig` of the module and all of its dependencies, by
-configuration (`with`), and
-by emitter options (`flatten`, `source_map`, `root`). The flatten
-part of the key is the module's effective mode after its header directive, so
-a module with `// @vcss flatten` is reused from nested and flat callers.
-Raw CSS is mode-independent and is reused across flatten modes. Modules that
-contain `=` assignments, and modules that produced warnings, are not cached,
-because their state or diagnostic include site is caller-dependent. `clear()` drops all
-entries and resets the counters; `invalidate(path)` drops every entry for one
-file, including inspect-only variants. A cache hit also validates the
+configuration (`with`), and by emitter options (`source_map`, `root`). Modules
+that contain `=` assignments, and modules that produced warnings, are not
+cached, because their state or diagnostic include site is caller-dependent.
+`clear()` drops all entries and resets the counters; `invalidate(path)` drops
+every entry for one file, including inspect-only variants. A cache hit also validates the
 transitive dependency closure: if a dependency was cached with a different
 `with (...)` configuration, or was invalidated, the dependent module is
 reloaded instead of being mixed with the current registry. A hit returns the

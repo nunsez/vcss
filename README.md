@@ -87,19 +87,19 @@ vcss example.vcss
 }
 ```
 
-The output preserves nesting and resolves `&` only with `--flatten` or a
-`// @vcss flatten` header. `&` is allowed inside a rule and rejected at the
-root. A rule written on one line stays on one line; a rule written across lines
-stays multi-line.
+The output preserves native CSS nesting. `&` is allowed inside a rule and
+rejected at the root; it must be followed by a combinator, pseudo-class,
+attribute selector or `.`/`#`. Concatenation such as `&__title` is not
+supported. A rule written on one line stays on one line; a rule written across
+lines stays multi-line.
 
-BEM concatenation needs flattening. Declare it in the file instead of passing a
-flag, so the language server and the build agree:
+BEM users should write the flat selector or use `@scope`:
 
 ```vcss
-// @vcss flatten
 .card {
-	&__title { font-weight: bold; }
+	&:hover { box-shadow: 0 2px 8px rgb(0 0 0 / 15%); }
 }
+.card__title { font-weight: bold; }
 ```
 
 ## `@use`, `@forward`, and `@import`
@@ -158,7 +158,7 @@ Check caniuse for exact versions.
   quoted string quoted; `#{...}` inserts unquoted text. Use backticks when
   verbatim CSS text with escapes is required.
 - `@forward ... as prefix-*` requires the `-*` suffix; `as foo*` is rejected.
-- Empty blocks are preserved in both nested and flattened output.
+- Empty blocks are preserved.
 - `@charset`, `@import` and `@namespace` are accepted only in the entry file
   and before style rules.
 - `@use ... with` accepts numbers, strings, lists and maps. `@forward ... with`
@@ -198,8 +198,7 @@ v run scripts/bench_tooling.vsh important,unused-variable
 
 ## Features
 
-- `--flatten` — flat CSS and `&` support (BEM, `&:hover`, `& + &`).
-- `// @vcss flatten` header directive — per-file flattening.
+- Native CSS Nesting — nested rules and `&` are emitted as written.
 - Arithmetic `+ - * / %` in expressions with unit checks.
 - Built-in modules `vcss:list`, `vcss:map`, `vcss:string` and `vcss:math`.
 - `@mixin` / `@include` with positional arguments and default values.
@@ -240,7 +239,7 @@ v run scripts/bench_tooling.vsh important,unused-variable
   properties and colors, formatting, document symbols, document highlights,
   workspace references and symbols, folding, clickable module links,
   incremental sync, live refresh on watched files, quick-fix actions (add
-  `@use`, add a namespace, enable flatten, remove duplicate declarations,
+  `@use`, add a namespace, remove duplicate declarations,
   remove `!important`, suppress lint, declare an undefined custom property) and
   workspace-wide rename that follows the compiler's scope and `@forward` rules.
   Set `vcss.css.unknownProperties` to `off`, `hint` or `warning` (default).
@@ -252,8 +251,7 @@ v run scripts/bench_tooling.vsh important,unused-variable
 - Syntax highlighting for VS Code, Zed, and Helix in `editors/`.
 
 ```sh
-vcss --flatten app.vcss -o app.css
-vcss --no-flatten app.vcss -o app.css
+vcss app.vcss -o app.css
 vcss --deps=json app.vcss
 vcss --check app.vcss
 vcss fmt --verify app.vcss

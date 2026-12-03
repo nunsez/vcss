@@ -1,9 +1,8 @@
 # vcss documentation
 
 vcss is a CSS preprocessor written in V: variables, conditionals, loops,
-collections, mixins, arithmetic and optional flattening. Output keeps CSS
-nesting by default; `--flatten` or a `// @vcss flatten` header emits flat
-selectors and resolves `&`. The formatter (`vcss fmt`, LSP) uses tabs.
+collections, mixins and arithmetic. Output keeps native CSS nesting and `&`.
+The formatter (`vcss fmt`, LSP) uses tabs.
 
 - [Language guide](LANGUAGE.md)
 - [API reference](API.md)
@@ -31,5 +30,4 @@ $sizes := [4px, 8px, 16px];
 
 ```sh
 vcss app.vcss -o app.css
-vcss --flatten app.vcss -o app.css
 ```
