@@ -88,6 +88,13 @@ function runVcss(options, request) {
         reject(error)
       }
     })
+    child.stdin.on('error', (error) => {
+      if (!settled) {
+        settled = true
+        clearTimeout(timer)
+        reject(error)
+      }
+    })
     child.on('close', (code) => {
       if (settled) {
         return
@@ -105,7 +112,15 @@ function runVcss(options, request) {
       resolve(response)
     })
 
-    child.stdin.end(JSON.stringify(request))
+    try {
+      child.stdin.end(JSON.stringify(request))
+    } catch (error) {
+      if (!settled) {
+        settled = true
+        clearTimeout(timer)
+        reject(error)
+      }
+    }
   })
 }
 

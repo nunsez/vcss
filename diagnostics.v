@@ -40,19 +40,6 @@ pub:
 	message string
 }
 
-pub struct DiagnosticEdit {
-pub:
-	path     string
-	range    DiagnosticRange
-	new_text string
-}
-
-pub struct DiagnosticFix {
-pub:
-	title string
-	edits []DiagnosticEdit
-}
-
 // Diagnostic is the versioned envelope. Compile, lint and LSP adapters keep
 // their own wire shapes, but build them from this model.
 pub struct Diagnostic {
@@ -67,7 +54,6 @@ pub:
 	snippet           string
 	related           []DiagnosticRelated
 	related_truncated bool
-	fix               ?DiagnosticFix
 }
 
 pub struct DiagnosticReport {

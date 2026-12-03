@@ -671,7 +671,7 @@ fn use_namespace(path string, explicit string) string {
 	if explicit != '' {
 		return explicit
 	}
-	return module_default_namespace(path)
+	return default_module_namespace(path)
 }
 
 fn scope_end(end_span Span, parent SourceScope) Span {
@@ -1134,11 +1134,6 @@ pub:
 	span     Span
 	end_span Span
 	path     string
-}
-
-// source_forwards returns the `@forward` directives of src.
-pub fn source_forwards(src string, filename string) []SourceForward {
-	return source_index(src, filename).forwards
 }
 
 const max_source_forward_depth = 32

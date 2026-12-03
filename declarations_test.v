@@ -85,12 +85,6 @@ fn test_source_declarations_trailing_comment_is_not_doc() {
 	assert decls[1].doc == ''
 }
 
-fn test_source_forwards() {
-	fwds := source_forwards('@forward "x.vcss";\n', 'test.vcss')
-	assert fwds.len == 1
-	assert fwds[0].path == 'x.vcss'
-}
-
 fn test_source_declarations_signature_ignores_terminators_in_strings() {
 	decls := source_declarations('$x := "a;b";\n@mixin m($v: "a;b") { color: $v; }\n', 'test.vcss')
 	assert decls.len == 3
