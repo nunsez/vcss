@@ -37,6 +37,9 @@ pub const max_module_cache_entries = 2048
 pub const max_index_cache_entries = 1024
 pub const max_sig_cache_entries = 4096
 pub const max_workspace_cache_entries = 2048
+// max_walk_files bounds a tooling directory walk. It is separate from the
+// dependency limit because fmt and lint may visit files outside a module graph.
+pub const max_walk_files = 20_000
 
 fn (opts CompileOptions) limit_eval_steps() int {
 	return if opts.max_eval_steps > 0 { opts.max_eval_steps } else { max_eval_steps }

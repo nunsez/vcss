@@ -303,21 +303,15 @@ fn parse_args(args []string) !Options {
 }
 
 fn collect_format_files(dir string) ![]string {
-	mut out := []string{}
-	entries := os.ls(dir) or { return error('cannot read directory "${dir}": ${err.msg()}') }
-	for name in entries {
-		path := os.join_path(dir, name)
-		if os.is_dir(path) {
-			out << collect_format_files(path)!
-			continue
-		}
-		ext := os.file_ext(path).to_lower()
-		if ext == '.vcss' {
-			out << path
-		}
+	result := vcss.collect_files(
+		roots:      [dir]
+		extensions: ['.vcss']
+		max_files:  vcss.max_walk_files
+	)
+	if result.truncated {
+		return error('directory "${dir}" has more than ${vcss.max_walk_files} .vcss files')
 	}
-	out.sort()
-	return out
+	return result.paths
 }
 
 fn format_one(input string, verify bool, write bool, virtual_filename string) !int {
@@ -359,7 +353,9 @@ fn format_one(input string, verify bool, write bool, virtual_filename string) !i
 		return 0
 	}
 	if write {
-		write_output(input, formatted)!
+		if formatted != src {
+			write_output(input, formatted)!
+		}
 		return 0
 	}
 	print(formatted)
@@ -428,16 +424,35 @@ fn run_fmt(args []string) !int {
 		fail_fmt_usage('multiple fmt inputs require -w or --verify')!
 	}
 	mut files := []string{}
+	mut seen := map[string]bool{}
 	for input in inputs {
 		if input == '-' {
-			files << input
-		} else if os.is_dir(input) {
-			files << collect_format_files(input)!
-		} else if os.file_ext(input).to_lower() != '.vcss' {
-			fail_fmt_usage('input must be a .vcss file or a directory: ${input}')!
-		} else {
-			files << input
+			if input !in seen {
+				seen[input] = true
+				files << input
+			}
+			continue
 		}
+		if os.is_dir(input) {
+			for path in collect_format_files(input)! {
+				key := normalized(path)
+				if key in seen {
+					continue
+				}
+				seen[key] = true
+				files << path
+			}
+			continue
+		}
+		if os.file_ext(input).to_lower() != '.vcss' {
+			fail_fmt_usage('input must be a .vcss file or a directory: ${input}')!
+		}
+		key := normalized(input)
+		if key in seen {
+			continue
+		}
+		seen[key] = true
+		files << input
 	}
 	for input in files {
 		code := format_one(input, verify, write, virtual_filename)!

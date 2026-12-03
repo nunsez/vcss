@@ -11,7 +11,7 @@ pub:
 	roots           []string
 	extensions      []string = ['.vcss']
 	max_depth       int      = 32
-	max_files       int      = 20000
+	max_files       int      = max_walk_files
 	skip_hidden     bool     = true
 	follow_symlinks bool
 	skip_dirs       []string = ['.git', '.hg', '.svn', 'node_modules']
