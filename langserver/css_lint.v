@@ -26,7 +26,7 @@ fn parse_unknown_property_severity(v json2.Any) ?UnknownPropertySeverity {
 // apply_lsp_settings reads `vcss.css.unknownProperties` from an LSP settings
 // object. Unknown or malformed values leave the current setting unchanged.
 
-// apply_project_config merges vcss.jsonc lint defaults into the LSP settings.
+// apply_project_config merges vcss.json5 lint defaults into the LSP settings.
 // Explicit client settings win because this runs before apply_lsp_settings.
 fn apply_project_config(mut config ServerConfig, roots []string) {
 	for root in roots {

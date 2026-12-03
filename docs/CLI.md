@@ -11,7 +11,7 @@ vcss deps [options] <input>    # dependency graph
 |---|---|
 | `-o, --out <path>` | write output; `-` means stdout |
 | `--root <dir>` | restrict file modules to `<dir>` |
-| `--config <path>` | use an explicit `vcss.jsonc` |
+| `--config <path>` | use an explicit `vcss.json5` |
 | `--check` | validate only (no CSS or source map); exit 1 on error |
 | `--max-warnings <n>` | exit 1 when there are more than `<n>` warnings; `0` means any warning fails |
 | `--warnings-as-errors` | print warnings with `error:` severity and exit 1 if any warning exists |
@@ -143,7 +143,7 @@ stable by path. `--filename` is valid only for stdin.
 
 `--config <path>` loads a JSON file. Without the flag, `vcss lint` searches the
 input file/directory and its parents for `vcss-lint.json`. Build/check also read
-`vcss.jsonc` (or `--config`) for `root`, warning gates and lint defaults; see
+`vcss.json5` (or `--config`) for `root`, warning gates and lint defaults; see
 [Project config](CONFIG.md). CLI `--rules`
 overrides config `rules`; CLI `--ignore` and config `ignore` are merged.
 `overrides` applies rules, ignores and severities to matching slash-separated

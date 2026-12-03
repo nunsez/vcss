@@ -1,9 +1,9 @@
 module vcss
 
 import os
-import x.jsonc
+import json2
 
-// ProjectConfig is the small tooling config read from `vcss.jsonc`. It is not
+// ProjectConfig is the small tooling config read from `vcss.json5`. It is not
 // a build system: it only carries paths, warning policy and lint defaults that
 // the CLI and LSP must agree on.
 pub struct ProjectConfig {
@@ -44,21 +44,19 @@ pub fn (c &ProjectConfig) config_dir() string {
 	return os.dir(c.path)
 }
 
-// parse_project_config decodes JSONC into the project config and validates the
-// explicit alias table. Comments and trailing commas are accepted by x.jsonc.
+// parse_project_config decodes JSON5 into the project config and validates the
+// explicit alias table. json2 is the original JSON5 implementation: comments,
+// unquoted keys, single quotes, trailing commas and hex numbers are accepted.
 pub fn parse_project_config(text string) !ProjectConfig {
-	value := jsonc.parse_opts(text, allow_trailing_comma: true) or {
-		return error('invalid vcss.jsonc: ${err.msg()}')
-	}
-	mut cfg := jsonc.decode_any[ProjectConfig](value) or {
-		return error('invalid vcss.jsonc: ${err.msg()}')
+	mut cfg := json2.decode[ProjectConfig](text, json5: true, strict: true) or {
+		return error('invalid vcss.json5: ${err.msg()}')
 	}
 	for key, target in cfg.aliases {
 		if key == '' || key.contains('*') || key.contains('?') {
-			return error('invalid vcss.jsonc alias "${key}": aliases are explicit, not globs')
+			return error('invalid vcss.json5 alias "${key}": aliases are explicit, not globs')
 		}
 		if target == '' {
-			return error('invalid vcss.jsonc alias "${key}": target is empty')
+			return error('invalid vcss.json5 alias "${key}": target is empty')
 		}
 	}
 	return cfg
@@ -73,11 +71,11 @@ pub fn load_project_config(path string) !ProjectConfig {
 }
 
 // find_project_config walks from start_dir to the filesystem root and returns
-// the first `vcss.jsonc`.
+// the first `vcss.json5`.
 pub fn find_project_config(start_dir string) ?string {
 	mut dir := if start_dir == '' { os.getwd() } else { os.abs_path(start_dir) }
 	for {
-		candidate := os.join_path(dir, 'vcss.jsonc')
+		candidate := os.join_path(dir, 'vcss.json5')
 		if os.is_file(candidate) {
 			return candidate
 		}

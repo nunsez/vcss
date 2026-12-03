@@ -358,12 +358,12 @@ fn test_cli() {
 	r_sm_deps := sh('"${bin}" --deps --source-map "${inp}"')
 	assert r_sm_deps.exit_code == 0
 
-	// vcss.jsonc is discovered from the input path and gates warnings
+	// vcss.json5 is discovered from the input path and gates warnings
 	cfg_dir := os.join_path(dir, 'project')
 	cfg_src := os.join_path(cfg_dir, 'src')
 	os.mkdir_all(cfg_src, os.MkdirParams{}) or { panic(err.msg()) }
-	os.write_file(os.join_path(cfg_dir, 'vcss.jsonc'), '{
-		// JSONC comments and a trailing comma are accepted
+	os.write_file(os.join_path(cfg_dir, 'vcss.json5'), '{
+		// JSON5 comments, unquoted keys and a trailing comma are accepted
 		"root": "src",
 		"aliases": { "tokens": "src/tokens" },
 		"warnings": { "asErrors": true },
@@ -658,7 +658,7 @@ fn test_apply_project_config_aliases() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	os.write_file(os.join_path(dir, 'vcss.jsonc'), '{ "aliases": { "tokens": "src/tokens" } }') or {
+	os.write_file(os.join_path(dir, 'vcss.json5'), "{ aliases: { tokens: 'src/tokens' } }") or {
 		panic(err.msg())
 	}
 	input := os.join_path(dir, 'src', 'a.vcss')

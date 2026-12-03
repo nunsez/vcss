@@ -1765,8 +1765,8 @@ fn test_lsp_reads_project_config_lint_defaults() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	os.write_file(os.join_path(dir, 'vcss.jsonc'), '{
-		"lint": { "rules": ["important"], "ignore": ["empty-rule"] }
+	os.write_file(os.join_path(dir, 'vcss.json5'), '{
+		lint: { rules: ["important"], ignore: ["empty-rule"] }
 	}') or { panic(err.msg()) }
 	mut docs := map[string]string{}
 	mut versions := map[string]int{}

@@ -260,7 +260,7 @@ vcss fmt --verify app.vcss
 
 ## What vcss deliberately does not do
 
-- No built-in lint in the build pipeline. `vcss.jsonc` is a small tooling
+- No built-in lint in the build pipeline. `vcss.json5` is a small tooling
   config (root, aliases, warning gates, lint defaults), not a build system.
   `vcss lint` remains an opt-in CSS check with its own `vcss-lint.json`; use an external
   linter for naming and broader style policy.

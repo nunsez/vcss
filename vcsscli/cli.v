@@ -23,7 +23,7 @@ arguments:
 options:
   -o, --out <path>     write output to <path>; - means stdout (default)
   --root <dir>         restrict @use/@forward to <dir>
-  --config <path>      use an explicit vcss.jsonc
+  --config <path>      use an explicit vcss.json5
   --check              compile only; exit 1 on error
   --max-warnings <n>   exit 1 when more than <n> warnings; 0 = any warning
   --warnings-as-errors  treat warnings as errors
