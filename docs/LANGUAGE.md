@@ -294,6 +294,20 @@ are different configuration values: direct substitution preserves the quote,
 so `"x"` and `x` can emit different CSS. Each `as`/`with` clause may appear at
 most once.
 
+`@use ... with` is compile-time configuration: it is applied before evaluation
+and can change branches, loops, generated selectors and emitted CSS. Runtime
+theming belongs to CSS custom properties. Define tokens with `@property`, read
+them with `var()`, and derive variants with `color-mix()` or `light-dark()`:
+
+```css
+@property --brand { syntax: "<color>"; inherits: true; initial-value: #06c; }
+:root { --brand: light-dark(#06c, #9cf); }
+.button { background: var(--brand); }
+```
+
+CSS custom properties cannot configure vcss control flow, and `@use ... with`
+cannot change per page or per theme at runtime.
+
 ```vcss
 /* index.vcss */
 @forward "tokens.vcss";

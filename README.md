@@ -108,8 +108,9 @@ BEM users should write the flat selector or use `@scope`:
   functions are reachable only through a namespace: `x.$brand`,
   `@include x.button`, `list.length($items)`. Unqualified access is an error.
 - `@use "x.vcss" as t` sets an explicit namespace.
-- `@use "x.vcss" with ($brand: #06c)` configures top-level `:=` variables;
-  values may be numbers, text, lists, or maps.
+- `@use "x.vcss" with ($brand: #06c)` configures top-level `:=` variables at
+  compile time; values may be numbers, text, lists, or maps. Use `@property` +
+  `var()` + `color-mix()`/`light-dark()` for runtime theming.
 - `@use "reset.css"` is a raw CSS module, inserted once without parsing.
 - `@forward "x.vcss"` re-exports all public members of a module for barrel
   files. A module is one public API; `_name` is private. To export a subset,
