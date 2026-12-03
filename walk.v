@@ -118,7 +118,7 @@ fn file_matches(path string, extensions []string) bool {
 }
 
 // directory_depth is the number of path components below the matching root.
-// Roots themselves have depth 0; an unrelated root is treated as depth 0.
+// Roots themselves have depth 0; a path outside every root is also depth 0.
 fn directory_depth(path string, roots []string) int {
 	norm := os.norm_path(path)
 	for root in roots {
