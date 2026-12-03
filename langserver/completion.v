@@ -1391,7 +1391,14 @@ fn completion_use_path_names(dir string, prefix string, exclude string) []string
 	mut out := []string{}
 	show_hidden := prefix.starts_with('.')
 	excluded := use_path_key(exclude)
-	for name in os.ls(dir) or { []string{} } {
+	entries := os.ls(dir) or { return []string{} }
+	limit := if entries.len > vcss.max_completion_dir_entries {
+		vcss.max_completion_dir_entries
+	} else {
+		entries.len
+	}
+	for i in 0 .. limit {
+		name := entries[i]
 		if !name.starts_with(prefix) {
 			continue
 		}

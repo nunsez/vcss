@@ -1501,12 +1501,12 @@ fn heavy_worker(tasks chan HeavyTask, results chan HeavyResult) {
 			}
 			.prepare_rename {
 				payload := lsp_prepare_rename(task.path, task.text, task.line, task.character,
-					task.roots, task.docs)
+					task.roots, task.docs, cache)
 				results <- heavy_ok(task, if p := payload { json2.encode(p) } else { 'null' })
 			}
 			.rename {
 				if payload := lsp_rename(task.path, task.text, task.line, task.character,
-					task.new_name, task.roots, task.docs) {
+					task.new_name, task.roots, task.docs, cache) {
 					results <- heavy_ok(task, json2.encode(payload))
 				} else {
 					results <- heavy_error(task, err.msg())

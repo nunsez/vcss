@@ -28,6 +28,9 @@ const max_errors = 1000
 const max_css_component_depth = 256
 const max_snippet_runes = 200
 const snippet_context_runes = 80
+// Directory listings are for completion only; a huge directory must not turn
+// one keystroke into an unbounded sort/allocation.
+pub const max_completion_dir_entries = 1000
 
 fn (opts CompileOptions) limit_eval_steps() int {
 	return if opts.max_eval_steps > 0 { opts.max_eval_steps } else { max_eval_steps }

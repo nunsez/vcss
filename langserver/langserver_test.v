@@ -341,6 +341,18 @@ fn test_lsp_cancel_request_records_id() {
 	assert cancelled['7']
 }
 
+fn test_completion_directory_listing_is_bounded() {
+	dir := temp_test_dir('completion-dir-limit')
+	defer {
+		remove_test_dir(dir)
+	}
+	for i in 0 .. vcss.max_completion_dir_entries + 5 {
+		os.write_file(os.join_path(dir, 'm${i}.vcss'), '') or { panic(err.msg()) }
+	}
+	names := completion_use_path_names(dir, '', '')
+	assert names.len == vcss.max_completion_dir_entries
+}
+
 fn test_lsp_module_completions() {
 	index := vcss.source_index('@use "tokens.vcss";\n@use "vcss:list" as l;\n@forward "theme.vcss";\n', 'test.vcss')
 	mut names := []string{}
@@ -1187,7 +1199,8 @@ fn test_lsp_prepare_rename() {
 	main := os.join_path(dir, 'main.vcss')
 	src := '$brand := red;\n'
 	os.write_file(main, src) or { panic(err.msg()) }
-	res := lsp_prepare_rename(main, src, 0, 1, [dir], map[string]string{}) or {
+	mut cache := vcss.new_workspace_cache()
+	res := lsp_prepare_rename(main, src, 0, 1, [dir], map[string]string{}, cache) or {
 		panic('expected a rename target')
 	}
 	assert any_str(any_mget(res, 'placeholder')) == 'brand'
@@ -1208,7 +1221,8 @@ fn test_lsp_rename_namespaced_variable() {
 		panic(err.msg())
 	}
 	src := os.read_file(main) or { panic(err.msg()) }
-	payload := lsp_rename(main, src, 1, 15, 'primary', [dir], map[string]string{}) or {
+	mut cache := vcss.new_workspace_cache()
+	payload := lsp_rename(main, src, 1, 15, 'primary', [dir], map[string]string{}, cache) or {
 		panic(err.msg())
 	}
 	changes := any_map(payload['changes'] or { json2.Any(json2.Null{}) })
@@ -1235,7 +1249,8 @@ fn test_lsp_prepare_rename_on_namespaced_reference() {
 	os.write_file(tokens, '$brand := red;\n') or { panic(err.msg()) }
 	src := '@use "tokens.vcss" as t;\n.a { color: t.$brand; }\n'
 	os.write_file(main, src) or { panic(err.msg()) }
-	res := lsp_prepare_rename(main, src, 1, 15, [dir], map[string]string{}) or {
+	mut cache := vcss.new_workspace_cache()
+	res := lsp_prepare_rename(main, src, 1, 15, [dir], map[string]string{}, cache) or {
 		panic('expected a rename target')
 	}
 	assert any_str(any_mget(res, 'placeholder')) == 'brand'
@@ -3640,13 +3655,14 @@ fn test_lsp_css_custom_properties() {
 		panic('missing custom property highlights')
 	}
 	assert highlights.len == 2
-	prepared := lsp_prepare_rename(path, text, 1, 4, [dir], map[string]string{}) or {
+	mut cache := vcss.new_workspace_cache()
+	prepared := lsp_prepare_rename(path, text, 1, 4, [dir], map[string]string{}, cache) or {
 		panic('missing custom property prepareRename')
 	}
 	assert any_str(any_mget(prepared, 'placeholder')) == '--brand'
 	renamed := lsp_rename(path, text, 1, 4, '--accent', [dir], map[string]string{
 		uri: text
-	}) or { panic(err.msg()) }
+	}, cache) or { panic(err.msg()) }
 	changes := any_map(any_mget(renamed, 'changes'))
 	edits := any_mget(changes, uri)
 	assert edits is []json2.Any
