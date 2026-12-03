@@ -9,6 +9,7 @@ pub enum DiagnosticSeverity {
 	hint
 }
 
+// str returns the wire spelling of the severity.
 pub fn (s DiagnosticSeverity) str() string {
 	return match s {
 		.error { 'error' }
