@@ -121,8 +121,9 @@ fn send_body(body string) {
 // full worker queue. A worker that is waiting for the result channel can no
 // longer deadlock the server: the enqueue times out, and request tasks get an
 // explicit error instead of leaving the client waiting forever.
-fn enqueue_lsp(tasks chan LspTask, config &ServerConfig, task LspTask) {
+fn enqueue_lsp(tasks chan LspTask, config &ServerConfig, task LspTask, docs map[string]string) {
 	mut next := task
+	next.docs = docs
 	if next.uri != '' {
 		if next.kind == .diagnostics {
 			next.lint_settings = config.lint_settings_for_uri(next.roots, uri_path(next.uri))
@@ -315,6 +316,7 @@ struct LspTask {
 	snippets           bool
 	unknown_properties UnknownPropertySeverity
 mut:
+	docs            map[string]string
 	lint_settings   LintSettings
 	project_root    string
 	project_aliases map[string]string
@@ -657,18 +659,23 @@ fn process_task_cached(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Ov
 		vcss.root_for_path(task.roots, uri_path(task.uri))
 	}
 	comp.options.aliases = task.project_aliases
+	for path, text in overlay_from_docs(task.docs) {
+		overlay.set(path, text)
+	}
 	overlay.set(uri_path(task.uri), task.text)
 	doc := doc_cache.document(task.uri, task.text, task.version)
 	match task.kind {
 		.diagnostics {
 			mut lint_settings := task.lint_settings
-			if lint_settings.enabled && task.roots.len > 0 {
+			if task.roots.len > 0 && lint_needs_custom_property_workspace(lint_settings) {
 				workspace := vcss.collect_css_custom_property_workspace(
-					roots: task.roots
-					cache: cache
+					roots:   task.roots
+					overlay: overlay_from_docs(task.docs)
+					cache:   cache
 				)
 				lint_settings.known_custom_properties = workspace.declarations
 				lint_settings.used_custom_properties = workspace.references
+				lint_settings.workspace_truncated = workspace.truncated
 			}
 			payload := diagnostics_payload(doc, task.uri, task.version, mut comp,
 				task.unknown_properties, lint_settings)
@@ -965,7 +972,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					version:            version
 					text:               text
 					roots:              roots
-				})
+				}, docs)
 			}
 		}
 		'workspace/didChangeConfiguration' {
@@ -981,7 +988,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					version:            version
 					text:               text
 					roots:              roots
-				})
+				}, docs)
 			}
 		}
 		'workspace/didChangeWatchedFiles' {
@@ -1000,7 +1007,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				enqueue_lsp(tasks, config, LspTask{
 					kind:  .invalidate
 					paths: changed
-				})
+				}, docs)
 			}
 			for uri, text in docs {
 				version := versions[uri] or { 0 }
@@ -1012,7 +1019,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					version:            version
 					text:               text
 					roots:              roots
-				})
+				}, docs)
 			}
 		}
 		'textDocument/didOpen' {
@@ -1035,7 +1042,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				version:            version
 				text:               text
 				roots:              roots
-			})
+			}, docs)
 		}
 		'textDocument/didChange' {
 			params := msg.params or { return false }
@@ -1065,7 +1072,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				debounce:           true
 				text:               text
 				roots:              roots
-			})
+			}, docs)
 		}
 		'textDocument/didSave' {
 			params := msg.params or { return false }
@@ -1080,7 +1087,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				version:            version
 				text:               docs[uri] or { '' }
 				roots:              roots
-			})
+			}, docs)
 		}
 		'textDocument/didClose' {
 			params := msg.params or { return false }
@@ -1094,7 +1101,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				lint_settings:      config.lint_settings(roots)
 				uri:                uri
 				closed:             true
-			})
+			}, docs)
 		}
 		'textDocument/documentColor' {
 			if id := msg.id {
@@ -1129,7 +1136,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					character: any_int(any_mget(pos, 'character'))
 					text:      docs[uri] or { '' }
 					roots:     roots
-				})
+				}, docs)
 			}
 		}
 		'textDocument/definition' {
@@ -1148,7 +1155,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					character: any_int(any_mget(pos, 'character'))
 					text:      docs[uri] or { '' }
 					roots:     roots
-				})
+				}, docs)
 			}
 		}
 		'textDocument/completion' {
@@ -1168,7 +1175,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					text:      docs[uri] or { '' }
 					roots:     roots
 					snippets:  config.snippets
-				})
+				}, docs)
 			}
 		}
 		'textDocument/signatureHelp' {
@@ -1187,7 +1194,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					character: any_int(any_mget(pos, 'character'))
 					text:      docs[uri] or { '' }
 					roots:     roots
-				})
+				}, docs)
 			}
 		}
 		'textDocument/formatting' {
@@ -1220,7 +1227,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					version: version
 					text:    docs[uri] or { '' }
 					roots:   roots
-				})
+				}, docs)
 			}
 		}
 		'completionItem/resolve' {
@@ -1229,7 +1236,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					kind:    .completion_resolve
 					id_json: json2.encode(id)
 					item:    json2.encode(msg.params or { json2.Any(json2.Null{}) })
-				})
+				}, docs)
 			}
 		}
 		'textDocument/foldingRange' {
@@ -1245,7 +1252,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					version: version
 					text:    docs[uri] or { '' }
 					roots:   roots
-				})
+				}, docs)
 			}
 		}
 		'textDocument/documentLink' {
@@ -1261,7 +1268,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					version: version
 					text:    docs[uri] or { '' }
 					roots:   roots
-				})
+				}, docs)
 			}
 		}
 		'textDocument/references' {

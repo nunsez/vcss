@@ -3959,6 +3959,93 @@ fn test_lsp_lint_uses_project_baseline_path() {
 	assert diags.len == 0, 'project baseline was not applied: ${diags}'
 }
 
+fn test_lsp_task_docs_make_unsaved_dependencies_visible() {
+	dir := temp_test_dir('task-docs-deps')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	tokens := os.join_path(dir, 'tokens.vcss')
+	main_text := '@use "tokens.vcss";\n.a { color: tokens.$brand; }\n'
+	os.write_file(main, main_text) or { panic(err.msg()) }
+	os.write_file(tokens, '$other := 1;\n') or { panic(err.msg()) }
+	mut overlay := vcss.new_overlay(vcss.new_disk_provider())
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(overlay) })
+	mut export_cache := map[string]LspExportEntry{}
+	mut doc_cache := new_document_cache()
+	cache := vcss.new_workspace_cache()
+	mut results := chan LspResult{cap: 1}
+	main_uri := path_to_uri(main)
+	tokens_uri := path_to_uri(tokens)
+	process_task_cached(LspTask{
+		kind:    .diagnostics
+		uri:     main_uri
+		version: 1
+		text:    main_text
+		roots:   [dir]
+		docs:    {
+			main_uri:   main_text
+			tokens_uri: '$brand := blue;\n'
+		}
+	}, mut comp, mut overlay, mut export_cache, mut doc_cache, cache, results)
+	result := <-results
+	assert !result.payload.contains('not exported'), result.payload
+}
+
+fn test_lsp_custom_property_workspace_uses_task_docs() {
+	dir := temp_test_dir('task-docs-custom')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	other := os.join_path(dir, 'tokens.vcss')
+	main_text := '.a { color: var(--remote); }\n'
+	other_text := ':root { --remote: red; }\n'
+	os.write_file(main, main_text) or { panic(err.msg()) }
+	mut overlay := vcss.new_overlay(vcss.new_disk_provider())
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(overlay) })
+	mut export_cache := map[string]LspExportEntry{}
+	mut doc_cache := new_document_cache()
+	cache := vcss.new_workspace_cache()
+	mut results := chan LspResult{cap: 1}
+	main_uri := path_to_uri(main)
+	other_uri := path_to_uri(other)
+	process_task_cached(LspTask{
+		kind:          .diagnostics
+		uri:           main_uri
+		version:       1
+		text:          main_text
+		roots:         [dir]
+		docs:          {
+			main_uri:  main_text
+			other_uri: other_text
+		}
+		lint_settings: LintSettings{
+			enabled: true
+			rules:   ['undefined-custom-property']
+		}
+	}, mut comp, mut overlay, mut export_cache, mut doc_cache, cache, results)
+	result := <-results
+	assert !result.payload.contains('lint/undefined-custom-property'), result.payload
+}
+
+fn test_lint_custom_workspace_gate() {
+	assert !lint_needs_custom_property_workspace(LintSettings{
+		enabled: true
+	})
+	assert lint_needs_custom_property_workspace(LintSettings{
+		enabled: true
+		rules:   ['undefined-custom-property']
+	})
+	assert !lint_needs_custom_property_workspace(LintSettings{
+		enabled:  true
+		rules:    ['undefined-custom-property']
+		severity: {
+			'undefined-custom-property': lint.LintSeverity.off
+		}
+	})
+}
+
 fn test_lsp_document_color_uses_utf16_columns() {
 	uri := 'file:///tmp/vcss-color-utf16.vcss'
 	text := '.a { content: "😀"; color: #fff; }\n'

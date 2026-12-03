@@ -248,6 +248,9 @@ pub struct CssCustomPropertyWorkspace {
 pub:
 	declarations []string
 	references   []string
+	// truncated reports that the workspace exceeded max_files and the result
+	// covers only part of it.
+	truncated bool
 }
 
 // CssCustomPropertyOptions bounds a workspace custom property scan.
@@ -294,5 +297,6 @@ pub fn collect_css_custom_property_workspace(opts CssCustomPropertyOptions) CssC
 	return CssCustomPropertyWorkspace{
 		declarations: decls
 		references:   refs
+		truncated:    w.truncated
 	}
 }

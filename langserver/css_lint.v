@@ -162,6 +162,7 @@ mut:
 	rules_explicit          bool
 	baseline                lint.LintBaseline
 	baseline_dir            string
+	workspace_truncated     bool
 }
 
 fn parse_lint_rule_list(v json2.Any) []string {
@@ -308,6 +309,48 @@ fn lint_owns_unknown_property(settings LintSettings) bool {
 	return 'unknown-property' in rules
 }
 
+fn lint_rule_active(settings LintSettings, rule string) bool {
+	if rule in settings.ignore {
+		return false
+	}
+	rules := if settings.rules.len == 0 { lint.default_lint_rules } else { settings.rules }
+	if rule !in rules {
+		return false
+	}
+	if level := settings.severity[rule] {
+		return level != .off
+	}
+	return true
+}
+
+fn lint_needs_custom_property_workspace(settings LintSettings) bool {
+	if !settings.enabled {
+		return false
+	}
+	custom_rules := ['undefined-custom-property', 'unused-custom-property']
+	for rule in custom_rules {
+		if lint_rule_active(settings, rule) {
+			return true
+		}
+	}
+	for override in settings.config.overrides {
+		for rule in custom_rules {
+			if rule in override.ignore {
+				continue
+			}
+			if 'all' in override.rules || rule in override.rules {
+				if level := override.severity[rule] {
+					if lint.parse_severity(level) or { lint.LintSeverity.warning } == .off {
+						continue
+					}
+				}
+				return true
+			}
+		}
+	}
+	return false
+}
+
 fn lsp_lint_severity(severity lint.LintSeverity) int {
 	return match severity {
 		.error { 1 }
@@ -367,6 +410,15 @@ fn lint_lsp_diagnostics(doc Document, settings LintSettings) []json2.Any {
 			'source':   'vcss'
 			'code':     'lint/${d.rule}'
 			'message':  d.message
+		})
+	}
+	if settings.workspace_truncated {
+		out << json2.Any(map[string]json2.Any{
+			'range':    diagnostic_range(doc.runes, vcss.Span{ line: 1, col: 1 })
+			'severity': 2
+			'source':   'vcss'
+			'code':     'lint/workspace-truncated'
+			'message':  'lint workspace scan was truncated; custom-property results may be incomplete'
 		})
 	}
 	return out

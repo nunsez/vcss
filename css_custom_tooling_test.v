@@ -53,3 +53,22 @@ fn test_css_custom_property_references_and_rename() {
 		assert err.msg().contains('invalid CSS custom property name')
 	}
 }
+
+fn test_css_custom_property_workspace_overlay_and_truncation() {
+	dir := css_custom_temp_dir('overlay')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	first := os.join_path(dir, 'first.vcss')
+	second := os.join_path(dir, 'second.vcss')
+	workspace := collect_css_custom_property_workspace(
+		roots:     [dir]
+		overlay:   {
+			first:  ':root { --remote: red; }\n'
+			second: ':root { --other: blue; }\n'
+		}
+		max_files: 1
+	)
+	assert '--remote' in workspace.declarations
+	assert workspace.truncated
+}
