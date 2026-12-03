@@ -65,7 +65,7 @@ non-fatal diagnostics.
 **Consequences.**
 
 - The module cache is always usable; a cache hit no longer skips diagnostics.
-- The LSP does not watch config files; it reads `vcss.json5` once from workspace roots at initialize.
+- The LSP does not watch config files; it reads `.vcss.json5` once from workspace roots at initialize.
 - External linters can enforce naming and broader style policy.
 - ADR-008 later adds an opt-in `vcss lint` CLI. It does not restore lint facts
   or a lint pass in the compiler; builds remain lint-free.
@@ -252,11 +252,11 @@ from declaration values, never validated by the compiler.
 - The compiler, `--warnings-as-errors` and the golden corpus are unchanged.
 - CSS data is a tooling dependency, not a compiler dependency; core does not
   import `cssdata`.
-- `vcss lint` remains a separate opt-in consumer. It has a small
-  `vcss-lint.json` for rule selection and never changes compiler diagnostics.
+- `vcss lint` remains a separate opt-in consumer. It reads the `lint` section
+  of `.vcss.json5` for rule selection and never changes compiler diagnostics.
 - The LSP can publish lint findings when `vcss.lint.enabled` is true; rule
   selection is `vcss.lint.rules`, with `ignore` and per-rule `severity` from
-  settings or a discovered `vcss-lint.json`. `unknown-property` is suppressed
+  settings or the discovered `.vcss.json5`. `unknown-property` is suppressed
   from the old `vcss.css.unknownProperties` path when the lint rule owns it.
 - The selector map is bounded per file and by a file-count limit, and is cached
   per document version by the LSP compiler.

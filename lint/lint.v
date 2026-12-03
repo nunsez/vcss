@@ -501,8 +501,8 @@ fn unused_custom_property_diagnostics(parsed vcss.ParsedSource, known_used []str
 	return out
 }
 
-// LintConfig is the JSON shape accepted by `--config` and discovered as
-// `vcss-lint.json` in the current directory. Rule names are validated by the
+// LintConfig is the in-memory lint configuration. The CLI and LSP build it
+// from the `lint` section of `.vcss.json5`; rule names are validated by the
 // caller so the file format stays a thin data container.
 // LintOverride applies rules, ignores and severities to matching files.
 pub struct LintOverride {
@@ -559,24 +559,6 @@ pub fn parse_config(src string) !LintConfig {
 	return json2.decode[LintConfig](src)
 }
 
-// load_config reads and decodes a lint config file.
-// find_config_file searches start_dir and its parents for vcss-lint.json.
-pub fn find_config_file(start_dir string) ?string {
-	mut dir := os.abs_path(start_dir)
-	for {
-		candidate := os.join_path(dir, 'vcss-lint.json')
-		if os.exists(candidate) {
-			return candidate
-		}
-		parent := os.dir(dir)
-		if parent == '' || parent == dir {
-			break
-		}
-		dir = parent
-	}
-	return none
-}
-
 // find_baseline_file searches start_dir and its parents for the default lint
 // baseline name.
 pub fn find_baseline_file(start_dir string) ?string {
@@ -593,14 +575,6 @@ pub fn find_baseline_file(start_dir string) ?string {
 		dir = parent
 	}
 	return none
-}
-
-// load_config reads and decodes a lint config file.
-pub fn load_config(path string) !LintConfig {
-	src := os.read_file(path) or { return error('cannot read lint config ${path}: ${err.msg()}') }
-	return parse_config(src) or {
-		return error('invalid lint config ${path}: ${err.msg()}')
-	}
 }
 
 // parse_baseline decodes a baseline document.

@@ -719,24 +719,24 @@ custom-property rules with workspace data.
 `LintConfig` is the JSON shape used by `vcss lint`:
 
 ```v
-cfg := lint.load_config('vcss-lint.json')!
+cfg := lint.parse_config('{ "rules": ["important"] }')!
 diagnostics := lint.lint_parsed(parsed, rules: cfg.rules)
 ```
 
 `LintConfig` also has `ignore`, `severity` and `overrides`. `config_for_path`
 applies matching `files` globs (`*`, `?`, `**`) to produce an effective config;
-`match_glob` exposes the matcher. The LSP reads the same file from workspace
-roots when `vcss.lint.enabled` is true; `vcss.lint.config` overrides the
-discovered path.
+`match_glob` exposes the matcher. The CLI and LSP build `LintConfig` from the
+`lint` section of `.vcss.json5`; `vcss.lint.config` can point the LSP at an
+explicit project config.
 
 `LintBaseline` is the baseline document (`version`, `findings`).
 `parse_baseline`/`load_baseline` decode it, and `apply_baseline` removes
 matching findings by rule, normalized path and message. `--write-baseline`
 writes the same shape from the CLI.
 
-`parse_config` decodes a string and `load_config` reads a file. The module does
-not discover config files itself; the CLI owns `vcss-lint.json` discovery so
-library callers keep explicit control.
+`parse_config` decodes a lint-config object from a string. The module does not
+read files or discover project config itself; the CLI and LSP own `.vcss.json5`
+discovery so library callers keep explicit control.
 
 ## Formatting
 

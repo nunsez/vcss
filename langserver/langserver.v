@@ -2,6 +2,7 @@ module langserver
 
 import json2
 import lint
+import os
 import strconv
 import time
 import vcss
@@ -120,17 +121,34 @@ fn send_body(body string) {
 // full worker queue. A worker that is waiting for the result channel can no
 // longer deadlock the server: the enqueue times out, and request tasks get an
 // explicit error instead of leaving the client waiting forever.
-fn enqueue_lsp(tasks chan LspTask, task LspTask) {
+fn enqueue_lsp(tasks chan LspTask, config &ServerConfig, task LspTask) {
+	mut next := task
+	if next.uri != '' {
+		if next.kind == .diagnostics {
+			next.lint_settings = config.lint_settings_for_uri(next.roots, uri_path(next.uri))
+		}
+		cfg := config.project_for_uri(next.roots, uri_path(next.uri))
+		if cfg.root != '' {
+			next.project_root = cfg.resolve_project_path(cfg.root)
+		}
+		if cfg.aliases.len > 0 {
+			mut aliases := map[string]string{}
+			for key, target in cfg.aliases {
+				aliases[key] = cfg.resolve_project_path(target)
+			}
+			next.project_aliases = aliases
+		}
+	}
 	// Diagnostics and cache invalidation are notifications: dropping them leaves
 	// the client with stale results, so they get a longer backpressure window.
 	// Request tasks still fail fast with a JSON-RPC error.
-	timeout := if task.kind == .diagnostics || task.kind == .invalidate {
+	timeout := if next.kind == .diagnostics || next.kind == .invalidate {
 		2 * time.second
 	} else {
 		100 * time.millisecond
 	}
 	select {
-		tasks <- task {
+		tasks <- next {
 		}
 		timeout {
 			if task.id_json != '' {
@@ -296,7 +314,10 @@ struct LspTask {
 	paths              []string
 	snippets           bool
 	unknown_properties UnknownPropertySeverity
-	lint_settings      LintSettings
+mut:
+	lint_settings   LintSettings
+	project_root    string
+	project_aliases map[string]string
 	// item is the raw CompletionItem JSON for completionItem/resolve.
 	item string
 }
@@ -322,15 +343,19 @@ enum HeavyTaskKind {
 // our responses. It is negotiated once in `initialize`.
 struct ServerConfig {
 mut:
-	snippets              bool
-	dynamic_file_watchers bool
-	unknown_properties    UnknownPropertySeverity = .warning
-	lint_enabled          bool
-	lint_rules            []string
-	lint_ignore           []string
-	lint_severity         map[string]lint.LintSeverity
-	lint_config_path      string
-	lint_baseline_path    string
+	snippets               bool
+	dynamic_file_watchers  bool
+	unknown_properties     UnknownPropertySeverity = .warning
+	lint_enabled           bool
+	lint_rules             []string
+	lint_ignore            []string
+	lint_severity          map[string]lint.LintSeverity
+	lint_config            lint.LintConfig
+	lint_config_dir        string
+	lint_config_path       string
+	lint_baseline_path     string
+	project_configs        map[string]vcss.ProjectConfig
+	reported_config_errors map[string]bool
 }
 
 struct HeavyTask {
@@ -622,7 +647,12 @@ fn process_task_cached(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Ov
 	// Every non-closed task carries the current document text, including an
 	// intentionally empty buffer. Always refresh the overlay: an empty module
 	// must not leave stale unsaved content visible to other documents.
-	comp.options.root = vcss.root_for_path(task.roots, uri_path(task.uri))
+	comp.options.root = if task.project_root != '' {
+		task.project_root
+	} else {
+		vcss.root_for_path(task.roots, uri_path(task.uri))
+	}
+	comp.options.aliases = task.project_aliases
 	overlay.set(uri_path(task.uri), task.text)
 	doc := doc_cache.document(task.uri, task.text, task.version)
 	match task.kind {
@@ -823,7 +853,20 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 						}
 					}
 				}
-				apply_project_config(mut config, roots)
+				mut config_errors := apply_project_config(mut config, roots)
+				if roots.len == 0 {
+					if cfg := vcss.project_config_for(os.getwd()) {
+						for input in cfg.input {
+							dir := os.dir(cfg.resolve_project_path(input))
+							if dir != '' && dir !in roots {
+								roots << dir
+							}
+						}
+						if roots.len > 0 {
+							config_errors << apply_project_config(mut config, roots)
+						}
+					}
+				}
 				send_response(id, map[string]json2.Any{
 					'capabilities': map[string]json2.Any{
 						// Positions are converted to and from UTF-16 code units.
@@ -866,6 +909,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 						'version': server_version
 					}
 				})
+				report_config_errors(config_errors)
 			}
 		}
 		'$/cancelRequest' {
@@ -918,9 +962,11 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					}
 				}
 			}
+			mut config_errors := apply_project_config(mut config, roots)
+			report_config_errors(config_errors)
 			for uri, text in docs {
 				version := versions[uri] or { 0 }
-				enqueue_lsp(tasks, LspTask{
+				enqueue_lsp(tasks, config, LspTask{
 					kind:               .diagnostics
 					unknown_properties: config.unknown_properties
 					lint_settings:      config.lint_settings(roots)
@@ -936,7 +982,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			apply_lsp_settings(mut config, any_mget(any_map(params), 'settings'))
 			for uri, text in docs {
 				version := versions[uri] or { 0 }
-				enqueue_lsp(tasks, LspTask{
+				enqueue_lsp(tasks, config, LspTask{
 					kind:               .diagnostics
 					unknown_properties: config.unknown_properties
 					lint_settings:      config.lint_settings(roots)
@@ -960,14 +1006,14 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				}
 			}
 			if changed.len > 0 {
-				enqueue_lsp(tasks, LspTask{
+				enqueue_lsp(tasks, config, LspTask{
 					kind:  .invalidate
 					paths: changed
 				})
 			}
 			for uri, text in docs {
 				version := versions[uri] or { 0 }
-				enqueue_lsp(tasks, LspTask{
+				enqueue_lsp(tasks, config, LspTask{
 					kind:               .diagnostics
 					unknown_properties: config.unknown_properties
 					lint_settings:      config.lint_settings(roots)
@@ -990,7 +1036,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			docs[uri] = text
 			version := any_int(any_mget(td, 'version'))
 			versions[uri] = version
-			enqueue_lsp(tasks, LspTask{
+			enqueue_lsp(tasks, config, LspTask{
 				kind:               .diagnostics
 				unknown_properties: config.unknown_properties
 				lint_settings:      config.lint_settings(roots)
@@ -1019,7 +1065,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			}
 			versions[uri] = version
 			text := docs[uri] or { '' }
-			enqueue_lsp(tasks, LspTask{
+			enqueue_lsp(tasks, config, LspTask{
 				kind:               .diagnostics
 				unknown_properties: config.unknown_properties
 				lint_settings:      config.lint_settings(roots)
@@ -1035,7 +1081,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			td := any_map(any_get(params, 'textDocument'))
 			uri := any_str(any_mget(td, 'uri'))
 			version := versions[uri] or { 0 }
-			enqueue_lsp(tasks, LspTask{
+			enqueue_lsp(tasks, config, LspTask{
 				kind:               .diagnostics
 				unknown_properties: config.unknown_properties
 				lint_settings:      config.lint_settings(roots)
@@ -1051,7 +1097,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			uri := any_str(any_mget(td, 'uri'))
 			docs.delete(uri)
 			versions.delete(uri)
-			enqueue_lsp(tasks, LspTask{
+			enqueue_lsp(tasks, config, LspTask{
 				kind:               .diagnostics
 				unknown_properties: config.unknown_properties
 				lint_settings:      config.lint_settings(roots)
@@ -1083,7 +1129,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
 				version := versions[uri] or { 0 }
-				enqueue_lsp(tasks, LspTask{
+				enqueue_lsp(tasks, config, LspTask{
 					kind:      .hover
 					id_json:   json2.encode(id)
 					uri:       uri
@@ -1102,7 +1148,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
 				version := versions[uri] or { 0 }
-				enqueue_lsp(tasks, LspTask{
+				enqueue_lsp(tasks, config, LspTask{
 					kind:      .definition
 					id_json:   json2.encode(id)
 					uri:       uri
@@ -1121,7 +1167,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
 				version := versions[uri] or { 0 }
-				enqueue_lsp(tasks, LspTask{
+				enqueue_lsp(tasks, config, LspTask{
 					kind:      .completion
 					id_json:   json2.encode(id)
 					uri:       uri
@@ -1141,7 +1187,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
 				version := versions[uri] or { 0 }
-				enqueue_lsp(tasks, LspTask{
+				enqueue_lsp(tasks, config, LspTask{
 					kind:      .signature_help
 					id_json:   json2.encode(id)
 					uri:       uri
@@ -1176,7 +1222,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				td := any_map(any_get(params, 'textDocument'))
 				uri := any_str(any_mget(td, 'uri'))
 				version := versions[uri] or { 0 }
-				enqueue_lsp(tasks, LspTask{
+				enqueue_lsp(tasks, config, LspTask{
 					kind:    .document_symbol
 					id_json: json2.encode(id)
 					uri:     uri
@@ -1188,7 +1234,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 		}
 		'completionItem/resolve' {
 			if id := msg.id {
-				enqueue_lsp(tasks, LspTask{
+				enqueue_lsp(tasks, config, LspTask{
 					kind:    .completion_resolve
 					id_json: json2.encode(id)
 					item:    json2.encode(msg.params or { json2.Any(json2.Null{}) })
@@ -1201,7 +1247,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				td := any_map(any_get(params, 'textDocument'))
 				uri := any_str(any_mget(td, 'uri'))
 				version := versions[uri] or { 0 }
-				enqueue_lsp(tasks, LspTask{
+				enqueue_lsp(tasks, config, LspTask{
 					kind:    .folding_range
 					id_json: json2.encode(id)
 					uri:     uri
@@ -1217,7 +1263,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				td := any_map(any_get(params, 'textDocument'))
 				uri := any_str(any_mget(td, 'uri'))
 				version := versions[uri] or { 0 }
-				enqueue_lsp(tasks, LspTask{
+				enqueue_lsp(tasks, config, LspTask{
 					kind:    .document_link
 					id_json: json2.encode(id)
 					uri:     uri

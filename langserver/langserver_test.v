@@ -1765,7 +1765,7 @@ fn test_lsp_reads_project_config_lint_defaults() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	os.write_file(os.join_path(dir, 'vcss.json5'), '{
+	os.write_file(os.join_path(dir, '.vcss.json5'), '{
 		lint: { rules: ["important"], ignore: ["empty-rule"] }
 	}') or { panic(err.msg()) }
 	mut docs := map[string]string{}
@@ -3020,7 +3020,7 @@ fn test_lsp_lint_settings_severity_and_config() {
 	defer {
 		remove_test_dir(dir)
 	}
-	os.write_file(os.join_path(dir, 'vcss-lint.json'), '{"rules":["important"],"ignore":["empty-rule"],"severity":{"important":"error"}}') or {
+	os.write_file(os.join_path(dir, '.vcss.json5'), '{ lint: { rules: ["important"], ignore: ["empty-rule"], severity: { important: "error" } } }') or {
 		panic(err.msg())
 	}
 	discovered := config.lint_settings([dir])
@@ -3815,8 +3815,8 @@ fn test_lsp_lint_baseline_and_overrides() {
 	defer {
 		remove_test_dir(dir)
 	}
-	cfg := os.join_path(dir, 'vcss-lint.json')
-	os.write_file(cfg, '{"rules":["important"],"overrides":[{"files":["**/*.vcss"],"rules":["unknown-property"]}]}') or {
+	cfg := os.join_path(dir, '.vcss.json5')
+	os.write_file(cfg, '{ lint: { rules: ["important"], overrides: [{ files: ["**/*.vcss"], rules: ["unknown-property"] }] } }') or {
 		panic(err.msg())
 	}
 	main := os.join_path(dir, 'main.vcss')
@@ -3836,8 +3836,8 @@ fn test_lsp_lint_baseline_and_overrides() {
 	defer {
 		remove_test_dir(baseline_dir)
 	}
-	baseline_cfg := os.join_path(baseline_dir, 'vcss-lint.json')
-	os.write_file(baseline_cfg, '{"rules":["important"]}') or { panic(err.msg()) }
+	baseline_cfg := os.join_path(baseline_dir, '.vcss.json5')
+	os.write_file(baseline_cfg, '{ lint: { rules: ["important"] } }') or { panic(err.msg()) }
 	os.write_file(os.join_path(baseline_dir, 'vcss-lint-baseline.json'), '{"version":1,"findings":[{"rule":"important","path":"main.vcss","message":"Avoid !important on \'color\'"}]}') or {
 		panic(err.msg())
 	}
@@ -3992,4 +3992,38 @@ fn test_lsp_diagnostics_coalesce_per_uri() {
 	}
 	out := wait_for_output_count(mut p, 'colr-coalesce', 2)
 	assert out.count('colr-coalesce') >= 2, out
+}
+
+fn test_lsp_project_config_roots_aliases_and_errors() {
+	dir := temp_test_dir('lsp-project-config')
+	defer {
+		remove_test_dir(dir)
+	}
+	os.write_file(os.join_path(dir, '.vcss.json5'), '{
+		root: "src",
+		aliases: { tokens: "src/tokens" },
+		lint: { enabled: false, rules: ["important"] },
+	}') or { panic(err.msg()) }
+	mut config := ServerConfig{}
+	errors := apply_project_config(mut config, [dir])
+	assert errors.len == 0
+	cfg := config.project_for_uri([dir], os.join_path(dir, 'src', 'a.vcss'))
+	assert cfg.root == 'src'
+	assert cfg.aliases['tokens'] == 'src/tokens'
+	assert !cfg.lint.enabled
+	settings := config.lint_settings_for_uri([dir], os.join_path(dir, 'src', 'a.vcss'))
+	assert !settings.enabled
+	assert settings.rules == ['important']
+
+	bad := temp_test_dir('lsp-project-config-bad')
+	defer {
+		remove_test_dir(bad)
+	}
+	os.write_file(os.join_path(bad, '.vcss.json5'), '{ output: { fileNames: "main.css" } }') or {
+		panic(err.msg())
+	}
+	mut bad_config := ServerConfig{}
+	bad_errors := apply_project_config(mut bad_config, [bad])
+	assert bad_errors.len == 1
+	assert bad_errors[0].contains('.vcss.json5')
 }

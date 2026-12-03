@@ -26,20 +26,117 @@ fn parse_unknown_property_severity(v json2.Any) ?UnknownPropertySeverity {
 // apply_lsp_settings reads `vcss.css.unknownProperties` from an LSP settings
 // object. Unknown or malformed values leave the current setting unchanged.
 
-// apply_project_config merges vcss.json5 lint defaults into the LSP settings.
-// Explicit client settings win because this runs before apply_lsp_settings.
-fn apply_project_config(mut config ServerConfig, roots []string) {
-	for root in roots {
-		cfg := vcss.project_config_for(root) or { continue }
-		if cfg.lint.rules.len > 0 {
-			config.lint_rules = cfg.lint.rules
-			config.lint_enabled = true
-		}
-		if cfg.lint.ignore.len > 0 {
-			config.lint_ignore = cfg.lint.ignore
-		}
-		return
+// apply_project_config loads `.vcss.json5` for every workspace root. It returns
+// read/parse errors so initialize can report them without failing the server.
+fn project_root_key(path string) string {
+	return os.real_path(path)
+}
+
+fn apply_project_config(mut config ServerConfig, roots []string) []string {
+	mut errors := []string{}
+	if config.project_configs.len == 0 {
+		config.project_configs = map[string]vcss.ProjectConfig{}
 	}
+	for root in roots {
+		path := vcss.find_project_config(root) or { continue }
+		cfg := vcss.load_project_config(path) or {
+			if !config.reported_config_errors[path] {
+				config.reported_config_errors[path] = true
+				errors << 'vcss: ${path}: ${err.msg()}'
+			}
+			continue
+		}
+		key := project_root_key(root)
+		config.project_configs[key] = cfg
+		config.project_configs[os.norm_path(os.abs_path(root))] = cfg
+		if !config.lint_enabled && config.lint_rules.len == 0 && config.lint_config_dir == '' {
+			config.lint_enabled = cfg.lint.enabled
+			config.lint_rules = cfg.lint.rules
+			config.lint_ignore = cfg.lint.ignore
+			config.lint_severity = parse_lint_severity_map_strings(cfg.lint.severity)
+			config.lint_config = lint_config_from_project(cfg.lint)
+			config.lint_config_dir = cfg.config_dir()
+		}
+	}
+	return errors
+}
+
+fn lint_config_from_project(project vcss.ProjectLint) lint.LintConfig {
+	mut overrides := []lint.LintOverride{cap: project.overrides.len}
+	for override in project.overrides {
+		overrides << lint.LintOverride{
+			files:    override.files
+			rules:    override.rules
+			ignore:   override.ignore
+			severity: override.severity.clone()
+		}
+	}
+	return lint.LintConfig{
+		rules:     project.rules
+		ignore:    project.ignore
+		severity:  project.severity.clone()
+		overrides: overrides
+	}
+}
+
+fn parse_lint_severity_map_strings(values map[string]string) map[string]lint.LintSeverity {
+	mut out := map[string]lint.LintSeverity{}
+	for rule, value in values {
+		if level := lint.parse_severity(value) {
+			out[rule] = level
+		}
+	}
+	return out
+}
+
+fn report_config_errors(errors []string) {
+	for message in errors {
+		send_raw_notification('window/showMessage', json2.encode(map[string]json2.Any{
+			'type':    json2.Any(1)
+			'message': json2.Any(message)
+		}))
+		send_raw_notification('window/logMessage', json2.encode(map[string]json2.Any{
+			'type':    json2.Any(1)
+			'message': json2.Any(message)
+		}))
+	}
+}
+
+fn (config &ServerConfig) project_for_uri(roots []string, path string) vcss.ProjectConfig {
+	path_abs := os.norm_path(os.abs_path(path))
+	for root in roots {
+		root_abs := os.norm_path(os.abs_path(root))
+		if path_abs == root_abs || path_abs.starts_with(root_abs + os.path_separator) {
+			for key in [project_root_key(root), root_abs] {
+				if cfg := config.project_configs[key] {
+					return cfg
+				}
+			}
+		}
+	}
+	root := vcss.root_for_path(roots, path)
+	key := project_root_key(root)
+	if cfg := config.project_configs[key] {
+		return cfg
+	}
+	return vcss.ProjectConfig{}
+}
+
+fn (config &ServerConfig) lint_settings_for_uri(roots []string, path string) LintSettings {
+	cfg := config.project_for_uri(roots, path)
+	if cfg.path == '' {
+		return config.lint_settings(roots)
+	}
+	scoped := ServerConfig{
+		lint_enabled:       cfg.lint.enabled
+		lint_rules:         cfg.lint.rules.clone()
+		lint_ignore:        cfg.lint.ignore.clone()
+		lint_severity:      parse_lint_severity_map_strings(cfg.lint.severity)
+		lint_config:        lint_config_from_project(cfg.lint)
+		lint_config_dir:    cfg.config_dir()
+		lint_baseline_path: config.lint_baseline_path
+	}
+	return scoped.lint_settings(roots)
 }
 
 fn apply_lsp_settings(mut config ServerConfig, settings json2.Any) {
@@ -65,10 +162,6 @@ fn apply_lsp_settings(mut config ServerConfig, settings json2.Any) {
 	severity := any_get(lint_settings, 'severity')
 	if severity is map[string]json2.Any {
 		config.lint_severity = parse_lint_severity_map(severity)
-	}
-	config_path := any_str(any_get(lint_settings, 'config'))
-	if config_path != '' {
-		config.lint_config_path = config_path
 	}
 	baseline_path := any_str(any_get(lint_settings, 'baseline'))
 	if baseline_path != '' {
@@ -142,15 +235,6 @@ fn parse_lint_severity_map(v json2.Any) map[string]lint.LintSeverity {
 	return out
 }
 
-fn find_lint_config(roots []string) ?string {
-	for root in roots {
-		if path := lint.find_config_file(root) {
-			return path
-		}
-	}
-	return lint.find_config_file(os.getwd())
-}
-
 fn load_lsp_baseline(mut settings LintSettings, config ServerConfig, roots []string) {
 	mut path := config.lint_baseline_path
 	if path == '' && settings.config_dir != '' {
@@ -182,19 +266,29 @@ fn (config ServerConfig) lint_settings(roots []string) LintSettings {
 		ignore:   config.lint_ignore.clone()
 		severity: config.lint_severity.clone()
 	}
-	path := if config.lint_config_path != '' {
-		config.lint_config_path
-	} else {
-		find_lint_config(roots) or { '' }
+	mut cfg := config.lint_config
+	if config.lint_config_path == '' && config.lint_config_dir == '' {
+		for root in roots {
+			path := vcss.find_project_config(root) or { continue }
+			project := vcss.load_project_config(path) or { continue }
+			cfg = lint_config_from_project(project.lint)
+			settings.config_dir = project.config_dir()
+			settings.enabled = project.lint.enabled
+			break
+		}
 	}
-	if path == '' {
-		load_lsp_baseline(mut settings, config, roots)
-		return settings
+	if config.lint_config_path != '' {
+		project := vcss.load_project_config(config.lint_config_path) or {
+			vcss.ProjectConfig{}
+		}
+		cfg = lint_config_from_project(project.lint)
+		settings.config_dir = project.config_dir()
+		settings.enabled = project.lint.enabled
 	}
-	cfg := lint.load_config(path) or { return settings }
 	settings.config = cfg
-	dir := os.dir(path)
-	settings.config_dir = if dir == '' { os.getwd() } else { os.abs_path(dir) }
+	if settings.config_dir == '' {
+		settings.config_dir = config.lint_config_dir
+	}
 	if settings.rules.len > 0 {
 		settings.rules_explicit = true
 	}
