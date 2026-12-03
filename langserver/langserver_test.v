@@ -271,6 +271,44 @@ fn test_lsp_did_change_applies_incremental_edits() {
 	assert task.version == 2
 }
 
+fn test_lsp_did_close_releases_document_cache() {
+	uri := 'file:///tmp/vcss-lsp-close.vcss'
+	mut docs := map[string]string{}
+	mut versions := map[string]int{}
+	mut roots := []string{}
+	mut cancelled := map[string]bool{}
+	mut config := ServerConfig{}
+	tasks := chan LspTask{cap: 4}
+	heavy := chan HeavyTask{cap: 1}
+	mut doc_cache := new_document_cache()
+	assert !handle_lsp_message(RpcIn{
+		method: 'textDocument/didOpen'
+		params: json2.Any(map[string]json2.Any{
+			'textDocument': map[string]json2.Any{
+				'uri':        uri
+				'languageId': 'vcss'
+				'version':    1
+				'text':       '.a { color: red; }\n'
+			}
+		})
+	}, mut docs, mut versions, mut roots, mut cancelled, mut config, mut doc_cache, tasks,
+		heavy, 'test')
+	_ := <-tasks
+	_ := doc_cache.document(uri, '.a { color: red; }\n', 1)
+	assert doc_cache.entries.len == 1
+	assert !handle_lsp_message(RpcIn{
+		method: 'textDocument/didClose'
+		params: json2.Any(map[string]json2.Any{
+			'textDocument': map[string]json2.Any{
+				'uri': uri
+			}
+		})
+	}, mut docs, mut versions, mut roots, mut cancelled, mut config, mut doc_cache, tasks,
+		heavy, 'test')
+	_ := <-tasks
+	assert doc_cache.entries.len == 0
+}
+
 fn test_lsp_result_is_stale_by_version() {
 	mut versions := map[string]int{}
 	versions['file:///a.vcss'] = 2

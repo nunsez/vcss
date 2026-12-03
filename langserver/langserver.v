@@ -1095,6 +1095,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			uri := any_str(any_mget(td, 'uri'))
 			docs.delete(uri)
 			versions.delete(uri)
+			doc_cache.remove(uri)
 			enqueue_lsp(tasks, config, LspTask{
 				kind:               .diagnostics
 				unknown_properties: config.unknown_properties
