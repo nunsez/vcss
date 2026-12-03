@@ -214,8 +214,7 @@ v run scripts/bench_tooling.vsh important,unused-variable
   separate from builds, `--check` and `--warnings-as-errors`. CSS metadata is
   generated from pinned `mdn-data`; `scripts/check_cssdata.vsh` verifies the
   committed table and runs in CI.
-- `--deps`, `--deps=json`, `--watch` (native on Linux/macOS, polling fallback),
-  `--check`.
+- `--deps`, `--deps=json`, `--check`.
 - `--max-warnings=N`, `--warnings-as-errors`, `--diagnostics=json` for CI.
 - `--source-map` (sidecar `<out>.map`) with token-level mappings for selectors,
   at-rule preludes, declaration properties and values, including interpolated

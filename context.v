@@ -209,7 +209,7 @@ struct ModuleCacheEntry {
 	mod &Module
 }
 
-// new_module_cache creates an in-memory module cache for watch/tooling.
+// new_module_cache creates an in-memory module cache for tooling.
 pub fn new_module_cache() &ModuleCache {
 	return &ModuleCache{
 		entries: map[string]ModuleCacheEntry{}

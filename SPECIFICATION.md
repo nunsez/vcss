@@ -481,7 +481,6 @@ formatting would change the file.
 | `--warnings-as-errors` | treat warnings as errors |
 | `--diagnostics=json` | errors and warnings as JSON; check-only |
 | `--deps`, `--deps=json` | dependency graph; works on broken sources |
-| `--watch` | rebuild when a dependency changes (native inotify/FSEvents; polling fallback with stat fast path + content hash) |
 | `--source-map` | `<out>.map` (requires `-o` when writing CSS) |
 | `--filename <path>` | name for stdin only |
 | `-h`, `-V` | help/version |
@@ -601,7 +600,7 @@ The compiler is a pipeline of small modules with one job each:
 Memory: tokens are not retained; the AST is retained in 64-node groups. A
 single-pass file keeps the whole token stream live during parse, so the chunked
 path above 8 MiB bounds peak memory. Modules are cached in `ModuleCache`, which
-reuses them across compilations (`--watch`, API, LSP) and invalidates by source
+reuses them across compilations (API, LSP) and invalidates by source
 signature, configuration and emitter options; recursive loading stops at depth
 128. The CLI pre-sizes the Boehm heap above 128 KiB (`vcsscli/gc_tune.v`) and
 switches to incremental collection above 8 MiB, where full collections would

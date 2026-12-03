@@ -19,7 +19,6 @@ vcss deps [options] <input>    # dependency graph
 | `--json` | machine-readable output for build/check/deps (alias of the JSON mode) |
 | `--deps` | print a Make/Ninja depfile (no CSS is written; works on broken sources) |
 | `--deps=json` | print dependencies as JSON (no CSS is written; works on broken sources) |
-| `--watch` | recompile when a dependency changes; keeps an in-memory module cache, uses native inotify/FSEvents with a polling fallback, and watches missing modules too; not with `--deps` |
 | `--source-map` | write `<out>.map`; requires `-o <path>`; raw CSS modules map 1:1 per line |
 | `--filename <path>` | virtual filename for stdin only |
 | `-h, --help` | help |
@@ -37,9 +36,6 @@ vcss lint <path>            # opt-in lint (not part of a build)
 vcss lint --format=json <path>
 vcss lsp                    # only when built with -d langserver
 ```
-
-Set `VCSS_WATCH_BACKEND=poll` to force the polling backend (used by tests and
-for debugging native watchers).
 
 `fmt -w` and `fmt --verify` are mutually exclusive. `fmt -w -` is rejected
 because stdin has no file to rewrite. `--filename` gives stdin a virtual name
@@ -273,8 +269,8 @@ vcss --diagnostics=json src/app.vcss > diagnostics.json
 tooling should use. Field-by-field semantics and the schema live in
 [JSON.md](JSON.md).
 
-`--diagnostics=json` is mutually exclusive with `-o`, `--deps`, `--deps=json`,
-`--watch` and `--source-map`. `--max-warnings` and `--warnings-as-errors` still
+`--diagnostics=json` is mutually exclusive with `-o`, `--deps`, `--deps=json`
+and `--source-map`. `--max-warnings` and `--warnings-as-errors` still
 control the exit code. With `--warnings-as-errors`, warnings are reported with
 `"severity": "error"`.
 

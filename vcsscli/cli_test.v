@@ -2,7 +2,6 @@ module vcsscli
 
 import json2
 import os
-import time
 
 fn sh(cmd string) os.Result {
 	return os.exec(['sh', '-c', cmd])
@@ -188,8 +187,6 @@ fn test_cli() {
 	os.write_file(loaded, '@use "a.vcss";\n') or { panic(err.msg()) }
 	r18 := sh('"${bin}" --root "${dir}" "${loaded}"')
 	assert r18.exit_code == 0
-	r_watch_stdin := sh('"${bin}" --watch -')
-	assert r_watch_stdin.exit_code == 2
 	r19 := sh('"${bin}" "${loaded}" -o "${inp}"')
 	assert r19.exit_code == 2
 	assert (os.read_file(inp) or { '' }).contains('#06c')
@@ -556,95 +553,6 @@ fn test_run_returns_exit_codes() {
 	assert run(['vcss', '-V']) == 0
 	assert run(['vcss', '--nope']) == 2
 	assert run(['vcss', 'lsp']) == 2
-}
-
-fn test_watch_picks_up_new_module_and_rebuilds() {
-	if skip_posix_tests() {
-		return
-	}
-	dir := os.join_path(os.temp_dir(), 'vcss-watch-${os.getpid()}')
-	os.rmdir_all(dir) or {}
-	os.mkdir_all(dir, os.MkdirParams{}) or { panic(err.msg()) }
-	defer {
-		os.rmdir_all(dir) or {}
-	}
-	bin := os.join_path(dir, 'vcss')
-	build := sh('${@VEXE} -o "${bin}" "${cli_src_dir()}"')
-	assert build.exit_code == 0, build.output
-	main_file := os.join_path(dir, 'main.vcss')
-	part := os.join_path(dir, 'part.vcss')
-	out := os.join_path(dir, 'out.css')
-	os.write_file(main_file, '@use "part.vcss";\n.a { color: #{part.$brand}; }\n') or {
-		panic(err.msg())
-	}
-	start := sh('"${bin}" --watch "${main_file}" -o "${out}" >"${dir}/log" 2>&1 & echo $!')
-	pid := start.output.trim_space()
-	defer {
-		sh('kill ${pid} 2>/dev/null')
-	}
-	time.sleep(900 * time.millisecond)
-	assert !os.exists(out)
-	os.write_file(part, '$brand := red;\n.p { color: #{$brand}; }\n') or { panic(err.msg()) }
-	time.sleep(1200 * time.millisecond)
-	assert os.exists(out)
-	assert (os.read_file(out) or { '' }).contains('color: red;')
-	os.write_file(part, '$brand := blue;\n.p { color: #{$brand}; }\n') or { panic(err.msg()) }
-	time.sleep(1200 * time.millisecond)
-	assert (os.read_file(out) or { '' }).contains('color: blue;')
-	assert !(os.read_file('${dir}/log') or { '' }).contains('falling back to polling')
-}
-
-fn test_watch_poll_fallback_rebuilds() {
-	if skip_posix_tests() {
-		return
-	}
-	dir := os.join_path(os.temp_dir(), 'vcss-watch-poll-${os.getpid()}')
-	os.rmdir_all(dir) or {}
-	os.mkdir_all(dir, os.MkdirParams{}) or { panic(err.msg()) }
-	defer {
-		os.rmdir_all(dir) or {}
-	}
-	bin := os.join_path(dir, 'vcss')
-	build := sh('${@VEXE} -o "${bin}" "${cli_src_dir()}"')
-	assert build.exit_code == 0, build.output
-	main_file := os.join_path(dir, 'main.vcss')
-	part := os.join_path(dir, 'part.vcss')
-	out := os.join_path(dir, 'out.css')
-	os.write_file(main_file, '@use "part.vcss";\n.a { color: #{part.$brand}; }\n') or {
-		panic(err.msg())
-	}
-	start := sh('VCSS_WATCH_BACKEND=poll "${bin}" --watch "${main_file}" -o "${out}" >"${dir}/log" 2>&1 & echo $!')
-	pid := start.output.trim_space()
-	defer {
-		sh('kill ${pid} 2>/dev/null')
-	}
-	time.sleep(900 * time.millisecond)
-	os.write_file(part, '$brand := red;\n.p { color: #{$brand}; }\n') or { panic(err.msg()) }
-	time.sleep(1200 * time.millisecond)
-	assert (os.read_file(out) or { '' }).contains('color: red;')
-}
-
-fn test_watch_parent_dirs_are_unique() {
-	dir := os.join_path(os.temp_dir(), 'vcss-watch-dirs-${os.getpid()}')
-	a := os.join_path(dir, 'a.vcss')
-	b := os.join_path(dir, 'b.vcss')
-	c := os.join_path(dir, 'sub', 'c.vcss')
-	dirs := watch_parent_dirs([a, b, c, '<stdin>'])
-	assert dirs.len == 2
-	assert os.dir(normalized(a)) in dirs
-	assert os.dir(normalized(c)) in dirs
-}
-
-fn test_watch_events_relevant() {
-	dir := os.join_path(os.temp_dir(), 'vcss-watch-events-${os.getpid()}')
-	a := os.join_path(dir, 'a.vcss')
-	b := os.join_path(dir, 'b.vcss')
-	paths := [a]
-	assert watch_events_relevant([a], paths)
-	assert watch_events_relevant([dir], paths)
-	assert watch_events_relevant([''], paths)
-	assert !watch_events_relevant([b], paths)
-	assert !watch_events_relevant([os.join_path(dir, '.a.vcss-tmp-123')], paths)
 }
 
 fn test_dep_escape_backslash_first() {

@@ -4,7 +4,6 @@ import json2
 import os
 import rand
 import strconv
-import time
 import vcss
 
 $if langserver ? {
@@ -31,7 +30,6 @@ options:
   --json               machine-readable output for build/check/deps
   --deps               print a Make/Ninja depfile (no CSS is written)
   --deps=json          print the dependency graph as JSON (no CSS is written)
-  --watch              recompile when a dependency changes
   --source-map         write <out>.map for file output
   --filename <path>    virtual filename for stdin diagnostics/@use base
   -h, --help           show this help
@@ -86,7 +84,6 @@ mut:
 	json               bool
 	deps               bool
 	deps_json          bool
-	watch              bool
 	source_map         bool
 	cache              ?&vcss.ModuleCache
 	project_config     vcss.ProjectConfig
@@ -273,11 +270,6 @@ fn parse_args(args []string) !Options {
 			}
 			if a == '--deps=json' {
 				o.deps_json = true
-				i++
-				continue
-			}
-			if a == '--watch' {
-				o.watch = true
 				i++
 				continue
 			}
@@ -667,9 +659,6 @@ fn run_inner(args []string) !int {
 		if opts.has_out {
 			fail_usage('--diagnostics=json writes to stdout; -o is not supported')!
 		}
-		if opts.watch {
-			fail_usage('--diagnostics=json cannot be combined with --watch')!
-		}
 		if opts.deps || opts.deps_json {
 			fail_usage('--diagnostics=json cannot be combined with --deps')!
 		}
@@ -683,20 +672,8 @@ fn run_inner(args []string) !int {
 	if output != '' && input != '-' && normalized(output) == normalized(input) {
 		fail_usage('-o must not be the same file as <input>')!
 	}
-	if opts.watch && input == '-' {
-		fail_usage('--watch requires a file input')!
-	}
-	if opts.watch && (opts.deps || opts.deps_json) {
-		fail_usage('--watch cannot be combined with --deps')!
-	}
 	if opts.diagnostics_json {
 		return run_diagnostics(opts, input)
-	}
-	if opts.watch {
-		mut watch_opts := opts
-		watch_opts.cache = vcss.new_module_cache()
-		run_watch(watch_opts, input, output, source_map)
-		return 0
 	}
 	if (opts.deps || opts.deps_json) && !opts.check {
 		run_deps(opts, input, output)!
@@ -929,115 +906,4 @@ fn run_diagnostics(opts Options, input string) int {
 		}
 	}
 	return 0
-}
-
-fn source_metadata_changed(path string, sig vcss.SourceSig) bool {
-	st := os.stat(path) or { return !sig.is_missing() }
-	if sig.is_missing() {
-		return true
-	}
-	return st.mtime != sig.mtime || st.size != sig.size
-}
-
-// watch_full_hash_polls is how often --watch re-hashes every dependency when
-// stat metadata looks unchanged. It is a fallback for coarse filesystems, not
-// the primary change detector.
-const watch_full_hash_polls = 50
-
-fn wait_for_change(paths []string, last map[string]vcss.SourceSig) {
-	mut interval_ms := 50
-	mut idle_ms := 0
-	mut polls := 0
-	mut hash_cursor := 0
-	for {
-		time.sleep(interval_ms * time.millisecond)
-		polls++
-		for path in paths {
-			previous := last[path] or { vcss.missing_sig }
-			// Stat is cheap; only re-hash when metadata changed. A rolling
-			// hash sweep catches same-size/same-mtime edits on coarse
-			// filesystems without reading the whole graph in one burst.
-			if source_metadata_changed(path, previous) {
-				if vcss.file_signature(path) != previous {
-					time.sleep(watch_debounce_ms * time.millisecond)
-					return
-				}
-			}
-		}
-		if paths.len <= watch_hash_batch {
-			if polls % watch_full_hash_polls == 0 {
-				for path in paths {
-					previous := last[path] or { vcss.missing_sig }
-					if vcss.file_signature(path) != previous {
-						time.sleep(watch_debounce_ms * time.millisecond)
-						return
-					}
-				}
-			}
-		} else {
-			mut checked := 0
-			for checked < watch_hash_batch {
-				path := paths[hash_cursor % paths.len]
-				hash_cursor++
-				checked++
-				previous := last[path] or { vcss.missing_sig }
-				if vcss.file_signature(path) != previous {
-					time.sleep(watch_debounce_ms * time.millisecond)
-					return
-				}
-			}
-		}
-		idle_ms += interval_ms
-		if idle_ms >= 1000 {
-			interval_ms = 200
-		}
-	}
-}
-
-fn collect_watch_paths(opts Options, input string) []string {
-	if input == '-' {
-		return [input]
-	}
-	src := read_source_file(input) or { return [input] }
-	paths := vcss.collect_dependencies(src, input, root: opts.root, aliases: opts.aliases)
-	if paths.len == 0 {
-		return [input]
-	}
-	return paths
-}
-
-fn run_watch(opts Options, input string, output string, source_map bool) {
-	mut paths := collect_watch_paths(opts, input)
-	mut backend := watch_backend()
-	for {
-		result := compile_input(opts, input, output, source_map) or {
-			_ := report_error(err)
-			paths = collect_watch_paths(opts, input)
-			backend = wait_for_next_change(paths, backend)
-			continue
-		}
-		report_warnings(opts, result) or { eprintln(err.msg()) }
-		write_build_result(output, source_map, result) or { eprintln(err.msg()) }
-		paths = result.deps
-		if paths.len == 0 {
-			paths = [input]
-		}
-		backend = wait_for_next_change(paths, backend)
-	}
-}
-
-fn wait_for_next_change(paths []string, backend WatchBackend) WatchBackend {
-	if backend == .native {
-		if _ := wait_native(paths) {
-			return .native
-		} else {
-			eprintln('vcss: native watcher failed: ${err.msg()}; falling back to polling')
-		}
-	}
-	mut last := map[string]vcss.SourceSig{}
-	for path in paths {
-		last[path] = vcss.file_signature(path)
-	}
-	wait_for_change(paths, last)
-	return .poll
 }

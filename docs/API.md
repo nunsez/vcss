@@ -128,7 +128,7 @@ rewrites the same bytes does not force re-evaluation.
 
 `SourceSig.str()` is a stable public format — `missing`, `disk:<hash>:<mtime>:<size>`
 or `overlay:<hash>` — usable as a cache key or for cross-process comparison.
-`origin` lets watch and CI tell an unsaved buffer from a file on disk. A virtual
+`origin` lets tooling and CI tell an unsaved buffer from a file on disk. A virtual
 provider that serves in-memory content reports `.overlay`; there is no separate
 `.virtual` origin. `file_signature(path)` returns a `.disk` signature with a
 content hash and `mtime`/`size` from `os.stat`; the hash is authoritative, so
@@ -234,7 +234,7 @@ deps := vcss.collect_dependencies(src, 'app.vcss')
 comments, `with (...)` and multi-line directives are handled correctly. Local
 `@import` URLs are included as graph edges; external `http(s)://`, `//` and
 `data:` URLs are skipped. Built-in `vcss:*` modules are skipped, raw CSS modules
-are listed but not parsed, missing files are kept so a watcher can wait for
+are listed but not parsed, missing files are kept so tooling can wait for
 them, and parse errors do not abort the walk. `CompileOptions.root` is enforced; paths outside the root are skipped. The
 result is deduplicated and starts with `filename` unless it is stdin. It never
 evaluates the document, so it is cheap and safe to call on every change.

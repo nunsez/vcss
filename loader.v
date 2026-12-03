@@ -120,7 +120,7 @@ fn is_external_url(ref string) bool {
 
 // collect_dependencies returns the dependency graph of a document without
 // compiling it. Paths are resolved like `@use`/`@forward`: built-in `vcss:*`
-// modules are skipped, missing files are kept so watch tools can wait for them,
+// modules are skipped, missing files are kept so tooling can wait for them,
 // and raw CSS modules are listed without being parsed. `root` is enforced:
 // paths outside it are skipped. The result is deduplicated and starts with
 // `filename` unless it is stdin. Parse errors are tolerated: the graph is

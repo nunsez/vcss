@@ -3,7 +3,7 @@ module vcss
 import os
 import sync
 
-// SigOrigin records where a source signature came from. Tooling (watch, CI,
+// SigOrigin records where a source signature came from. Tooling (CI,
 // editor integrations) uses it to tell an unsaved buffer from a file on disk;
 // the compiler itself only compares signatures for equality.
 pub enum SigOrigin {
