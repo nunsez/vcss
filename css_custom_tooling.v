@@ -1,7 +1,5 @@
 module vcss
 
-import os
-
 struct CssCustomTarget {
 	name string
 	path string
@@ -9,8 +7,9 @@ struct CssCustomTarget {
 }
 
 fn css_custom_target_at(path string, line int, col int, mut w Workspace) ?CssCustomTarget {
-	index := w.load(path) or { return none }
-	norm := os.norm_path(os.abs_path(path))
+	key := w.canonical(path)
+	index := w.load(key) or { return none }
+	norm := key
 	for decl in index.css_decls {
 		name := decl.property.trim_space()
 		if name.starts_with('--') && span_hit(decl.span, line, col, name.runes().len) {
@@ -73,7 +72,7 @@ fn collect_css_custom_locations(mut w Workspace, target CssCustomTarget, include
 	mut seen := map[string]bool{}
 	for path in w.paths {
 		index := w.load(path) or { continue }
-		norm := os.norm_path(os.abs_path(path))
+		norm := path
 		for decl in index.css_decls {
 			if decl.property.trim_space() != target.name {
 				continue
@@ -130,10 +129,13 @@ fn collect_css_custom_locations(mut w Workspace, target CssCustomTarget, include
 // reference of the custom property at the cursor across the workspace.
 pub fn find_css_custom_property_references(path string, src string, line int, col int, opts ReferenceOptions) ![]ReferenceLocation {
 	mut w := new_workspace_full(RenameOptions{
-		roots:     opts.roots
-		overlay:   opts.overlay
-		max_files: opts.max_files
-		cache:     opts.cache
+		roots:      opts.roots
+		overlay:    opts.overlay
+		aliases:    opts.aliases
+		max_files:  opts.max_files
+		cache:      opts.cache
+		sig_cache:  opts.sig_cache
+		path_cache: opts.path_cache
 	}, path, true, true)
 	if w.truncated {
 		return error('workspace has more than ${opts.max_files} files; raise max_files to find references safely')
@@ -149,10 +151,13 @@ pub fn find_css_custom_property_references(path string, src string, line int, co
 // collecting edits.
 pub fn prepare_css_custom_property_rename(path string, src string, line int, col int, opts RenameOptions) ?RenameResult {
 	wopts := RenameOptions{
-		roots:     opts.roots
-		overlay:   opts.overlay
-		max_files: opts.max_files
-		cache:     opts.cache
+		roots:      opts.roots
+		overlay:    opts.overlay
+		aliases:    opts.aliases
+		max_files:  opts.max_files
+		cache:      opts.cache
+		sig_cache:  opts.sig_cache
+		path_cache: opts.path_cache
 	}
 	mut w := new_workspace_full(wopts, path, false, true)
 	w.set_current(path, src)
@@ -182,10 +187,13 @@ pub fn rename_css_custom_property(path string, src string, line int, col int, ne
 		return error('invalid CSS custom property name "${new_name}"')
 	}
 	wopts := RenameOptions{
-		roots:     opts.roots
-		overlay:   opts.overlay
-		max_files: opts.max_files
-		cache:     opts.cache
+		roots:      opts.roots
+		overlay:    opts.overlay
+		aliases:    opts.aliases
+		max_files:  opts.max_files
+		cache:      opts.cache
+		sig_cache:  opts.sig_cache
+		path_cache: opts.path_cache
 	}
 	mut w := new_workspace_full(wopts, path, true, true)
 	if w.truncated {
@@ -257,10 +265,13 @@ pub:
 @[params]
 pub struct CssCustomPropertyOptions {
 pub:
-	roots     []string
-	overlay   map[string]string
-	max_files int             = 20000
-	cache     &WorkspaceCache = unsafe { nil }
+	roots      []string
+	overlay    map[string]string
+	aliases    map[string]string
+	max_files  int             = 20000
+	cache      &WorkspaceCache = unsafe { nil }
+	sig_cache  &SigCache       = unsafe { nil }
+	path_cache &PathCache      = unsafe { nil }
 }
 
 // collect_css_custom_property_workspace scans roots for custom property
@@ -268,10 +279,13 @@ pub:
 // deduplicated.
 pub fn collect_css_custom_property_workspace(opts CssCustomPropertyOptions) CssCustomPropertyWorkspace {
 	mut w := new_workspace_full(RenameOptions{
-		roots:     opts.roots
-		overlay:   opts.overlay
-		max_files: opts.max_files
-		cache:     opts.cache
+		roots:      opts.roots
+		overlay:    opts.overlay
+		aliases:    opts.aliases
+		max_files:  opts.max_files
+		cache:      opts.cache
+		sig_cache:  opts.sig_cache
+		path_cache: opts.path_cache
 	}, '', true, true)
 	mut declarations := map[string]bool{}
 	mut references := map[string]bool{}

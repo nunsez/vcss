@@ -45,15 +45,17 @@ mut:
 
 struct LintResolvedConfig {
 mut:
-	config         lint.LintConfig
-	config_dir     string
-	cli_rules      []string
-	cli_ignore     []string
-	baseline_path  string
-	baseline       lint.LintBaseline
-	max_warnings   ?int
-	inputs         []string
-	stdin_filename string
+	config          lint.LintConfig
+	config_dir      string
+	project_root    string
+	project_aliases map[string]string
+	cli_rules       []string
+	cli_ignore      []string
+	baseline_path   string
+	baseline        lint.LintBaseline
+	max_warnings    ?int
+	inputs          []string
+	stdin_filename  string
 }
 
 struct LintCache {
@@ -298,6 +300,14 @@ fn resolve_lint_config(o LintCliOptions) !LintResolvedConfig {
 		project = loaded.cfg
 		resolved.config = lint.config_from_project(project.lint)
 		resolved.config_dir = project.config_dir()
+		if project.root != '' {
+			resolved.project_root = project.resolve_project_path(project.root)
+		}
+		mut aliases := map[string]string{}
+		for key, target in project.aliases {
+			aliases[key] = project.resolve_project_path(target)
+		}
+		resolved.project_aliases = aliases
 		if resolved.max_warnings == none && project.lint.max_warnings >= 0 {
 			resolved.max_warnings = project.lint.max_warnings
 		}
@@ -382,9 +392,12 @@ fn collect_custom_property_files(dir string) ![]string {
 // collect_direct_custom_properties gathers custom properties from the @use
 // graph of a single lint target. Raw .css modules are data, not lint targets,
 // but their declarations must be visible to the including .vcss file.
-fn collect_direct_custom_properties(path string, source string, mut declarations map[string]bool, mut references map[string]bool) {
+fn collect_direct_custom_properties(path string, source string, mut declarations map[string]bool, mut references map[string]bool, root string, aliases map[string]string) {
 	current := os.norm_path(os.abs_path(path))
-	for dep in vcss.collect_dependencies(source, path, vcss.CompileOptions{}) {
+	for dep in vcss.collect_dependencies(source, path, vcss.CompileOptions{
+		root:    root
+		aliases: aliases
+	}) {
 		if os.norm_path(os.abs_path(dep)) == current {
 			continue
 		}
@@ -560,7 +573,8 @@ fn lint_target_into(mut acc LintAccumulator, resolved LintResolvedConfig, target
 	source := read_source_file(target) or { return error(err.msg()) }
 	mut declarations := map[string]bool{}
 	mut references := map[string]bool{}
-	collect_direct_custom_properties(target, source, mut declarations, mut references)
+	collect_direct_custom_properties(target, source, mut declarations, mut references,
+		resolved.project_root, resolved.project_aliases)
 	opts := lint_options_for_path(resolved, target, declarations.keys(), references.keys())
 	lint_path_into(mut acc, target, opts)
 }

@@ -361,10 +361,23 @@ pub fn (p &CachedProvider) load(path string) ?Source {
 	return src
 }
 
+// load_key is load for a key that is already canonical.
+pub fn (p &CachedProvider) load_key(key string) ?Source {
+	p.refresh()
+	src := p.base.load(key) or { return none }
+	p.cache.put(key, src.sig)
+	return src
+}
+
 // sig returns the memoised signature or hashes the base provider on a miss.
 pub fn (p &CachedProvider) sig(path string) SourceSig {
 	p.refresh()
-	key := p.key(path)
+	return p.sig_key(p.key(path))
+}
+
+// sig_key is sig for a key that is already canonical.
+pub fn (p &CachedProvider) sig_key(key string) SourceSig {
+	p.refresh()
 	if sig := p.cache.get(key) {
 		return sig
 	}
@@ -376,6 +389,11 @@ pub fn (p &CachedProvider) sig(path string) SourceSig {
 // size delegates to the base provider.
 pub fn (p &CachedProvider) size(path string) ?i64 {
 	return p.base.size(p.key(path))
+}
+
+// size_key is size for a key that is already canonical.
+pub fn (p &CachedProvider) size_key(key string) ?i64 {
+	return p.base.size(key)
 }
 
 // clear drops every memoised signature and clears the base provider.

@@ -134,13 +134,7 @@ fn enqueue_lsp(tasks chan LspTask, config &ServerConfig, task LspTask, docs map[
 		if cfg.root != '' {
 			next.project_root = cfg.resolve_project_path(cfg.root)
 		}
-		if cfg.aliases.len > 0 {
-			mut aliases := map[string]string{}
-			for key, target in cfg.aliases {
-				aliases[key] = cfg.resolve_project_path(target)
-			}
-			next.project_aliases = aliases
-		}
+		next.project_aliases = resolved_project_aliases(cfg)
 	}
 	// Diagnostics and cache invalidation are notifications: dropping them leaves
 	// the client with stale results, so they get a longer backpressure window.
@@ -159,6 +153,21 @@ fn enqueue_lsp(tasks chan LspTask, config &ServerConfig, task LspTask, docs map[
 			}
 		}
 	}
+}
+
+fn resolved_project_aliases(cfg vcss.ProjectConfig) map[string]string {
+	if cfg.aliases.len == 0 {
+		return map[string]string{}
+	}
+	mut aliases := map[string]string{}
+	for key, target in cfg.aliases {
+		aliases[key] = cfg.resolve_project_path(target)
+	}
+	return aliases
+}
+
+fn project_aliases_for(config &ServerConfig, roots []string, path string) map[string]string {
+	return resolved_project_aliases(config.project_for_uri(roots, path))
 }
 
 fn enqueue_heavy(heavy chan HeavyTask, task HeavyTask) {
@@ -369,22 +378,23 @@ mut:
 }
 
 struct HeavyTask {
-	kind      HeavyTaskKind
-	id_json   string
-	path      string
-	text      string
-	docs      map[string]string
-	roots     []string
-	uri       string
-	version   int
-	line      int
-	character int
-	include   bool
-	query     string
-	range     json2.Any
-	context   json2.Any
-	new_name  string
-	indent    string
+	kind            HeavyTaskKind
+	id_json         string
+	path            string
+	text            string
+	docs            map[string]string
+	roots           []string
+	project_aliases map[string]string
+	uri             string
+	version         int
+	line            int
+	character       int
+	include         bool
+	query           string
+	range           json2.Any
+	context         json2.Any
+	new_name        string
+	indent          string
 }
 
 struct HeavyResult {
@@ -842,7 +852,7 @@ fn lsp_text_document_uri(params json2.Any) string {
 	return any_str(any_mget(td, 'uri'))
 }
 
-fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut roots []string, mut cancelled map[string]bool, mut config ServerConfig, tasks chan LspTask, heavy chan HeavyTask, server_version string) bool {
+fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut roots []string, mut cancelled map[string]bool, mut config ServerConfig, tasks chan LspTask, heavy chan HeavyTask, sig_cache &vcss.SigCache, path_cache &vcss.PathCache, server_version string) bool {
 	method := msg.method or { '' }
 	match method {
 		'initialize' {
@@ -1009,6 +1019,10 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				}
 			}
 			if changed.len > 0 {
+				// Workspace caches validate entries against this signature cache.
+				// Clearing it forces a re-read and reparse on the next request.
+				sig_cache.clear()
+				path_cache.clear()
 				enqueue_lsp(tasks, config, LspTask{
 					kind:  .invalidate
 					paths: changed
@@ -1289,17 +1303,18 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				pos := any_map(any_get(params, 'position'))
 				context := any_map(any_get(params, 'context'))
 				enqueue_heavy(heavy, HeavyTask{
-					kind:      .references
-					id_json:   json2.encode(id)
-					path:      uri_path(uri)
-					text:      text
-					docs:      docs.clone()
-					roots:     roots.clone()
-					uri:       uri
-					version:   versions[uri] or { 0 }
-					line:      any_int(any_mget(pos, 'line'))
-					character: any_int(any_mget(pos, 'character'))
-					include:   any_bool(any_mget(context, 'includeDeclaration'))
+					kind:            .references
+					id_json:         json2.encode(id)
+					path:            uri_path(uri)
+					text:            text
+					docs:            docs.clone()
+					roots:           roots.clone()
+					project_aliases: project_aliases_for(config, roots, uri_path(uri))
+					uri:             uri
+					version:         versions[uri] or { 0 }
+					line:            any_int(any_mget(pos, 'line'))
+					character:       any_int(any_mget(pos, 'character'))
+					include:         any_bool(any_mget(context, 'includeDeclaration'))
 				})
 			}
 		}
@@ -1325,11 +1340,12 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			if id := msg.id {
 				params := msg.params or { return false }
 				enqueue_heavy(heavy, HeavyTask{
-					kind:    .workspace_symbol
-					id_json: json2.encode(id)
-					query:   any_str(any_mget(any_map(params), 'query'))
-					docs:    docs.clone()
-					roots:   roots.clone()
+					kind:            .workspace_symbol
+					id_json:         json2.encode(id)
+					query:           any_str(any_mget(any_map(params), 'query'))
+					docs:            docs.clone()
+					roots:           roots.clone()
+					project_aliases: project_aliases_for(config, roots, '')
 				})
 			}
 		}
@@ -1339,16 +1355,17 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				td := any_map(any_get(params, 'textDocument'))
 				uri := any_str(any_mget(td, 'uri'))
 				enqueue_heavy(heavy, HeavyTask{
-					kind:    .code_action
-					id_json: json2.encode(id)
-					path:    uri_path(uri)
-					text:    docs[uri] or { '' }
-					uri:     uri
-					version: versions[uri] or { 0 }
-					range:   any_get(params, 'range')
-					context: any_get(params, 'context')
-					roots:   roots.clone()
-					docs:    docs.clone()
+					kind:            .code_action
+					id_json:         json2.encode(id)
+					path:            uri_path(uri)
+					text:            docs[uri] or { '' }
+					uri:             uri
+					version:         versions[uri] or { 0 }
+					range:           any_get(params, 'range')
+					context:         any_get(params, 'context')
+					roots:           roots.clone()
+					docs:            docs.clone()
+					project_aliases: project_aliases_for(config, roots, uri_path(uri))
 				})
 			}
 		}
@@ -1359,16 +1376,17 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
 				enqueue_heavy(heavy, HeavyTask{
-					kind:      .prepare_rename
-					id_json:   json2.encode(id)
-					path:      uri_path(uri)
-					text:      docs[uri] or { '' }
-					docs:      docs.clone()
-					roots:     roots.clone()
-					uri:       uri
-					version:   versions[uri] or { 0 }
-					line:      any_int(any_mget(pos, 'line'))
-					character: any_int(any_mget(pos, 'character'))
+					kind:            .prepare_rename
+					id_json:         json2.encode(id)
+					path:            uri_path(uri)
+					text:            docs[uri] or { '' }
+					docs:            docs.clone()
+					roots:           roots.clone()
+					project_aliases: project_aliases_for(config, roots, uri_path(uri))
+					uri:             uri
+					version:         versions[uri] or { 0 }
+					line:            any_int(any_mget(pos, 'line'))
+					character:       any_int(any_mget(pos, 'character'))
 				})
 			}
 		}
@@ -1379,17 +1397,18 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
 				enqueue_heavy(heavy, HeavyTask{
-					kind:      .rename
-					id_json:   json2.encode(id)
-					path:      uri_path(uri)
-					text:      docs[uri] or { '' }
-					docs:      docs.clone()
-					roots:     roots.clone()
-					uri:       uri
-					version:   versions[uri] or { 0 }
-					line:      any_int(any_mget(pos, 'line'))
-					character: any_int(any_mget(pos, 'character'))
-					new_name:  any_str(any_get(params, 'newName'))
+					kind:            .rename
+					id_json:         json2.encode(id)
+					path:            uri_path(uri)
+					text:            docs[uri] or { '' }
+					docs:            docs.clone()
+					roots:           roots.clone()
+					project_aliases: project_aliases_for(config, roots, uri_path(uri))
+					uri:             uri
+					version:         versions[uri] or { 0 }
+					line:            any_int(any_mget(pos, 'line'))
+					character:       any_int(any_mget(pos, 'character'))
+					new_name:        any_str(any_get(params, 'newName'))
 				})
 			}
 		}
@@ -1425,7 +1444,7 @@ fn document_highlight_payload(path string, text string, line int, character int)
 	return out
 }
 
-fn heavy_worker(tasks chan HeavyTask, results chan HeavyResult) {
+fn heavy_worker(tasks chan HeavyTask, results chan HeavyResult, sig_cache &vcss.SigCache, path_cache &vcss.PathCache) {
 	mut cache := vcss.new_workspace_cache()
 	for {
 		task := <-tasks
@@ -1441,8 +1460,11 @@ fn heavy_worker(tasks chan HeavyTask, results chan HeavyResult) {
 						rune_col,
 						roots:               task.roots
 						overlay:             overlay_from_docs(task.docs)
+						aliases:             task.project_aliases
 						include_declaration: task.include
 						cache:               &cache
+						sig_cache:           sig_cache
+						path_cache:          path_cache
 					) or {
 						err_msg = err.msg()
 						[]vcss.ReferenceLocation{}
@@ -1451,8 +1473,11 @@ fn heavy_worker(tasks chan HeavyTask, results chan HeavyResult) {
 					vcss.find_references(task.path, task.text, task.line + 1, rune_col,
 						roots:               task.roots
 						overlay:             overlay_from_docs(task.docs)
+						aliases:             task.project_aliases
 						include_declaration: task.include
 						cache:               &cache
+						sig_cache:           sig_cache
+						path_cache:          path_cache
 					) or {
 						err_msg = err.msg()
 						[]vcss.ReferenceLocation{}
@@ -1472,9 +1497,12 @@ fn heavy_worker(tasks chan HeavyTask, results chan HeavyResult) {
 				mut location_cache := map[string][][]rune{}
 				mut err_msg := ''
 				symbols := vcss.workspace_symbols(task.query,
-					roots:   task.roots
-					overlay: overlay_from_docs(task.docs)
-					cache:   &cache
+					roots:      task.roots
+					overlay:    overlay_from_docs(task.docs)
+					aliases:    task.project_aliases
+					cache:      &cache
+					sig_cache:  sig_cache
+					path_cache: path_cache
 				) or {
 					err_msg = err.msg()
 					[]vcss.WorkspaceSymbol{}
@@ -1524,12 +1552,13 @@ fn heavy_worker(tasks chan HeavyTask, results chan HeavyResult) {
 			}
 			.prepare_rename {
 				payload := lsp_prepare_rename(task.path, task.text, task.line, task.character,
-					task.roots, task.docs, cache)
+					task.roots, task.docs, task.project_aliases, cache, sig_cache, path_cache)
 				results <- heavy_ok(task, if p := payload { json2.encode(p) } else { 'null' })
 			}
 			.rename {
 				if payload := lsp_rename(task.path, task.text, task.line, task.character,
-					task.new_name, task.roots, task.docs, cache) {
+					task.new_name, task.roots, task.docs, task.project_aliases, cache, sig_cache,
+					path_cache) {
 					results <- heavy_ok(task, json2.encode(payload))
 				} else {
 					results <- heavy_error(task, err.msg())
@@ -1551,12 +1580,15 @@ pub fn run(version string) {
 	results := chan LspResult{cap: 64}
 	heavy := chan HeavyTask{cap: 64}
 	heavy_results := chan HeavyResult{cap: 64}
+	sig_cache := vcss.new_sig_cache()
+	path_cache := vcss.new_path_cache()
 	spawn lsp_reader(input)
 	spawn lsp_worker(tasks, results)
 	// Two heavy workers keep rename/references/code actions from serializing on
-	// one goroutine. Each owns its cache, so they share no mutable state.
-	spawn heavy_worker(heavy, heavy_results)
-	spawn heavy_worker(heavy, heavy_results)
+	// one goroutine. Each owns its workspace index cache; they share only the
+	// thread-safe signature cache so a watched-file change can clear it once.
+	spawn heavy_worker(heavy, heavy_results, sig_cache, path_cache)
+	spawn heavy_worker(heavy, heavy_results, sig_cache, path_cache)
 	mut running := true
 	mut config := ServerConfig{
 		unknown_properties: .warning
@@ -1568,7 +1600,7 @@ pub fn run(version string) {
 					running = false
 				} else if msg := json2.decode[RpcIn](body) {
 					if handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled,
-						mut config, tasks, heavy, version)
+						mut config, tasks, heavy, sig_cache, path_cache, version)
 					{
 						running = false
 					}

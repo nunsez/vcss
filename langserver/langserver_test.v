@@ -106,7 +106,7 @@ fn test_lsp_completion_task_carries_document_version() {
 	}
 	mut config := ServerConfig{}
 	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
-		tasks, heavy, 'test')
+		tasks, heavy, vcss.new_sig_cache(), vcss.new_path_cache(), 'test')
 	task := <-tasks
 	assert task.version == 5
 }
@@ -263,7 +263,7 @@ fn test_lsp_did_change_applies_incremental_edits() {
 		})
 	}
 	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
-		tasks, heavy, 'test')
+		tasks, heavy, vcss.new_sig_cache(), vcss.new_path_cache(), 'test')
 	assert docs[uri] == '.a { color: blue; }\n'
 	task := <-tasks
 	assert task.text == '.a { color: blue; }\n'
@@ -297,7 +297,7 @@ fn test_lsp_cancel_request_records_id() {
 	}
 	mut config := ServerConfig{}
 	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
-		tasks, heavy, 'test')
+		tasks, heavy, vcss.new_sig_cache(), vcss.new_path_cache(), 'test')
 	assert cancelled['7']
 }
 
@@ -1160,7 +1160,7 @@ fn test_lsp_prepare_rename() {
 	src := '$brand := red;\n'
 	os.write_file(main, src) or { panic(err.msg()) }
 	mut cache := vcss.new_workspace_cache()
-	res := lsp_prepare_rename(main, src, 0, 1, [dir], map[string]string{}, cache) or {
+	res := lsp_prepare_rename(main, src, 0, 1, [dir], map[string]string{}, map[string]string{}, cache, vcss.new_sig_cache(), vcss.new_path_cache()) or {
 		panic('expected a rename target')
 	}
 	assert any_str(any_mget(res, 'placeholder')) == 'brand'
@@ -1182,7 +1182,7 @@ fn test_lsp_rename_namespaced_variable() {
 	}
 	src := os.read_file(main) or { panic(err.msg()) }
 	mut cache := vcss.new_workspace_cache()
-	payload := lsp_rename(main, src, 1, 15, 'primary', [dir], map[string]string{}, cache) or {
+	payload := lsp_rename(main, src, 1, 15, 'primary', [dir], map[string]string{}, map[string]string{}, cache, vcss.new_sig_cache(), vcss.new_path_cache()) or {
 		panic(err.msg())
 	}
 	changes := any_map(payload['changes'] or { json2.Any(json2.Null{}) })
@@ -1210,7 +1210,7 @@ fn test_lsp_prepare_rename_on_namespaced_reference() {
 	src := '@use "tokens.vcss" as t;\n.a { color: t.$brand; }\n'
 	os.write_file(main, src) or { panic(err.msg()) }
 	mut cache := vcss.new_workspace_cache()
-	res := lsp_prepare_rename(main, src, 1, 15, [dir], map[string]string{}, cache) or {
+	res := lsp_prepare_rename(main, src, 1, 15, [dir], map[string]string{}, map[string]string{}, cache, vcss.new_sig_cache(), vcss.new_path_cache()) or {
 		panic('expected a rename target')
 	}
 	assert any_str(any_mget(res, 'placeholder')) == 'brand'
@@ -1833,7 +1833,7 @@ fn test_lsp_reads_project_config_lint_defaults() {
 		})
 	}
 	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
-		tasks, heavy, 'test')
+		tasks, heavy, vcss.new_sig_cache(), vcss.new_path_cache(), 'test')
 	project := config.project_for_uri(roots, os.join_path(dir, 'a.vcss'))
 	assert project.lint.rules == ['important']
 	assert project.lint.ignore == ['empty-rule']
@@ -1867,7 +1867,7 @@ fn test_lsp_snippet_support_is_negotiated() {
 		})
 	}
 	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
-		tasks, heavy, 'test')
+		tasks, heavy, vcss.new_sig_cache(), vcss.new_path_cache(), 'test')
 	assert config.snippets
 	assert !config.dynamic_file_watchers
 	// The flag travels with the completion task.
@@ -1885,7 +1885,7 @@ fn test_lsp_snippet_support_is_negotiated() {
 		})
 	}
 	assert !handle_lsp_message(completion, mut docs, mut versions, mut roots, mut cancelled,
-		mut config, tasks, heavy, 'test')
+		mut config, tasks, heavy, vcss.new_sig_cache(), vcss.new_path_cache(), 'test')
 	task := <-tasks
 	assert task.snippets
 }
@@ -1912,7 +1912,7 @@ fn test_lsp_capabilities_advertise_utf16_and_incremental_sync() {
 		})
 	}
 	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
-		tasks, heavy, 'test')
+		tasks, heavy, vcss.new_sig_cache(), vcss.new_path_cache(), 'test')
 	assert config.dynamic_file_watchers
 }
 
@@ -1956,7 +1956,7 @@ fn test_lsp_did_save_revalidates_the_buffer() {
 		})
 	}
 	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
-		tasks, heavy, 'test')
+		tasks, heavy, vcss.new_sig_cache(), vcss.new_path_cache(), 'test')
 	task := <-tasks
 	assert task.kind == .diagnostics
 	assert task.text == '.a { x: y; }\n'
@@ -2077,7 +2077,7 @@ fn test_lsp_completion_resolve_task_has_no_document() {
 		})
 	}
 	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
-		tasks, heavy, 'test')
+		tasks, heavy, vcss.new_sig_cache(), vcss.new_path_cache(), 'test')
 	task := <-tasks
 	assert task.kind == .completion_resolve
 	assert task.uri == ''
@@ -3611,13 +3611,13 @@ fn test_lsp_css_custom_properties() {
 	}
 	assert highlights.len == 2
 	mut cache := vcss.new_workspace_cache()
-	prepared := lsp_prepare_rename(path, text, 1, 4, [dir], map[string]string{}, cache) or {
+	prepared := lsp_prepare_rename(path, text, 1, 4, [dir], map[string]string{}, map[string]string{}, cache, vcss.new_sig_cache(), vcss.new_path_cache()) or {
 		panic('missing custom property prepareRename')
 	}
 	assert any_str(any_mget(prepared, 'placeholder')) == '--brand'
-	renamed := lsp_rename(path, text, 1, 4, '--accent', [dir], map[string]string{
+	renamed := lsp_rename(path, text, 1, 4, '--accent', [dir], map[string]string{}, map[string]string{
 		uri: text
-	}, cache) or { panic(err.msg()) }
+	}, cache, vcss.new_sig_cache(), vcss.new_path_cache()) or { panic(err.msg()) }
 	changes := any_map(any_mget(renamed, 'changes'))
 	edits := any_mget(changes, uri)
 	assert edits is []json2.Any
@@ -4071,7 +4071,7 @@ fn test_lsp_document_color_uses_utf16_columns() {
 fn test_heavy_worker_handles_document_color_and_highlight() {
 	tasks := chan HeavyTask{cap: 4}
 	results := chan HeavyResult{cap: 4}
-	go heavy_worker(tasks, results)
+	go heavy_worker(tasks, results, vcss.new_sig_cache(), vcss.new_path_cache())
 	uri := 'file:///tmp/vcss-heavy-color.vcss'
 	tasks <- HeavyTask{
 		kind:    .document_color

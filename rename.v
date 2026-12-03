@@ -43,10 +43,13 @@ pub:
 @[params]
 pub struct RenameOptions {
 pub:
-	roots     []string
-	overlay   map[string]string
-	max_files int             = 20000
-	cache     &WorkspaceCache = unsafe { nil }
+	roots      []string
+	overlay    map[string]string
+	aliases    map[string]string
+	max_files  int             = 20000
+	cache      &WorkspaceCache = unsafe { nil }
+	sig_cache  &SigCache       = unsafe { nil }
+	path_cache &PathCache      = unsafe { nil }
 }
 
 // WorkspaceCache caches parsed source indexes between tooling requests. It is
@@ -73,13 +76,15 @@ pub fn new_workspace_cache() &WorkspaceCache {
 
 struct Workspace {
 mut:
-	comp      &Compiler
-	overlay   &Overlay
-	paths     []string
-	texts     map[string]string
-	indexes   map[string]SourceIndex
-	cache     &WorkspaceCache = unsafe { nil }
-	truncated bool
+	comp       &Compiler
+	overlay    &Overlay
+	provider   &CachedProvider
+	paths      []string
+	texts      map[string]string
+	indexes    map[string]SourceIndex
+	cache      &WorkspaceCache = unsafe { nil }
+	path_cache &PathCache      = unsafe { nil }
+	truncated  bool
 }
 
 // root_for_path picks the deepest configured root that contains path. An
@@ -119,15 +124,26 @@ fn new_workspace(opts RenameOptions, current_path string, scan bool) &Workspace 
 
 // new_workspace_full is the internal constructor. `include_css` is reserved
 // for custom-property tooling, which reads raw `.css` modules as data.
+fn workspace_path(path string, cache &PathCache) string {
+	if cache != unsafe { nil } {
+		return cache.key(path)
+	}
+	return canonical_path(os.norm_path(os.abs_path(path)), false)
+}
+
 fn new_workspace_full(opts RenameOptions, current_path string, scan bool, include_css bool) &Workspace {
-	mut overlay := new_overlay(new_disk_provider())
+	base := SourceProvider(new_disk_provider())
+	sig_cache := if opts.sig_cache != unsafe { nil } { opts.sig_cache } else { new_sig_cache() }
+	provider := new_cached_provider(base, sig_cache)
+	mut overlay := new_overlay(SourceProvider(provider))
 	for path, text in opts.overlay {
 		overlay.set(os.norm_path(os.abs_path(path)), text)
 	}
 	root := root_for_path(opts.roots, current_path)
 	comp := new_compiler(CompileOptions{
-		fs:   SourceProvider(overlay)
-		root: root
+		fs:      SourceProvider(overlay)
+		root:    root
+		aliases: opts.aliases
 	})
 	mut paths := []string{}
 	mut truncated := false
@@ -143,14 +159,27 @@ fn new_workspace_full(opts RenameOptions, current_path string, scan bool, includ
 			paths, truncated = collect_workspace_files(roots, opts.overlay, opts.max_files)
 		}
 	}
+	mut canonical_paths := []string{cap: paths.len}
+	mut seen_paths := map[string]bool{}
+	for path in paths {
+		key := workspace_path(path, opts.path_cache)
+		if key in seen_paths {
+			continue
+		}
+		seen_paths[key] = true
+		canonical_paths << key
+	}
+	canonical_paths.sort()
 	return &Workspace{
-		comp:      comp
-		overlay:   overlay
-		paths:     paths
-		texts:     map[string]string{}
-		indexes:   map[string]SourceIndex{}
-		cache:     opts.cache
-		truncated: truncated
+		comp:       comp
+		overlay:    overlay
+		provider:   provider
+		paths:      canonical_paths
+		texts:      map[string]string{}
+		indexes:    map[string]SourceIndex{}
+		cache:      opts.cache
+		path_cache: opts.path_cache
+		truncated:  truncated
 	}
 }
 
@@ -207,12 +236,17 @@ fn collect_workspace_files_with(roots []string, overlay map[string]string, max_f
 	return out, truncated
 }
 
+fn (w &Workspace) canonical(path string) string {
+	return workspace_path(path, w.path_cache)
+}
+
 fn (mut w Workspace) set_current(path string, src string) {
-	w.set_current_index(path, src, source_index(src, os.norm_path(os.abs_path(path))))
+	key := w.canonical(path)
+	w.set_current_index(path, src, source_index(src, key))
 }
 
 fn (mut w Workspace) set_current_index(path string, src string, index SourceIndex) {
-	key := os.norm_path(os.abs_path(path))
+	key := w.canonical(path)
 	w.texts[key] = src
 	w.indexes[key] = index
 	w.overlay.set(key, src)
@@ -223,8 +257,8 @@ fn (mut w Workspace) set_current_index(path string, src string, index SourceInde
 }
 
 fn (mut w Workspace) load(path string) ?SourceIndex {
-	key := os.norm_path(os.abs_path(path))
-	if size := w.overlay.size(key) {
+	key := w.canonical(path)
+	if size := w.provider.size_key(key) {
 		if size > max_source_bytes {
 			return none
 		}
@@ -232,8 +266,21 @@ fn (mut w Workspace) load(path string) ?SourceIndex {
 	if index := w.indexes[key] {
 		return index
 	}
+	if src := w.overlay.file_by_key(key) {
+		index := source_index(src.text, key)
+		w.indexes[key] = index
+		w.texts[key] = src.text
+		if w.cache != unsafe { nil } {
+			w.cache.put(key, CachedWorkspaceIndex{
+				sig:   src.sig
+				index: index
+			})
+		}
+		return index
+	}
+	mut sig := SourceSig{}
 	if w.cache != unsafe { nil } {
-		sig := w.overlay.sig(key)
+		sig = w.provider.sig_key(key)
 		if cached := w.cache.indexes[key] {
 			if cached.sig.same_content(sig) {
 				w.indexes[key] = cached.index
@@ -241,16 +288,13 @@ fn (mut w Workspace) load(path string) ?SourceIndex {
 			}
 		}
 	}
-	text := w.texts[key] or {
-		src := w.overlay.load(key) or { return none }
-		src.text
-	}
-	index := source_index(text, key)
+	src := w.provider.load_key(key) or { return none }
+	index := source_index(src.text, key)
 	w.indexes[key] = index
-	w.texts[key] = text
+	w.texts[key] = src.text
 	if w.cache != unsafe { nil } {
 		w.cache.put(key, CachedWorkspaceIndex{
-			sig:   w.overlay.sig(key)
+			sig:   src.sig
 			index: index
 		})
 	}
@@ -273,11 +317,13 @@ fn span_hit(span Span, line int, col int, name_len int) bool {
 	return span.line == line && col >= span.col && col < span.col + name_len
 }
 
-fn module_target_path(base_file string, rel string) string {
+fn module_target_path(base_file string, rel string, aliases map[string]string) string {
 	if rel == '' || rel.starts_with('vcss:') {
 		return ''
 	}
-	return resolve_module_path(base_file, rel)
+	return resolve_module_path(base_file, rel, PathOptions{
+		aliases: aliases
+	})
 }
 
 fn find_mixin_parameter(decls []SourceDeclaration, mixin_decl SourceDeclaration, name string) ?SourceDeclaration {
@@ -316,7 +362,7 @@ fn resolve_reference(path string, index SourceIndex, r SourceReference, mut w Wo
 			mut target_path := ''
 			for use in index.uses {
 				if use.namespace == r.namespace {
-					target_path = module_target_path(path, use.path)
+					target_path = module_target_path(path, use.path, w.comp.options.aliases)
 					break
 				}
 			}
@@ -337,7 +383,7 @@ fn resolve_reference(path string, index SourceIndex, r SourceReference, mut w Wo
 				mut ns_path := ''
 				for use in index.uses {
 					if use.namespace == r.namespace {
-						ns_path = module_target_path(path, use.path)
+						ns_path = module_target_path(path, use.path, w.comp.options.aliases)
 						break
 					}
 				}
@@ -367,7 +413,7 @@ fn resolve_reference(path string, index SourceIndex, r SourceReference, mut w Wo
 			}
 		}
 		.config_key {
-			target_path := module_target_path(path, r.module_path)
+			target_path := module_target_path(path, r.module_path, w.comp.options.aliases)
 			if target_path == '' {
 				return none
 			}
@@ -382,25 +428,24 @@ fn resolve_reference(path string, index SourceIndex, r SourceReference, mut w Wo
 }
 
 fn symbol_at(path string, line int, col int, mut w Workspace) ?RenameTarget {
-	index := w.load(path) or { return none }
+	key := w.canonical(path)
+	index := w.load(key) or { return none }
 	for d in index.declarations {
 		if span_hit(d.name_span, line, col, d.name.runes().len) {
 			return RenameTarget{
 				kind:       .declaration
 				decl:       ResolvedDeclaration{
-					path: os.norm_path(os.abs_path(path))
+					path: key
 					decl: d
 				}
-				path:       os.norm_path(os.abs_path(path))
+				path:       key
 				occurrence: d.name_span
 			}
 		}
 	}
 	for r in index.references {
 		if span_hit(r.name_span, line, col, r.name.runes().len) {
-			if res := resolve_reference(os.norm_path(os.abs_path(path)), index, r,
-				mut w)
-			{
+			if res := resolve_reference(key, index, r, mut w) {
 				return RenameTarget{
 					kind:       .declaration
 					decl:       res
@@ -416,7 +461,7 @@ fn symbol_at(path string, line int, col int, mut w Workspace) ?RenameTarget {
 					return RenameTarget{
 						kind:       .namespace
 						alias:      use
-						path:       os.norm_path(os.abs_path(path))
+						path:       key
 						occurrence: r.namespace_span
 					}
 				}
@@ -428,7 +473,7 @@ fn symbol_at(path string, line int, col int, mut w Workspace) ?RenameTarget {
 			return RenameTarget{
 				kind:       .namespace
 				alias:      use
-				path:       os.norm_path(os.abs_path(path))
+				path:       key
 				occurrence: use.namespace_span
 			}
 		}
@@ -437,7 +482,7 @@ fn symbol_at(path string, line int, col int, mut w Workspace) ?RenameTarget {
 }
 
 fn same_declaration(a ResolvedDeclaration, b ResolvedDeclaration) bool {
-	if os.norm_path(os.abs_path(a.path)) != os.norm_path(os.abs_path(b.path)) {
+	if a.path != b.path {
 		return false
 	}
 	return a.decl.kind == b.decl.kind && a.decl.name == b.decl.name
@@ -688,9 +733,12 @@ pub struct ReferenceOptions {
 pub:
 	roots               []string
 	overlay             map[string]string
+	aliases             map[string]string
 	max_files           int             = 20000
 	include_declaration bool            = true
 	cache               &WorkspaceCache = unsafe { nil }
+	sig_cache           &SigCache       = unsafe { nil }
+	path_cache          &PathCache      = unsafe { nil }
 }
 
 // WorkspaceSymbol is one declaration found by a workspace symbol query.
@@ -706,10 +754,13 @@ pub:
 @[params]
 pub struct WorkspaceSymbolOptions {
 pub:
-	roots     []string
-	overlay   map[string]string
-	max_files int             = 20000
-	cache     &WorkspaceCache = unsafe { nil }
+	roots      []string
+	overlay    map[string]string
+	aliases    map[string]string
+	max_files  int             = 20000
+	cache      &WorkspaceCache = unsafe { nil }
+	sig_cache  &SigCache       = unsafe { nil }
+	path_cache &PathCache      = unsafe { nil }
 }
 
 fn finalize_locations(locations []ReferenceLocation) []ReferenceLocation {
@@ -779,10 +830,13 @@ fn collect_reference_locations(mut w Workspace, target RenameTarget, include_dec
 // because a partial reference list is worse than no answer.
 pub fn find_references(path string, src string, line int, col int, opts ReferenceOptions) ![]ReferenceLocation {
 	mut w := new_workspace(RenameOptions{
-		roots:     opts.roots
-		overlay:   opts.overlay
-		max_files: opts.max_files
-		cache:     opts.cache
+		roots:      opts.roots
+		overlay:    opts.overlay
+		aliases:    opts.aliases
+		max_files:  opts.max_files
+		cache:      opts.cache
+		sig_cache:  opts.sig_cache
+		path_cache: opts.path_cache
 	}, path, true)
 	if w.truncated {
 		return error('workspace has more than ${opts.max_files} files; raise max_files to find references safely')
@@ -804,7 +858,7 @@ pub fn document_highlights_from_index(path string, src string, parsed_index Sour
 	mut w := new_workspace(RenameOptions{}, path, false)
 	w.set_current_index(path, src, parsed_index)
 	target := symbol_at(path, line, col, mut w) or { return error('no symbol at the cursor') }
-	current := os.norm_path(os.abs_path(path))
+	current := w.canonical(path)
 	index := w.load(current) or { return [] }
 	mut spans := []Span{}
 	if target.kind == .namespace {
@@ -845,10 +899,13 @@ pub fn document_highlights_from_index(path string, src string, parsed_index Sour
 // (case-insensitive). The result is sorted by name and path.
 pub fn workspace_symbols(query string, opts WorkspaceSymbolOptions) ![]WorkspaceSymbol {
 	mut w := new_workspace(RenameOptions{
-		roots:     opts.roots
-		overlay:   opts.overlay
-		max_files: opts.max_files
-		cache:     opts.cache
+		roots:      opts.roots
+		overlay:    opts.overlay
+		aliases:    opts.aliases
+		max_files:  opts.max_files
+		cache:      opts.cache
+		sig_cache:  opts.sig_cache
+		path_cache: opts.path_cache
 	}, '', true)
 	if w.truncated {
 		return error('workspace has more than ${opts.max_files} files; raise max_files to search symbols safely')

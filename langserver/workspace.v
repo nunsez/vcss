@@ -12,13 +12,16 @@ fn overlay_from_docs(docs map[string]string) map[string]string {
 	return out
 }
 
-fn lsp_prepare_rename(path string, text string, line int, character int, roots []string, docs map[string]string, cache &vcss.WorkspaceCache) ?map[string]json2.Any {
+fn lsp_prepare_rename(path string, text string, line int, character int, roots []string, docs map[string]string, aliases map[string]string, cache &vcss.WorkspaceCache, sig_cache &vcss.SigCache, path_cache &vcss.PathCache) ?map[string]json2.Any {
 	lines := source_lines(text)
 	rune_col := utf16_to_rune_col_at(lines, line, character) + 1
 	opts := vcss.RenameOptions{
-		roots:   roots
-		overlay: overlay_from_docs(docs)
-		cache:   cache
+		roots:      roots
+		overlay:    overlay_from_docs(docs)
+		aliases:    aliases
+		cache:      cache
+		sig_cache:  sig_cache
+		path_cache: path_cache
 	}
 	res := if _ := vcss.css_custom_property_name_at(path, text, line + 1, rune_col) {
 		vcss.prepare_css_custom_property_rename(path, text, line + 1, rune_col, opts) or {
@@ -33,13 +36,16 @@ fn lsp_prepare_rename(path string, text string, line int, character int, roots [
 	}
 }
 
-fn lsp_rename(path string, text string, line int, character int, new_name string, roots []string, docs map[string]string, cache &vcss.WorkspaceCache) !map[string]json2.Any {
+fn lsp_rename(path string, text string, line int, character int, new_name string, roots []string, docs map[string]string, aliases map[string]string, cache &vcss.WorkspaceCache, sig_cache &vcss.SigCache, path_cache &vcss.PathCache) !map[string]json2.Any {
 	lines := source_lines(text)
 	rune_col := utf16_to_rune_col_at(lines, line, character) + 1
 	opts := vcss.RenameOptions{
-		roots:   roots
-		overlay: overlay_from_docs(docs)
-		cache:   cache
+		roots:      roots
+		overlay:    overlay_from_docs(docs)
+		aliases:    aliases
+		cache:      cache
+		sig_cache:  sig_cache
+		path_cache: path_cache
 	}
 	res := if _ := vcss.css_custom_property_name_at(path, text, line + 1, rune_col) {
 		vcss.rename_css_custom_property(path, text, line + 1, rune_col, new_name, opts)!

@@ -32,7 +32,7 @@ fn rename_edits(dir string, file string, src string, line int, col int, new_name
 }
 
 fn abs_norm(path string) string {
-	return os.norm_path(os.abs_path(path))
+	return if os.exists(path) { os.real_path(path) } else { os.norm_path(os.abs_path(path)) }
 }
 
 fn test_rename_local_variable() {
@@ -607,4 +607,32 @@ fn test_root_for_path_never_returns_empty_for_a_real_file() {
 	assert vcss.root_for_path([dir], inside) == os.real_path(dir)
 	outside := os.join_path(os.temp_dir(), 'outside-root-probe.vcss')
 	assert vcss.root_for_path([dir], outside) == os.real_path(os.temp_dir())
+}
+
+fn test_references_and_rename_follow_module_aliases() {
+	dir := rename_temp_dir('aliases')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	write_rename_files(dir, {
+		'src/tokens/colors.vcss': '$brand := red;\n'
+		'src/app.vcss':           '@use "tokens:colors.vcss" as c;\n.a { color: c.$brand; }\n'
+	})
+	aliases := {
+		'tokens': os.join_path(dir, 'src', 'tokens')
+	}
+	app_path := os.join_path(dir, 'src', 'app.vcss')
+	app_src := os.read_file(app_path) or { panic(err.msg()) }
+	sig_cache := vcss.new_sig_cache()
+	refs := vcss.find_references(app_path, app_src, 2, col_of(app_src, 2, 'brand'),
+		roots:     [dir]
+		aliases:   aliases
+		sig_cache: sig_cache
+	)!
+	assert refs.len == 2
+	res := vcss.rename_symbol(app_path, app_src, 2, col_of(app_src, 2, 'brand'), 'accent',
+		roots:   [dir]
+		aliases: aliases
+	)!
+	assert res.edits.len == 2
 }
