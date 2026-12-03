@@ -351,17 +351,10 @@ fn resolve_lint_config(o LintCliOptions) !LintResolvedConfig {
 		if resolved.max_warnings == none && project.lint.max_warnings >= 0 {
 			resolved.max_warnings = project.lint.max_warnings
 		}
-		if o.inputs.len == 0 {
-			for input in project.input {
-				resolved.inputs << project.resolve_project_path(input)
-			}
-		}
 	}
-	if o.inputs.len > 0 {
-		resolved.inputs = o.inputs.clone()
-	}
+	resolved.inputs = o.inputs.clone()
 	if resolved.inputs.len == 0 {
-		return lint_usage_error('lint requires <path> or a non-empty input in .vcss.json5')
+		return lint_usage_error('lint requires <path>')
 	}
 	config_path := if loaded.found { project.path } else { '' }
 	if config_path != '' {
@@ -561,7 +554,7 @@ fn write_lint_baseline(path string, findings []lint.LintDiagnostic, config_dir s
 fn lint_target_into(mut acc LintAccumulator, resolved LintResolvedConfig, target string) ! {
 	if target == '-' {
 		source := read_stdin() or { return error(err.msg()) }
-		filename := if resolved.inputs.len == 1 { '<stdin>' } else { '<stdin>' }
+		filename := '<stdin>'
 		parsed := vcss.parse_source(source, filename)
 		if parsed.errors.len > 0 {
 			for e in parsed.errors {

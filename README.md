@@ -263,9 +263,11 @@ vcss fmt --verify app.vcss
 ## What vcss deliberately does not do
 
 - No built-in lint in the build pipeline. `.vcss.json5` is a small project
-  config (`input`, `root`, aliases, output templates, warning gates and lint
-  defaults), not a general build system. `vcss lint` remains an opt-in CSS
-  check; use an external linter for naming and broader style policy.
+  config (`root`, aliases, warning gates and lint defaults), not a build system.
+  `vcss lint` remains an opt-in CSS check; use an external linter for naming and
+  broader style policy.
+- No multi-entry build, output naming, hashing or cleaning. Use Vite/Rollup for
+  that and run Lightning CSS after vcss for targets, minification and prefixes.
 - No CSS semantic validation; unknown CSS round-trips untouched. The LSP can
   optionally hint at unknown property names, but the compiler never rejects
   them.

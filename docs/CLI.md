@@ -1,10 +1,10 @@
 # CLI reference
 
 ```
-vcss [options] [inputs...]
-vcss build [options] [inputs...]   # compile (default)
-vcss check [options] [inputs...]   # validate only
-vcss deps [options] [inputs...]    # dependency graph
+vcss [options] <input>
+vcss build [options] <input>   # compile (default)
+vcss check [options] <input>   # validate only
+vcss deps [options] <input>    # dependency graph
 ```
 
 | option | meaning |
@@ -19,8 +19,8 @@ vcss deps [options] [inputs...]    # dependency graph
 | `--json` | machine-readable output for build/check/deps (alias of the JSON mode) |
 | `--deps` | print a Make/Ninja depfile (no CSS is written; works on broken sources) |
 | `--deps=json` | print dependencies as JSON (no CSS is written; works on broken sources) |
-| `--watch` | recompile all entries when a dependency changes; keeps an in-memory module cache, uses native inotify/FSEvents with a polling fallback, and watches missing modules too; not with `--deps` |
-| `--source-map` | write `<out>.map` for file output; raw CSS modules map 1:1 per line |
+| `--watch` | recompile when a dependency changes; keeps an in-memory module cache, uses native inotify/FSEvents with a polling fallback, and watches missing modules too; not with `--deps` |
+| `--source-map` | write `<out>.map`; requires `-o <path>`; raw CSS modules map 1:1 per line |
 | `--filename <path>` | virtual filename for stdin only |
 | `-h, --help` | help |
 | `-V, --version` | version |
@@ -78,26 +78,13 @@ missing modules. Add `--check` to validate as well.
 `--deps` keeps the entry path exactly as written on the command line; module
 paths are resolved and printed in the same relative or absolute form returned by
 `resolve_module_path`. `compile_result.deps` in the API follows the same rule.
-For a multi-entry build, `--deps` prints one depfile per entry; `--deps=json`
-prints a single deduplicated array. `[hash]` output names are unavailable
-because `--deps` does not emit CSS.
 
-## Multiple entries
+## One input
 
-Inputs can come from the command line or from `input` in `.vcss.json5`:
-
-```sh
-vcss build src/main.vcss src/admin.vcss
-vcss build                 # uses input from .vcss.json5
-vcss build --config ci/.vcss.json5
-```
-
-One explicit CLI input without `-o` writes CSS to stdout. Multiple inputs, or
-inputs from the config, write files using `output.dir` and
-`output.fileNames`. `-o` requires exactly one input and cannot be combined with
-multiple entries or stdout. All entries share one module cache; if any entry
-fails, no files are written. See [Project config](CONFIG.md#inputs-and-output)
-for output templates, `[hash]`, and `output.clean` safeguards.
+`vcss` compiles exactly one entry file. Without `-o` the CSS goes to stdout;
+with `-o <path>` it goes to that file. Use Vite/Rollup for multi-entry builds,
+output naming, hashing and cleaning. This keeps the CLI a preprocessor, not a
+bundler.
 
 ## Bundling
 

@@ -4,25 +4,15 @@ import os
 import json2
 
 // ProjectConfig is the small tooling config read from `.vcss.json5`. It is not
-// a build system: it carries inputs, paths, output naming, warning policy and
-// lint defaults that the CLI and LSP must agree on.
+// a build system: it carries module paths, warning policy and lint defaults
+// that the CLI and LSP must agree on.
 pub struct ProjectConfig {
 pub mut:
 	path     string
-	input    []string
 	root     string
 	aliases  map[string]string
-	output   ProjectOutput
 	lint     ProjectLint
 	warnings ProjectWarnings
-}
-
-pub struct ProjectOutput {
-pub mut:
-	dir        string = 'dist'
-	file_names string = '[name].css' @[json: 'fileNames']
-	source_map bool                  @[json: 'sourceMap']
-	clean      bool
 }
 
 // ProjectLintOverride applies lint settings to matching files.
@@ -60,17 +50,12 @@ pub fn (c &ProjectConfig) config_dir() string {
 }
 
 // parse_project_config decodes JSON5 into the project config and validates the
-// explicit alias table, output template and lint overrides. json2 is the
-// original JSON5 implementation: comments, unquoted keys, single quotes,
-// trailing commas and hex numbers are accepted.
+// explicit alias table and lint overrides. json2 is the original JSON5
+// implementation: comments, unquoted keys, single quotes, trailing commas and
+// hex numbers are accepted.
 pub fn parse_project_config(text string) !ProjectConfig {
-	mut cfg := json2.decode[ProjectConfig](text, json5: true, strict: true) or {
+	cfg := json2.decode[ProjectConfig](text, json5: true, strict: true) or {
 		return error('invalid .vcss.json5: ${err.msg()}')
-	}
-	for input in cfg.input {
-		if input == '' {
-			return error('invalid .vcss.json5: input paths must not be empty')
-		}
 	}
 	for key, target in cfg.aliases {
 		if key == '' || key.contains('*') || key.contains('?') {
@@ -80,13 +65,6 @@ pub fn parse_project_config(text string) !ProjectConfig {
 			return error('invalid .vcss.json5 alias "${key}": target is empty')
 		}
 	}
-	if cfg.output.dir == '' {
-		cfg.output.dir = 'dist'
-	}
-	if cfg.output.file_names == '' {
-		cfg.output.file_names = '[name].css'
-	}
-	validate_output_template(cfg.output.file_names)!
 	for override in cfg.lint.overrides {
 		if override.files.len == 0 {
 			return error('invalid .vcss.json5 lint override: "files" must not be empty')
@@ -111,39 +89,6 @@ pub fn parse_project_config(text string) !ProjectConfig {
 		}
 	}
 	return cfg
-}
-
-// validate_output_template checks that output.fileNames uses only supported
-// placeholders. The actual substitution is owned by the CLI build plan.
-fn validate_output_template(template string) ! {
-	mut i := 0
-	for i < template.len {
-		if template[i] != `[` {
-			i++
-			continue
-		}
-		end := template[i..].index_u8(`]`) + i
-		if end < i {
-			return error('invalid output.fileNames "${template}": unclosed placeholder')
-		}
-		name := template[i + 1..end]
-		if name !in ['name', 'dir', 'hash', 'ext'] && !name.starts_with('hash:') {
-			return error('invalid output.fileNames "${template}": unknown placeholder [${name}]')
-		}
-		if name.starts_with('hash:') {
-			length := name['hash:'.len..]
-			if length == '' || !length.bytes().all(it >= `0` && it <= `9`) {
-				return error('invalid output.fileNames "${template}": [hash:N] needs a number')
-			}
-			if length.int() < 1 || length.int() > 64 {
-				return error('invalid output.fileNames "${template}": hash length must be 1..64')
-			}
-		}
-		i = end + 1
-	}
-	if !template.contains('[name]') {
-		return error('invalid output.fileNames "${template}": [name] is required')
-	}
 }
 
 // load_project_config reads one explicit config file.

@@ -7,17 +7,10 @@ accepted.
 
 ```json5
 {
-	// Inputs are resolved relative to this file.
-	input: ['src/main.vcss', 'src/admin.vcss'],
+	// Relative to this file.
 	root: 'src',
 	aliases: {
 		tokens: 'src/tokens',
-	},
-	output: {
-		dir: 'dist',
-		fileNames: '[name].css',
-		sourceMap: true,
-		clean: false,
 	},
 	lint: {
 		enabled: true,
@@ -36,60 +29,28 @@ accepted.
 }
 ```
 
-The CLI discovers `.vcss.json5` from the first input's directory (or the
-current directory when no input is given) and walks up to the filesystem root.
-`--config <path>` selects one explicitly. The LSP looks for one config per
-workspace root. Relative `input`, `root`, `output.dir`, alias targets and
-`lint.baseline` are resolved against the config file's directory.
+The CLI discovers `.vcss.json5` from the input's directory and walks up to the
+filesystem root. `--config <path>` selects one explicitly. The LSP looks for one
+config per workspace root, or lazily from the open document's directory when no
+workspace root is available. Relative `root`, alias targets and `lint.baseline`
+are resolved against the config file's directory.
 
 Priority: CLI flags > `.vcss.json5` > built-in defaults.
 
-## Inputs and output
+There is deliberately no `input` or `output` section. `vcss` compiles exactly
+one entry file supplied on the command line. Multi-entry builds, output naming,
+hashing and cleaning belong to Vite/Rollup.
 
-`input` is a list of `.vcss` entry files. It is used by `build`, `check`,
-`deps`, `watch`, `lint` and as an LSP fallback when the client provides no
-workspace roots. CLI positional inputs override `input` completely.
+## Module paths
 
-With no `-o`:
+- `root` restricts `@use`/`@forward`; an explicit `--root` wins.
+- `aliases` are explicit names used as `@use "tokens:colors.vcss"`. There is no
+  extension guessing and glob aliases are rejected.
 
-- one explicit CLI input prints CSS to stdout;
-- multiple inputs, or inputs from `input`, write files.
+## Warnings
 
-`output.dir` defaults to `dist` and is relative to the config file.
-`output.fileNames` is a template with these placeholders:
-
-| placeholder | value |
-|---|---|
-| `[name]` | input basename without extension (required) |
-| `[dir]` | input directory relative to the config directory |
-| `[ext]` | output extension (`css`) |
-| `[hash]` | first 8 hex characters of SHA-256 of the emitted CSS |
-| `[hash:N]` | first `N` hex characters of the same hash |
-
-The default `[name].css` maps `src/app.vcss` to `dist/app.css`.
-`[dir]/[name].css` maps it to `dist/src/app.css`. A template without `[name]`
-or with an unknown placeholder is a config error. Two inputs mapping to the
-same output file are an error; nothing is written.
-
-`[dir]` is rejected when the input is outside the config directory. `[hash]`
-is unavailable for `vcss deps` because the CSS is not emitted.
-
-`output.sourceMap` is the config default for `--source-map` and only applies to
-file output. `output.clean` is an explicit opt-in: before writing, the compiler
-removes the output directory. Cleaning refuses to target the filesystem root,
-the current directory, the config directory, `root`, or any input directory.
-
-## Build behavior
-
-All entries share one module cache. The build is two-phase:
-
-1. compile every entry; if any entry fails, print all diagnostics and write
-   nothing;
-2. if all succeed, apply `output.clean` once and write all outputs.
-
-`--watch` rebuilds the plan when any dependency changes. `--deps` prints one
-depfile per entry (or a single JSON array with `--deps=json`). Multi-entry
-builds cannot write to stdout and `-o` requires exactly one entry.
+`warnings.asErrors` is the config default for `--warnings-as-errors`. The
+compiler warning limit remains the CLI `--max-warnings` flag.
 
 ## Lint
 
@@ -97,7 +58,7 @@ builds cannot write to stdout and `-o` requires exactly one entry.
 `lint.ignore`, `lint.severity`, `lint.overrides`, `lint.maxWarnings` and
 `lint.baseline`; CLI flags override or merge as documented in
 [CLI](CLI.md#lint). `lint.maxWarnings` applies to lint findings, not compiler
-warnings; the compiler warning gate is `--max-warnings` on the CLI.
+warnings.
 
 `lint.overrides` matches slash-separated globs (`*`, `?`, `**`); later
 overrides win. `lint.severity` accepts `off`, `hint`, `warning` or `error`.
