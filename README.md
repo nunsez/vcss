@@ -176,7 +176,7 @@ Check caniuse for exact versions.
 
 - Source maps are token-level for selectors, at-rule preludes, declaration
   properties and values. Comments and raw `.css` modules are intentionally
-  unmapped.
+  mapped line by line.
 - Long-lived `Compiler`/LSP caches other than the bounded selector map have no
   automatic eviction. Call `invalidate(path)` or `reset()` when the workspace
   changes substantially; both keep unsaved `Overlay` buffers.

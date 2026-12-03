@@ -110,9 +110,9 @@ those nodes. Resolved substitutions keep the source of the token that produced
 them (`$x` or `#{...}`), so the generated value maps back to the interpolation.
 Module entries are rebased onto the parent output and merged with the
 CST-derived entries. Tokens without a source span are skipped. Comments are not mapped because they carry no executable position
-and would only add map noise. Raw CSS modules are inserted verbatim and never
-parsed, so mapping them would require a second parser and would claim structure
-vcss does not own; they stay intentionally unmapped.
+and would only add map noise. Raw CSS modules are inserted verbatim; their lines are mapped 1:1, and comments
+keep their authored spans. Tooling can parse `.css` for selectors, at-rules and
+custom properties without changing compiler semantics.
 
 **Consequences.**
 

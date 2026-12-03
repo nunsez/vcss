@@ -135,6 +135,7 @@ pub:
 	exports        map[string]ModuleExport
 	deps           []string
 	own_css        string
+	raw_css        bool
 	config_sig     string
 	cache_key      string
 	dep_cache_keys map[string]string

@@ -376,12 +376,6 @@ fn run_fmt(args []string) !int {
 	if virtual_filename != '' && input != '-' {
 		fail_fmt_usage('--filename is only valid with stdin (-)')!
 	}
-	if input != '-' && vcss.is_css_path(input) {
-		fail_fmt_usage('input must be a .vcss file; .css files are included via @use, not formatted')!
-	}
-	if input == '-' && virtual_filename != '' && vcss.is_css_path(virtual_filename) {
-		fail_fmt_usage('input must be a .vcss file; .css files are included via @use, not formatted')!
-	}
 	src := if input == '-' {
 		read_stdin() or {
 			return report_error(CliError{
@@ -424,7 +418,7 @@ fn run_fmt(args []string) !int {
 	return 0
 }
 
-const fmt_help_text = 'usage: vcss fmt [options] <path>\n\narguments:\n  <path>               path to a .vcss file, or - for stdin\n\noptions:\n  --verify             exit 1 if the file is not formatted\n  -w, --write          write the formatted source back to <path>\n  --filename <path>    virtual filename for stdin diagnostics\n  -h, --help           show this help\n  --                   end of options; everything after is <path>\n\nBy default the formatted source is printed to stdout.\n\nfmt validates syntax and formatting only; use `vcss --check` or a compile\nfor semantic errors.\n'
+const fmt_help_text = 'usage: vcss fmt [options] <path>\n\narguments:\n  <path>               path to a .vcss or .css file, or - for stdin\n\noptions:\n  --verify             exit 1 if the file is not formatted\n  -w, --write          write the formatted source back to <path>\n  --filename <path>    virtual filename for stdin diagnostics\n  -h, --help           show this help\n  --                   end of options; everything after is <path>\n\nBy default the formatted source is printed to stdout.\n\nfmt validates syntax and formatting only; use `vcss --check` or a compile\nfor semantic errors.\n'
 
 fn version_string() string {
 	return vcss.version()

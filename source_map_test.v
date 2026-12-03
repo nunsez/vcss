@@ -1,6 +1,7 @@
 module vcss
 
 import json2
+import os
 
 fn test_source_map_is_structural_json() {
 	entries := [SourceMapEntry{
@@ -194,4 +195,36 @@ fn test_source_map_sources_content_keeps_final_newline() {
 	res := compile_result(src, 'app.vcss', source_map: true)!
 	decoded := json2.decode[SourceMapJson](res.source_map) or { panic(err.msg()) }
 	assert decoded.sources_content[0].ends_with('\n')
+}
+
+fn test_source_map_raw_css_is_line_to_line() {
+	dir := os.join_path(os.temp_dir(), 'vcss-raw-map-${os.getpid()}')
+	os.rmdir_all(dir) or {}
+	os.mkdir_all(dir, os.MkdirParams{}) or { panic(err.msg()) }
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	main := os.join_path(dir, 'main.vcss')
+	raw := os.join_path(dir, 'part.css')
+	os.write_file(main, '@use "part.css";\n.a { x: y; }\n') or { panic(err.msg()) }
+	os.write_file(raw, '.p { color: red; }\n.p2 { color: blue; }\n') or {
+		panic(err.msg())
+	}
+	res := compile_file_result(main, source_map: true) or { panic(err.msg()) }
+	decoded := json2.decode[SourceMapJson](res.source_map) or { panic(err.msg()) }
+	mut source_idx := -1
+	for i, source in decoded.sources {
+		if source.contains('part.css') {
+			source_idx = i
+		}
+	}
+	assert source_idx >= 0
+	segments := decode_mappings(decoded.mappings)
+	mut found := false
+	for seg in segments {
+		if seg.source == source_idx && seg.src_line == 1 && seg.src_col == 0 {
+			found = true
+		}
+	}
+	assert found, 'expected raw CSS line 2 to map 1:1'
 }

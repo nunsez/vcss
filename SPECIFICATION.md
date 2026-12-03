@@ -33,6 +33,7 @@ through untouched. The boundary is recorded in `docs/ADR.md`.
 
 - The language is `.vcss` and stdin. A file with any other extension is **not
   parsed**: on `@use`/`@forward` it is inserted into the output as raw CSS once.
+  Raw CSS lines and comments keep 1:1 source-map entries.
 - The output preserves nesting (native CSS Nesting) and emits `&` as written.
 - Encoding is UTF-8. BOM is stripped; `\r\n`/`\r` are normalized to `\n`
   everywhere, including raw literals and comments.
@@ -486,7 +487,8 @@ formatting would change the file.
 | `-h`, `-V` | help/version |
 
 Exit codes: `0` success, `1` compile/I/O error or a failed warning gate,
-`2` usage error. A `.css` input is exit code 2; raw CSS is included via `@use`.
+`2` usage error. A `.css` input to build/check is exit code 2; `fmt` and
+`lint` accept `.css` directly. Raw CSS is still included via `@use`.
 `--deps`/`--deps=json` build the graph without compiling, so they also succeed
 when the source has syntax errors or missing modules.
 

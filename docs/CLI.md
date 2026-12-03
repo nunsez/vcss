@@ -20,7 +20,7 @@ vcss deps [options] <input>    # dependency graph
 | `--deps` | print a Make/Ninja depfile (no CSS is written; works on broken sources) |
 | `--deps=json` | print dependencies as JSON (no CSS is written; works on broken sources) |
 | `--watch` | recompile when a dependency changes; needs a file input, keeps an in-memory module cache, uses native inotify/FSEvents with a polling fallback, and watches missing modules too; not with `--deps` |
-| `--source-map` | write `<out>.map` (requires `-o` when CSS is written); raw CSS modules are unmapped |
+| `--source-map` | write `<out>.map` (requires `-o` when CSS is written); raw CSS modules map 1:1 per line |
 | `--filename <path>` | virtual filename for stdin only |
 | `-h, --help` | help |
 | `-V, --version` | version |
@@ -94,7 +94,7 @@ file that only `@forward`s other modules still produces one stylesheet. Raw
 resolved. Use `--deps` to list the files a bundle pulls in and `--source-map`
 to map the result back to them.
 
-`.css` files are not lint or format targets: `vcss lint file.css` and
+`.css` files are lint and format targets: `vcss lint file.css` and
 `vcss fmt file.css` are rejected, and a directory lint only reads `.css`
 modules to make custom properties from `@use "file.css"` visible to the
 `.vcss` files that include them.

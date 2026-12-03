@@ -466,6 +466,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 			uses:       map[string]string{}
 			exports:    map[string]ModuleExport{}
 			own_css:    with_trailing_newline(norm)
+			raw_css:    true
 			config_sig: config_sig
 			cache_key:  cache_key
 			dep_sigs:   {
@@ -707,7 +708,15 @@ fn (mut e Emitter) emit_module_css(mut ctx EvalCtx, key string) ! {
 	}
 	if mod.own_css != '' {
 		layer := ctx.registry.layers[key] or { '' }
-		if layer != '' {
+		if mod.raw_css {
+			if layer != '' {
+				e.write('@layer ${layer} {\n')
+				e.write_raw_css(mod.own_css, mod.path, e.indent_unit)
+				e.write('}\n')
+			} else {
+				e.write_raw_css(mod.own_css, mod.path, '')
+			}
+		} else if layer != '' {
 			e.write('@layer ${layer} {\n')
 			indent := e.indent_unit
 			e.append_layered_entries(mod.map_entries, e.pos.line, indent.len)

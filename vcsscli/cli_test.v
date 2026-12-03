@@ -330,11 +330,11 @@ fn test_cli() {
 	fmt_css := os.join_path(dir, 'fmt.css')
 	os.write_file(fmt_css, '.a{color:red;}\n') or { panic(err.msg()) }
 	r_fmt_css := sh('"${bin}" fmt "${fmt_css}"')
-	assert r_fmt_css.exit_code == 2
-	assert r_fmt_css.output.contains('.css files are included via @use, not formatted')
+	assert r_fmt_css.exit_code == 0
+	assert r_fmt_css.output.contains('.a {')
 	r_fmt_css_stdin := sh('echo \'.a{color:red;}\' | "${bin}" fmt - --filename app.css')
-	assert r_fmt_css_stdin.exit_code == 2
-	assert r_fmt_css_stdin.output.contains('.css files are included via @use, not formatted')
+	assert r_fmt_css_stdin.exit_code == 0
+	assert r_fmt_css_stdin.output.contains('.a {')
 
 	// normalized subcommands and one --json switch
 	r_build := sh('"${bin}" build "${inp}"')
@@ -402,6 +402,11 @@ fn test_cli() {
 	}
 	r_build_lint := sh('"${bin}" "${lint_src}"')
 	assert r_build_lint.exit_code == 0
+	lint_css := os.join_path(dir, 'lint.css')
+	os.write_file(lint_css, '.a { colr: red; }\n') or { panic(err.msg()) }
+	r_lint_css := sh('"${bin}" lint "${lint_css}"')
+	assert r_lint_css.exit_code == 1
+	assert r_lint_css.output.contains('[unknown-property]')
 	r_lint := sh('"${bin}" lint "${lint_src}"')
 	assert r_lint.exit_code == 1
 	assert r_lint.output.contains('[unknown-property]')

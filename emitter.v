@@ -206,6 +206,34 @@ fn (mut e Emitter) write_declaration(decl Declaration, pad string) {
 	e.write(';')
 }
 
+// write_raw_css writes a raw module line by line and marks every line with its
+// authored span. The bytes stay untouched; source maps become 1:1 per line.
+fn (mut e Emitter) write_raw_css(text string, source string, indent string) {
+	mut start := 0
+	mut line := 1
+	for i, c in text {
+		if c != `\n` {
+			continue
+		}
+		e.write(indent)
+		e.mark(Span{
+			line: line
+			col:  1
+		}, source)
+		e.write(text[start..i + 1])
+		start = i + 1
+		line++
+	}
+	if start < text.len {
+		e.write(indent)
+		e.mark(Span{
+			line: line
+			col:  1
+		}, source)
+		e.write(text[start..])
+	}
+}
+
 // append_layered_entries rebases module source-map entries inside an @layer
 // block: every line is shifted right by the layer indentation.
 fn (mut e Emitter) append_layered_entries(entries []SourceMapEntry, base_line int, indent_len int) {

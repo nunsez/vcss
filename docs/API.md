@@ -173,7 +173,7 @@ at the `#{...}` span, and mixin/module output points at the definition. Maps
 include `sourcesContent` and use UTF-16 columns as required by the source-map
 spec.
 The in-memory document is included even when it is not on disk; raw CSS modules
-are intentionally unmapped. Generation enforces the 64 MiB source-map limit
+are mapped line by line. Generation enforces the 64 MiB source-map limit
 while building the JSON, so an oversized map fails before a large allocation.
 When `source_map_base` is set, `sources` are relative to that directory;
 otherwise they are left as given.

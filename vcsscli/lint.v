@@ -5,7 +5,7 @@ import lint
 import os
 import vcss
 
-const lint_help_text = 'usage: vcss lint [options] <path>\n\narguments:\n  <path>                 a .vcss file, a directory, or - for stdin\n\noptions:\n  --rules <list>         comma-separated rules (default: unknown-property,\n                         duplicate-property,empty-rule); all selects every rule\n  --ignore <list>        comma-separated rules to suppress\n  --config <path>        JSON config; discovers vcss-lint.json in parent dirs\n  --baseline <path>      suppress findings recorded in a baseline file\n  --write-baseline <path> write current findings as a baseline and exit 0\n  --format <format>      text (default) or json
+const lint_help_text = 'usage: vcss lint [options] <path>\n\narguments:\n  <path>                 a .vcss/.css file, a directory, or - for stdin\n\noptions:\n  --rules <list>         comma-separated rules (default: unknown-property,\n                         duplicate-property,empty-rule); all selects every rule\n  --ignore <list>        comma-separated rules to suppress\n  --config <path>        JSON config; discovers vcss-lint.json in parent dirs\n  --baseline <path>      suppress findings recorded in a baseline file\n  --write-baseline <path> write current findings as a baseline and exit 0\n  --format <format>      text (default) or json
   --json                 shorthand for --format json\n  --max-warnings <n>     exit 1 only when findings exceed <n>\n  --filename <path>      virtual filename for stdin diagnostics\n  -h, --help             show this help\n  --                     end of options; everything after is <path>\n\nrules: unknown-property, duplicate-property, empty-rule, important,\n       unused-variable, unknown-at-rule, undefined-custom-property,\n       unused-custom-property\n\nlint is opt-in: vcss build, --check and --warnings-as-errors never run it.\n'
 
 struct LintCliOptions {
@@ -237,8 +237,8 @@ fn parse_lint_args(args []string) !LintCliOptions {
 		return lint_usage_error('--filename is only valid with stdin (-)')
 	}
 	if o.input != '-' && o.input != '' && !o.input.to_lower().ends_with('.vcss')
-		&& !os.is_dir(o.input) {
-		return lint_usage_error('input must be a .vcss file, a directory, or - for stdin')
+		&& !o.input.to_lower().ends_with('.css') && !os.is_dir(o.input) {
+		return lint_usage_error('input must be a .vcss/.css file, a directory, or - for stdin')
 	}
 	return o
 }
@@ -369,11 +369,11 @@ const lint_max_files = 20000
 fn collect_lint_files(dir string) ![]string {
 	result := vcss.collect_files(
 		roots:      [dir]
-		extensions: ['.vcss']
+		extensions: ['.vcss', '.css']
 		max_files:  lint_max_files
 	)
 	if result.truncated {
-		return error('directory has more than ${lint_max_files} .vcss files; lint a narrower path')
+		return error('directory has more than ${lint_max_files} source files; lint a narrower path')
 	}
 	return result.paths
 }
@@ -391,8 +391,8 @@ fn collect_custom_property_files(dir string) ![]string {
 }
 
 // collect_direct_custom_properties gathers custom properties from the @use
-// graph of a single lint target. Raw .css modules are data, not lint targets,
-// but their declarations must be visible to the including .vcss file.
+// graph of a single lint target. Raw .css modules are also lint targets, and
+// their declarations must be visible to the including .vcss file.
 fn collect_direct_custom_properties(path string, source string, mut declarations map[string]bool, mut references map[string]bool) {
 	current := os.norm_path(os.abs_path(path))
 	for dep in vcss.collect_dependencies(source, path, vcss.CompileOptions{}) {
