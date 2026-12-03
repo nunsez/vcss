@@ -23,8 +23,6 @@ arguments:
 options:
   -o, --out <path>     write output to <path>; - means stdout (default)
   --root <dir>         restrict @use/@forward to <dir>
-  --flatten            output flat CSS with `&` support
-  --no-flatten         keep nested CSS (default)
   --check              compile only; exit 1 on error
   --max-warnings <n>   exit 1 when more than <n> warnings; 0 = any warning
   --warnings-as-errors  treat warnings as errors
@@ -71,7 +69,6 @@ mut:
 	has_out            bool
 	root               string
 	has_root           bool
-	flatten            ?bool
 	filename           string
 	check              bool
 	max_warnings       ?int
@@ -198,16 +195,6 @@ fn parse_args(args []string) !Options {
 			if a.starts_with('--root=') {
 				o.root = a['--root='.len..]
 				o.has_root = true
-				i++
-				continue
-			}
-			if a == '--flatten' {
-				o.flatten = true
-				i++
-				continue
-			}
-			if a == '--no-flatten' {
-				o.flatten = false
 				i++
 				continue
 			}
@@ -635,7 +622,6 @@ fn compile_input(opts Options) !vcss.CompileResult {
 	tune_gc(source.len)
 	return vcss.compile_result(source, filename,
 		root:            opts.root
-		flatten:         opts.flatten or { false }
 		source_map:      opts.source_map
 		source_map_file: if opts.has_out && opts.out != '-' { os.base(opts.out) } else { '' }
 		source_map_base: if opts.has_out && opts.out != '-' {
@@ -768,8 +754,7 @@ fn run_diagnostics(opts Options) int {
 	}
 	tune_gc(source.len)
 	result := vcss.check_source(source, filename,
-		root:    opts.root
-		flatten: opts.flatten or { false }
+		root: opts.root
 	)
 	report := diagnostics_report(result, opts.warnings_as_errors)
 	println(json2.encode(report, escape_unicode: true, time_as_unix: true))
@@ -802,8 +787,7 @@ fn run_check(opts Options) !int {
 	source, filename := input_source(opts)!
 	tune_gc(source.len)
 	result := vcss.check_source(source, filename,
-		root:    opts.root
-		flatten: opts.flatten or { false }
+		root: opts.root
 	)
 	for e in result.errors {
 		eprintln(e.msg())

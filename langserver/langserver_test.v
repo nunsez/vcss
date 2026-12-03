@@ -2347,61 +2347,6 @@ fn test_lsp_completion_replaces_typed_directive_sigil() {
 	assert any_int(any_mget(start, 'character')) == 0
 }
 
-fn test_lsp_completion_offers_pragma_in_comment() {
-	uri := 'file:///tmp/vcss-lsp-pragma.vcss'
-	doc := doc_for('// @', uri)
-	mut prov := vcss.new_disk_provider()
-	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
-	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 4, mut comp, mut exports, []string{}, false)
-	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
-	mut labels := []string{}
-	for item in items {
-		labels << any_str(any_mget(any_map(item), 'label'))
-	}
-	assert '@vcss' in labels
-	assert '@vcss flatten' in labels
-	mut pragma_item := map[string]json2.Any{}
-	for item in items {
-		m := any_map(item)
-		if any_str(any_mget(m, 'label')) == '@vcss' {
-			pragma_item = m.clone()
-		}
-	}
-	edit := any_map(any_mget(pragma_item, 'textEdit'))
-	assert any_str(any_mget(edit, 'newText')) == '@vcss'
-	start := any_map(any_mget(any_map(any_mget(edit, 'range')), 'start'))
-	assert any_int(any_mget(start, 'character')) == 3
-}
-
-fn test_lsp_completion_offers_pragma_values_in_comment() {
-	uri := 'file:///tmp/vcss-lsp-pragma-value.vcss'
-	doc := doc_for('// @vcss f', uri)
-	mut prov := vcss.new_disk_provider()
-	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
-	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 10, mut comp, mut exports, []string{}, false)
-	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
-	assert items.len == 2
-	edit := any_map(any_mget(any_map(items[0]), 'textEdit'))
-	assert any_str(any_mget(edit, 'newText')) == '@vcss flatten'
-}
-
-fn test_lsp_completion_rewrites_legacy_colon_pragma() {
-	uri := 'file:///tmp/vcss-lsp-pragma-colon.vcss'
-	doc := doc_for('// @vcss: f', uri)
-	mut prov := vcss.new_disk_provider()
-	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
-	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 11, mut comp, mut exports, []string{}, false)
-	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
-	assert items.len == 2
-	edit := any_map(any_mget(any_map(items[0]), 'textEdit'))
-	assert any_str(any_mget(edit, 'newText')) == '@vcss flatten'
-	start := any_map(any_mget(any_map(any_mget(edit, 'range')), 'start'))
-	assert any_int(any_mget(start, 'character')) == 3
-}
-
 fn test_lsp_completion_ignores_plain_comments() {
 	uri := 'file:///tmp/vcss-lsp-comment.vcss'
 	doc := doc_for('// hello', uri)
@@ -2412,80 +2357,11 @@ fn test_lsp_completion_ignores_plain_comments() {
 	assert payload == '[]'
 }
 
-fn test_lsp_code_action_enable_flatten() {
-	dir := temp_test_dir('action-flatten')
-	defer {
-		remove_test_dir(dir)
-	}
-	main := os.join_path(dir, 'main.vcss')
-	src := '.card {\n  &__title { color: red; }\n}\n'
-	index := vcss.source_index(src, main)
-	mut diagnostics := []json2.Any{}
-	diagnostics << json2.Any(map[string]json2.Any{
-		'code':    'unsupported'
-		'message': '`&` concatenation (BEM) requires --flatten or a `// @vcss flatten` header directive'
-		'range':   lsp_range_map(1, 2, 1, 10)
-	})
-	context := json2.Any(map[string]json2.Any{
-		'diagnostics': json2.Any(diagnostics)
-	})
-	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(1, 2, 1, 10)),
-		index, context, []string{}, map[string]string{})
-	titles := action_titles(actions)
-	assert titles.any(it.contains('Enable flatten'))
-	mut action_index := -1
-	for i, title in titles {
-		if title.contains('Enable flatten') {
-			action_index = i
-			break
-		}
-	}
-	edits := action_edits(actions, action_index, path_to_uri(main))
-	assert edits.len == 1
-	item := any_map(edits[0])
-	assert any_str(any_mget(item, 'newText')) == '// @vcss flatten\n'
-	start := any_map(any_mget(any_map(any_mget(item, 'range')), 'start'))
-	assert any_int(any_mget(start, 'line')) == 0
-}
-
-fn test_lsp_code_action_enable_flatten_is_idempotent() {
-	dir := temp_test_dir('action-flatten-existing')
-	defer {
-		remove_test_dir(dir)
-	}
-	main := os.join_path(dir, 'main.vcss')
-	src := '// @vcss flatten\n.card {\n  &__title { color: red; }\n}\n'
-	index := vcss.source_index(src, main)
-	mut diagnostics := []json2.Any{}
-	diagnostics << json2.Any(map[string]json2.Any{
-		'code':    'unsupported'
-		'message': '`&` concatenation (BEM) requires --flatten or a `// @vcss flatten` header directive'
-		'range':   lsp_range_map(2, 2, 2, 10)
-	})
-	context := json2.Any(map[string]json2.Any{
-		'diagnostics': json2.Any(diagnostics)
-	})
-	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(2, 2, 2, 10)),
-		index, context, []string{}, map[string]string{})
-	assert !action_titles(actions).any(it.contains('Enable flatten'))
-}
-
 fn test_directive_insert_line_after_multiline_use_and_charset() {
 	src := '@use "x.vcss" with (\n\t$brand: red\n);\n.a { x: y; }\n'
 	assert directive_insert_line(vcss.source_index(src, 'a.vcss'), src) == 3
 	charset := '@charset "UTF-8";\n.a { x: y; }\n'
 	assert directive_insert_line(vcss.source_index(charset, 'a.vcss'), charset) == 1
-}
-
-fn test_has_flatten_directive_respects_no_flatten() {
-	assert has_flatten_directive('// @vcss flatten\n.a { x: y; }\n', 'a.vcss')
-	assert !has_flatten_directive('// @vcss no-flatten\n.a { x: y; }\n', 'a.vcss')
-}
-
-fn test_pragma_comment_is_not_a_doc_comment() {
-	index := vcss.source_index('// @vcss flatten\n$x := 1;\n', 'a.vcss')
-	assert index.declarations.len == 1
-	assert index.declarations[0].doc == ''
 }
 
 fn test_watched_file_invalidation_refreshes_module_cache() {

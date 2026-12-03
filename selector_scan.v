@@ -268,3 +268,67 @@ fn scan_selector_fragment(f CssFragment) SelectorScan {
 fn split_selector_fragment(f CssFragment) []string {
 	return scan_selector_fragment(f).parts
 }
+
+// max_selector_map_expansions bounds tooling-only selector expansion. Native
+// nesting keeps `&` in the output; this limit only protects hover/index maps
+// from combinatorial selectors.
+const max_selector_map_expansions = 10_000
+
+// combine_selector_text combines already-split parent selectors with one
+// authored selector string. It is the tooling entry point for selector hover
+// and selector maps.
+pub fn combine_selector_text(parents []string, child string) ![]string {
+	scan := scan_selector_list(child)
+	if !scan.valid {
+		return error(scan.error)
+	}
+	if parents.len == 0 {
+		for part in scan.parts {
+			if scan_selector_list(part).parent_refs.len > 0 {
+				return error('`&` is not allowed at the root')
+			}
+		}
+		return scan.parts
+	}
+	mut out := []string{}
+	mut budget := SelectorBudget{
+		left: max_selector_map_expansions
+	}
+	for part in scan.parts {
+		refs := scan_selector_list(part).parent_refs
+		if refs.len == 0 {
+			for parent in parents {
+				if budget.left <= 0 {
+					return error('selector expansion is too large')
+				}
+				budget.left--
+				out << '${parent} ${part}'
+			}
+		} else {
+			expand_parent_refs_text(part, refs, parents, 0, '', mut budget, mut out)!
+		}
+	}
+	return out
+}
+
+struct SelectorBudget {
+mut:
+	left int
+}
+
+fn expand_parent_refs_text(s string, refs []int, parents []string, start int, acc string,
+	mut budget SelectorBudget, mut out []string) ! {
+	if refs.len == 0 {
+		out << acc + s[start..]
+		return
+	}
+	pos := refs[0]
+	for parent in parents {
+		if budget.left <= 0 {
+			return error('selector expansion is too large')
+		}
+		budget.left--
+		expand_parent_refs_text(s, refs[1..], parents, pos + 1, acc + s[start..pos] + parent,
+			mut budget, mut out)!
+	}
+}

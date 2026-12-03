@@ -16,28 +16,6 @@ fn test_continuation_value_tracks_bracket_depth() {
 	assert out.contains('  background: linear-gradient(\n    rgb(\n      0 0 0 / .5\n    ),\n    blue\n  );')
 }
 
-fn test_flatten_simple_file_is_byte_identical() {
-	src := '/* head */\n.a { color: red; }\n.b,\n.c {\n  x: y;\n}\n@media (min-width: 1px) {\n  .d { e: f; }\n}\n'
-	normal := vcss.compile(src, '<stdin>')!
-	flat := vcss.compile(src, '<stdin>', flatten: true)!
-	assert normal == flat
-}
-
-fn test_flatten_drops_parent_emptied_by_nesting() {
-	src := '.a { .b { color: red; } }\n'
-	out := vcss.compile(src, '<stdin>', flatten: true)!
-	assert !out.contains('.a {')
-	assert out.contains('.a .b { color: red; }')
-}
-
-fn test_flatten_preserves_inline_and_explicit_empty() {
-	src := '.a { color: red; .b { color: blue; } }\n.c {}\n'
-	out := vcss.compile(src, '<stdin>', flatten: true)!
-	assert out.contains('.a {\n  color: red;\n}')
-	assert out.contains('.a .b { color: blue; }')
-	assert out.contains('.c {\n}')
-}
-
 fn test_overlay_is_used_for_use_and_source_index() {
 	dir := os.join_path(os.temp_dir(), 'vcss-overlay-${os.getpid()}')
 	os.rmdir_all(dir) or {}

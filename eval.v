@@ -1238,16 +1238,10 @@ fn (ctx &EvalCtx) check_selector_scan(scan SelectorScan, span Span) ! {
 	if !scan.valid {
 		return ctx.err(span, .structure, scan.error)
 	}
-	if ctx.flatten {
-		return
-	}
 	for idx in scan.parent_refs {
 		if idx + 1 < scan.text.len && is_ident_char(rune(scan.text[idx + 1])) {
-			mut msg := '`&` concatenation (BEM) requires --flatten or a `// @vcss flatten` header directive'
-			if ctx.mixin_depth > 0 {
-				msg += '; this rule comes from a mixin, so flatten must be enabled in the file that includes it'
-			}
-			return ctx.err(span, .unsupported, msg)
+			return ctx.err(span, .unsupported,
+				'`&` concatenation (BEM) is not supported; use native nesting')
 		}
 	}
 }

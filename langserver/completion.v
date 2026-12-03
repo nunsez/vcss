@@ -30,8 +30,8 @@ fn completion_payload(doc Document, uri string, line int, character int, mut com
 fn completion_payload_cached(doc Document, uri string, line int, character int, mut comp vcss.Compiler, mut export_cache map[string]LspExportEntry, roots []string, snippets bool, cache &vcss.WorkspaceCache) string {
 	line_text := if line >= 0 && line < doc.lines.len { doc.lines[line] } else { '' }
 	prefix := line_text[..byte_index_for_rune_col(line_text, character)]
-	if comment := line_comment_before(doc, line, character) {
-		return json2.encode(completion_pragma_items(doc, line, character, comment))
+	if _ := line_comment_before(doc, line, character) {
+		return json2.encode([]json2.Any{})
 	}
 	use_path := use_path_context(prefix)
 	if completion_use_keyword_in_code(doc, line, character) {
@@ -919,53 +919,6 @@ fn line_comment_before(doc Document, line int, character int) ?string {
 		return none
 	}
 	return prefix[idx + 2..]
-}
-
-// completion_pragma_items offers the `@vcss` header pragma inside comments.
-// Ordinary code completions are not useful there, so this replaces them.
-fn completion_pragma_items(doc Document, line int, character int, comment string) []json2.Any {
-	line_text := if line >= 0 && line < doc.lines.len { doc.lines[line] } else { '' }
-	cursor_byte := byte_index_for_rune_col(line_text, character)
-	comment_start := cursor_byte - comment.len
-	leading := comment.len - comment.trim_left(' \t').len
-	at_byte := comment_start + leading
-	if at_byte >= cursor_byte {
-		return []
-	}
-	typed := line_text[at_byte..cursor_byte]
-	if !typed.starts_with('@') {
-		return []
-	}
-	mut items := []json2.Any{}
-	labels := if pragma_has_clause(typed) {
-		['@vcss flatten', '@vcss no-flatten']
-	} else {
-		['@vcss', '@vcss flatten', '@vcss no-flatten']
-	}
-	start := utf16_col_at_byte(line_text, at_byte)
-	end_col := utf16_col_at_byte(line_text, completion_token_end(line_text, cursor_byte, false))
-	for label in labels {
-		items << json2.Any(map[string]json2.Any{
-			'label':    label
-			'kind':     14
-			'detail':   'vcss pragma'
-			'textEdit': map[string]json2.Any{
-				'range':   lsp_range_map(line, start, line, end_col)
-				'newText': label
-			}
-		})
-	}
-	return items
-}
-
-// pragma_has_clause reports whether the typed pragma already has a separator
-// after `@vcss` (space, or a colon so completion can rewrite the old form).
-fn pragma_has_clause(typed string) bool {
-	if typed.len <= '@vcss'.len || !typed.starts_with('@vcss') {
-		return false
-	}
-	c := typed['@vcss'.len]
-	return c == ` ` || c == `\t` || c == `:`
 }
 
 struct UsePathContext {

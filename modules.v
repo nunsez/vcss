@@ -162,9 +162,9 @@ fn (ctx &EvalCtx) module_export_mixin(ns string, name string, span Span) !MixinD
 	}
 }
 
-fn module_cache_key(ctx &EvalCtx, key string, config_sig string, flatten bool) string {
+fn module_cache_key(ctx &EvalCtx, key string, config_sig string) string {
 	mut out := strings.Builder{}
-	for part in [key, config_sig, ctx.root, '${flatten}', ctx.indent_unit, '${ctx.track_source_map}',
+	for part in [key, config_sig, ctx.root, ctx.indent_unit, '${ctx.track_source_map}',
 		'${ctx.inspect_only}'] {
 		out.write_string(signature_part(part))
 	}
@@ -324,32 +324,19 @@ fn export_module_key(exp ModuleExport) string {
 
 fn (mut ctx EvalCtx) lookup_cached_module(key string, config_sig string) ?&Module {
 	mut cache := ctx.cache or { return none }
-	mut tried := map[string]bool{}
-	for flatten in [ctx.flatten, !ctx.flatten] {
-		cache_key := module_cache_key(ctx, key, config_sig, flatten)
-		if cache_key in tried {
-			continue
+	cache_key := module_cache_key(ctx, key, config_sig)
+	cached := cache.peek(cache_key, ctx.fs) or {
+		cache.misses++
+		return none
+	}
+	mut seen := map[string]bool{}
+	seen[cache_key] = true
+	if ctx.cached_closure_compatible(cached, mut seen) {
+		cache.hits++
+		for dep in cached.dep_order {
+			ctx.add_dep(dep)
 		}
-		tried[cache_key] = true
-		cached := cache.peek(cache_key, ctx.fs) or { continue }
-		if cached.flatten != flatten {
-			continue
-		}
-		// A module without a flatten pragma belongs to the caller's mode. A
-		// pragma-pinned module (and raw CSS, which is mode-independent) may be
-		// reused from the opposite caller mode.
-		if flatten != ctx.flatten && !cached.flatten_pinned {
-			continue
-		}
-		mut seen := map[string]bool{}
-		seen[cache_key] = true
-		if ctx.cached_closure_compatible(cached, mut seen) {
-			cache.hits++
-			for dep in cached.dep_order {
-				ctx.add_dep(dep)
-			}
-			return cached
-		}
+		return cached
 	}
 	cache.misses++
 	return none
@@ -428,15 +415,8 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		}), frame)
 	}
 	norm := doc.norm
-	mut effective_flatten := ctx.flatten
-	mut flatten_pinned := false
-	pragma := doc.pragma
-	pragma_warnings := doc.warnings
-	if ext == '.vcss' {
-		effective_flatten = pragma.flatten or { ctx.flatten }
-		flatten_pinned = pragma.flatten != none
-	}
-	cache_key := module_cache_key(ctx, key, config_sig, effective_flatten)
+	doc_warnings := doc.warnings
+	cache_key := module_cache_key(ctx, key, config_sig)
 	ctx.registry.loaded_bytes += src.len
 	ctx.add_dep(resolved)
 	if ext != '.vcss' {
@@ -455,22 +435,20 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 			}
 		}
 		mod := &Module{
-			key:            key
-			path:           resolved
-			root:           map[string]Value{}
-			mixins:         map[string]MixinDir{}
-			uses:           map[string]string{}
-			exports:        map[string]ModuleExport{}
-			own_css:        with_trailing_newline(norm)
-			flatten:        ctx.flatten
-			flatten_pinned: true
-			config_sig:     config_sig
-			cache_key:      cache_key
-			dep_sigs:       {
+			key:        key
+			path:       resolved
+			root:       map[string]Value{}
+			mixins:     map[string]MixinDir{}
+			uses:       map[string]string{}
+			exports:    map[string]ModuleExport{}
+			own_css:    with_trailing_newline(norm)
+			config_sig: config_sig
+			cache_key:  cache_key
+			dep_sigs:   {
 				resolved: source.sig
 			}
-			dep_order:      [resolved]
-			cacheable:      true
+			dep_order:  [resolved]
+			cacheable:  true
 		}
 		ctx.registry.modules[key] = mod
 		ctx.registry.order << key
@@ -514,7 +492,6 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		lines:             lines
 		scopes:            [root]
 		root:              ctx.root
-		flatten:           effective_flatten
 		indent_unit:       ctx.indent_unit
 		mixins:            map[string]MixinDir{}
 		segment_cache:     map[string]CachedSegments{}
@@ -533,7 +510,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		cache:             ctx.cache
 		deps_seen:         map[string]bool{}
 		virtual:           ctx.virtual
-		warning_items:     pragma_warnings
+		warning_items:     doc_warnings
 		max_eval_steps:    ctx.max_eval_steps
 		max_output_bytes:  ctx.max_output_bytes
 		max_loaded_bytes:  ctx.max_loaded_bytes
@@ -543,7 +520,6 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 	}
 	mut emitter := Emitter{
 		indent_unit:      child.indent_unit
-		flatten:          child.flatten
 		track_map:        child.track_source_map
 		silent:           child.inspect_only
 		max_output_bytes: child.max_output_bytes
@@ -658,8 +634,6 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		exports:        exports
 		deps:           child.module_deps
 		own_css:        emitter.b.str()
-		flatten:        effective_flatten
-		flatten_pinned: flatten_pinned
 		config_sig:     config_sig
 		cache_key:      cache_key
 		dep_cache_keys: dep_cache_keys

@@ -89,55 +89,6 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 			map_selectors << selectors
 		}
 	}
-	if e.flatten && !(e.selectors.len == 0 && body_is_declarations(n.body)) {
-		root := e.selectors.len == 0
-		selectors := if root {
-			scan.parts
-		} else {
-			combine_selectors(e.selectors, prelude, n.span, source)!
-		}
-		old_selectors := e.selectors
-		rule_pad := if e.frames.len > 0 { e.frames[e.frames.len - 1].pad } else { pad }
-		mut display := ''
-		mut display_entries := []SourceMapEntry{}
-		if root {
-			mut temp := Emitter{
-				indent_unit:      e.indent_unit
-				track_map:        e.track_map
-				silent:           e.silent
-				max_output_bytes: e.max_output_bytes
-			}
-			temp.write_fragment_mapped(prelude, true, pad, false)
-			display = temp.b.str()
-			display_entries = temp.entries
-		}
-		e.selectors = selectors
-		e.mark_flat_nested()
-		e.flush_current()
-		e.frames << FlatFrame{
-			selectors:       selectors
-			display:         display
-			display_entries: display_entries
-			multiline:       fragment_has_newline(prelude)
-			inline:          n.layout.mode == .inline && body_is_declarations(n.body)
-			span:            n.span
-			source:          source
-			pad:             rule_pad
-			keep_empty:      true
-		}
-		ctx.push_scope()
-		e.push_selector_map(map_selectors)
-		e.emit_items(mut ctx, n.body, child, rule_pad + e.indent_unit) or {
-			e.pop_selector_map()
-			ctx.pop_scope()
-			return err
-		}
-		e.pop_selector_map()
-		ctx.pop_scope()
-		e.pop_frame()
-		e.selectors = old_selectors
-		return
-	}
 	ctx.push_scope()
 	if n.layout.mode == .inline && body_is_declarations(n.body) {
 		for i, child_node in n.body {
@@ -252,69 +203,11 @@ fn (mut e Emitter) emit_inline_body(mut ctx EvalCtx, n Rule, child EvalOpts, pad
 	e.write('}\n')
 }
 
-fn (mut e Emitter) render_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad string) !RenderedAtRule {
-	mut temp := Emitter{
-		indent_unit:      e.indent_unit
-		track_map:        e.track_map
-		silent:           e.silent
-		max_output_bytes: e.max_output_bytes
-	}
-	temp.emit_atrule(mut ctx, n, opts, pad)!
-	return RenderedAtRule{
-		text:    temp.b.str()
-		entries: temp.entries
-	}
-}
-
 fn (mut e Emitter) emit_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad string) ! {
 	prelude := ctx.resolve_fragment(n.prelude, true)!
 	source := if n.source == '' { ctx.filename } else { n.source }
 	name_lower := n.name.to_lower()
 	is_group := is_group_atrule(name_lower)
-	if e.flatten && n.has_body && is_group {
-		at_pad := if e.frames.len > 0 { e.frames[e.frames.len - 1].pad } else { pad }
-		e.mark_flat_nested()
-		e.flush_current()
-		e.mark(n.span, source)
-		e.write(at_pad)
-		e.write('@' + n.name)
-		e.write_fragment_mapped(prelude, false, at_pad, false)
-		e.write(' {\n')
-		e.frames << FlatFrame{
-			selectors: e.selectors
-			span:      n.span
-			source:    source
-			pad:       at_pad + e.indent_unit
-		}
-		ctx.push_scope()
-		container := ContainerKind.group
-		e.emit_items(mut ctx, n.body, EvalOpts{
-			rule_depth: opts.rule_depth
-			container:  container
-		}, at_pad + e.indent_unit) or {
-			ctx.pop_scope()
-			return err
-		}
-		ctx.pop_scope()
-		e.pop_frame()
-		e.write(at_pad)
-		e.write('}\n')
-		return
-	}
-	if e.flatten && e.frames.len > 0 {
-		// Non-group at-rules inside a flat rule are part of its body.
-		e.mark_flat_non_decl()
-		at_pad := e.frames[e.frames.len - 1].pad
-		rendered := e.render_atrule(mut ctx, n, opts, at_pad + e.indent_unit)!
-		e.add_flat_entry(FlatEntry{
-			text:    rendered.text
-			span:    n.span
-			source:  source
-			mark:    true
-			entries: rendered.entries
-		})
-		return
-	}
 	e.mark(n.span, source)
 	e.write(pad)
 	e.write('@' + n.name)
@@ -329,19 +222,13 @@ fn (mut e Emitter) emit_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad str
 		}
 		e.write(' {\n')
 		ctx.push_scope()
-		old_flatten := e.flatten
-		if !is_group {
-			e.flatten = false
-		}
 		e.emit_items(mut ctx, n.body, EvalOpts{
 			rule_depth: opts.rule_depth
 			container:  container
 		}, pad + e.indent_unit) or {
-			e.flatten = old_flatten
 			ctx.pop_scope()
 			return err
 		}
-		e.flatten = old_flatten
 		ctx.pop_scope()
 		e.write(pad)
 		e.write('}\n')
@@ -470,23 +357,6 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 						decl: decl
 						pad:  pad
 					}
-				} else if e.flatten && e.frames.len > 0 {
-					mut temp := Emitter{
-						indent_unit:      e.indent_unit
-						track_map:        e.track_map
-						silent:           e.silent
-						max_output_bytes: e.max_output_bytes
-					}
-					temp.write(e.flat_entry_pad(pad))
-					temp.write_declaration(decl, pad)
-					temp.write('\n')
-					e.add_flat_entry(FlatEntry{
-						text:    temp.b.str()
-						span:    decl.span
-						source:  decl.source
-						mark:    false
-						entries: temp.entries
-					})
 				} else {
 					e.write(pad)
 					e.write_declaration(decl, pad)
@@ -498,17 +368,9 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 					continue
 				}
 				e.ensure_block()
-				if e.flatten && e.frames.len > 0 {
-					e.mark_flat_non_decl()
-					e.add_flat_entry(FlatEntry{
-						text: e.flat_entry_pad(pad) + n.text + '\n'
-						span: n.span
-					})
-				} else {
-					e.write(pad)
-					e.write(n.text)
-					e.write('\n')
-				}
+				e.write(pad)
+				e.write(n.text)
+				e.write('\n')
 			}
 			AtRule {
 				e.ensure_block()

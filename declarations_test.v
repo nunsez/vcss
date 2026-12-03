@@ -73,11 +73,6 @@ fn test_source_declarations_line_doc_breaks_on_block_comment() {
 	assert before[0].doc == 'text'
 }
 
-fn test_source_declarations_pragma_is_not_doc() {
-	decls := source_declarations('// @vcss flatten\n$x := 1;\n', 'test.vcss')
-	assert decls[0].doc == ''
-}
-
 fn test_source_declarations_indented_line_doc() {
 	decls := source_declarations('.a {\n\t// Nested\n\t$nested := 1;\n}\n', 'test.vcss')
 	assert decls.len == 1

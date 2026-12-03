@@ -255,10 +255,6 @@ fn directive_insert_line(index vcss.SourceIndex, text string) int {
 	return i
 }
 
-fn has_flatten_directive(text string, path string) bool {
-	return vcss.file_pragma(text, path).flatten or { false }
-}
-
 fn namespace_from_message(message string) string {
 	marker := 'unknown module namespace "'
 	idx := message.index(marker) or { return '' }
@@ -638,23 +634,6 @@ fn code_actions_payload(path string, text string, range_ json2.Any, index vcss.S
 				if ns != '' && ns !in handled_namespaces {
 					handled_namespaces[ns] = true
 					actions << add_use_actions(path, text, index, roots, docs, ns)
-				}
-				continue
-			}
-			if any_str(any_mget(item, 'code')) == 'unsupported'
-				&& message.contains('`&` concatenation') {
-				if !has_flatten_directive(text, path) {
-					actions << code_action_json('Enable flatten for this file', 'quickfix',
-						true, [
-							CodeEdit{
-								path:       path
-								start_line: 0
-								start_col:  0
-								end_line:   0
-								end_col:    0
-								text:       '// @vcss flatten\n'
-							},
-						])
 				}
 				continue
 			}

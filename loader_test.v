@@ -181,47 +181,6 @@ fn test_use_css_once() {
 	assert out.contains('.a {')
 }
 
-fn test_module_mode_is_fixed_by_first_use() {
-	dir := temp_root('module-mode')
-	write(os.join_path(dir, 'm.vcss'), '.m { .n { color: red; } }\n')
-	write(os.join_path(dir, 'a.vcss'), '// @vcss flatten\n@use "m.vcss";\n.a { x: y; }\n')
-	write(os.join_path(dir, 'b.vcss'), '@use "m.vcss";\n.b { x: y; }\n')
-	main := os.join_path(dir, 'main.vcss')
-	write(main, '@use "a.vcss";\n@use "b.vcss";\n')
-	out := compile_file(main) or { panic(err.msg()) }
-	assert out.contains('.m .n {')
-	assert out.count('color: red') == 1
-	assert out.contains('.a {')
-	assert out.contains('.b {')
-}
-
-fn test_module_no_flatten_pragma_avoids_flatten_cache_miss() {
-	dir := temp_root('module-no-flatten-cache')
-	write(os.join_path(dir, 'm.vcss'), '// @vcss no-flatten\n.m { .n { color: red; } }\n')
-	main := os.join_path(dir, 'main.vcss')
-	write(main, '@use "m.vcss";\n')
-	mut cache := new_module_cache()
-	first := compile_file_result(main, cache: cache) or { panic(err.msg()) }
-	hits_before := cache.hits()
-	second := compile_file_result(main, flatten: true, cache: cache) or { panic(err.msg()) }
-	assert cache.hits() == hits_before + 1
-	assert second.css == first.css
-}
-
-fn test_module_pragma_avoids_flatten_cache_miss() {
-	dir := temp_root('module-pragma-cache')
-	write(os.join_path(dir, 'm.vcss'), '// @vcss flatten\n.m { .n { color: red; } }\n')
-	main := os.join_path(dir, 'main.vcss')
-	write(main, '@use "m.vcss";\n')
-	mut cache := new_module_cache()
-	compile_file_result(main, cache: cache) or { panic(err.msg()) }
-	first_hits := cache.hits()
-	first_misses := cache.misses()
-	compile_file_result(main, flatten: true, cache: cache) or { panic(err.msg()) }
-	assert cache.hits() == first_hits + 1
-	assert cache.misses() == first_misses
-}
-
 fn test_use_private_members() {
 	dir := temp_root('use-private')
 	write(os.join_path(dir, 'part.vcss'), '$_x := 1;\n$y := 2;\n@mixin _m { .m { x: y; } }\n@mixin m { .m { x: y; } }\n')
@@ -636,33 +595,6 @@ fn test_module_cache_invalidate_removes_inspect_entries() {
 	cache.invalidate(part)
 	_ := inspect_module_cached(part, cache) or { panic(err.msg()) }
 	assert cache.misses() == misses_before + 1
-}
-
-fn test_module_without_pragma_does_not_reuse_flatten_variant() {
-	dir := temp_root('cache-flatten-variant')
-	write(os.join_path(dir, 'm.vcss'), '.m { .n { color: red; } }\n')
-	main := os.join_path(dir, 'main.vcss')
-	write(main, '@use "m.vcss";\n')
-	mut cache := new_module_cache()
-	_ := compile_file_result(main, cache: cache) or { panic(err.msg()) }
-	hits_before := cache.hits()
-	misses_before := cache.misses()
-	_ := compile_file_result(main, flatten: true, cache: cache) or { panic(err.msg()) }
-	assert cache.hits() == hits_before
-	assert cache.misses() == misses_before + 1
-}
-
-fn test_raw_css_cache_reuses_across_flatten_modes() {
-	dir := temp_root('cache-raw-flatten')
-	write(os.join_path(dir, 'r.css'), '.raw { color: red; }\n')
-	main := os.join_path(dir, 'main.vcss')
-	write(main, '@use "r.css";\n')
-	mut cache := new_module_cache()
-	first := compile_file_result(main, cache: cache) or { panic(err.msg()) }
-	hits_before := cache.hits()
-	second := compile_file_result(main, flatten: true, cache: cache) or { panic(err.msg()) }
-	assert cache.hits() == hits_before + 1
-	assert second.css == first.css
 }
 
 fn test_module_cache_keeps_different_configs_separate() {

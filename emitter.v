@@ -75,36 +75,6 @@ fn reindent_ws(pre_ws string, base_pad string, indent_unit string, value_mode bo
 	return out.str()
 }
 
-struct FlatEntry {
-	text    string
-	span    Span
-	source  string
-	mark    bool
-	entries []SourceMapEntry
-}
-
-struct RenderedAtRule {
-	text    string
-	entries []SourceMapEntry
-}
-
-struct FlatFrame {
-mut:
-	selectors []string
-	// display is the authored selector text for a root rule. It preserves the
-	// author's line breaks and comma spacing when no expansion is needed.
-	display         string
-	display_entries []SourceMapEntry
-	multiline       bool
-	inline          bool
-	has_non_decl    bool
-	span            Span
-	source          string
-	pad             string
-	entries         []FlatEntry
-	keep_empty      bool
-}
-
 struct BufferedDecl {
 	decl Declaration
 	pad  string
@@ -120,12 +90,9 @@ mut:
 	track_map         bool
 	entries           []SourceMapEntry
 	pos               MapPos
-	flatten           bool
-	selectors         []string
 	collect_selectors bool
 	selector_stack    [][]string
 	selector_entries  []SelectorMapEntry
-	frames            []FlatFrame
 	// inline_buffer defers declarations while an inline-layout rule body is
 	// being resolved. If only declarations are produced, they are written on
 	// one line; otherwise they are flushed as a normal block.
@@ -277,168 +244,5 @@ fn (mut e Emitter) append_rebased_entries(entries []SourceMapEntry, base_line in
 			src_line: ent.src_line
 			src_col:  ent.src_col
 		}
-	}
-}
-
-// write_flat_entry writes a buffered flat entry and rebases any source-map
-// entries collected while rendering it onto the final output position.
-fn (mut e Emitter) write_flat_entry(entry FlatEntry) {
-	if e.silent {
-		return
-	}
-	if entry.mark {
-		e.mark(entry.span, entry.source)
-	}
-	base_line := e.pos.line
-	base_col := e.pos.col
-	e.write(entry.text)
-	if e.track_map {
-		e.append_rebased_entries(entry.entries, base_line, base_col, 0)
-	}
-}
-
-// write_flat_entry_inline writes a buffered entry on a single line. Leading
-// indentation and the trailing newline are trimmed, so token-level source map
-// entries are shifted left by the removed whitespace.
-fn (mut e Emitter) write_flat_entry_inline(entry FlatEntry) {
-	text := entry.text.trim_space()
-	lead := entry.text.len - entry.text.trim_left(' \t\n\r').len
-	if entry.mark {
-		e.mark(entry.span, entry.source)
-	}
-	base_line := e.pos.line
-	base_col := e.pos.col
-	e.write(text)
-	if e.track_map {
-		e.append_rebased_entries(entry.entries, base_line, base_col, -lead)
-	}
-}
-
-fn (mut e Emitter) add_flat_entry(entry FlatEntry) {
-	if e.silent || e.frames.len == 0 {
-		return
-	}
-	mut frame := e.frames.pop()
-	frame.entries << entry
-	e.frames << frame
-}
-
-// flat_entry_pad returns the indentation for declarations, comments and raw
-// nodes inside the current flat frame. The frame's pad is the indentation of
-// the selector/at-rule that opened it, so body entries are one level deeper.
-fn (e &Emitter) flat_entry_pad(fallback string) string {
-	if e.frames.len > 0 {
-		return e.frames[e.frames.len - 1].pad + e.indent_unit
-	}
-	return fallback
-}
-
-fn (e &Emitter) flat_selectors_text(frame FlatFrame) string {
-	if frame.display != '' {
-		return frame.display
-	}
-	if frame.multiline {
-		return frame.selectors.join(',\n' + frame.pad)
-	}
-	return frame.selectors.join(', ')
-}
-
-fn (mut e Emitter) write_entries(entries []SourceMapEntry) {
-	if !e.track_map || entries.len == 0 {
-		return
-	}
-	base_line := e.pos.line
-	base_col := e.pos.col
-	e.append_rebased_entries(entries, base_line, base_col, 0)
-}
-
-// write_flat_selectors writes the selector text and, for a root rule, the
-// token-level entries captured when the authored selector was rendered.
-fn (mut e Emitter) write_flat_selectors(frame &FlatFrame) {
-	if frame.display != '' && frame.display_entries.len > 0 {
-		e.write_entries(frame.display_entries)
-		e.write(frame.display)
-	} else {
-		e.write(e.flat_selectors_text(frame))
-	}
-}
-
-fn (mut e Emitter) flush_current() {
-	if e.frames.len == 0 {
-		return
-	}
-	mut frame := e.frames.pop()
-	if frame.entries.len == 0 {
-		if frame.keep_empty && frame.selectors.len > 0 {
-			e.mark(frame.span, frame.source)
-			e.write(frame.pad)
-			e.write_flat_selectors(frame)
-			e.write(' {\n')
-			e.write(frame.pad)
-			e.write('}\n')
-		}
-		frame.keep_empty = false
-		e.frames << frame
-		return
-	}
-	if frame.selectors.len == 0 {
-		for entry in frame.entries {
-			e.write_flat_entry(entry)
-		}
-	} else if frame.inline && !frame.has_non_decl {
-		e.mark(frame.span, frame.source)
-		e.write(frame.pad)
-		e.write_flat_selectors(frame)
-		e.write(' { ')
-		for i, entry in frame.entries {
-			if i > 0 {
-				e.write(' ')
-			}
-			e.write_flat_entry_inline(entry)
-		}
-		e.write(' }\n')
-	} else {
-		e.mark(frame.span, frame.source)
-		e.write(frame.pad)
-		e.write_flat_selectors(frame)
-		e.write(' {\n')
-		for entry in frame.entries {
-			e.write_flat_entry(entry)
-		}
-		e.write(frame.pad)
-		e.write('}\n')
-	}
-	frame.entries.clear()
-	frame.keep_empty = false
-	e.frames << frame
-}
-
-// mark_flat_non_decl makes the current flat frame ineligible for inline layout.
-fn (mut e Emitter) mark_flat_non_decl() {
-	if e.frames.len == 0 {
-		return
-	}
-	mut frame := e.frames.pop()
-	frame.inline = false
-	frame.has_non_decl = true
-	e.frames << frame
-}
-
-// mark_flat_nested records that a rule is hoisted out of the current frame. A
-// parent that becomes empty only because of hoisted children is not emitted.
-fn (mut e Emitter) mark_flat_nested() {
-	if e.frames.len == 0 {
-		return
-	}
-	mut frame := e.frames.pop()
-	frame.inline = false
-	frame.keep_empty = false
-	e.frames << frame
-}
-
-fn (mut e Emitter) pop_frame() {
-	e.flush_current()
-	if e.frames.len > 0 {
-		e.frames.pop()
 	}
 }

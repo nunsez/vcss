@@ -24,7 +24,7 @@ fn source(kind string, n int, sass bool) string {
 			for i in 0 .. n {
 				b.writeln('.c-${i} {')
 				b.writeln('  color: red;')
-				b.writeln('  &__title { font-weight: bold; }')
+				b.writeln('  .title { font-weight: bold; }')
 				b.writeln('  &:hover { color: blue; }')
 				b.writeln('}')
 			}
@@ -132,11 +132,7 @@ fn main() {
 			s := os.join_path(tmp, 's-${kind}-${n}.scss')
 			os.write_file(v, source(kind, n, false)) or { panic(err) }
 			os.write_file(s, source(kind, n, true)) or { panic(err) }
-			mut vcmd := [vcss]
-			if kind == 'nested' {
-				vcmd << '--flatten'
-			}
-			vcmd << v
+			vcmd := [vcss, v]
 			cases << Case{
 				name: '${kind} ${n} vcss'
 				cmd:  vcmd

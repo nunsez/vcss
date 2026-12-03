@@ -226,7 +226,6 @@ enum ParseMode {
 struct ParsedDocument {
 	norm          string
 	lines         []string
-	pragma        Pragma
 	warnings      []CompileWarning
 	chunks        [][]Node
 	errors        []CompileError
@@ -290,7 +289,7 @@ fn parse_document(src string, filename string, mode ParseMode, keep_line_comment
 			lines: lines
 		}
 	}
-	pragma, warnings := parse_pragma(norm, filename)
+	warnings := []CompileWarning{}
 	mut chunks := [][]Node{}
 	mut errors := []CompileError{}
 	mut statements := []SourceStatement{}
@@ -330,7 +329,6 @@ fn parse_document(src string, filename string, mode ParseMode, keep_line_comment
 		return ParsedDocument{
 			norm:          norm
 			lines:         lines
-			pragma:        pragma
 			warnings:      warnings
 			chunks:        chunks
 			errors:        errs
@@ -383,7 +381,6 @@ fn parse_document(src string, filename string, mode ParseMode, keep_line_comment
 	return ParsedDocument{
 		norm:          norm
 		lines:         lines
-		pragma:        pragma
 		warnings:      warnings
 		chunks:        chunks
 		errors:        errors
@@ -452,7 +449,6 @@ fn parse_source_impl(src string, filename string, build_index bool) ParsedSource
 		index:    out
 		errors:   doc.errors
 		warnings: doc.warnings
-		pragma:   doc.pragma
 		norm:     doc.norm
 		lines:    doc.lines
 		chunks:   doc.chunks
@@ -956,8 +952,8 @@ fn scope_end(end_span Span, parent SourceScope) Span {
 }
 
 // line_doc_map keeps the full-line `//` comments that can document a
-// declaration, keyed by their 1-based line. Trailing comments and `@vcss`
-// pragmas are not documentation.
+// declaration, keyed by their 1-based line. Trailing comments are not
+// documentation.
 fn line_doc_map(lines []string, comments []LineComment) map[int]string {
 	mut out := map[int]string{}
 	for c in comments {
@@ -969,9 +965,6 @@ fn line_doc_map(lines []string, comments []LineComment) map[int]string {
 			continue
 		}
 		body := c.text[2..].trim_space()
-		if body.starts_with(pragma_marker) {
-			continue
-		}
 		out[c.line] = body
 	}
 	return out

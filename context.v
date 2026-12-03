@@ -133,8 +133,6 @@ pub:
 	exports        map[string]ModuleExport
 	deps           []string
 	own_css        string
-	flatten        bool
-	flatten_pinned bool
 	config_sig     string
 	cache_key      string
 	dep_cache_keys map[string]string
@@ -245,7 +243,6 @@ mut:
 	scopes            []map[string]Value
 	scope_pool        []map[string]Value
 	root              string
-	flatten           bool
 	indent_unit       string
 	mixins            map[string]MixinDir
 	segment_cache     map[string]CachedSegments

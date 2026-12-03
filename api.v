@@ -12,8 +12,6 @@ pub struct CompileOptions {
 pub mut:
 	// root, when set, restricts @use/@forward to this directory (including subdirs).
 	root string
-	// flatten converts nested rules and `&` into flat CSS.
-	flatten bool
 	// source_map requests a minimal standard source map.
 	source_map bool
 	// source_map_file is written to the `file` field of the source map.
@@ -64,7 +62,7 @@ pub:
 
 // compile compiles vcss source. `filename` is used for diagnostics and for
 // resolving relative @use/@forward paths. Options are optional named fields:
-// `compile(src, 'app.vcss', flatten: true)`.
+// `compile(src, 'app.vcss', source_map: true)`.
 pub fn compile(src string, filename string, opts CompileOptions) !string {
 	result := compile_result(src, filename, opts)!
 	return result.css
@@ -97,18 +95,6 @@ pub fn compile_parsed_result(parsed ParsedSource, opts CompileOptions) !CompileR
 	return compile_parsed_with_root(parsed, opts, root)
 }
 
-// apply returns the compile options with the document's header directives
-// overlaid. Directives override the defaults for this file only. Every Pragma
-// field must be applied here; a directive that is not a compile option simply
-// has no line.
-fn (p Pragma) apply(opts CompileOptions) CompileOptions {
-	mut resolved := opts
-	if v := p.flatten {
-		resolved.flatten = v
-	}
-	return resolved
-}
-
 fn compile_parsed_with_root(parsed ParsedSource, opts CompileOptions, root string) !CompileResult {
 	return compile_parsed_internal(parsed, opts, root, true, false)
 }
@@ -128,12 +114,7 @@ fn compile_parsed_internal(parsed ParsedSource, opts CompileOptions, root string
 			warnings: parsed.warnings
 		})
 	}
-	mut resolved := parsed.pragma.apply(opts)
-	if collect_selectors {
-		// The selector map is lexical tooling: flattening would change which
-		// rules are visible to the collector.
-		resolved.flatten = false
-	}
+	resolved := opts
 	lines := parsed.lines
 	deadline_ms := if resolved.timeout_ms > 0 {
 		time.now().unix_milli() + resolved.timeout_ms
@@ -145,7 +126,6 @@ fn compile_parsed_internal(parsed ParsedSource, opts CompileOptions, root string
 		lines:             lines
 		scopes:            [map[string]Value{}]
 		root:              root
-		flatten:           resolved.flatten
 		mixins:            map[string]MixinDir{}
 		segment_cache:     map[string]CachedSegments{}
 		expr_cache:        map[string]CachedExpr{}
@@ -177,7 +157,6 @@ fn compile_parsed_internal(parsed ParsedSource, opts CompileOptions, root string
 	ctx.indent_unit = indent_unit
 	mut emitter := Emitter{
 		indent_unit:       indent_unit
-		flatten:           resolved.flatten
 		track_map:         resolved.source_map && emit_css
 		silent:            !emit_css
 		collect_selectors: collect_selectors

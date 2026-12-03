@@ -44,7 +44,7 @@ fn test_scan_selector_fragment_rejects_structure() {
 	assert scan.error.contains('structure')
 }
 
-fn test_compile_flatten_keeps_is_arguments_together() {
-	out := compile('.a, .b { &:is(.x, .y) { color: red; } }', '<stdin>', flatten: true)!
-	assert out.contains('.a:is(.x, .y), .b:is(.x, .y) { color: red; }')
+fn test_compile_native_nesting_keeps_is_arguments_together() {
+	out := compile('.a, .b { &:is(.x, .y) { color: red; } }', '<stdin>')!
+	assert out.contains('&:is(.x, .y) {')
 }

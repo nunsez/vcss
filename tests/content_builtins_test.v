@@ -6,10 +6,6 @@ fn c2(src string) string {
 	return vcss.compile(src, '<stdin>') or { panic(err.msg()) }
 }
 
-fn flat2(src string) string {
-	return vcss.compile(src, '<stdin>', flatten: true) or { panic(err.msg()) }
-}
-
 fn test_each_map_keys() {
 	src := '$colors := ( primary: #06c, danger: #c00 );\n@each $k, $v in $colors { .t-#{$k} { x: $v; } }\n'
 	out := c2(src)
@@ -258,10 +254,10 @@ fn test_content_scope_is_isolated() {
 	assert out.contains('border-color: red;')
 }
 
-fn test_content_with_flatten() {
+fn test_content_with_native_nesting() {
 	src := '@mixin hover { &:hover { @content; } }\n.btn { @include hover { color: red; } }\n'
-	out := flat2(src)
-	assert out.contains('.btn:hover {')
+	out := c2(src)
+	assert out.contains('&:hover {')
 	assert out.contains('color: red;')
 }
 
