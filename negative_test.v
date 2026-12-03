@@ -169,8 +169,19 @@ fn test_quoted_dollar_in_url_is_literal() {
 	assert out.contains('url("$p")')
 }
 
-fn test_bare_var_name_boundary_hint() {
-	expect_err('$name := a;\n.x { y: $name-suffix; }\n', 'write #{$name}-suffix')
+fn test_strict_interpolation_required() {
+	expect_err('$x := a;\n.$x { y: z; }\n', 'bare "$x" is not allowed in selectors')
+	expect_err('$x := a;\n.a { --p-$x: 1; }\n', 'bare "$x" is not allowed in property names')
+	expect_err('$x := 1px;\n@media (min-width: $x) { .a { y: z; } }\n',
+		'bare "$x" is not allowed in at-rule preludes')
+	expect_err('$x := 1;\n.a { y: 0 $x; }\n', 'bare "$x" is not allowed in CSS text')
+	expect_err('$x := 1;\n.a { y: calc(100% - $x); }\n',
+		'bare "$x" is not allowed in CSS text')
+}
+
+fn test_standalone_value_atom_allowed() {
+	out := compile('$x := 1;\n.a { y: $x; }\n', '<stdin>')!
+	assert out.contains('y: 1;')
 }
 
 fn test_dollar_attribute_selector_ok() {
@@ -608,19 +619,19 @@ fn test_stray_selector_does_not_swallow_at_rule() {
 }
 
 fn test_missing_semicolon_before_at_rule_ends_declaration() {
-	out := compile('.x { color: red\n@each $i in [1, 2] { .m-$i { y: $i; } } }\n', '<stdin>')!
+	out := compile('.x { color: red\n@each $i in [1, 2] { .m-#{$i} { y: $i; } } }\n', '<stdin>')!
 	assert out.contains('.m-1')
 	assert out.contains('color: red;')
 }
 
 fn test_missing_semicolon_before_at_rule_reports_once() {
-	msg := cerr('$a := 1\n@each $i in [1, 2] { .m-$i { y: $i; } }\n')
+	msg := cerr('$a := 1\n@each $i in [1, 2] { .m-#{$i} { y: $i; } }\n')
 	assert msg.contains('expected ";"')
 	assert !msg.contains('variable $i is not defined')
 }
 
 fn test_missing_semicolon_after_use_does_not_swallow_at_rule() {
-	msg := cerr('@use "vcss:list"\n@each $i in [1, 2] { .m-$i { y: $i; } }\n')
+	msg := cerr('@use "vcss:list"\n@each $i in [1, 2] { .m-#{$i} { y: $i; } }\n')
 	assert msg.contains('expected ";"')
 	assert !msg.contains('variable $i is not defined')
 }

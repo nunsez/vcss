@@ -5,18 +5,18 @@ $c := #06c;
 $f := "Helvetica Neue";
 
 :root {
-	--bs-$name: $gutter;
+	--bs-#{$name}: $gutter;
 	--bs-#{$name}-suffix: $c;
 }
 
 .card {
-	padding: 0 $gutter;
+	padding: 0 #{$gutter};
 	color: $c;
 	font-family: "#{$f}";
-	width: calc(100% - $gutter);
+	width: calc(100% - #{$gutter});
 }
 
-.col-$i {
+.col-#{$i} {
 	width: #{$i * 8.333}%;
 }
 

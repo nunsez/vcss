@@ -1592,6 +1592,7 @@ fn (mut p Parser) parse_generic_at(at Token, name string) Node {
 	// p.tokens is immutable while parsing and fragment_from_tokens copies the
 	// text it needs, so the slice does not need an implicit defensive clone.
 	prelude_tokens := unsafe { p.tokens[start_idx..scan.end_idx] }
+	p.check_no_bare_ref(prelude_tokens, 'at-rule preludes')
 	prelude := fragment_from_tokens(prelude_tokens, p.filename)
 	if scan.ended == 'block' {
 		body_start := p.tokens[p.i - 1].span
@@ -1654,10 +1655,67 @@ fn (mut p Parser) parse_prelude_item() Node {
 			value:   fragment_from_tokens([]Token{}, p.filename)
 		}
 	}
+	name_tokens := prelude_tokens[..colon_idx]
+	value_tokens := prelude_tokens[colon_idx + 1..]
+	p.check_no_bare_ref(name_tokens, 'property names')
+	p.check_declaration_value(value_tokens)
 	return Declaration{
 		span:    first.span
-		prelude: fragment_from_tokens(prelude_tokens[..colon_idx], p.filename)
-		value:   fragment_from_tokens(prelude_tokens[colon_idx + 1..], p.filename)
+		prelude: fragment_from_tokens(name_tokens, p.filename)
+		value:   fragment_from_tokens(value_tokens, p.filename)
+	}
+}
+
+// check_no_bare_ref enforces strict interpolation: a bare `$name` is only a
+// value atom, never selector, property-name or at-rule-prelude text.
+// check_declaration_value allows a single reference atom (`$x` or `ns.$x`)
+// but rejects bare references inside CSS text.
+fn (mut p Parser) check_declaration_value(tokens []Token) {
+	mut sig := []Token{}
+	for t in tokens {
+		if t.kind != .comment {
+			sig << t
+		}
+	}
+	if sig.len == 2 && sig[0].kind == .punct && sig[0].text == '$' && sig[1].kind == .ident {
+		return
+	}
+	if sig.len == 4 && sig[0].kind == .ident && sig[1].kind == .punct && sig[1].text == '.'
+		&& sig[2].kind == .punct && sig[2].text == '$' && sig[3].kind == .ident {
+		return
+	}
+	// Keep the dedicated index-in-value diagnostic for `$list[1]`.
+	mut ref_end := 0
+	if sig.len >= 2 && sig[0].kind == .punct && sig[0].text == '$' && sig[1].kind == .ident {
+		ref_end = 2
+	} else if sig.len >= 4 && sig[0].kind == .ident && sig[1].kind == .punct
+		&& sig[1].text == '.' && sig[2].kind == .punct && sig[2].text == '$'
+		&& sig[3].kind == .ident {
+		ref_end = 4
+	}
+	if ref_end > 0 && ref_end < sig.len && sig[ref_end].kind == .punct
+		&& sig[ref_end].text == '[' {
+		return
+	}
+	p.check_no_bare_ref(tokens, 'CSS text')
+}
+
+fn (mut p Parser) check_no_bare_ref(tokens []Token, where string) {
+	for i, t in tokens {
+		if t.kind != .punct || t.text != '$' {
+			continue
+		}
+		if i + 1 < tokens.len && tokens[i + 1].kind == .punct && tokens[i + 1].text == '='
+			&& tokens[i + 1].pre_ws == '' {
+			continue
+		}
+		name := if i + 1 < tokens.len && tokens[i + 1].kind == .ident {
+			tokens[i + 1].text
+		} else {
+			''
+		}
+		what := if name != '' { 'bare "\$${name}"' } else { 'bare "$"' }
+		p.error(t.span, '${what} is not allowed in ${where}; use #{...}')
 	}
 }
 
@@ -1666,6 +1724,7 @@ fn (mut p Parser) parse_prelude_item() Node {
 // (`font: { ... }`). Keyframe selectors such as `0%` are numbers, not `%`
 // tokens, so they are unaffected.
 fn (mut p Parser) check_rule_prelude(tokens []Token) {
+	p.check_no_bare_ref(tokens, 'selectors')
 	mut depth := 0
 	mut part_start := true
 	mut last_sig := -1
@@ -1905,16 +1964,8 @@ fn (mut p Parser) parse_css_value(delims []string, comma_is_delim bool) Expr {
 		if t.kind == .punct && t.text == '$' && i + 1 < end && p.tokens[i + 1].kind == .ident
 			&& p.tokens[i + 1].pre_ws == '' {
 			name := p.tokens[i + 1].text
-			mut ns := ''
-			if i >= 2 && t.pre_ws == '' && p.tokens[i - 1].kind == .punct
-				&& p.tokens[i - 1].text == '.' && p.tokens[i - 1].pre_ws == ''
-				&& p.tokens[i - 2].kind == .ident {
-				ns = p.tokens[i - 2].text
-			}
-			if i + 2 < end && p.tokens[i + 2].kind == .punct && p.tokens[i + 2].text == '[' {
-				p.error(p.tokens[i + 2].span,
-					'indexing in CSS text requires #{}; write ${p.css_index_hint(ns, name)}')
-			}
+			p.error(t.span,
+				'bare "\$${name}" is not allowed in CSS text; use #{...}')
 			i += 2
 			continue
 		}
@@ -2989,7 +3040,8 @@ fn split_segments_source(inner string, base Span, filename string, lines []strin
 			e, es := parse_expr_source(expr_src, sp, filename, lines)
 			errs << es
 			segs << StringSeg(StrExpr{
-				expr: e
+				expr:   e
+				source: expr_src
 			})
 			i = scan.end
 			text_start = i

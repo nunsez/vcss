@@ -150,11 +150,11 @@ fn test_use_namespace_var_and_mixin() {
 	assert out.contains('.btn {')
 }
 
-fn test_use_namespace_var_in_css_text() {
+fn test_use_namespace_var_interpolation() {
 	dir := temp_root('use-ns-bare')
 	write(os.join_path(dir, 'tokens.vcss'), '$brand := #06c;\n$bp := 40em;\n$tag := a;\n')
 	main := os.join_path(dir, 'main.vcss')
-	write(main, '@use "tokens.vcss" as t;\nt.$tag { color: t.$brand; }\n@media (min-width: t.$bp) { .y { z: t.$brand; } }\n')
+	write(main, '@use "tokens.vcss" as t;\n#{t.$tag} { color: t.$brand; }\n@media (min-width: #{t.$bp}) { .y { z: t.$brand; } }\n')
 	out := compile_file(main) or { panic(err.msg()) }
 	assert out.contains('a {\n  color: #06c;\n}')
 	assert out.contains('@media (min-width: 40em)')

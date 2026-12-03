@@ -11,7 +11,7 @@ fn test_vars_interp() {
 }
 
 fn test_bare_var_substitution() {
-	src := '$gutter := 8px;\n$name := primary;\n$i := 3;\n$c := #06c;\n:root { --bs-$name: $gutter; }\n.a { padding: 0 $gutter; color: $c; }\n.col-$i { width: #{$i * 8.333}%; }\n@media (min-width: $gutter) { .b { x: y; } }\n'
+	src := '$gutter := 8px;\n$name := primary;\n$i := 3;\n$c := #06c;\n:root { --bs-#{$name}: $gutter; }\n.a { padding: 0 #{$gutter}; color: $c; }\n.col-#{$i} { width: #{$i * 8.333}%; }\n@media (min-width: #{$gutter}) { .b { x: y; } }\n'
 	out := vars_cc(src)
 	assert out.contains('--bs-primary: 8px;')
 	assert out.contains('padding: 0 8px;')
@@ -27,7 +27,7 @@ fn test_bare_var_matches_interp() {
 }
 
 fn test_bare_var_name_is_whole_ident() {
-	src := '$name := primary;\n$name-suffix := secondary;\n:root { --bs-$name-suffix: 1px; }\n'
+	src := '$name := primary;\n$name-suffix := secondary;\n:root { --bs-#{$name-suffix}: 1px; }\n'
 	assert vars_cc(src).contains('--bs-secondary: 1px;')
 }
 
@@ -44,7 +44,7 @@ fn test_dollar_literal_in_string_and_url() {
 }
 
 fn test_var_before_dot_var() {
-	out := vars_cc('$a := x;\n$b := y;\n.a { v: $a.$b; }\n')
+	out := vars_cc('$a := x;\n$b := y;\n.a { v: #{$a}.#{$b}; }\n')
 	assert out.contains('v: x.y;')
 }
 
