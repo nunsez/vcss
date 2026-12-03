@@ -281,6 +281,37 @@ mut:
 	timeout_ms        int
 }
 
+// EvalSnapshot captures the module and file context that mixin and @content
+// expansion temporarily replaces.
+struct EvalSnapshot {
+	scopes     []map[string]Value
+	filename   string
+	lines      []string
+	mixins     map[string]MixinDir
+	uses       map[string]string
+	module_key string
+}
+
+fn (ctx &EvalCtx) save_state() EvalSnapshot {
+	return EvalSnapshot{
+		scopes:     ctx.scopes
+		filename:   ctx.filename
+		lines:      ctx.lines
+		mixins:     ctx.mixins
+		uses:       ctx.uses
+		module_key: ctx.module_key
+	}
+}
+
+fn (mut ctx EvalCtx) restore_state(state EvalSnapshot) {
+	ctx.scopes = state.scopes
+	ctx.filename = state.filename
+	ctx.lines = state.lines
+	ctx.mixins = state.mixins
+	ctx.uses = state.uses
+	ctx.module_key = state.module_key
+}
+
 fn (mut ctx EvalCtx) add_dep(path string) {
 	if path == '' || path == '<stdin>' {
 		return

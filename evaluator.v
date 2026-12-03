@@ -391,12 +391,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 						ctx.content_depth--
 						return ctx.err(n.span, .structure, 'content nesting is too deep (max ${max_content_depth})')
 					}
-					old_scopes := ctx.scopes
-					old_filename := ctx.filename
-					old_lines := ctx.lines
-					old_mixins := ctx.mixins
-					old_uses := ctx.uses
-					old_module_key := ctx.module_key
+					old := ctx.save_state()
 					ctx.scopes = frame.scopes
 					ctx.mixins = frame.mixins
 					ctx.uses = frame.uses
@@ -409,23 +404,13 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 					e.emit_items(mut ctx, frame.body, opts, pad) or {
 						ctx.content_stack = old_content_stack
 						ctx.pop_scope()
-						ctx.scopes = old_scopes
-						ctx.filename = old_filename
-						ctx.lines = old_lines
-						ctx.mixins = old_mixins
-						ctx.uses = old_uses
-						ctx.module_key = old_module_key
+						ctx.restore_state(old)
 						ctx.content_depth--
 						return err
 					}
 					ctx.content_stack = old_content_stack
 					ctx.pop_scope()
-					ctx.scopes = old_scopes
-					ctx.filename = old_filename
-					ctx.lines = old_lines
-					ctx.mixins = old_mixins
-					ctx.uses = old_uses
-					ctx.module_key = old_module_key
+					ctx.restore_state(old)
 					ctx.content_depth--
 				}
 			}

@@ -130,21 +130,16 @@ fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad 
 	// Arguments are evaluated at the call site, before switching to the
 	// mixin's definition module and file.
 	args := ctx.eval_mixin_args(n, def) or { return err }
-	old_scopes := ctx.scopes
-	old_filename := ctx.filename
-	old_lines := ctx.lines
-	old_mixins := ctx.mixins
-	old_uses := ctx.uses
-	old_module_key := ctx.module_key
+	old := ctx.save_state()
 	parent_content_stack := ctx.content_stack.clone()
 	ctx.content_stack << ContentFrame{
 		body:                 n.content
-		scopes:               old_scopes
-		filename:             old_filename
-		lines:                old_lines
-		mixins:               old_mixins
-		uses:                 old_uses
-		module_key:           old_module_key
+		scopes:               old.scopes
+		filename:             old.filename
+		lines:                old.lines
+		mixins:               old.mixins
+		uses:                 old.uses
+		module_key:           old.module_key
 		has_content:          n.has_content
 		parent_content_stack: parent_content_stack
 	}
@@ -166,29 +161,19 @@ fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad 
 	}
 	ctx.bind_mixin_params(def, args) or {
 		ctx.content_stack.pop()
-		ctx.scopes = old_scopes
-		ctx.filename = old_filename
-		ctx.lines = old_lines
-		ctx.mixins = old_mixins
-		ctx.uses = old_uses
-		ctx.module_key = old_module_key
+		ctx.restore_state(old)
 		return err
 	}
 	ctx.mixin_depth++
 	if ctx.mixin_depth > max_mixin_depth {
 		ctx.mixin_depth--
 		ctx.content_stack.pop()
-		ctx.scopes = old_scopes
-		ctx.filename = old_filename
-		ctx.lines = old_lines
-		ctx.mixins = old_mixins
-		ctx.uses = old_uses
-		ctx.module_key = old_module_key
+		ctx.restore_state(old)
 		return ctx.err(n.span, .structure, 'mixin nesting is too deep (max ${max_mixin_depth})')
 	}
 	warn_start := ctx.warning_items.len
 	frame := IncludeFrame{
-		path: old_filename
+		path: old.filename
 		line: n.span.line
 		col:  n.span.col
 	}
@@ -196,21 +181,11 @@ fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad 
 		ctx.warning_items = add_warning_includes(ctx.warning_items, warn_start, frame)
 		ctx.mixin_depth--
 		ctx.content_stack.pop()
-		ctx.scopes = old_scopes
-		ctx.filename = old_filename
-		ctx.lines = old_lines
-		ctx.mixins = old_mixins
-		ctx.uses = old_uses
-		ctx.module_key = old_module_key
+		ctx.restore_state(old)
 		return add_include(err, frame)
 	}
 	ctx.warning_items = add_warning_includes(ctx.warning_items, warn_start, frame)
 	ctx.mixin_depth--
 	ctx.content_stack.pop()
-	ctx.scopes = old_scopes
-	ctx.filename = old_filename
-	ctx.lines = old_lines
-	ctx.mixins = old_mixins
-	ctx.uses = old_uses
-	ctx.module_key = old_module_key
+	ctx.restore_state(old)
 }
