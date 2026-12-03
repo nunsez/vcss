@@ -5,7 +5,8 @@ import lint
 import os
 import vcss
 
-const lint_help_text = 'usage: vcss lint [options] <path>\n\narguments:\n  <path>                 a .vcss file, a directory, or - for stdin\n\noptions:\n  --rules <list>         comma-separated rules (default: unknown-property,\n                         duplicate-property,empty-rule); all selects every rule\n  --ignore <list>        comma-separated rules to suppress\n  --config <path>        JSON config; discovers vcss-lint.json in parent dirs\n  --baseline <path>      suppress findings recorded in a baseline file\n  --write-baseline <path> write current findings as a baseline and exit 0\n  --format <format>      text (default) or json\n  --max-warnings <n>     exit 1 only when findings exceed <n>\n  --filename <path>      virtual filename for stdin diagnostics\n  -h, --help             show this help\n  --                     end of options; everything after is <path>\n\nrules: unknown-property, duplicate-property, empty-rule, important,\n       unused-variable, unknown-at-rule, undefined-custom-property,\n       unused-custom-property\n\nlint is opt-in: vcss build, --check and --warnings-as-errors never run it.\n'
+const lint_help_text = 'usage: vcss lint [options] <path>\n\narguments:\n  <path>                 a .vcss file, a directory, or - for stdin\n\noptions:\n  --rules <list>         comma-separated rules (default: unknown-property,\n                         duplicate-property,empty-rule); all selects every rule\n  --ignore <list>        comma-separated rules to suppress\n  --config <path>        JSON config; discovers vcss-lint.json in parent dirs\n  --baseline <path>      suppress findings recorded in a baseline file\n  --write-baseline <path> write current findings as a baseline and exit 0\n  --format <format>      text (default) or json
+  --json                 shorthand for --format json\n  --max-warnings <n>     exit 1 only when findings exceed <n>\n  --filename <path>      virtual filename for stdin diagnostics\n  -h, --help             show this help\n  --                     end of options; everything after is <path>\n\nrules: unknown-property, duplicate-property, empty-rule, important,\n       unused-variable, unknown-at-rule, undefined-custom-property,\n       unused-custom-property\n\nlint is opt-in: vcss build, --check and --warnings-as-errors never run it.\n'
 
 struct LintCliOptions {
 mut:
@@ -168,6 +169,11 @@ fn parse_lint_args(args []string) !LintCliOptions {
 			}
 			if a.starts_with('--write-baseline=') {
 				o.write_baseline = a['--write-baseline='.len..]
+				i++
+				continue
+			}
+			if a == '--json' {
+				o.format = 'json'
 				i++
 				continue
 			}

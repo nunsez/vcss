@@ -336,6 +336,22 @@ fn test_cli() {
 	assert r_fmt_css_stdin.exit_code == 2
 	assert r_fmt_css_stdin.output.contains('.css files are included via @use, not formatted')
 
+	// normalized subcommands and one --json switch
+	r_build := sh('"${bin}" build "${inp}"')
+	assert r_build.exit_code == 0
+	assert r_build.output.contains('.a {')
+	r_check := sh('"${bin}" check "${inp}"')
+	assert r_check.exit_code == 0
+	r_check_json := sh('"${bin}" check --json "${inp}"')
+	assert r_check_json.exit_code == 0
+	assert r_check_json.output.contains('"version"')
+	r_deps_json := sh('"${bin}" deps --json "${inp}"')
+	assert r_deps_json.exit_code == 0
+	assert r_deps_json.output.contains(inp)
+	r_lint_json_alias := sh('"${bin}" lint --json "${inp}"')
+	assert r_lint_json_alias.exit_code == 0
+	assert r_lint_json_alias.output.contains('"diagnostic_count"')
+
 	// source maps are optional when no CSS is written
 	r_sm_check := sh('"${bin}" --check --source-map "${inp}"')
 	assert r_sm_check.exit_code == 0

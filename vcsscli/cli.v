@@ -28,6 +28,7 @@ options:
   --max-warnings <n>   exit 1 when more than <n> warnings; 0 = any warning
   --warnings-as-errors  treat warnings as errors
   --diagnostics=json   write errors and warnings as JSON to stdout (no CSS)
+  --json               machine-readable output for build/check/deps
   --deps               print a Make/Ninja depfile (no CSS is written)
   --deps=json          print the dependency graph as JSON (no CSS is written)
   --watch              recompile when a dependency changes (file input only)
@@ -38,6 +39,9 @@ options:
   --                   end of options; everything after is <input>
 
 subcommands:
+  build [options] <input> compile (the default)
+  check [options] <input> validate only
+  deps [options] <input>  print dependencies
   fmt [options] <path> format a .vcss file (stdout by default; -w writes in place)
   lint [options] <path> lint a .vcss file (opt-in; not part of a build)
   lsp                  language server (build with -d langserver)
@@ -78,6 +82,7 @@ mut:
 	max_warnings       ?int
 	warnings_as_errors bool
 	diagnostics_json   bool
+	json               bool
 	deps               bool
 	deps_json          bool
 	watch              bool
@@ -250,6 +255,11 @@ fn parse_args(args []string) !Options {
 			}
 			if a.starts_with('--diagnostics=') {
 				o.diagnostics_json = parse_diagnostics(a['--diagnostics='.len..])!
+				i++
+				continue
+			}
+			if a == '--json' {
+				o.json = true
 				i++
 				continue
 			}
@@ -558,7 +568,16 @@ fn apply_project_config(mut opts Options) ! {
 }
 
 fn run_inner(args []string) !int {
-	argv := if args.len > 0 { args[1..] } else { []string{} }
+	mut argv := if args.len > 0 { args[1..] } else { []string{} }
+	if argv.len > 0 && (argv[0] == 'build' || argv[0] == 'check' || argv[0] == 'deps') {
+		cmd := argv[0]
+		argv = argv[1..]
+		if cmd == 'check' {
+			argv.prepend('--check')
+		} else if cmd == 'deps' {
+			argv.prepend('--deps')
+		}
+	}
 	if argv.len > 0 && argv[0] == 'lsp' {
 		$if langserver ? {
 			langserver.run(version_string())
@@ -574,6 +593,14 @@ fn run_inner(args []string) !int {
 		return run_lint(argv[1..])!
 	}
 	mut opts := parse_args(argv)!
+	if opts.json {
+		if opts.deps || opts.deps_json {
+			opts.deps_json = true
+			opts.deps = false
+		} else {
+			opts.diagnostics_json = true
+		}
+	}
 	if opts.help {
 		print(help_text)
 		return 0

@@ -2,16 +2,21 @@
 
 ```
 vcss [options] <input>
+vcss build [options] <input>   # compile (default)
+vcss check [options] <input>   # validate only
+vcss deps [options] <input>    # dependency graph
 ```
 
 | option | meaning |
 |---|---|
 | `-o, --out <path>` | write output; `-` means stdout |
 | `--root <dir>` | restrict file modules to `<dir>` |
+| `--config <path>` | use an explicit `vcss.jsonc` |
 | `--check` | validate only (no CSS or source map); exit 1 on error |
 | `--max-warnings <n>` | exit 1 when there are more than `<n>` warnings; `0` means any warning fails |
 | `--warnings-as-errors` | print warnings with `error:` severity and exit 1 if any warning exists |
 | `--diagnostics=json` | write errors and warnings as JSON to stdout; implies check-only and writes no CSS |
+| `--json` | machine-readable output for build/check/deps (alias of the JSON mode) |
 | `--deps` | print a Make/Ninja depfile (no CSS is written; works on broken sources) |
 | `--deps=json` | print dependencies as JSON (no CSS is written; works on broken sources) |
 | `--watch` | recompile when a dependency changes; needs a file input, keeps an in-memory module cache, uses native inotify/FSEvents with a polling fallback, and watches missing modules too; not with `--deps` |
@@ -120,6 +125,7 @@ vcss lint --config ci/vcss-lint.json src/
 vcss lint --baseline vcss-lint-baseline.json src/
 vcss lint --write-baseline vcss-lint-baseline.json src/
 vcss lint --format=json src/app.vcss
+vcss lint --json src/app.vcss
 vcss lint --max-warnings=10 src/app.vcss
 ```
 
