@@ -44,6 +44,16 @@ css := vcss.compile(src, 'app.vcss', opts)!
 | `source_map_base` | optional directory used to relativize `sources` (the CLI passes the output directory) |
 | `cache` | optional `ModuleCache` for incremental module reuse |
 | `fs` | optional `SourceProvider`; defaults to a disk provider |
+| `timeout_ms` | abort evaluation/emission after this many milliseconds; `0` disables it |
+| `max_eval_steps` | evaluator step limit for this compilation |
+| `max_output_bytes` | generated CSS/source-map size limit |
+| `max_loaded_bytes` | total loaded-module size limit |
+| `max_dependency_files` | dependency-scan file limit |
+| `max_module_depth` | nested `@use`/`@forward` depth limit |
+
+Limits are resolved with the built-in defaults when the field is zero, so
+`CompileOptions{}` keeps the normal hard limits. `timeout_ms` starts after
+parsing; parsing itself is bounded by the input-size limit.
 
 ## Long-lived compiler and source providers
 
@@ -69,9 +79,16 @@ mut compiler := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(o
 
 `new_compiler` takes the same `CompileOptions` as the one-shot API. When `fs` is
 omitted it uses a disk provider; a provider that is not already a
-`CachedProvider` is wrapped in a fresh signature cache. `Overlay` canonicalizes keys the same way the compiler does
-(real path for disk-backed providers, a `/`-separated logical path for virtual
-providers), so an unsaved buffer opened through a symlink still wins.
+`CachedProvider` is wrapped in a fresh signature cache.
+
+`Compiler` creates its own `ModuleCache` unless `cache` is passed explicitly.
+For multi-tenant servers, create one compiler (or one pool of compilers) per
+tenant and do not share `ModuleCache` between tenants; this keeps module state,
+indexes and selector maps isolated without any extra core API.
+
+`Overlay` canonicalizes keys the same way the compiler does (real path for
+disk-backed providers, a `/`-separated logical path for virtual providers), so
+an unsaved buffer opened through a symlink still wins.
 
 `SourceProvider` has non-mut methods: `load(path) ?Source`, `sig(path) SourceSig`,
 `size(path) ?i64`, `invalidate(path)`, `clear()`, `is_virtual() bool` and

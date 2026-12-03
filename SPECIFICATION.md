@@ -471,6 +471,7 @@ the CLI to stderr. `@error` stops compilation with a source position.
 ```
 vcss [options] <input>
 vcss fmt [--verify | -w] <path>
+vcss lint <path>  # opt-in, not part of a build
 vcss lsp          # only when built with -d langserver
 ```
 
@@ -540,6 +541,10 @@ warnings are non-fatal diagnostics; all other categories are errors.
 | mixin/content nesting | 32 |
 | parent references / selector expansions | 32 / 10,000 |
 | snippet | 200 runes |
+
+`CompileOptions` may lower these limits per compilation and set `timeout_ms`;
+zero keeps the built-in default. The timeout covers evaluation and emission,
+not parsing, which is bounded by the input-size limit.
 
 `list.append` and `map.set` are immutable: each call produces a new collection.
 The total collection limit counts every produced value, so a loop that appends

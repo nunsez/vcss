@@ -225,8 +225,8 @@ v run scripts/bench_tooling.vsh important,unused-variable
   warnings, optional unknown-CSS-property hints), hover on doc comments, CSS
   properties, at-rules, functions, colors and nested selectors (with the
   resolved tree and specificity), go-to-definition (mixin parameters, `@each`
-  variables, `@include using` parameters, `@forward` chains, namespaces,
-  module paths, CSS custom properties), completion (context-aware: directives
+  variables, `@forward` chains, namespaces, module paths, CSS custom
+  properties), completion (context-aware: directives
   and CSS at-rules after `@`, variables after `$`, workspace CSS custom
   properties inside `var()`, mixins after `@include`, `ns.` members, CSS
   properties and `@font-face`/`@property`/`@page`/`@counter-style`/
