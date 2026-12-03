@@ -13,11 +13,14 @@ struct JsonDiagnosticsReport {
 // JsonDiagnostic is one error or warning in the diagnostics report.
 struct JsonDiagnostic {
 	severity           string
+	source             string
 	category           string
 	code               string
 	path               string
 	line               int
 	column             int
+	end_line           int @[json: 'end_line']
+	end_column         int @[json: 'end_column']
 	message            string
 	snippet            string
 	includes           []JsonInclude
@@ -31,64 +34,43 @@ struct JsonInclude {
 	column int
 }
 
-fn json_diagnostic_from_error(e vcss.CompileError) JsonDiagnostic {
-	mut includes := []JsonInclude{cap: e.includes.len}
-	for frame in e.includes {
+fn json_diagnostic_from_model(d vcss.Diagnostic) JsonDiagnostic {
+	mut includes := []JsonInclude{cap: d.related.len}
+	for frame in d.related {
 		includes << JsonInclude{
 			path:   frame.path
-			line:   frame.line
-			column: frame.col
+			line:   frame.range.start.line
+			column: frame.range.start.column
 		}
 	}
 	return JsonDiagnostic{
-		severity:           'error'
-		category:           e.category.str()
-		code:               e.category.diagnostic_code()
-		path:               e.path
-		line:               e.span.line
-		column:             e.span.col
-		message:            e.message
-		snippet:            e.snippet
+		severity:           d.severity.str()
+		source:             d.source
+		category:           d.category
+		code:               d.code
+		path:               d.path
+		line:               d.range.start.line
+		column:             d.range.start.column
+		end_line:           d.range.end.line
+		end_column:         d.range.end.column
+		message:            d.message
+		snippet:            d.snippet
 		includes:           includes
-		includes_truncated: e.includes_truncated
-	}
-}
-
-fn json_diagnostic_from_warning(w vcss.CompileWarning, as_error bool) JsonDiagnostic {
-	mut includes := []JsonInclude{cap: w.includes.len}
-	for frame in w.includes {
-		includes << JsonInclude{
-			path:   frame.path
-			line:   frame.line
-			column: frame.col
-		}
-	}
-	return JsonDiagnostic{
-		severity:           if as_error { 'error' } else { 'warning' }
-		category:           w.category.str()
-		code:               w.category.diagnostic_code()
-		path:               w.path
-		line:               w.span.line
-		column:             w.span.col
-		message:            w.message
-		includes:           includes
-		includes_truncated: w.includes_truncated
+		includes_truncated: d.related_truncated
 	}
 }
 
 // diagnostics_report converts a CheckResult into the stable JSON shape.
 fn diagnostics_report(result vcss.CheckResult, warnings_as_errors bool) JsonDiagnosticsReport {
-	mut diagnostics := []JsonDiagnostic{cap: result.errors.len + result.warnings.len}
-	for e in result.errors {
-		diagnostics << json_diagnostic_from_error(e)
-	}
-	for w in result.warnings {
-		diagnostics << json_diagnostic_from_warning(w, warnings_as_errors)
+	model := vcss.diagnostics_from_check(result, warnings_as_errors)
+	mut diagnostics := []JsonDiagnostic{cap: model.diagnostics.len}
+	for d in model.diagnostics {
+		diagnostics << json_diagnostic_from_model(d)
 	}
 	return JsonDiagnosticsReport{
-		version:       1
-		error_count:   result.errors.len
-		warning_count: result.warnings.len
+		version:       model.version
+		error_count:   model.error_count
+		warning_count: model.warning_count
 		diagnostics:   diagnostics
 	}
 }
@@ -100,13 +82,16 @@ fn diagnostics_report_io(path string, message string) JsonDiagnosticsReport {
 		warning_count: 0
 		diagnostics:   [
 			JsonDiagnostic{
-				severity: 'error'
-				category: 'io'
-				code:     'io'
-				path:     path
-				line:     1
-				column:   1
-				message:  message
+				severity:   'error'
+				source:     'vcss'
+				category:   'io'
+				code:       'io'
+				path:       path
+				line:       1
+				column:     1
+				end_line:   1
+				end_column: 1
+				message:    message
 			},
 		]
 	}

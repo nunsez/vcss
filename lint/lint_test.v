@@ -228,3 +228,15 @@ fn test_unknown_at_rule_skips_vcss_directives() {
 	diags := lint_source(src, 'test.vcss', rules: ['unknown-at-rule'])
 	assert diags.len == 0
 }
+
+fn test_lint_diagnostics_envelope() {
+	findings := lint_source('.a { color: red !important; }\n', 'a.vcss', LintOptions{
+		rules: ['important']
+	})
+	diags := diagnostics_from_lint(findings)
+	assert diags.len == 1
+	assert diags[0].source == 'vcss-lint'
+	assert diags[0].code == 'important'
+	assert diags[0].category == 'lint'
+	assert diags[0].severity == vcss.DiagnosticSeverity.warning
+}

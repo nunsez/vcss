@@ -20,11 +20,14 @@
       "type": "object",
       "required": [
         "severity",
+        "source",
         "category",
         "code",
         "path",
         "line",
         "column",
+        "end_line",
+        "end_column",
         "message",
         "snippet",
         "includes",
@@ -33,6 +36,10 @@
       "additionalProperties": false,
       "properties": {
         "severity": { "enum": ["error", "warning"] },
+        "source": {
+          "type": "string",
+          "description": "Producer: vcss, vcss-lint or vcss-css."
+        },
         "category": {
           "type": "string",
           "description": "Stable category: lexical, parse, structure, name, type_, io, limit, user, or unsupported."
@@ -44,6 +51,8 @@
         "path": { "type": "string" },
         "line": { "type": "integer", "minimum": 1 },
         "column": { "type": "integer", "minimum": 1 },
+        "end_line": { "type": "integer", "minimum": 1 },
+        "end_column": { "type": "integer", "minimum": 1 },
         "message": { "type": "string" },
         "snippet": { "type": "string" },
         "includes": {

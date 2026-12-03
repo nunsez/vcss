@@ -1,7 +1,8 @@
 # Machine-readable JSON
 
 vcss exposes two stable JSON documents: compiler diagnostics and lint
-findings. Both carry `"version": 1`.
+findings. Both carry `"version": 1` and are compatibility views over the shared
+`Diagnostic` envelope in `diagnostics.v`.
 
 ## Diagnostics
 
@@ -15,9 +16,11 @@ array. Every item has:
 | Field | Meaning |
 | --- | --- |
 | `severity` | `error` or `warning` |
+| `source` | `vcss`, `vcss-lint` or `vcss-css` |
 | `category` | `lexical`, `parse`, `structure`, `name`, `type_`, `io`, `limit`, `user` or `unsupported` |
 | `code` | Diagnostic code; `type_` is spelled as `type` |
 | `path`, `line`, `column` | Source location, 1-based |
+| `end_line`, `end_column` | End of the range, 1-based; equal to the start when a token has no width |
 | `message`, `snippet` | Human-readable text |
 | `includes` | `included from` frames, each `{path, line, column}` |
 | `includes_truncated` | True when the include chain was cut at the limit |
@@ -41,6 +44,7 @@ item has:
 | `rule` | lint rule name |
 | `severity` | `hint`, `warning` or `error` from config; `off` findings are omitted |
 | `path`, `line`, `column` | Source location, 1-based |
+| `end_line`, `end_column` | End of the range, 1-based; equal to the start when a token has no width |
 | `message` | Human-readable text |
 
 A baseline is the same finding identity without locations:

@@ -460,14 +460,15 @@ fn lint_path_into(mut acc LintAccumulator, path string, opts lint.LintOptions) {
 
 fn print_lint_findings(findings []lint.LintDiagnostic, format string) {
 	if format == 'json' {
-		mut items := []LintJsonDiagnostic{cap: findings.len}
-		for d in findings {
+		model := lint.diagnostics_from_lint(findings)
+		mut items := []LintJsonDiagnostic{cap: model.len}
+		for d in model {
 			items << LintJsonDiagnostic{
-				rule:     d.rule
+				rule:     d.code
 				severity: d.severity.str()
 				path:     d.path
-				line:     d.span.line
-				column:   d.span.col
+				line:     d.range.start.line
+				column:   d.range.start.column
 				message:  d.message
 			}
 		}

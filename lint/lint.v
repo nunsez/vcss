@@ -751,3 +751,34 @@ pub fn config_for_path(cfg LintConfig, path string) LintConfig {
 	}
 	return out
 }
+
+// diagnostics_from_lint converts lint findings into the shared diagnostic
+// envelope. The lint JSON output remains a compatibility view over this.
+pub fn diagnostics_from_lint(findings []LintDiagnostic) []vcss.Diagnostic {
+	mut out := []vcss.Diagnostic{cap: findings.len}
+	for d in findings {
+		severity := match d.severity {
+			.error { vcss.DiagnosticSeverity.error }
+			.warning { vcss.DiagnosticSeverity.warning }
+			.hint { vcss.DiagnosticSeverity.hint }
+			.off { vcss.DiagnosticSeverity.hint }
+		}
+		pos := vcss.DiagnosticPosition{
+			line:   d.span.line
+			column: d.span.col
+		}
+		out << vcss.Diagnostic{
+			severity: severity
+			code:     d.rule
+			source:   'vcss-lint'
+			category: 'lint'
+			path:     d.path
+			range:    vcss.DiagnosticRange{
+				start: pos
+				end:   pos
+			}
+			message:  d.message
+		}
+	}
+	return out
+}
