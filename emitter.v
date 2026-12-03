@@ -84,9 +84,12 @@ mut:
 	indent_unit  string
 	// silent evaluates nodes without building CSS or source maps. It is used
 	// by inspect_module, where only exports and diagnostics matter.
-	silent            bool
-	track_map         bool
-	entries           []SourceMapEntry
+	silent    bool
+	track_map bool
+	entries   []SourceMapEntry
+	// out_positions mirrors out_css.nodes with the generated position each
+	// node was written at. It avoids rescanning the serialized output per node.
+	out_positions     []MapPos
 	pos               MapPos
 	collect_selectors bool
 	selector_stack    [][]string
@@ -123,6 +126,12 @@ fn (mut e Emitter) write(text string) {
 			end:   e.out_len + text.len
 		}
 	})
+	if e.track_map {
+		e.out_positions << MapPos{
+			line: e.pos.line
+			col:  e.pos.col
+		}
+	}
 	e.out_css.children << id
 	e.out_css.root_count++
 	e.out_len += text.len
@@ -257,43 +266,21 @@ fn (mut e Emitter) mark(span Span, source string) {
 }
 
 // cst_entries derives token-level source-map entries from the output CST.
-// Every marked write becomes one node carrying its authored span.
+// Every marked write becomes one node carrying its authored span. The
+// generated position is recorded while writing, so this is O(nodes).
 fn (e &Emitter) cst_entries() []SourceMapEntry {
 	mut out := []SourceMapEntry{}
 	if !e.track_map || e.out_css.nodes.len == 0 {
 		return out
 	}
-	text := e.out_css.serialize()
-	mut line_starts := []int{}
-	line_starts << 0
-	for i, c in text {
-		if c == `\n` {
-			line_starts << i + 1
-		}
-	}
-	for n in e.out_css.nodes {
-		if n.span.line <= 0 || n.source == '' {
+	for i, n in e.out_css.nodes {
+		if n.span.line <= 0 || n.source == '' || i >= e.out_positions.len {
 			continue
 		}
-		mut gen_line := 0
-		mut line_start := 0
-		for i, start in line_starts {
-			if start > n.pos.start {
-				break
-			}
-			gen_line = i
-			line_start = start
-		}
-		line_end := if gen_line + 1 < line_starts.len {
-			line_starts[gen_line + 1]
-		} else {
-			text.len
-		}
-		prefix := utf16_prefix(text[line_start..line_end])
-		runes := text[line_start..n.pos.start].runes().len
+		pos := e.out_positions[i]
 		out << SourceMapEntry{
-			gen_line: gen_line
-			gen_col:  utf16_col_from_prefix(prefix, runes)
+			gen_line: pos.line
+			gen_col:  pos.col
 			source:   n.source
 			src_line: n.span.line - 1
 			src_col:  n.span.col - 1

@@ -12,6 +12,7 @@ v build -prod -o ./vcss ./cmd/cli
 |---|---|
 | `gen.vsh` | generates a large synthetic input |
 | `check.vsh` | checks that per-rule cost stays linear when the input doubles |
+| `source_map.vsh` | checks that source-map generation stays linear when the input doubles |
 | `compare_sass.vsh` | vcss vs Dart Sass on five workload shapes |
 | `modules.vsh` | 120-module chain compile time and max RSS |
 | `cache.vsh` | cold vs warm module-cache reuse |
