@@ -111,8 +111,9 @@ BEM users should write the flat selector or use `@scope`:
 - `@use "x.vcss" with ($brand: #06c)` configures top-level `:=` variables;
   values may be numbers, text, lists, or maps.
 - `@use "reset.css"` is a raw CSS module, inserted once without parsing.
-- `@forward "x.vcss"` re-exports a module for barrel files.
-  `show`, `hide`, `as prefix-*`, and `with (...)` are supported.
+- `@forward "x.vcss"` re-exports all public members of a module for barrel
+  files. A module is one public API; `_name` is private. To export a subset,
+  split the module or re-export it from a dedicated module.
 - `@import` is plain CSS passthrough. vcss emits it verbatim and does not
   resolve, load, or reorder it. It is allowed only in the entry file, before
   `@use`/`@forward` and ordinary rules; `@charset` and `@namespace` follow the
@@ -157,19 +158,14 @@ Check caniuse for exact versions.
   builtins operate on the decoded value. A direct `$var` substitution keeps a
   quoted string quoted; `#{...}` inserts unquoted text. Use backticks when
   verbatim CSS text with escapes is required.
-- `@forward ... as prefix-*` requires the `-*` suffix; `as foo*` is rejected.
 - Empty blocks are preserved.
 - `@charset`, `@import` and `@namespace` are accepted only in the entry file
   and before style rules.
-- `@use ... with` accepts numbers, strings, lists and maps. `@forward ... with`
-  values are defaults; an explicit `@use ... with` wins. Quoted and unquoted
-  text are distinct configuration values.
+- `@use ... with` accepts numbers, strings, lists and maps. Quoted and
+  unquoted text are distinct configuration values.
 - Map literals use parentheses: `(a: 1, b: 2)`, and `()` is the empty map. Map
   keys are canonical values: `1` and `1.0` are the same key, while `1px`,
   `1em`, `0` and `0px` are different keys.
-- The tooling API now exposes `SourceForwardName` in `SourceForward.show` and
-  `SourceForward.hide`; code that expected `[]string` must read `.name` and
-  `.is_var`.
 
 ## Known limitations
 

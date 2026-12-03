@@ -364,7 +364,7 @@ for d in index.declarations {
 	println(d.signature)
 }
 for f in index.forwards {
-	println('${f.path} prefix=${f.prefix} show=${f.show} hide=${f.hide}')
+	println(f.path)
 }
 for u in index.uses {
 	println('${u.namespace} -> ${u.path}')
@@ -373,9 +373,8 @@ for u in index.uses {
 
 `source_index` parses the source once and returns declarations, `@forward` and
 `@use` directives. `source_declarations` and `source_forwards` are thin
-wrappers for callers that only need one side. `SourceForward.show` and
-`SourceForward.hide` contain `SourceForwardName{name, is_var}`, so tooling can
-distinguish `$brand` from `brand`.
+wrappers for callers that only need one side. `SourceForward` contains only the
+directive span and path.
 
 Declarations cover variables, mixins, mixin parameters and `@each` variables,
 with their immediate `//` doc
@@ -407,10 +406,10 @@ for r in index.references {
 }
 ```
 
-`ReferenceKind` is `variable`, `mixin`, `config_key` or `forward_member`.
+`ReferenceKind` is `variable`, `mixin` or `config_key`.
 Variable and mixin references carry an optional namespace and the namespace
-token span. Config keys (`@use`/`@forward ... with`) and `show`/`hide` members
-carry the directive's module path, so they resolve through `@forward` chains.
+token span. Config keys (`@use ... with`) carry the directive's module path, so
+they resolve through `@forward` chains.
 
 ```v
 res := vcss.resolve_module_member('lib.vcss', 'p-brand', .variable, mut comp) or {
@@ -419,8 +418,8 @@ res := vcss.resolve_module_member('lib.vcss', 'p-brand', .variable, mut comp) or
 println('${res.path}: ${res.decl.name}')
 ```
 
-`resolve_module_member` strips `@forward ... as p-*` prefixes and honors
-`show`/`hide`, returning the original declaration.
+`resolve_module_member` follows `@forward` chains and returns the original
+declaration.
 
 Rename is a pure workspace operation:
 
@@ -439,7 +438,7 @@ cursor in the requested file, which is what an LSP `prepareRename` range must
 cover; `placeholder` is the resolved symbol name, so a namespaced `t.$brand`
 returns `brand`. `rename_symbol` returns every edit needed to keep
 the program meaning the same: the declaration, local references, namespaced
-references, config keys, `show`/`hide` members and namespace aliases. It
+references, config keys and namespace aliases. It
 rejects invalid identifiers, same-scope duplicates, any rename that would
 change how a local reference resolves (simulated against the declaration
 list), and workspaces larger than `max_files` (default 20000) instead of
@@ -469,8 +468,8 @@ refs = vcss.find_references('src/app.vcss', src, line, col,
 ```
 
 `find_references` follows the compiler's own scope and `@forward` rules, so a
-namespaced reference, a config key and a `show`/`hide` member resolve to the
-same declaration as a build. A workspace larger than `max_files` is an error,
+namespaced reference and a config key resolve to the same declaration as a
+build. A workspace larger than `max_files` is an error,
 not a partial list. `document_highlights` never scans the workspace; if you
 already have a `ParsedSource`, `document_highlights_from_index` reuses its
 index.

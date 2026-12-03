@@ -291,19 +291,18 @@ the forwarding module's namespace.
 
 `with (...)` accepts numbers, text, lists, and maps. Quoted and unquoted text
 are different configuration values: direct substitution preserves the quote,
-so `"x"` and `x` can emit different CSS. Each `as`/`with`/`show`/`hide` clause
-may appear at most once. A `show`/`hide` name that does not exist is an error.
+so `"x"` and `x` can emit different CSS. Each `as`/`with` clause may appear at
+most once.
 
 ```vcss
 /* index.vcss */
-@forward "tokens.vcss" show $brand, button;
-@forward "tokens.vcss" as t-*;
+@forward "tokens.vcss";
 ```
 
-`@forward` supports `show`, `hide`, `as prefix-*`, `with (...)`, transitive
-forwards and load-once CSS. A value in `@forward ... with` is a default: an
-explicit `@use ... with` from the importing module wins. `@use ... with` is an
-explicit configuration and is not allowed to use a default marker.
+`@forward` re-exports all public members and supports transitive forwards and
+load-once CSS. There are no `show`, `hide`, `as prefix-*` or `with` clauses:
+one module is one public API, and `_name` is private. To export a subset, split
+the module or create a dedicated re-export module.
 `--root <dir>` restricts file modules. Builtin `vcss:*` modules do not read the
 disk.
 

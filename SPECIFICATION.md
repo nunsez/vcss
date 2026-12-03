@@ -96,8 +96,7 @@ rule         = prelude block ;
 directive    = use | forward | if-chain | each | mixin | include | content
              | error-dir | warn-dir ;
 use          = "@use" string [ "as" ident ] [ "with" "(" config ")" ] ";" ;
-forward      = "@forward" string [ "as" ident "-*" ]
-               [ "show" names | "hide" names ] [ "with" "(" config ")" ] ";" ;
+forward      = "@forward" string ";" ;
 mixin        = "@mixin" ident [ "(" params ")" ] block ;
 include      = "@include" [ ident "." ] ident [ "(" [ args ] ")" ]
                [ block ] ";" ;
@@ -186,7 +185,7 @@ $x := red !default;                                  /* error: flag removed */
 .a { x: red !default; }                              /* CSS passthrough */
 ```
 
-Module configuration is expressed by `@use ... with` and `@forward ... with`.
+Module configuration is expressed by `@use ... with`.
 
 Value positions are: variable declarations, map values, list items, mixin
 arguments and `@use ... with` configuration values. Expression positions are:
@@ -285,22 +284,17 @@ $gap = 16px;      /* assignment to the nearest visible binding */
 
 ```vcss
 @forward "tokens.vcss";
-@forward "tokens.vcss" show $brand, button;
-@forward "tokens.vcss" hide $internal;
-@forward "tokens.vcss" as t-*;
-@forward "tokens.vcss" with ($brand: #06c);
 ```
 
-- Re-exports for barrel files. `show`/`hide` filter variables, mixins, and
-  functions; `as prefix-*` adds a prefix; `with` forwards configuration.
-  Values in `@forward ... with` are defaults: they apply only when the
-  forwarded module is not configured by the importing module. An explicit
-  `@use ... with` wins. `@use ... with` does not accept default markers.
+- Re-exports all public members for barrel files. There are no `show`, `hide`,
+  `as prefix-*` or `with` clauses.
+- One module is one public API. Private names start with `_`. To export a
+  subset, split the module or create a dedicated re-export module.
 - Transitive `@forward` is supported.
 - CSS from forwarded modules is emitted once, dependencies first.
-- `show` and `hide` together are an error. Export collisions are an error.
-  A name listed in `show` or `hide` that does not exist in the forwarded
-  module is an error. Each optional clause may appear at most once.
+- Export collisions are an error. Without `show`/`hide`, a barrel cannot
+  re-export a subset of a module's public members; colliding names must be
+  resolved by module design.
 
 ### 7.3 `@mixin` / `@include` / `@content`
 
@@ -578,8 +572,7 @@ The compiler is a pipeline of small modules with one job each:
    workspace-wide references, workspace symbols, completion, quick-fix code
    actions and workspace-wide rename. Rename
    resolves names with the same scope and `@forward` rules as evaluation, so a
-   namespaced `ns.$var`, a `with` config key and a `show`/`hide` list all move
-   together.
+   namespaced `ns.$var` and a `with` config key move together.
 
 Memory: tokens are not retained; the AST is retained in 64-node groups. A
 single-pass file keeps the whole token stream live during parse, so the chunked
