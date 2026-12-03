@@ -95,9 +95,10 @@ resolved. Use `--deps` to list the files a bundle pulls in and `--source-map`
 to map the result back to them.
 
 `.css` files are lint and format targets: `vcss lint file.css` and
-`vcss fmt file.css` are rejected, and a directory lint only reads `.css`
-modules to make custom properties from `@use "file.css"` visible to the
-`.vcss` files that include them.
+`vcss fmt file.css` work directly. A directory lint also reads `.css` modules
+to make custom properties from `@use "file.css"` visible to the `.vcss` files
+that include them. Build and check still reject `.css` as the entry file; raw
+CSS remains an `@use` input.
 
 ## Lint
 
