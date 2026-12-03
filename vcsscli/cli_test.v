@@ -56,7 +56,7 @@ fn test_cli() {
 	out := os.join_path(dir, 'sub', 'a.css')
 	r4 := sh('"${bin}" "${inp}" -o "${out}"')
 	assert r4.exit_code == 0
-	assert os.read_file(out) or { '' } == '.a { color: #06c; }\n'
+	assert os.read_file(out) or { '' } == '.a {\n  color: #06c;\n}\n'
 
 	// .css input is a usage error (code 2)
 	css := os.join_path(dir, 'x.css')

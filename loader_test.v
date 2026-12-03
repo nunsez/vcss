@@ -74,7 +74,7 @@ fn test_use_uppercase_extension_parsed() {
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "up.VCSS";\n')
 	out := compile_file(main) or { panic(err.msg()) }
-	assert out == '.u { x: y; }\n'
+	assert out == '.u {\n  x: y;\n}\n'
 }
 
 fn test_mixin_error_points_to_definition_file() {
@@ -156,7 +156,7 @@ fn test_use_namespace_var_in_css_text() {
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "tokens.vcss" as t;\nt.$tag { color: t.$brand; }\n@media (min-width: t.$bp) { .y { z: t.$brand; } }\n')
 	out := compile_file(main) or { panic(err.msg()) }
-	assert out.contains('a { color: #06c; }')
+	assert out.contains('a {\n  color: #06c;\n}')
 	assert out.contains('@media (min-width: 40em)')
 	assert out.contains('z: #06c;')
 }
@@ -532,7 +532,7 @@ fn test_inspect_module_evaluates_top_level_and_does_not_poison_css_cache() {
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "m.vcss";\n.main { x: y; }\n')
 	out := compile_file_result(main, cache: cache) or { panic(err.msg()) }
-	assert out.css.contains('.m { color: red; }')
+	assert out.css.contains('.m {\n  color: red;\n}')
 	assert out.css.contains('.main {')
 }
 
@@ -802,7 +802,7 @@ fn test_uppercase_vcss_extension_is_a_module() {
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "m.VCSS";\n.a { x: y; }\n')
 	res := compile_file_result(main) or { panic(err.msg()) }
-	assert res.css.contains('.m { x: y; }')
+	assert res.css.contains('.m {\n  x: y;\n}')
 }
 
 fn test_config_signature_distinguishes_quotes() {
@@ -868,7 +868,7 @@ fn test_raw_css_module_gets_a_trailing_newline() {
 	main := os.join_path(dir, 'main.vcss')
 	write(main, '@use "r.css";\n.a { b: c; }\n')
 	out := compile_file(main) or { panic(err.msg()) }
-	assert out == '.raw { x: y; }\n.a { b: c; }\n'
+	assert out == '.raw { x: y; }\n.a {\n  b: c;\n}\n'
 }
 
 fn test_module_using_builtin_is_cacheable() {

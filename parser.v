@@ -1707,14 +1707,10 @@ fn (mut p Parser) parse_prelude_item() Node {
 		body_start := p.tokens[p.i - 1].span
 		body := p.parse_block_items()
 		end_span := p.tokens[p.i - 1].span
-		close_line := if p.i > 0 { p.tokens[p.i - 1].span.line } else { first.span.line }
 		return Rule{
 			span:       first.span
 			body_start: body_start
 			end_span:   end_span
-			layout:     Layout{
-				mode: if first.span.line == close_line { .inline } else { .multiline }
-			}
 			prelude:    prelude
 			body:       body
 		}

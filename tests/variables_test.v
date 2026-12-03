@@ -7,14 +7,15 @@ fn vars_cc(src string) string {
 }
 
 fn test_vars_interp() {
-	assert vars_cc('$c := #06c;\n.a { color: #{$c}; }\n') == '.a { color: #06c; }\n'
+	assert vars_cc('$c := #06c;\n.a { color: #{$c}; }\n') == '.a {\n  color: #06c;\n}\n'
 }
 
 fn test_bare_var_substitution() {
 	src := '$gutter := 8px;\n$name := primary;\n$i := 3;\n$c := #06c;\n:root { --bs-$name: $gutter; }\n.a { padding: 0 $gutter; color: $c; }\n.col-$i { width: #{$i * 8.333}%; }\n@media (min-width: $gutter) { .b { x: y; } }\n'
 	out := vars_cc(src)
 	assert out.contains('--bs-primary: 8px;')
-	assert out.contains('.a { padding: 0 8px; color: #06c; }')
+	assert out.contains('padding: 0 8px;')
+	assert out.contains('color: #06c;')
 	assert out.contains('.col-3 {')
 	assert out.contains('min-width: 8px')
 }
@@ -49,7 +50,7 @@ fn test_var_before_dot_var() {
 
 fn test_string_value() {
 	src := '$f := "Helvetica Neue";\n.a { font-family: "#{$f}"; }\n'
-	assert vars_cc(src) == '.a { font-family: "Helvetica Neue"; }\n'
+	assert vars_cc(src) == '.a {\n  font-family: "Helvetica Neue";\n}\n'
 }
 
 fn test_list_map_each() {
@@ -64,7 +65,7 @@ fn test_list_map_each() {
 
 fn test_if_assignment() {
 	src := '$cols := 12;\n$gap := 8px;\n@if $cols > 6 {$gap = 16px; }\n.card { gap: #{$gap}; }\n'
-	assert vars_cc(src) == '.card { gap: 16px; }\n'
+	assert vars_cc(src) == '.card {\n  gap: 16px;\n}\n'
 }
 
 fn test_range() {
@@ -108,5 +109,6 @@ fn test_nested_control_directives_in_rule() {
 	src := '.x {\n$v := 2;\n  @if $v == 2 { color: red; }\n  @each $i in [1, 2] { .m-#{$i} { y: $i; } }\n}\n'
 	out := vars_cc(src)
 	assert out.contains('color: red;')
-	assert out.contains('.m-1 { y: 1; }')
+	assert out.contains('.m-1 {')
+	assert out.contains('y: 1;')
 }

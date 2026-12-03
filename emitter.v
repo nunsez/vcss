@@ -75,11 +75,6 @@ fn reindent_ws(pre_ws string, base_pad string, indent_unit string, value_mode bo
 	return out.str()
 }
 
-struct BufferedDecl {
-	decl Declaration
-	pad  string
-}
-
 struct Emitter {
 mut:
 	b           strings.Builder
@@ -93,20 +88,14 @@ mut:
 	collect_selectors bool
 	selector_stack    [][]string
 	selector_entries  []SelectorMapEntry
-	// inline_buffer defers declarations while an inline-layout rule body is
-	// being resolved. If only declarations are produced, they are written on
-	// one line; otherwise they are flushed as a normal block.
-	inline_buffer    bool
-	buffered_decls   []BufferedDecl
-	non_decl         bool
-	seen_css         bool
-	seen_style       bool
-	seen_use         bool
-	seen_charset     bool
-	seen_namespace   bool
-	seen_other_at    bool
-	overflow         bool
-	max_output_bytes int
+	seen_css          bool
+	seen_style        bool
+	seen_use          bool
+	seen_charset      bool
+	seen_namespace    bool
+	seen_other_at     bool
+	overflow          bool
+	max_output_bytes  int
 }
 
 fn (e &Emitter) limit_output_bytes() int {
@@ -193,22 +182,6 @@ fn (mut e Emitter) write_declaration(decl Declaration, pad string) {
 	e.write(': ')
 	e.write_fragment_mapped(decl.value, true, pad, true)
 	e.write(';')
-}
-
-// ensure_block flushes deferred inline declarations before a non-declaration
-// node is written. After the first non-declaration the body is a normal block.
-fn (mut e Emitter) ensure_block() {
-	if e.silent || !e.inline_buffer {
-		return
-	}
-	e.non_decl = true
-	e.inline_buffer = false
-	for bd in e.buffered_decls {
-		e.write(bd.pad)
-		e.write_declaration(bd.decl, bd.pad)
-		e.write('\n')
-	}
-	e.buffered_decls.clear()
 }
 
 fn (mut e Emitter) mark(span Span, source string) {

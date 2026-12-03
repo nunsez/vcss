@@ -257,25 +257,12 @@ type Node = Rule
 	| IncludeDir
 	| ContentDir
 
-enum NodeLayout {
-	inline
-	multiline
-}
-
-// Layout is source-formatting metadata. It is not semantics and is copied
-// through transformations so generated nodes keep their template's style.
-struct Layout {
-pub:
-	mode NodeLayout = .multiline
-}
-
 struct Rule {
 pub:
 	span       Span
 	body_start Span
 	end_span   Span
 	source     string
-	layout     Layout
 	prelude    CssFragment
 	body       []Node
 }

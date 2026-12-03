@@ -21,6 +21,6 @@ fn test_module_cache_preserves_map_order() {
 	cache := vcss.new_module_cache()
 	first := vcss.compile_file_result(one, cache: cache) or { panic(err.msg()) }
 	second := vcss.compile_file_result(two, cache: cache) or { panic(err.msg()) }
-	assert first.css.contains('a: 1; b: 2;')
-	assert second.css.contains('b: 2; a: 1;')
+	assert first.css.contains('a: 1;\n  b: 2;')
+	assert second.css.contains('b: 2;\n  a: 1;')
 }

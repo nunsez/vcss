@@ -680,7 +680,6 @@ fn (mut e Emitter) emit_module_css(mut ctx EvalCtx, key string) ! {
 		e.emit_module_css(mut ctx, dep)!
 	}
 	if mod.own_css != '' {
-		e.ensure_block()
 		base_line := e.pos.line
 		base_col := e.pos.col
 		e.append_rebased_entries(mod.map_entries, base_line, base_col, 0)

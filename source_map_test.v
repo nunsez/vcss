@@ -162,7 +162,7 @@ fn test_source_map_maps_value_tokens() {
 	segments := decode_mappings(decoded.mappings)
 	mut found := false
 	for seg in segments {
-		if seg.gen_line == 0 && seg.gen_col == 12 {
+		if seg.gen_line == 1 && seg.gen_col == 9 {
 			assert seg.src_line == 0
 			assert seg.src_col == 12
 			found = true
@@ -180,7 +180,7 @@ fn test_source_map_maps_interpolated_value_to_interpolation() {
 	// not at an empty or unknown source.
 	mut found := false
 	for seg in segments {
-		if seg.gen_line == 0 && seg.gen_col == 8 {
+		if seg.gen_line == 1 && seg.gen_col == 5 {
 			assert seg.src_line == 1
 			assert seg.src_col == 8
 			found = true

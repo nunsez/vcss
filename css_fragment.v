@@ -368,38 +368,6 @@ fn fragment_text_strip_first(f CssFragment) string {
 	return text[i..]
 }
 
-fn fragment_node_has_newline(tree &CssTree, id i32, skip_pre_ws bool) bool {
-	n := tree.node(id)
-	if !skip_pre_ws && n.pre_ws.contains('\n') {
-		return true
-	}
-	if n.kind == .function || n.kind == .simple_block {
-		for child in tree.children_of(n) {
-			if fragment_node_has_newline(tree, child, false) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-fn fragment_has_newline(f CssFragment) bool {
-	if f.tree.root_count <= 0 || f.tree.root_start < 0 {
-		return false
-	}
-	start := int(f.tree.root_start)
-	end := start + int(f.tree.root_count)
-	for i in start .. end {
-		if i >= f.tree.children.len {
-			break
-		}
-		if fragment_node_has_newline(&f.tree, f.tree.children[i], i == start) {
-			return true
-		}
-	}
-	return false
-}
-
 fn fragment_has_substitution(f CssFragment) bool {
 	for n in f.tree.nodes {
 		if n.kind == .lang_ref || n.kind == .lang_interp {

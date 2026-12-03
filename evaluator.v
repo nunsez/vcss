@@ -1,17 +1,5 @@
 module vcss
 
-fn body_is_declarations(items []Node) bool {
-	if items.len == 0 {
-		return false
-	}
-	for n in items {
-		if n !is Declaration {
-			return false
-		}
-	}
-	return true
-}
-
 fn (mut ctx EvalCtx) resolve_declaration(n Declaration, opts EvalOpts) !Declaration {
 	if opts.container == .root {
 		return ctx.err(n.span, .structure,
@@ -90,42 +78,6 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 		}
 	}
 	ctx.push_scope()
-	if n.layout.mode == .inline && body_is_declarations(n.body) {
-		for i, child_node in n.body {
-			match child_node {
-				Declaration {
-					decl := ctx.resolve_declaration(child_node, child) or {
-						ctx.pop_scope()
-						return err
-					}
-					if i == 0 {
-						e.mark(n.span, source)
-						e.write(pad)
-						e.write_fragment_mapped(prelude, true, pad, false)
-						e.write(' { ')
-					} else {
-						e.write(' ')
-					}
-					e.write_declaration(decl, pad)
-				}
-				else {}
-			}
-		}
-		e.write(' }\n')
-		ctx.pop_scope()
-		return
-	}
-	if n.layout.mode == .inline {
-		e.push_selector_map(map_selectors)
-		e.emit_inline_body(mut ctx, n, child, pad, prelude, source) or {
-			e.pop_selector_map()
-			ctx.pop_scope()
-			return err
-		}
-		e.pop_selector_map()
-		ctx.pop_scope()
-		return
-	}
 	e.mark(n.span, source)
 	e.write(pad)
 	e.write_fragment_mapped(prelude, true, pad, false)
@@ -138,67 +90,6 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 	}
 	e.pop_selector_map()
 	ctx.pop_scope()
-	e.write(pad)
-	e.write('}\n')
-}
-
-// emit_inline_body resolves an inline-layout rule body whose nodes are not
-// statically all declarations. Declarations are buffered until the body is
-// known to be declaration-only (then written on one line) or a real block node
-// appears (then flushed as a normal block). This replaces the old second
-// evaluator: directives are executed exactly once by emit_items.
-fn (mut e Emitter) emit_inline_body(mut ctx EvalCtx, n Rule, child EvalOpts, pad string,
-	prelude CssFragment, source string) ! {
-	mut temp := Emitter{
-		indent_unit:       e.indent_unit
-		track_map:         e.track_map
-		silent:            e.silent
-		pos:               e.pos
-		inline_buffer:     true
-		collect_selectors: e.collect_selectors
-		selector_stack:    e.selector_stack.clone()
-		max_output_bytes:  e.max_output_bytes
-	}
-	temp.mark(n.span, source)
-	temp.write(pad)
-	temp.write_fragment_mapped(prelude, true, pad, false)
-	temp.write(' {\n')
-	temp.emit_items(mut ctx, n.body, child, pad + e.indent_unit)!
-	if e.collect_selectors {
-		for entry in temp.selector_entries {
-			e.selector_entries << entry
-		}
-	}
-	if !temp.non_decl && temp.buffered_decls.len > 0 {
-		e.mark(n.span, source)
-		e.write(pad)
-		e.write_fragment_mapped(prelude, true, pad, false)
-		e.write(' { ')
-		for i, bd in temp.buffered_decls {
-			if i > 0 {
-				e.write(' ')
-			}
-			e.write_declaration(bd.decl, bd.pad)
-		}
-		e.write(' }\n')
-		return
-	}
-	chunk := temp.b.str()
-	if !e.silent && chunk != '' {
-		if e.b.len + chunk.len > e.limit_output_bytes() {
-			e.overflow = true
-		} else {
-			e.b.write_string(chunk)
-			if e.track_map {
-				e.pos = temp.pos
-			}
-		}
-	}
-	if e.track_map {
-		for ent in temp.entries {
-			e.entries << ent
-		}
-	}
 	e.write(pad)
 	e.write('}\n')
 }
@@ -344,7 +235,6 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				ctx.declare(n.name, v)
 			}
 			Rule {
-				e.ensure_block()
 				e.emit_rule(mut ctx, n, opts, pad)!
 			}
 			Declaration {
@@ -352,28 +242,19 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				if e.silent {
 					continue
 				}
-				if e.inline_buffer {
-					e.buffered_decls << BufferedDecl{
-						decl: decl
-						pad:  pad
-					}
-				} else {
-					e.write(pad)
-					e.write_declaration(decl, pad)
-					e.write('\n')
-				}
+				e.write(pad)
+				e.write_declaration(decl, pad)
+				e.write('\n')
 			}
 			CommentNode {
 				if e.silent {
 					continue
 				}
-				e.ensure_block()
 				e.write(pad)
 				e.write(n.text)
 				e.write('\n')
 			}
 			AtRule {
-				e.ensure_block()
 				e.emit_atrule(mut ctx, n, opts, pad)!
 			}
 			UseDir {

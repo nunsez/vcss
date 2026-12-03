@@ -409,8 +409,10 @@ fn test_warn_in_unexecuted_branch_is_silent() {
 fn test_content_forwarding_through_nested_include() {
 	src := '@mixin inner { .i { x: y; } @content; }\n@mixin outer { @include inner { @content; } }\n.a { @include outer { .c { z: w; } } }\n'
 	out := vcss.compile(src, '<stdin>') or { panic(err.msg()) }
-	assert out.contains('.i { x: y; }')
-	assert out.contains('.c { z: w; }')
+	assert out.contains('.i {')
+	assert out.contains('x: y;')
+	assert out.contains('.c {')
+	assert out.contains('z: w;')
 }
 
 fn test_content_forwarding_without_content_is_noop() {
@@ -434,8 +436,8 @@ fn test_interpolation_inside_url_string_handles_quotes_and_braces() {
 fn test_map_keys_are_canonical_numbers() {
 	src := '@use "vcss:map";\n$m := ( 1: a );\n.a { v: #{map.get($m, 1.0, nope)}; }\n$z := ( 0: b );\n.b { v: #{map.get($z, 0px, nope)}; }\n'
 	out := c2(src)
-	assert out.contains('.a { v: a; }')
-	assert out.contains('.b { v: nope; }')
+	assert out.contains('.a {\n  v: a;\n}')
+	assert out.contains('.b {\n  v: nope;\n}')
 }
 
 fn test_collection_builtins_enforce_item_limit() {
