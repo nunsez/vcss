@@ -1758,6 +1758,39 @@ fn test_lsp_completion_namespace_and_mixin_replace_qualified_prefix() {
 	assert any_int(any_mget(any_map(any_mget(range2, 'end')), 'character')) == character2
 }
 
+fn test_lsp_reads_project_config_lint_defaults() {
+	dir := os.join_path(os.temp_dir(), 'vcss-lsp-config-${os.getpid()}')
+	os.rmdir_all(dir) or {}
+	os.mkdir_all(dir, os.MkdirParams{}) or { panic(err.msg()) }
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	os.write_file(os.join_path(dir, 'vcss.jsonc'), '{
+		"lint": { "rules": ["important"], "ignore": ["empty-rule"] }
+	}') or { panic(err.msg()) }
+	mut docs := map[string]string{}
+	mut versions := map[string]int{}
+	mut roots := []string{}
+	mut cancelled := map[string]bool{}
+	mut config := ServerConfig{}
+	tasks := chan LspTask{cap: 1}
+	heavy := chan HeavyTask{cap: 1}
+	msg := RpcIn{
+		id:     json2.Any(1)
+		method: 'initialize'
+		params: json2.Any(map[string]json2.Any{
+			'capabilities': map[string]json2.Any{}
+			'rootUri':      path_to_uri(dir)
+		})
+	}
+	mut doc_cache := new_document_cache()
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config, mut doc_cache,
+		tasks, heavy, 'test')
+	assert config.lint_enabled
+	assert config.lint_rules == ['important']
+	assert config.lint_ignore == ['empty-rule']
+}
+
 fn test_lsp_snippet_support_is_negotiated() {
 	mut docs := map[string]string{}
 	mut versions := map[string]int{}

@@ -246,6 +246,7 @@ mut:
 	scopes            []map[string]Value
 	scope_pool        []map[string]Value
 	root              string
+	aliases           map[string]string
 	indent_unit       string
 	mixins            map[string]MixinDir
 	segment_cache     map[string]CachedSegments

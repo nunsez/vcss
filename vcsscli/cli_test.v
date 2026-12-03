@@ -349,8 +349,15 @@ fn test_cli() {
 	os.write_file(os.join_path(cfg_dir, 'vcss.jsonc'), '{
 		// JSONC comments and a trailing comma are accepted
 		"root": "src",
+		"aliases": { "tokens": "src/tokens" },
 		"warnings": { "asErrors": true },
 	}') or { panic(err.msg()) }
+	os.mkdir_all(os.join_path(cfg_src, 'tokens'), os.MkdirParams{}) or {
+		panic(err.msg())
+	}
+	os.write_file(os.join_path(cfg_src, 'tokens', 'colors.vcss'), '$brand := red;\n') or {
+		panic(err.msg())
+	}
 	cfg_app := os.join_path(cfg_src, 'app.vcss')
 	os.write_file(cfg_app, '@warn "config warning";\n.a { x: y; }\n') or {
 		panic(err.msg())
@@ -358,6 +365,12 @@ fn test_cli() {
 	r_cfg := sh('"${bin}" --check "${cfg_app}"')
 	assert r_cfg.exit_code == 1
 	assert r_cfg.output.contains('config warning')
+	alias_app := os.join_path(cfg_src, 'alias.vcss')
+	os.write_file(alias_app, '@use "tokens:colors.vcss" as t;\n.a { color: t.$brand; }\n') or {
+		panic(err.msg())
+	}
+	r_alias := sh('"${bin}" --check "${alias_app}"')
+	assert r_alias.exit_code == 0, r_alias.output
 
 	// root & is rejected
 	root_amp := os.join_path(dir, 'root-amp.vcss')
@@ -615,4 +628,24 @@ fn test_watch_events_relevant() {
 
 fn test_dep_escape_backslash_first() {
 	assert dep_escape('C:\\styles\\a b.vcss') == 'C:\\\\styles\\\\a\\ b.vcss'
+}
+
+fn test_apply_project_config_aliases() {
+	dir := os.join_path(os.temp_dir(), 'vcss-cli-config-${os.getpid()}')
+	os.rmdir_all(dir) or {}
+	os.mkdir_all(os.join_path(dir, 'src'), os.MkdirParams{}) or { panic(err.msg()) }
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	os.write_file(os.join_path(dir, 'vcss.jsonc'), '{ "aliases": { "tokens": "src/tokens" } }') or {
+		panic(err.msg())
+	}
+	input := os.join_path(dir, 'src', 'a.vcss')
+	os.write_file(input, '.a { x: y; }') or { panic(err.msg()) }
+	mut opts := Options{
+		input:     input
+		has_input: true
+	}
+	apply_project_config(mut opts)!
+	assert opts.aliases['tokens'] == os.join_path(dir, 'src', 'tokens')
 }

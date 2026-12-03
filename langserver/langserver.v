@@ -783,6 +783,7 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 						}
 					}
 				}
+				apply_project_config(mut config, roots)
 				send_response(id, map[string]json2.Any{
 					'capabilities': map[string]json2.Any{
 						// Positions are converted to and from UTF-16 code units.

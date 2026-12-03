@@ -72,6 +72,7 @@ mut:
 	has_root           bool
 	config             string
 	has_config         bool
+	aliases            map[string]string
 	filename           string
 	check              bool
 	max_warnings       ?int
@@ -544,6 +545,10 @@ fn apply_project_config(mut opts Options) ! {
 		opts.root = cfg.resolve_project_path(cfg.root)
 		opts.has_root = true
 	}
+	opts.aliases = map[string]string{}
+	for key, target in cfg.aliases {
+		opts.aliases[key] = cfg.resolve_project_path(target)
+	}
 	if cfg.warnings.as_errors {
 		opts.warnings_as_errors = true
 	}
@@ -682,6 +687,7 @@ fn compile_input(opts Options) !vcss.CompileResult {
 	tune_gc(source.len)
 	return vcss.compile_result(source, filename,
 		root:            opts.root
+		aliases:         opts.aliases
 		source_map:      opts.source_map
 		source_map_file: if opts.has_out && opts.out != '-' { os.base(opts.out) } else { '' }
 		source_map_base: if opts.has_out && opts.out != '-' {
@@ -716,7 +722,7 @@ fn run_deps(opts Options) ! {
 	}
 	source, filename := input_source(opts)!
 	tune_gc(source.len)
-	deps := vcss.collect_dependencies(source, filename, root: opts.root)
+	deps := vcss.collect_dependencies(source, filename, root: opts.root, aliases: opts.aliases)
 	if opts.deps_json {
 		println(json2.encode(deps, escape_unicode: true, time_as_unix: true))
 	} else {
@@ -814,7 +820,8 @@ fn run_diagnostics(opts Options) int {
 	}
 	tune_gc(source.len)
 	result := vcss.check_source(source, filename,
-		root: opts.root
+		root:    opts.root
+		aliases: opts.aliases
 	)
 	report := diagnostics_report(result, opts.warnings_as_errors)
 	println(json2.encode(report, escape_unicode: true, time_as_unix: true))
@@ -847,7 +854,8 @@ fn run_check(opts Options) !int {
 	source, filename := input_source(opts)!
 	tune_gc(source.len)
 	result := vcss.check_source(source, filename,
-		root: opts.root
+		root:    opts.root
+		aliases: opts.aliases
 	)
 	for e in result.errors {
 		eprintln(e.msg())
@@ -936,7 +944,7 @@ fn wait_for_change(paths []string, last map[string]vcss.SourceSig) {
 
 fn collect_watch_paths(opts Options) []string {
 	src := read_source_file(opts.input) or { return [opts.input] }
-	paths := vcss.collect_dependencies(src, opts.input, root: opts.root)
+	paths := vcss.collect_dependencies(src, opts.input, root: opts.root, aliases: opts.aliases)
 	if paths.len == 0 {
 		return [opts.input]
 	}

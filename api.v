@@ -12,6 +12,8 @@ pub struct CompileOptions {
 pub mut:
 	// root, when set, restricts @use/@forward to this directory (including subdirs).
 	root string
+	// aliases maps explicit `name:` module prefixes to directories.
+	aliases map[string]string
 	// source_map requests a minimal standard source map.
 	source_map bool
 	// source_map_file is written to the `file` field of the source map.
@@ -126,6 +128,7 @@ fn compile_parsed_internal(parsed ParsedSource, opts CompileOptions, root string
 		lines:             lines
 		scopes:            [map[string]Value{}]
 		root:              root
+		aliases:           resolved.aliases
 		mixins:            map[string]MixinDir{}
 		segment_cache:     map[string]CachedSegments{}
 		expr_cache:        map[string]CachedExpr{}

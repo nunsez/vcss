@@ -517,6 +517,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		lines:             lines
 		scopes:            [root]
 		root:              ctx.root
+		aliases:           ctx.aliases
 		indent_unit:       ctx.indent_unit
 		mixins:            map[string]MixinDir{}
 		segment_cache:     map[string]CachedSegments{}

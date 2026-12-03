@@ -12,6 +12,9 @@ pub:
 	// and a relative path with an empty base is returned as-is instead of being
 	// anchored to the process working directory.
 	virtual bool
+	// aliases maps an explicit `name:` prefix to a directory. No globbing and
+	// no extension guessing: `tokens:colors.vcss` is the only accepted form.
+	aliases map[string]string
 }
 
 // norm_virtual_path normalises a path that belongs to a virtual tree. Such a
@@ -51,6 +54,14 @@ pub fn resolve_module_path(base_file string, path string, opts PathOptions) stri
 		return path
 	}
 	slashed := path.replace('\\', '/')
+	colon := slashed.index(':') or { -1 }
+	if colon > 0 {
+		key := slashed[..colon]
+		if key in opts.aliases {
+			rest := slashed[colon + 1..]
+			return normalize_path(os.join_path(opts.aliases[key], rest), opts.virtual)
+		}
+	}
 	if os.is_abs_path(path) || (slashed.len >= 3 && slashed[1] == `:` && slashed[2] == `/`) {
 		return normalize_path(path, opts.virtual)
 	}
@@ -66,7 +77,7 @@ pub fn resolve_module_path(base_file string, path string, opts PathOptions) stri
 }
 
 fn (ctx &EvalCtx) resolve_load_path(p string) string {
-	return resolve_module_path(ctx.filename, p, virtual: ctx.virtual)
+	return resolve_module_path(ctx.filename, p, virtual: ctx.virtual, aliases: ctx.aliases)
 }
 
 // path_within_root reports whether p is root itself or lives under it. Paths
@@ -167,7 +178,7 @@ pub fn collect_dependencies(src string, filename string, opts CompileOptions) []
 			if ref.starts_with('vcss:') {
 				continue
 			}
-			resolved := resolve_module_path(current, ref, virtual: virtual)
+			resolved := resolve_module_path(current, ref, virtual: virtual, aliases: opts.aliases)
 			if !path_within_root(root, resolved, virtual) {
 				continue
 			}

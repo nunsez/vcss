@@ -317,3 +317,49 @@ fn test_compiler_invalidate_keeps_overlay_buffer() {
 	assert after.css.contains('blue')
 	assert after_reset.css.contains('blue')
 }
+
+fn test_resolve_module_path_alias() {
+	aliases := {
+		'tokens': '/tmp/tokens'
+	}
+	assert resolve_module_path('x.vcss', 'tokens:colors.vcss', virtual: true, aliases: aliases) == '/tmp/tokens/colors.vcss'
+	assert resolve_module_path('x.vcss', 'C:/x.vcss', virtual: true, aliases: aliases) == 'C:/x.vcss'
+}
+
+fn test_compile_uses_aliases() {
+	dir := os.join_path(os.temp_dir(), 'vcss-alias-${os.getpid()}')
+	os.rmdir_all(dir) or {}
+	os.mkdir_all(os.join_path(dir, 'tokens'), os.MkdirParams{}) or { panic(err.msg()) }
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	os.write_file(os.join_path(dir, 'tokens', 'colors.vcss'), '$brand := red;\n') or {
+		panic(err.msg())
+	}
+	src := '@use "tokens:colors.vcss" as t;\n.a { color: t.$brand; }\n'
+	out := compile(src, 'main.vcss',
+		aliases: {
+			'tokens': os.join_path(dir, 'tokens')
+		}
+	)!
+	assert out.contains('color: red;')
+}
+
+fn test_check_source_uses_aliases() {
+	dir := os.join_path(os.temp_dir(), 'vcss-alias-check-${os.getpid()}')
+	os.rmdir_all(dir) or {}
+	os.mkdir_all(os.join_path(dir, 'tokens'), os.MkdirParams{}) or { panic(err.msg()) }
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	os.write_file(os.join_path(dir, 'tokens', 'colors.vcss'), '$brand := red;\n') or {
+		panic(err.msg())
+	}
+	src := '@use "tokens:colors.vcss" as t;\n.a { color: t.$brand; }\n'
+	res := check_source(src, 'main.vcss',
+		aliases: {
+			'tokens': os.join_path(dir, 'tokens')
+		}
+	)
+	assert res.errors.len == 0, res.errors[0].msg()
+}

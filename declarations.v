@@ -1222,7 +1222,10 @@ fn resolve_module_member_inner(path string, name string, kind DeclarationKind, m
 		}
 	}
 	for fwd in module.forwards {
-		next := resolve_module_path(path, fwd.path, virtual: comp.fs.is_virtual())
+		next := resolve_module_path(path, fwd.path,
+			virtual: comp.fs.is_virtual()
+			aliases: comp.options.aliases
+		)
 		if next == '' || next.starts_with('vcss:') {
 			continue
 		}

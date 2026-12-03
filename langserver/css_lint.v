@@ -3,6 +3,7 @@ module langserver
 import json2
 import lint
 import os
+import vcss
 
 // UnknownPropertySeverity controls the LSP-only unknown-property diagnostic.
 // The compiler never reports CSS property errors; this setting only changes
@@ -24,14 +25,31 @@ fn parse_unknown_property_severity(v json2.Any) ?UnknownPropertySeverity {
 
 // apply_lsp_settings reads `vcss.css.unknownProperties` from an LSP settings
 // object. Unknown or malformed values leave the current setting unchanged.
+
+// apply_project_config merges vcss.jsonc lint defaults into the LSP settings.
+// Explicit client settings win because this runs before apply_lsp_settings.
+fn apply_project_config(mut config ServerConfig, roots []string) {
+	for root in roots {
+		cfg := vcss.project_config_for(root) or { continue }
+		if cfg.lint.rules.len > 0 {
+			config.lint_rules = cfg.lint.rules
+			config.lint_enabled = true
+		}
+		if cfg.lint.ignore.len > 0 {
+			config.lint_ignore = cfg.lint.ignore
+		}
+		return
+	}
+}
+
 fn apply_lsp_settings(mut config ServerConfig, settings json2.Any) {
 	root := any_map(settings)
-	vcss := if 'vcss' in root { any_get(settings, 'vcss') } else { settings }
-	css := any_get(vcss, 'css')
+	vcss_settings := if 'vcss' in root { any_get(settings, 'vcss') } else { settings }
+	css := any_get(vcss_settings, 'css')
 	if severity := parse_unknown_property_severity(any_get(css, 'unknownProperties')) {
 		config.unknown_properties = severity
 	}
-	lint_settings := any_get(vcss, 'lint')
+	lint_settings := any_get(vcss_settings, 'lint')
 	enabled := any_get(lint_settings, 'enabled')
 	if enabled is bool {
 		config.lint_enabled = enabled
