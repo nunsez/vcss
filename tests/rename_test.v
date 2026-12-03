@@ -226,51 +226,6 @@ fn test_rename_use_with_config_key() {
 	assert config_edit
 }
 
-fn test_rename_forward_prefix() {
-	dir := rename_temp_dir('prefix')
-	defer {
-		os.rmdir_all(dir) or {}
-	}
-	write_rename_files(dir, {
-		'base.vcss': '$gap := 4px;\n'
-		'lib.vcss':  '@forward "base.vcss" as p-*;\n'
-		'main.vcss': '@use "lib.vcss" as l;\n.a { margin: l.$p-gap; }\n'
-	})
-	src := os.read_file(os.join_path(dir, 'base.vcss')) or { panic(err.msg()) }
-	edits := rename_edits(dir, 'base.vcss', src, 1, col_of(src, 1, 'gap'), 'space')!
-	assert edits.len == 2
-	mut ref_edit := false
-	for edit in edits {
-		if edit.path == abs_norm(os.join_path(dir, 'main.vcss')) {
-			ref_edit = true
-			assert edit.text == 'p-space'
-		}
-	}
-	assert ref_edit
-}
-
-fn test_rename_forward_show_and_hide() {
-	dir := rename_temp_dir('forward-names')
-	defer {
-		os.rmdir_all(dir) or {}
-	}
-	write_rename_files(dir, {
-		'base.vcss': '$gap := 4px;\n'
-		'lib.vcss':  '@forward "base.vcss" show $gap;\n@forward "base.vcss" hide $gap;\n'
-	})
-	src := os.read_file(os.join_path(dir, 'base.vcss')) or { panic(err.msg()) }
-	edits := rename_edits(dir, 'base.vcss', src, 1, col_of(src, 1, 'gap'), 'space')!
-	assert edits.len == 3
-	mut forward_edits := 0
-	for edit in edits {
-		if edit.path == abs_norm(os.join_path(dir, 'lib.vcss')) {
-			forward_edits++
-			assert edit.text == 'space'
-		}
-	}
-	assert forward_edits == 2
-}
-
 fn test_rename_namespaced_mixin() {
 	dir := rename_temp_dir('ns-mixin')
 	defer {
@@ -367,84 +322,6 @@ fn test_rename_assignment_target() {
 	src := '$x := 1;\n.a { $x = 2; color: $x; }\n'
 	edits := rename_edits(dir, 'main.vcss', src, 1, col_of(src, 1, 'x'), 'y')!
 	assert edits.len == 3
-}
-
-fn test_rename_use_with_prefixed_key() {
-	dir := rename_temp_dir('config-prefix')
-	defer {
-		os.rmdir_all(dir) or {}
-	}
-	write_rename_files(dir, {
-		'base.vcss': '$gap := 4px;\n'
-		'lib.vcss':  '@forward "base.vcss" as p-*;\n'
-		'main.vcss': '@use "lib.vcss" with ($p-gap: 8px);\n.a { margin: lib.$p-gap; }\n'
-	})
-	src := os.read_file(os.join_path(dir, 'base.vcss')) or { panic(err.msg()) }
-	edits := rename_edits(dir, 'base.vcss', src, 1, col_of(src, 1, 'gap'), 'space')!
-	assert edits.len == 3
-	for edit in edits {
-		if edit.path == abs_norm(os.join_path(dir, 'main.vcss')) {
-			assert edit.text == 'p-space'
-		}
-	}
-}
-
-fn test_rename_forward_with_config_key() {
-	dir := rename_temp_dir('forward-config')
-	defer {
-		os.rmdir_all(dir) or {}
-	}
-	write_rename_files(dir, {
-		'base.vcss': '$gap := 4px;\n'
-		'lib.vcss':  '@forward "base.vcss" with ($gap: 8px);\n'
-	})
-	src := os.read_file(os.join_path(dir, 'base.vcss')) or { panic(err.msg()) }
-	edits := rename_edits(dir, 'base.vcss', src, 1, col_of(src, 1, 'gap'), 'space')!
-	assert edits.len == 2
-	for edit in edits {
-		if edit.path == abs_norm(os.join_path(dir, 'lib.vcss')) {
-			assert edit.text == 'space'
-		}
-	}
-}
-
-fn test_rename_forward_show_mixin() {
-	dir := rename_temp_dir('forward-mixin')
-	defer {
-		os.rmdir_all(dir) or {}
-	}
-	write_rename_files(dir, {
-		'base.vcss': '@mixin button { color: red; }\n'
-		'lib.vcss':  '@forward "base.vcss" show button;\n'
-	})
-	src := os.read_file(os.join_path(dir, 'base.vcss')) or { panic(err.msg()) }
-	edits := rename_edits(dir, 'base.vcss', src, 1, col_of(src, 1, 'button'), 'btn')!
-	assert edits.len == 2
-	for edit in edits {
-		if edit.path == abs_norm(os.join_path(dir, 'lib.vcss')) {
-			assert edit.text == 'btn'
-		}
-	}
-}
-
-fn test_rename_prefixed_mixin_include() {
-	dir := rename_temp_dir('prefix-mixin')
-	defer {
-		os.rmdir_all(dir) or {}
-	}
-	write_rename_files(dir, {
-		'base.vcss': '@mixin button { color: red; }\n'
-		'lib.vcss':  '@forward "base.vcss" as p-*;\n'
-		'main.vcss': '@use "lib.vcss" as l;\n.a { @include l.p-button; }\n'
-	})
-	src := os.read_file(os.join_path(dir, 'base.vcss')) or { panic(err.msg()) }
-	edits := rename_edits(dir, 'base.vcss', src, 1, col_of(src, 1, 'button'), 'btn')!
-	assert edits.len == 2
-	for edit in edits {
-		if edit.path == abs_norm(os.join_path(dir, 'main.vcss')) {
-			assert edit.text == 'p-btn'
-		}
-	}
 }
 
 fn test_rename_inside_url_and_string_interpolation() {

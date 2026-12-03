@@ -688,124 +688,36 @@ fn (mut e Emitter) emit_module_css(mut ctx EvalCtx, key string) ! {
 }
 
 fn (mut ctx EvalCtx) forward_exports(n ForwardDir, mod Module) ! {
-	if n.show.len > 0 && n.hide.len > 0 {
-		return ctx.err(n.span, .structure, '@forward cannot use both show and hide')
-	}
-	mut matched_show := map[string]bool{}
-	mut matched_hide := map[string]bool{}
 	for name, exp in mod.exports {
-		mut is_var := false
-		match exp {
-			ExportVar { is_var = true }
-			ExportMixin {}
-			ExportFunction {}
-		}
-		for item in n.show {
-			if item.name == name && item.is_var == is_var {
-				matched_show[forward_name_key(item)] = true
-			}
-		}
-		for item in n.hide {
-			if item.name == name && item.is_var == is_var {
-				matched_hide[forward_name_key(item)] = true
-			}
-		}
-		if n.show.len > 0 {
-			mut keep := false
-			for item in n.show {
-				if item.name == name && item.is_var == is_var {
-					keep = true
-					break
-				}
-			}
-			if !keep {
-				continue
-			}
-		}
-		mut hidden := false
-		for item in n.hide {
-			if item.name == name && item.is_var == is_var {
-				hidden = true
-				break
-			}
-		}
-		if hidden {
-			continue
-		}
-		out_name := n.prefix + name
-		if prev_exp := ctx.forwarded_exports[out_name] {
+		if prev_exp := ctx.forwarded_exports[name] {
 			prev := export_module_key(prev_exp)
 			return ctx.err(n.span, .name,
-				'duplicate forwarded export "${out_name}": already exported by module "${prev}", also exported by module "${mod.key}"')
+				'duplicate forwarded export "${name}": already exported by module "${prev}", also exported by module "${mod.key}"')
 		}
 		match exp {
 			ExportVar {
-				ctx.forwarded_exports[out_name] = ModuleExport(ExportVar{
-					name:        out_name
+				ctx.forwarded_exports[name] = ModuleExport(ExportVar{
+					name:        name
 					value:       exp.value
 					module_key:  exp.module_key
 					source_name: exp.source_name
 				})
 			}
 			ExportMixin {
-				ctx.forwarded_exports[out_name] = ModuleExport(ExportMixin{
-					name: out_name
+				ctx.forwarded_exports[name] = ModuleExport(ExportMixin{
+					name: name
 					def:  exp.def
 				})
 			}
 			ExportFunction {
-				ctx.forwarded_exports[out_name] = ModuleExport(ExportFunction{
-					name:         out_name
+				ctx.forwarded_exports[name] = ModuleExport(ExportFunction{
+					name:         name
 					module_key:   exp.module_key
 					builtin_name: exp.builtin_name
 				})
 			}
 		}
 	}
-	for item in n.show {
-		if !matched_show[forward_name_key(item)] {
-			return ctx.err(item.span, .name,
-				'@forward show names unknown member "${item.name}"')
-		}
-	}
-	for item in n.hide {
-		if !matched_hide[forward_name_key(item)] {
-			return ctx.err(item.span, .name,
-				'@forward hide names unknown member "${item.name}"')
-		}
-	}
-}
-
-fn forward_name_key(item ForwardName) string {
-	return if item.is_var { '$' + item.name } else { item.name }
-}
-
-fn (mut ctx EvalCtx) forward_config(entries []ConfigEntry) !(map[string]Value, []string) {
-	mut eff := map[string]Value{}
-	mut passed := []string{}
-	for e in entries {
-		if e.name in eff {
-			return ctx.err(e.span, .name, 'duplicate configuration variable "$${e.name}"')
-		}
-		mut v := Value(VText{ text: '' })
-		if incoming := ctx.incoming_config[e.name] {
-			v = incoming
-			if !ctx.consumed_config[e.name] {
-				passed << e.name
-			}
-		} else {
-			v = ctx.eval_expr(e.value)!
-		}
-		eff[e.name] = v
-	}
-	for name, v in ctx.incoming_config {
-		if ctx.consumed_config[name] || name in eff {
-			continue
-		}
-		eff[name] = v
-		passed << name
-	}
-	return eff, passed
 }
 
 // ModuleExports is a read-only view of a module's public exports.
@@ -816,7 +728,7 @@ pub:
 	functions []string
 	deps      []string
 	// config_variables are the top-level `:=` variables that can be set with
-	// `@use ... with (...)` or `@forward ... with (...)`.
+	// `@use ... with (...)`.
 	config_variables []string
 }
 

@@ -1,3 +1,0 @@
-@use "index.vcss";
-.a { color: #{index.$brand}; }
-@include index.button;

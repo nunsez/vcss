@@ -46,7 +46,7 @@ fn test_fuzz_module_directives_do_not_panic() {
 	os.write_file(os.join_path(dir, 'a.vcss'), '$x := 1;\n@mixin m($v: 1) { .a { v: #{$v}; } }\n') or {
 		panic(err.msg())
 	}
-	os.write_file(os.join_path(dir, 'b.vcss'), '@forward "a.vcss" show $x, m;\n.b { v: 2; }\n') or {
+	os.write_file(os.join_path(dir, 'b.vcss'), '@forward "a.vcss";\n.b { v: 2; }\n') or {
 		panic(err.msg())
 	}
 	os.write_file(os.join_path(dir, 'raw.css'), '.raw { x: y; }\n') or { panic(err.msg()) }
@@ -57,8 +57,7 @@ fn test_fuzz_module_directives_do_not_panic() {
 		'@use "b.vcss";\n',
 		'@use "raw.css";\n',
 		'@use "vcss:list";\n',
-		'@forward "a.vcss" show $x;\n',
-		'@forward "a.vcss" as p-*;\n',
+		'@forward "a.vcss";\n',
 		'@mixin c { @content; }\n',
 		'@mixin d($v) { @content; }\n',
 		'@include c { .c { v: 1; } }\n',

@@ -997,79 +997,6 @@ fn (mut p Parser) parse_forward(at Token) Node {
 	if has_unescaped_interp(t.inner()) {
 		p.error(t.span, '@forward path must be a whole string without interpolation')
 	}
-	mut show := []ForwardName{}
-	mut hide := []ForwardName{}
-	mut prefix := ''
-	mut config := []ConfigEntry{}
-	mut seen_show := false
-	mut seen_hide := false
-	mut seen_as := false
-	mut seen_with := false
-	for {
-		p.skip_comments()
-		nt := p.peek()
-		if nt.kind == .ident && (nt.text == 'show' || nt.text == 'hide') {
-			is_show := nt.text == 'show'
-			if is_show {
-				if seen_show {
-					p.error(nt.span, 'duplicate "show" clause in @forward')
-				}
-				seen_show = true
-			} else {
-				if seen_hide {
-					p.error(nt.span, 'duplicate "hide" clause in @forward')
-				}
-				seen_hide = true
-			}
-			p.advance()
-			names := p.parse_forward_names()
-			if is_show {
-				show = names.clone()
-			} else {
-				hide = names.clone()
-			}
-			continue
-		}
-		if nt.kind == .ident && nt.text == 'as' {
-			if seen_as {
-				p.error(nt.span, 'duplicate "as" clause in @forward')
-			}
-			seen_as = true
-			p.advance()
-			p.skip_comments()
-			pt := p.peek()
-			if pt.kind != .ident {
-				p.error(pt.span, 'expected prefix before "*" in @forward ... as')
-				break
-			}
-			prefix = p.advance().text
-			p.skip_comments()
-			if !(p.peek().kind == .punct && p.peek().text == '*') {
-				p.error(p.peek().span, 'expected "*" after @forward prefix')
-				break
-			}
-			p.advance()
-			if prefix.starts_with('_') {
-				p.error(pt.span, '@forward prefix must not create private names')
-			}
-			if !prefix.ends_with('-') {
-				p.error(pt.span, '@forward prefix must end with "-" before "*"')
-				prefix += '-'
-			}
-			continue
-		}
-		if nt.kind == .ident && nt.text == 'with' {
-			if seen_with {
-				p.error(nt.span, 'duplicate "with" clause in @forward')
-			}
-			seen_with = true
-			p.advance()
-			p.skip_comments()
-			config = p.parse_config_entries()
-			continue
-		}
-		break
-	}
 	p.consume_semicolon()
 	end_span := if p.i > 0 { p.tokens[p.i - 1].span } else { at.span }
 	return ForwardDir{
@@ -1077,56 +1004,7 @@ fn (mut p Parser) parse_forward(at Token) Node {
 		end_span:  end_span
 		path:      t.inner()
 		path_span: t.span
-		show:      show
-		hide:      hide
-		prefix:    prefix
-		config:    config
 	}
-}
-
-fn (mut p Parser) parse_forward_names() []ForwardName {
-	mut out := []ForwardName{}
-	for {
-		p.skip_comments()
-		t := p.peek()
-		if t.kind == .eof || (t.kind == .punct && t.text == ';') {
-			break
-		}
-		if t.kind == .ident && (t.text == 'as' || t.text == 'with' || t.text == 'show' || t.text == 'hide') {
-			break
-		}
-		mut name := ''
-		mut name_span := t.span
-		mut is_var := false
-		if t.kind == .punct && t.text == '$' {
-			p.advance()
-			p.skip_comments()
-			name_tok := p.peek()
-			name = p.expect_ident()
-			name_span = name_tok.span
-			is_var = true
-		} else if t.kind == .ident {
-			name_tok := p.advance()
-			name = name_tok.text
-			name_span = name_tok.span
-		} else {
-			p.error(t.span, 'expected member name in @forward show/hide')
-			break
-		}
-		out << ForwardName{
-			name:      name
-			name_span: name_span
-			is_var:    is_var
-			span:      t.span
-		}
-		p.skip_comments()
-		if p.peek().kind == .punct && p.peek().text == ',' {
-			p.advance()
-			continue
-		}
-		break
-	}
-	return out
 }
 
 fn (mut p Parser) parse_config_entries() []ConfigEntry {

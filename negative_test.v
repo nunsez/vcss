@@ -79,16 +79,15 @@ fn test_inclusive_range_rejected() {
 	expect_err('$l := [1..=3];\n', 'inclusive ranges')
 }
 
-fn test_forward_prefix_requires_dash() {
-	expect_err('@forward "x.vcss" as foo*;\n', 'prefix must end with')
-	expect_err('@forward "x.vcss" as _p-*;\n', 'private names')
+fn test_forward_clauses_rejected() {
+	expect_err('@forward "x.vcss" as p-*;\n', 'expected ";"')
+	expect_err('@forward "x.vcss" show $a;\n', 'expected ";"')
+	expect_err('@forward "x.vcss" with ($a: 1);\n', 'expected ";"')
 }
 
 fn test_duplicate_use_clauses_rejected() {
 	expect_err('@use "vcss:list" as a as b;\n', 'duplicate "as" clause in @use')
 	expect_err('@use "vcss:list" with ($x: 1) with ($x: 2);\n', 'duplicate "with" clause in @use')
-	expect_err('@forward "vcss:list" show length show length;\n',
-		'duplicate "show" clause in @forward')
 }
 
 fn test_import_after_rule_rejected() {

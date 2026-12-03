@@ -330,7 +330,7 @@ fn resolve_reference(path string, index SourceIndex, r SourceReference, mut w Wo
 				decl: param
 			}
 		}
-		.config_key, .forward_member {
+		.config_key {
 			target_path := module_target_path(path, r.module_path)
 			if target_path == '' {
 				return none
@@ -551,7 +551,7 @@ fn collect_edits(mut w Workspace, target RenameTarget, new_name string) ![]Renam
 				continue
 			}
 			mut text := new_name
-			if r.namespace != '' || r.kind == .config_key || r.kind == .forward_member {
+			if r.namespace != '' || r.kind == .config_key {
 				text = renamed_exposed_name(r.name, res.decl.name, new_name)
 			}
 			edits << RenameEdit{

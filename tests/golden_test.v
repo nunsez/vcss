@@ -22,7 +22,7 @@ fn test_golden() {
 
 fn test_forward_golden() {
 	base := os.join_path(os.dir(@FILE), 'golden')
-	for name in ['forward_show', 'forward_hide', 'forward_transitive'] {
+	for name in ['forward_transitive'] {
 		dir := os.join_path(base, name)
 		inp := os.join_path(dir, 'main.vcss')
 		exp := os.join_path(dir, 'expected.css')

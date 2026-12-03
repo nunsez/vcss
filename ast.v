@@ -311,14 +311,6 @@ pub:
 	span      Span
 }
 
-struct ForwardName {
-pub:
-	name      string
-	name_span Span
-	is_var    bool
-	span      Span
-}
-
 struct UseDir {
 pub:
 	span           Span
@@ -336,10 +328,6 @@ pub:
 	end_span  Span
 	path      string
 	path_span Span
-	show      []ForwardName
-	hide      []ForwardName
-	prefix    string
-	config    []ConfigEntry
 }
 
 struct IfBranch {

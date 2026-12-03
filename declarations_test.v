@@ -86,18 +86,9 @@ fn test_source_declarations_trailing_comment_is_not_doc() {
 }
 
 fn test_source_forwards() {
-	fwds := source_forwards('@forward "x.vcss" as p-* show $a, b hide c;\n', 'test.vcss')
+	fwds := source_forwards('@forward "x.vcss";\n', 'test.vcss')
 	assert fwds.len == 1
 	assert fwds[0].path == 'x.vcss'
-	assert fwds[0].prefix == 'p-'
-	assert fwds[0].show.len == 2
-	assert fwds[0].show[0].name == 'a'
-	assert fwds[0].show[0].is_var
-	assert fwds[0].show[1].name == 'b'
-	assert !fwds[0].show[1].is_var
-	assert fwds[0].hide.len == 1
-	assert fwds[0].hide[0].name == 'c'
-	assert !fwds[0].hide[0].is_var
 }
 
 fn test_source_declarations_signature_ignores_terminators_in_strings() {
@@ -266,14 +257,13 @@ fn test_source_references_interpolation() {
 }
 
 fn test_source_references_mixins_and_directives() {
-	index := source_index('@use "x" as x with ($brand: red);\n@forward "y" show $gap, button;\n@include x.button($brand);\n',
+	index := source_index('@use "x" as x with ($brand: red);\n@forward "y";\n@include x.button($brand);\n',
 		'test.vcss')
 	mut kinds := []ReferenceKind{}
 	for r in index.references {
 		kinds << r.kind
 	}
 	assert ReferenceKind.config_key in kinds
-	assert ReferenceKind.forward_member in kinds
 	assert ReferenceKind.mixin in kinds
 }
 

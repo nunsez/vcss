@@ -50,7 +50,6 @@ pub enum ReferenceKind {
 	mixin
 	parameter
 	config_key
-	forward_member
 }
 
 // SourceReference is one occurrence of a symbol name, together with the
@@ -479,27 +478,10 @@ fn make_source_use(node UseDir) SourceUse {
 }
 
 fn make_source_forward(node ForwardDir) SourceForward {
-	mut show := []SourceForwardName{}
-	mut hide := []SourceForwardName{}
-	for name in node.show {
-		show << SourceForwardName{
-			name:   name.name
-			is_var: name.is_var
-		}
-	}
-	for name in node.hide {
-		hide << SourceForwardName{
-			name:   name.name
-			is_var: name.is_var
-		}
-	}
 	return SourceForward{
 		span:     node.span
 		end_span: node.end_span
 		path:     node.path
-		prefix:   node.prefix
-		show:     show
-		hide:     hide
 	}
 }
 
@@ -922,16 +904,6 @@ fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines 
 			}
 			ForwardDir {
 				out.forwards << make_source_forward(node)
-				for name in node.show {
-					add_forward_member(mut out, name, node.path, scope)
-				}
-				for name in node.hide {
-					add_forward_member(mut out, name, node.path, scope)
-				}
-				for entry in node.config {
-					collect_expr_refs(entry.value, scope, mut out)
-					add_config_key(mut out, entry, node.path, scope)
-				}
 			}
 		}
 	}
@@ -1068,20 +1040,6 @@ fn add_config_key(mut out SourceIndex, entry ConfigEntry, module_path string, sc
 		scope:       scope
 		module_path: module_path
 		is_var:      true
-	}
-}
-
-fn add_forward_member(mut out SourceIndex, name ForwardName, module_path string, scope SourceScope) {
-	if name.name == '' || name.name_span.line == 0 {
-		return
-	}
-	out.references << SourceReference{
-		kind:        .forward_member
-		name:        name.name
-		name_span:   name.name_span
-		scope:       scope
-		module_path: module_path
-		is_var:      name.is_var
 	}
 }
 
@@ -1412,23 +1370,12 @@ fn signature_terminator(line string, kind DeclarationKind) ?int {
 	return none
 }
 
-// SourceForwardName is one `show`/`hide` member with its kind. Keeping the
-// kind lets tooling distinguish `$brand` from `brand` in a forward chain.
-pub struct SourceForwardName {
-pub:
-	name   string
-	is_var bool
-}
-
 // SourceForward is a `@forward` directive as seen by tooling.
 pub struct SourceForward {
 pub:
 	span     Span
 	end_span Span
 	path     string
-	prefix   string
-	show     []SourceForwardName
-	hide     []SourceForwardName
 }
 
 // source_forwards returns the `@forward` directives of src.
@@ -1446,7 +1393,7 @@ pub:
 }
 
 // resolve_module_member finds a public variable or mixin through @forward
-// chains. `name` is the exposed name; prefixes are stripped on the way down.
+// chains.
 pub fn resolve_module_member(path string, name string, kind DeclarationKind, mut comp Compiler) ?ResolvedDeclaration {
 	mut visited := map[string]bool{}
 	return resolve_module_member_inner(path, name, kind, mut comp, mut visited, 0)
@@ -1471,42 +1418,12 @@ fn resolve_module_member_inner(path string, name string, kind DeclarationKind, m
 			decl: d
 		}
 	}
-	want_var := kind == .variable
 	for fwd in module.forwards {
-		mut member := name
-		if fwd.prefix != '' {
-			if !member.starts_with(fwd.prefix) {
-				continue
-			}
-			member = member[fwd.prefix.len..]
-		}
-		if fwd.show.len > 0 {
-			mut keep := false
-			for item in fwd.show {
-				if item.name == member && item.is_var == want_var {
-					keep = true
-					break
-				}
-			}
-			if !keep {
-				continue
-			}
-		}
-		mut hidden := false
-		for item in fwd.hide {
-			if item.name == member && item.is_var == want_var {
-				hidden = true
-				break
-			}
-		}
-		if hidden {
-			continue
-		}
 		next := resolve_module_path(path, fwd.path, virtual: comp.fs.is_virtual())
 		if next == '' || next.starts_with('vcss:') {
 			continue
 		}
-		if res := resolve_module_member_inner(next, member, kind, mut comp, mut visited, depth + 1) {
+		if res := resolve_module_member_inner(next, name, kind, mut comp, mut visited, depth + 1) {
 			return res
 		}
 	}

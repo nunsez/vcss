@@ -1237,9 +1237,9 @@ fn use_skip_block_comment(text string, start int) int {
 	return text.len
 }
 
-// completion_use_clause_items offers the clauses that may follow a module path.
-// Inside a clause argument (after `as`, `show` or `hide`) nothing is offered:
-// the namespace, prefix or name is user-defined.
+// completion_use_clause_items offers the clauses that may follow an @use path.
+// Inside a clause argument (after `as` or `with`) nothing is offered: the
+// namespace or value is user-defined.
 fn completion_use_clause_items(doc Document, line int, character int, clause UseClause) []json2.Any {
 	rest := clause.rest
 	mut token_start := rest.len
@@ -1248,17 +1248,16 @@ fn completion_use_clause_items(doc Document, line int, character int, clause Use
 	}
 	before := rest[..token_start]
 	words := use_clause_words(before)
-	if words.len > 0 && words[words.len - 1] in ['as', 'show', 'hide'] {
+	if words.len > 0 && words[words.len - 1] in ['as', 'with'] {
 		return []
 	}
 	line_text := if line >= 0 && line < doc.lines.len { doc.lines[line] } else { '' }
 	start := utf16_col_at_byte(line_text, clause.rest_start + token_start)
-	keywords := if clause.forward {
-		['show', 'hide', 'as', 'with']
-	} else {
-		['as', 'with']
+	if clause.forward {
+		return []
 	}
-	detail := if clause.forward { 'vcss @forward clause' } else { 'vcss @use clause' }
+	keywords := ['as', 'with']
+	detail := 'vcss @use clause'
 	cursor_byte := byte_index_for_rune_col(line_text, character)
 	mut items := []json2.Any{}
 	for kw in keywords {
@@ -1434,10 +1433,10 @@ fn completion_use_builtin_names(typed string) []string {
 }
 
 // use_path_needs_semicolon reports whether the completed path must terminate
-// the statement. A clause that follows the path (`as`, `with`, `show`, `hide`)
-// means the `;` belongs at the end of that clause, not right after the path.
+// the statement. An @use clause that follows the path (`as`, `with`) means the
+// `;` belongs at the end of that clause, not right after the path.
 fn use_path_needs_semicolon(tail string) bool {
-	for stop in [';', 'with', 'as', 'show', 'hide'] {
+	for stop in [';', 'with', 'as'] {
 		if tail.starts_with(stop) {
 			return false
 		}

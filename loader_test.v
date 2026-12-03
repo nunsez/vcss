@@ -205,28 +205,6 @@ fn test_use_raw_css_once() {
 	assert out.contains('.a {')
 }
 
-fn test_forward_show_and_prefix() {
-	dir := temp_root('forward-show')
-	write(os.join_path(dir, 'theme.vcss'), '$brand := #06c;\n$radius := 4px;\n@mixin button { .btn { color: #{$brand}; } }\n')
-	write(os.join_path(dir, 'index.vcss'), '@forward "theme.vcss" show $brand, button as th-*;\n')
-	main := os.join_path(dir, 'main.vcss')
-	write(main, '@use "index.vcss";\n.a { color: #{index.$th-brand}; }\n@include index.th-button;\n')
-	out := compile_file(main) or { panic(err.msg()) }
-	assert out.contains('color: #06c;')
-	assert out.contains('.btn {')
-}
-
-fn test_forward_transitive_and_config() {
-	dir := temp_root('forward-config')
-	write(os.join_path(dir, 'theme.vcss'), '$brand := #06c;\n.a { color: #{$brand}; }\n')
-	write(os.join_path(dir, 'index.vcss'), '@forward "theme.vcss" with ($brand: #333);\n')
-	main := os.join_path(dir, 'main.vcss')
-	write(main, '@use "index.vcss" with ($brand: red);\n.b { color: #{index.$brand}; }\n')
-	out := compile_file(main) or { panic(err.msg()) }
-	assert out.contains('color: red;')
-	assert out.contains('.a {')
-}
-
 fn test_forward_transitive_exports() {
 	dir := temp_root('forward-transitive')
 	write(os.join_path(dir, 'a.vcss'), '$x := 1;\n')
@@ -320,15 +298,6 @@ fn test_use_private_access_errors() {
 	assert use_err(bad_mixin).contains('not exported')
 }
 
-fn test_forward_show_hides_other_members() {
-	dir := temp_root('forward-show-hide')
-	write(os.join_path(dir, 'theme.vcss'), '$brand := #06c;\n$radius := 4px;\n')
-	write(os.join_path(dir, 'index.vcss'), '@forward "theme.vcss" show $brand;\n')
-	main := os.join_path(dir, 'main.vcss')
-	write(main, '@use "index.vcss";\n.a { x: #{index.$radius}; }\n')
-	assert use_err(main).contains('not exported')
-}
-
 fn test_use_unknown_config() {
 	dir := temp_root('use-unknown-config')
 	write(os.join_path(dir, 'tokens.vcss'), '$brand := #06c;\n')
@@ -361,14 +330,6 @@ fn test_use_as_star_rejected() {
 	assert use_err(main).contains('as * is not supported')
 }
 
-fn test_forward_show_and_hide_rejected() {
-	dir := temp_root('forward-show-hide-both')
-	write(os.join_path(dir, 'theme.vcss'), '$brand := #06c;\n')
-	main := os.join_path(dir, 'main.vcss')
-	write(main, '@forward "theme.vcss" show $brand hide $brand;\n')
-	assert use_err(main).contains('both show and hide')
-}
-
 fn test_use_different_config_errors() {
 	dir := temp_root('use-diff-config')
 	write(os.join_path(dir, 'tokens.vcss'), '$brand := #06c;\n')
@@ -385,16 +346,6 @@ fn test_module_content_uses_caller_scope() {
 	out := compile_file(main) or { panic(err.msg()) }
 	assert out.contains('.w {')
 	assert out.contains('color: red;')
-}
-
-fn test_forward_default_without_override() {
-	dir := temp_root('forward-default')
-	write(os.join_path(dir, 'theme.vcss'), '$brand := #06c;\n.a { color: #{$brand}; }\n')
-	write(os.join_path(dir, 'index.vcss'), '@forward "theme.vcss" with ($brand: #333);\n')
-	main := os.join_path(dir, 'main.vcss')
-	write(main, '@use "index.vcss";\n.b { color: #{index.$brand}; }\n')
-	out := compile_file(main) or { panic(err.msg()) }
-	assert out.contains('color: #333;')
 }
 
 fn test_use_config_from_caller_var() {
@@ -418,15 +369,6 @@ fn test_module_css_order() {
 	ti := out.index('.theme {') or { -1 }
 	ii := out.index('.index {') or { -1 }
 	assert di >= 0 && ti > di && ii > ti
-}
-
-fn test_forward_builtin_show() {
-	dir := temp_root('builtin-forward')
-	write(os.join_path(dir, 'index.vcss'), '@forward "vcss:list" show length;\n')
-	main := os.join_path(dir, 'main.vcss')
-	write(main, '@use "index.vcss";\n$l := [a, b];\n.a { v: #{index.length($l)}; }\n')
-	out := compile_file(main) or { panic(err.msg()) }
-	assert out.contains('v: 2;')
 }
 
 fn test_module_mixin_global_accumulator_is_live() {
@@ -497,28 +439,6 @@ fn test_inspect_module_exports() {
 	builtin := inspect_module('vcss:list') or { panic(err.msg()) }
 	assert 'to-text' in builtin.functions
 	assert 'length' in builtin.functions
-}
-
-fn test_forward_unknown_member_rejected() {
-	dir := temp_root('forward-unknown')
-	write(os.join_path(dir, 'm.vcss'), '$brand := red;\n')
-	main := os.join_path(dir, 'main.vcss')
-	write(main, '@forward "m.vcss" show $missing;\n')
-	if _ := compile_file_result(main) {
-		assert false, 'expected an unknown @forward member error'
-	} else {
-		assert err.msg().contains('unknown member')
-	}
-}
-
-fn test_forward_default_skips_undefined_when_configured() {
-	dir := temp_root('forward-lazy-default')
-	write(os.join_path(dir, 'b.vcss'), '$x := 0;\n.b { v: $x; }\n')
-	write(os.join_path(dir, 'a.vcss'), '@forward "b.vcss" with ($x: $undefined);\n')
-	main := os.join_path(dir, 'main.vcss')
-	write(main, '@use "a.vcss" with ($x: 1);\n')
-	out := compile_file_result(main) or { panic(err.msg()) }
-	assert out.css.contains('v: 1;')
 }
 
 fn test_inspect_module_evaluates_top_level_and_does_not_poison_css_cache() {

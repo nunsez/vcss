@@ -289,11 +289,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				if ctx.uses_closed {
 					return ctx.err(n.span, .structure, '@forward must come before other rules')
 				}
-				eff, passed := ctx.forward_config(n.config)!
-				mod := ctx.load_module(n.span, n.path, eff, '@forward')!
-				for name in passed {
-					ctx.consumed_config[name] = true
-				}
+				mod := ctx.load_module(n.span, n.path, map[string]Value{}, '@forward')!
 				if mod.key !in ctx.module_deps {
 					ctx.module_deps << mod.key
 				}

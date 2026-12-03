@@ -588,47 +588,15 @@ fn test_lsp_definition_follows_forward_chain() {
 	index := os.join_path(dir, 'index.vcss')
 	main := os.join_path(dir, 'main.vcss')
 	os.write_file(base, '// Base brand\n$brand := #06c;\n') or { panic(err.msg()) }
-	os.write_file(index, '@forward "base.vcss" as p-*;\n') or { panic(err.msg()) }
-	text := '@use "index.vcss";\n.a { color: #{$index.$p-brand}; }\n'
+	os.write_file(index, '@forward "base.vcss";\n') or { panic(err.msg()) }
+	text := '@use "index.vcss";\n.a { color: #{$index.$brand}; }\n'
 	uri := path_to_uri(main)
 	mut prov := vcss.new_disk_provider()
 	mut cache := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
-	col := text.split_into_lines()[1].index('$p-brand') or { panic('no member') }
+	col := text.split_into_lines()[1].index('$brand') or { panic('no member') }
 	assert hover_at(text, uri, 1, col + 1, mut cache).contains('Base brand')
 	loc := definition_at(text, uri, 1, col + 1, mut cache) or { panic('no forwarded definition') }
 	assert any_str(any_mget(loc, 'uri')).ends_with('base.vcss')
-}
-
-fn test_lsp_forward_show_hide_limits_definition() {
-	dir := temp_test_dir('forward-show')
-	defer { remove_test_dir(dir) }
-	base := os.join_path(dir, 'base.vcss')
-	index := os.join_path(dir, 'index.vcss')
-	main := os.join_path(dir, 'main.vcss')
-	os.write_file(base, '/* A */\n$a := 1;\n/* B */\n$b := 2;\n') or { panic(err.msg()) }
-	os.write_file(index, '@forward "base.vcss" show $a;\n') or { panic(err.msg()) }
-	text := '@use "index.vcss";\n.a { x: #{$index.$a}; y: #{$index.$b}; }\n'
-	uri := path_to_uri(main)
-	mut prov := vcss.new_disk_provider()
-	mut cache := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
-	line := text.split_into_lines()[1]
-	a_col := line.index('$a') or { panic('no a') }
-	b_col := line.index('$b') or { panic('no b') }
-	assert definition_at(text, uri, 1, a_col + 1, mut cache) != none
-	assert definition_at(text, uri, 1, b_col + 1, mut cache) == none
-}
-
-fn test_lsp_forward_show_distinguishes_kind() {
-	dir := temp_test_dir('forward-kind')
-	defer { remove_test_dir(dir) }
-	base := os.join_path(dir, 'base.vcss')
-	index := os.join_path(dir, 'index.vcss')
-	os.write_file(base, '$brand := 1;\n@mixin brand { x: y; }\n') or { panic(err.msg()) }
-	os.write_file(index, '@forward "base.vcss" show $brand;\n') or { panic(err.msg()) }
-	mut prov := vcss.new_disk_provider()
-	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
-	assert vcss.resolve_module_member(index, 'brand', .variable, mut comp) != none
-	assert vcss.resolve_module_member(index, 'brand', .mixin, mut comp) == none
 }
 
 fn test_lsp_module_mixin_hover_and_definition() {
@@ -1590,7 +1558,7 @@ fn test_lsp_completion_use_path_keeps_following_clause() {
 		panic(err.msg())
 	}
 	uri := path_to_uri(main)
-	for src in ['@use "to" as t\n', '@use "to" show $brand\n', '@forward "to" hide $brand\n'] {
+	for src in ['@use "to" as t\n'] {
 		doc := doc_for(src, uri)
 		mut prov := vcss.new_disk_provider()
 		mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
@@ -1617,8 +1585,6 @@ fn test_lsp_completion_use_path_needs_semicolon() {
 	assert !use_path_needs_semicolon(';')
 	assert !use_path_needs_semicolon('with (')
 	assert !use_path_needs_semicolon('as t')
-	assert !use_path_needs_semicolon('show $a')
-	assert !use_path_needs_semicolon('hide $a')
 }
 
 fn test_lsp_definition_follows_use_and_forward_paths() {
@@ -2795,42 +2761,6 @@ fn test_lsp_completion_use_clause_after_path() {
 	assert any_str(any_mget(edit, 'newText')) == 'with ('
 	start := any_map(any_mget(any_map(any_mget(edit, 'range')), 'start'))
 	assert any_int(any_mget(start, 'character')) == 19
-}
-
-fn test_lsp_completion_forward_clauses() {
-	dir := temp_test_dir('completion-forward-clause')
-	defer {
-		remove_test_dir(dir)
-	}
-	main := os.join_path(dir, 'main.vcss')
-	os.write_file(os.join_path(dir, 'tokens.vcss'), '$brand := red;\n') or {
-		panic(err.msg())
-	}
-	uri := path_to_uri(main)
-	doc := doc_for('@forward "tokens.vcss" sh\n', uri)
-	mut prov := vcss.new_disk_provider()
-	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
-	mut exports := map[string]LspExportEntry{}
-	payload := completion_payload(doc, uri, 0, 25, mut comp, mut exports, []string{}, false)
-	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
-	mut labels := []string{}
-	for item in items {
-		labels << any_str(any_mget(any_map(item), 'label'))
-	}
-	assert 'show' in labels
-	assert 'hide' in labels
-	assert '@use' !in labels
-	mut show_item := map[string]json2.Any{}
-	for item in items {
-		m := any_map(item)
-		if any_str(any_mget(m, 'label')) == 'show' {
-			show_item = m.clone()
-		}
-	}
-	edit := any_map(any_mget(show_item, 'textEdit'))
-	assert any_str(any_mget(edit, 'newText')) == 'show '
-	start := any_map(any_mget(any_map(any_mget(edit, 'range')), 'start'))
-	assert any_int(any_mget(start, 'character')) == 23
 }
 
 fn test_lsp_completion_use_as_argument_offers_no_clauses() {
