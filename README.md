@@ -112,6 +112,9 @@ BEM users should write the flat selector or use `@scope`:
   compile time; values may be numbers, text, lists, or maps. Use `@property` +
   `var()` + `color-mix()`/`light-dark()` for runtime theming.
 - `@use "reset.css"` is a raw CSS module, inserted once without parsing.
+- `@use "x.vcss" layer(components)` wraps only that module's own CSS in
+  `@layer components { ... }`. Dependencies keep their own layers; the same
+  module must use one layer. `@layer name;` statements may precede `@use`.
 - `@forward "x.vcss"` re-exports all public members of a module for barrel
   files. A module is one public API; `_name` is private. To export a subset,
   split the module or re-export it from a dedicated module.

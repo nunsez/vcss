@@ -95,7 +95,9 @@ rule         = prelude block ;
 
 directive    = use | forward | if-chain | each | mixin | include | content
              | error-dir | warn-dir ;
-use          = "@use" string [ "as" ident ] [ "with" "(" config ")" ] ";" ;
+use          = "@use" string [ "as" ident ] [ "layer" "(" layer ")" ]
+               [ "with" "(" config ")" ] ";" ;
+layer        = ident { "." ident } ;
 forward      = "@forward" string ";" ;
 mixin        = "@mixin" ident [ "(" params ")" ] block ;
 include      = "@include" [ ident "." ] ident [ "(" [ args ] ")" ]
@@ -265,7 +267,7 @@ $gap = 16px;      /* assignment to the nearest visible binding */
   lists, or maps. Quoted and unquoted text are different configuration values:
   direct substitution preserves the quote, so `"x"` and `x` can emit
   different CSS and are not merged into one module load.
-- Each optional clause (`as`, `with`) may appear at most once.
+- Each optional clause (`as`, `layer`, `with`) may appear at most once.
 - A module is loaded once per compilation. Its CSS is emitted once, before the
   current module's CSS. Members re-exported by `@forward` are used through the
   namespace of the module that forwards them, not the original one.
@@ -296,7 +298,27 @@ $gap = 16px;      /* assignment to the nearest visible binding */
   re-export a subset of a module's public members; colliding names must be
   resolved by module design.
 
-### 7.3 `@mixin` / `@include` / `@content`
+### 7.3 Cascade layers
+
+```vcss
+@use "reset.css" layer(base);
+@use "components.vcss" layer(components);
+@use "tokens.vcss" layer(vendor.tokens);
+```
+
+- `layer(name)` wraps only the used module's own CSS in `@layer name { ... }`.
+  Its dependencies keep the layers they request themselves.
+- A dotted name (`vendor.tokens`) is a literal layer name, not a nested
+  selector or a namespace.
+- A module is loaded once. Requesting the same module with a different layer
+  is an error; the same layer is fine.
+- `@forward` never takes a layer. Builtin `vcss:*` modules cannot be layered.
+- A layer statement (`@layer base, components;`) may appear before `@use` and
+  `@forward`; it is emitted in source order and does not close the module
+  prelude. `@layer` blocks follow the normal style-rule ordering.
+- vcss does not reorder or synthesize layer declarations.
+
+### 7.4 `@mixin` / `@include` / `@content`
 
 ```vcss
 @mixin button($bg: #333, $fg: #fff) {
@@ -323,7 +345,7 @@ $gap = 16px;      /* assignment to the nearest visible binding */
 - Mixin/content nesting is limited to 32.
 - Qualified call: `@include ns.button`.
 
-### 7.4 `@if` / `@else if` / `@else`
+### 7.5 `@if` / `@else if` / `@else`
 
 ```vcss
 @if $gap > 4px { .a { gap: $gap; } }
@@ -334,7 +356,7 @@ $gap = 16px;      /* assignment to the nearest visible binding */
 Operators: `== != < > <= >= and or not`. Mixing `and`/`or` without parentheses
 is not allowed. `@if` and `@else` create a normal lexical scope.
 
-### 7.5 `@each`
+### 7.6 `@each`
 
 ```vcss
 @each $i in [1..12] { .col-$i { width: #{$i * 8.333}%; } }
@@ -349,7 +371,7 @@ is not allowed. `@if` and `@else` create a normal lexical scope.
 - Loop variables are fresh on each iteration and are not visible after the loop.
   Two loop variables with the same name are an error.
 
-### 7.6 `@warn` / `@error`
+### 7.7 `@warn` / `@error`
 
 ```vcss
 @warn "deprecated #{$name}";
@@ -361,7 +383,7 @@ expression is not accepted. `@warn` does not stop compilation; the message is
 added to `CompileResult.warnings` (and `CheckResult.warnings`) and printed by
 the CLI to stderr. `@error` stops compilation with a source position.
 
-### 7.7 Built-in modules
+### 7.8 Built-in modules
 
 ```vcss
 @use "vcss:list";

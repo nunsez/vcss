@@ -231,10 +231,11 @@ deps := vcss.collect_dependencies(src, 'app.vcss')
 ```
 
 `collect_dependencies` walks `@use` and `@forward` with the real parser, so
-comments, `with (...)` and multi-line directives are handled correctly. Built-in
-`vcss:*` modules are skipped, raw CSS modules are listed but not parsed, missing
-files are kept so a watcher can wait for them, and parse errors do not abort the
-walk. `CompileOptions.root` is enforced; paths outside the root are skipped. The
+comments, `with (...)` and multi-line directives are handled correctly. Local
+`@import` URLs are included as graph edges; external `http(s)://`, `//` and
+`data:` URLs are skipped. Built-in `vcss:*` modules are skipped, raw CSS modules
+are listed but not parsed, missing files are kept so a watcher can wait for
+them, and parse errors do not abort the walk. `CompileOptions.root` is enforced; paths outside the root are skipped. The
 result is deduplicated and starts with `filename` unless it is stdin. It never
 evaluates the document, so it is cheap and safe to call on every change.
 
@@ -509,8 +510,9 @@ for d in index.css_decls {
 ```
 
 `SourceCssDeclaration` records the authored property text and value span for
-tooling. `SourceUse` carries the `@use` directive span in addition to the path
-and namespace spans, so a tool can add an explicit `as <ns>`.
+tooling. `SourceUse` carries the `@use` directive span in addition to the path,
+namespace and layer spans, so a tool can add an explicit `as <ns>` or
+`layer(<name>)`.
 
 Named mixin arguments (`@include m($x: 1)`) participate in rename and
 find-references.

@@ -275,6 +275,8 @@ variable declarations or a false `@if`) is kept as an empty block.
 @use "reset.css";            /* raw CSS, emitted once */
 @use "tokens.vcss" as t;     /* explicit namespace */
 @use "tokens.vcss" with ($brand: #06c);
+@use "components.vcss" layer(components);
+@use "reset.css" layer(base);
 ```
 
 Paths are exact: no extension guessing, partials or index files; extension
@@ -312,6 +314,13 @@ cannot change per page or per theme at runtime.
 /* index.vcss */
 @forward "tokens.vcss";
 ```
+
+`@use ... layer(name)` wraps only the used module's own CSS in
+`@layer name { ... }`; dependencies keep the layers they request themselves.
+A dotted name such as `vendor.tokens` is a literal layer name. A module must
+always use the same layer, `@forward` never takes a layer, and builtin modules
+cannot be layered. `@layer base, components;` statements may appear before
+`@use`/`@forward` and are emitted in source order.
 
 `@forward` re-exports all public members and supports transitive forwards and
 load-once CSS. There are no `show`, `hide`, `as prefix-*` or `with` clauses:
