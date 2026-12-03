@@ -63,7 +63,7 @@ $names := [sm, md, lg];
 $sizes := [4px, 8px, 16px];
 
 @each $i, $name in $names {
-	.m-$name { margin: #{$sizes[$i]}; }
+	.m-#{$name} { margin: #{$sizes[$i]}; }
 }
 
 .card {
@@ -80,9 +80,15 @@ vcss example.vcss
 ```
 
 ```css
-.m-sm { margin: 4px; }
-.m-md { margin: 8px; }
-.m-lg { margin: 16px; }
+.m-sm {
+  margin: 4px;
+}
+.m-md {
+  margin: 8px;
+}
+.m-lg {
+  margin: 16px;
+}
 .card {
   color: #06c;
   padding: 0 16px;
@@ -182,9 +188,10 @@ Check caniuse for exact versions.
 - Source maps are token-level for selectors, at-rule preludes, declaration
   properties and values. Comments and raw `.css` modules are intentionally
   mapped line by line.
-- Long-lived `Compiler`/LSP caches other than the bounded selector map have no
-  automatic eviction. Call `invalidate(path)` or `reset()` when the workspace
-  changes substantially; both keep unsaved `Overlay` buffers.
+- Long-lived caches (module, index, signature, workspace and selector map) are
+  bounded and evict entries FIFO. Call `invalidate(path)` to drop state for a
+  file you know changed, or `reset()` to drop everything. Both keep unsaved
+  `Overlay` buffers.
 
 ## Tests
 

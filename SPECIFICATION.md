@@ -362,8 +362,8 @@ is not allowed. `@if` and `@else` create a normal lexical scope.
 ### 7.6 `@each`
 
 ```vcss
-@each $i in [1..12] { .col-$i { width: #{$i * 8.333}%; } }
-@each $name, $value in $colors { .text-$name { color: $value; } }
+@each $i in [1..12] { .col-#{$i} { width: #{$i * 8.333}%; } }
+@each $name, $value in $colors { .text-#{$name} { color: $value; } }
 @each $i, $s in $sizes { .m-#{$i}-#{$s} { margin: $s; } }
 ```
 
@@ -486,8 +486,8 @@ formatting would change the file.
 | `-h`, `-V` | help/version |
 
 Exit codes: `0` success, `1` compile/I/O error or a failed warning gate,
-`2` usage error. A `.css` input to build/check is exit code 2; `fmt` and
-`lint` accept `.css` directly. Raw CSS is still included via `@use`.
+`2` usage error. A `.css` input to build, check, `fmt` or `lint` is exit code
+2; `.css` files are data reached through `@use`.
 `--deps`/`--deps=json` build the graph without compiling, so they also succeed
 when the source has syntax errors or missing modules.
 

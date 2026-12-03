@@ -44,6 +44,7 @@ Response:
   "css": ".a { color: red; }\n",
   "sourceMap": "{\"version\":3,...}",
   "deps": ["/abs/src/app.vcss"],
+  "depsTruncated": false,
   "warnings": [],
   "errors": []
 }

@@ -262,11 +262,14 @@ vcss --diagnostics=json src/app.vcss > diagnostics.json
   "diagnostics": [
     {
       "severity": "warning",
+      "source": "vcss",
       "category": "user",
       "code": "user",
       "path": "src/app.vcss",
       "line": 1,
       "column": 1,
+      "end_line": 1,
+      "end_column": 1,
       "message": "deprecated token",
       "snippet": "",
       "includes": [],

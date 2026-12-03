@@ -169,11 +169,11 @@ escapes and allows raw newlines. Escaping is normative in SPEC §3.
 @else { .c { gap: 0; } }
 
 @each $i in [1..12] {
-	@if $i % 2 == 0 { .col-$i { width: #{$i * 8.333}%; } }
+	@if $i % 2 == 0 { .col-#{$i} { width: #{$i * 8.333}%; } }
 }
 
 @each $name, $value in $colors {
-	.text-$name { color: $value; }
+	.text-#{$name} { color: $value; }
 }
 ```
 
@@ -231,7 +231,7 @@ definitions are rejected.
 ```vcss
 @mixin respond {
 	@each $bp in $breakpoints {
-		@media (min-width: $bp) {
+		@media (min-width: #{$bp}) {
 			@content;
 		}
 	}
@@ -283,7 +283,9 @@ matching is case-insensitive (`.VCSS` is a module too). `@use` and
 with `_` and are not exported.
 
 A module's variables, mixins, and (builtin) functions are reachable only
-through its namespace — `t.$brand`, `@include t.button`, `list.length($items)`.
+through its namespace — `t.$brand`, `@include t.button`, and
+`list.length($items)` in an expression or `#{list.length($items)}` in a value
+position.
 Unqualified access is an error: `@use` imports no names into the caller's scope,
 and there is no `as *`. Members re-exported with `@forward` are used through
 the forwarding module's namespace.

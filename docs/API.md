@@ -261,9 +261,9 @@ exports := compiler.inspect_module('tokens.vcss')!
 
 With the overlay-backed compiler from above, `Compiler` owns a `ModuleCache`, an
 internal index cache and the `SourceProvider`. It is **not thread-safe**: use
-one compiler per worker. The caches have no automatic eviction; long-lived
-servers call `invalidate(path)` for files they know changed and `reset()` when
-the compiler grows or changes shape.
+one compiler per worker. The module, index and signature caches are bounded and
+evict entries FIFO. Long-lived servers still call `invalidate(path)` for files
+they know changed and `reset()` when the compiler grows or changes shape.
 
 - `compile`, `compile_file`, `compile_parsed_result` and
   `Compiler.inspect_module` share the same `ModuleCache` object; inspect-only
