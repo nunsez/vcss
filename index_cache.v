@@ -28,12 +28,12 @@ fn (mut c IndexCache) load_with(path string, fs SourceProvider) ?SourceIndex {
 		}
 	}
 	key := canonical_path(path, fs.is_virtual())
-	signature := fs.sig(path)
-	if signature.is_missing() {
-		c.remove_key(key)
-		return none
-	}
 	if entry := c.entries[key] {
+		signature := fs.sig(path)
+		if signature.is_missing() {
+			c.remove_key(key)
+			return none
+		}
 		if entry.signature.same_content(signature) {
 			return entry.index
 		}
