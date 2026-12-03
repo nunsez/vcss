@@ -532,6 +532,33 @@ fn test_workspace_symbols_query() {
 	assert os.file_name(symbols[0].path) == 'tokens.vcss'
 }
 
+fn test_workspace_ignores_overlay_outside_roots_and_non_vcss() {
+	dir := rename_temp_dir('overlay-filter')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	root := os.join_path(dir, 'root')
+	os.mkdir_all(root, os.MkdirParams{}) or { panic(err.msg()) }
+	inside := os.join_path(root, 'inside.vcss')
+	outside := os.join_path(dir, 'outside.vcss')
+	css := os.join_path(root, 'notes.css')
+	symbols := vcss.workspace_symbols('',
+		roots:   [root]
+		overlay: {
+			inside:  '$inside := 1;\n'
+			outside: '$outside := 1;\n'
+			css:     '$css_only := 1;\n'
+		}
+	)!
+	mut names := []string{}
+	for symbol in symbols {
+		names << symbol.name
+	}
+	assert 'inside' in names
+	assert 'outside' !in names
+	assert 'css_only' !in names
+}
+
 fn test_workspace_cache_invalidates_changed_file() {
 	dir := rename_temp_dir('cache')
 	defer {

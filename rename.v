@@ -157,6 +157,22 @@ fn collect_workspace_files(roots []string, overlay map[string]string, max_files 
 	return collect_workspace_files_with(roots, overlay, max_files, false)
 }
 
+fn path_within_roots(roots []string, path string) bool {
+	if roots.len == 0 {
+		return true
+	}
+	norm := os.norm_path(os.abs_path(path))
+	for root in roots {
+		raw := os.norm_path(os.abs_path(root))
+		resolved := canonical_path(root, false)
+		if norm == raw || norm.starts_with(raw + os.path_separator) || norm == resolved
+			|| norm.starts_with(resolved + os.path_separator) {
+			return true
+		}
+	}
+	return false
+}
+
 fn collect_workspace_files_with(roots []string, overlay map[string]string, max_files int, include_css bool) ([]string, bool) {
 	extensions := if include_css { ['.vcss', '.css'] } else { ['.vcss'] }
 	result := collect_files(
@@ -173,7 +189,10 @@ fn collect_workspace_files_with(roots []string, overlay map[string]string, max_f
 	mut truncated := result.truncated
 	for path, _ in overlay {
 		key := os.norm_path(os.abs_path(path))
-		if key in seen {
+		if key in seen || os.file_ext(key).to_lower() !in extensions {
+			continue
+		}
+		if !path_within_roots(roots, key) {
 			continue
 		}
 		if out.len >= max_files {
