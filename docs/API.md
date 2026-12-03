@@ -327,6 +327,29 @@ arena; ids are `i32` and `css_empty_node` is `-1`. `CvNode.is_unclosed()`
 reports a block or function whose closing delimiter is missing. `is_css_ident_start(r)` and
 `is_css_ident_char(r)` are the shared CSS identifier predicates.
 
+## Lossless CST
+
+`parse_cst(src, filename)` returns the lossless concrete syntax tree. It is the
+tooling-facing view: language nodes, CSS component values, comments and trivia
+share one flat `CssTree` arena and one byte-span coordinate system.
+
+```v
+cst := vcss.parse_cst(src, 'app.vcss')
+assert cst.serialize() == src // exact source round-trip
+root := cst.node(cst.children[int(cst.root_start)])
+for id in cst.children_of(root) {
+	node := cst.node(id)
+	println('${node.cst_kind} ${node.span.line}:${node.span.col}')
+}
+```
+
+`Cst` is an alias of `CssTree`. Language nodes use `cst_kind` and keep the exact
+source slice in `text`; CSS nodes keep their component-value kind. Children are
+`i32` ids in the same arena, so a tool can walk both layers without a second
+parse. `CstPayload` stores names, name spans and structured expressions for
+language nodes. `parse_cst` is on demand: the compile hot path does not build it
+until a tool asks for it.
+
 ## Provider constructors
 
 `new_disk_provider()`, `new_cached_provider(inner)`, `cached_provider(inner)`,

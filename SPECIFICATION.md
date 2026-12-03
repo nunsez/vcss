@@ -622,7 +622,10 @@ property grammar.
 
 Rule preludes, declaration names/values and at-rule preludes are stored in the
 language AST as `CssFragment`: a `CssTree` plus bridge nodes for `$var` and
-`#{...}`. Substituted text is reparsed into component values before emit, so
+`#{...}`. The tooling-facing `parse_cst` merges those fragments and the
+language nodes into one lossless `Cst` arena with exact source slices, spans and
+trivia. It is built on demand, so the compile hot path keeps the chunked AST
+and fragment representation. Substituted text is reparsed into component values before emit, so
 generated CSS is subject to the same structural rules as authored CSS.
 Whitespace lives on nodes as `pre_ws`, so serialization stays byte-exact and the
 emitter can re-indent continuation lines. Rule bodies use canonical block

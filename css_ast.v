@@ -11,6 +11,32 @@ pub const css_empty_node = i32(-1)
 // input still round-trips exactly.
 pub const cv_flag_unclosed = u8(1)
 
+// CstKind classifies a node in the lossless concrete syntax tree. CSS
+// component-value nodes keep `.none`; language nodes carry their construct.
+pub enum CstKind as u8 {
+	none
+	document
+	rule
+	declaration
+	at_rule
+	var_decl
+	comment
+	use
+	forward
+	if_chain
+	if_branch
+	each
+	warn
+	error
+	mixin
+	include
+	content
+	prelude
+	value
+	expression
+	body
+}
+
 // CssTokenKind classifies a preserved CSS token. The structural kinds are
 // produced by the tokenizer; the component-value parser turns `{`, `[` and
 // `(` into simple blocks and `name(` into a function.
@@ -88,8 +114,10 @@ pub mut:
 	span           Span
 	source         string
 	lang_kind      TokenKind
-	payload        i32 = -1
-	bridge         i32 = -1
+	payload        i32     = -1
+	bridge         i32     = -1
+	cst_kind       CstKind = .none
+	cst_payload    i32     = -1
 }
 
 // as_token reconstructs the language token payload of a preserved node.
@@ -106,6 +134,17 @@ fn (n &CvNode) as_token(tree &CssTree) Token {
 }
 
 @[inline]
+fn (t &CssTree) cst_payload_of(n &CvNode) &CstPayload {
+	if t.cst_payloads == unsafe { nil } || n.cst_payload < 0
+		|| int(n.cst_payload) >= t.cst_payloads.items.len {
+		return &empty_cst_payload
+	}
+	return &t.cst_payloads.items[int(n.cst_payload)]
+}
+
+const empty_cst_payload = CstPayload{}
+
+@[inline]
 fn (t &CssTree) payload_of(n &CvNode) &TokenPayload {
 	if t.payloads == unsafe { nil } || n.payload < 0 || int(n.payload) >= t.payloads.items.len {
 		return &empty_token_payload
@@ -119,17 +158,37 @@ pub fn (n &CvNode) is_unclosed() bool {
 	return n.flags & cv_flag_unclosed != 0
 }
 
-// CssTree is the flat arena of one parsed CSS text. `root_start` and
-// `root_count` index the top-level component values in `children`.
+// CstPayload holds language-level facts that do not belong in every CSS node:
+// names, spans and structured expressions. It is allocated only for language
+// nodes, so CSS nodes keep their compact representation.
+pub struct CstPayload {
+pub:
+	name      string
+	name_span Span
+	names     []string
+	expr      Expr
+}
+
+pub struct CstPayloadArena {
+mut:
+	items []CstPayload
+}
+
+// CssTree is the flat arena of one parsed CSS text or one lossless CST.
+// `root_start` and `root_count` index the top-level component values in
+// `children`. A document CST uses one root node whose `text` is the exact
+// source, so serialization round-trips even though language nodes also carry
+// structural children.
 pub struct CssTree {
 pub mut:
-	src        string
-	nodes      []CvNode
-	children   []i32
-	bridges    []CvBridge
-	payloads   &TokenPayloadArena = unsafe { nil }
-	root_start i32
-	root_count i32
+	src          string
+	nodes        []CvNode
+	children     []i32
+	bridges      []CvBridge
+	payloads     &TokenPayloadArena = unsafe { nil }
+	cst_payloads &CstPayloadArena   = unsafe { nil }
+	root_start   i32
+	root_count   i32
 }
 
 const css_empty_cv_node = CvNode{}
