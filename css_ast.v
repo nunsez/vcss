@@ -170,6 +170,9 @@ pub:
 	// node_id indexes CssTree.source_nodes for the parsed language node. It is
 	// -1 for structural wrappers such as prelude/value/expression.
 	node_id int = -1
+	// header_end is the byte offset of the opening `{` for a block node. It is
+	// 0 for statements without a body.
+	header_end int
 }
 
 pub struct CstPayloadArena {

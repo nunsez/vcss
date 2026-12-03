@@ -742,9 +742,10 @@ library callers keep explicit control.
 formatted := vcss.format_source(src, 'app.vcss', '\t')!
 ```
 
-`format_source` changes structural indentation and normalizes separators in vcss
-statements, including `:=` and `=` spacing; multiline block comments, strings and raw literals are preserved
-verbatim. The CLI and the LSP both use tabs.
+`format_source` formats from the lossless CST: block layout and declarations are
+canonicalized, code whitespace is collapsed, and `: ` follows a property name.
+Strings, raw literals, URLs and comment contents are preserved verbatim. The CLI
+and the LSP both use tabs.
 
 ## Version
 

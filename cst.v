@@ -95,7 +95,10 @@ fn (mut b CstBuilder) add_node(n Node, node_id int, pre_ws string, start int, en
 			body_start := if n.body_start.offset > 0 { n.body_start.offset + 1 } else { start }
 			body_end := if n.end_span.offset > 0 { n.end_span.offset } else { end }
 			children << b.add_nodes(n.body, body_start, body_end)
-			id := b.add_lang_node(.rule, n.span, pre_ws, start, end, CstPayload{ node_id: node_id })
+			id := b.add_lang_node(.rule, n.span, pre_ws, start, end, CstPayload{
+				node_id:    node_id
+				header_end: n.body_start.offset + 1
+			})
 			b.set_children(id, children)
 			return id
 		}
@@ -115,7 +118,10 @@ fn (mut b CstBuilder) add_node(n Node, node_id int, pre_ws string, start int, en
 				body_end := if n.end_span.offset > 0 { n.end_span.offset } else { end }
 				children << b.add_nodes(n.body, body_start, body_end)
 			}
-			id := b.add_lang_node(.at_rule, n.span, pre_ws, start, end, CstPayload{ node_id: node_id })
+			id := b.add_lang_node(.at_rule, n.span, pre_ws, start, end, CstPayload{
+				node_id:    node_id
+				header_end: n.body_start.offset + 1
+			})
 			b.set_children(id, children)
 			return id
 		}
@@ -174,7 +180,9 @@ fn (mut b CstBuilder) add_node(n Node, node_id int, pre_ws string, start int, en
 				}
 				body := b.add_nodes(branch.body, body_start, body_end)
 				bid := b.add_lang_node(.if_branch, branch.span, '', branch_start, branch_end,
-					CstPayload{})
+					CstPayload{
+						header_end: branch.body_start.offset + 1
+					})
 				b.set_children(bid, body)
 				children << bid
 			}
@@ -189,8 +197,9 @@ fn (mut b CstBuilder) add_node(n Node, node_id int, pre_ws string, start int, en
 			body_end := if n.end_span.offset > 0 { n.end_span.offset } else { end }
 			children << b.add_nodes(n.body, body_start, body_end)
 			id := b.add_lang_node(.each, n.span, pre_ws, start, end, CstPayload{
-				names:   n.names
-				node_id: node_id
+				names:      n.names
+				node_id:    node_id
+				header_end: n.body_start.offset + 1
 			})
 			b.set_children(id, children)
 			return id
@@ -207,9 +216,10 @@ fn (mut b CstBuilder) add_node(n Node, node_id int, pre_ws string, start int, en
 			body_end := if n.end_span.offset > 0 { n.end_span.offset } else { end }
 			children << b.add_nodes(n.body, body_start, body_end)
 			id := b.add_lang_node(.mixin, n.span, pre_ws, start, end, CstPayload{
-				name:      n.name
-				name_span: n.name_span
-				node_id:   node_id
+				name:       n.name
+				name_span:  n.name_span
+				node_id:    node_id
+				header_end: n.body_start.offset + 1
 			})
 			b.set_children(id, children)
 			return id
@@ -229,9 +239,10 @@ fn (mut b CstBuilder) add_node(n Node, node_id int, pre_ws string, start int, en
 				children << b.add_nodes(n.content, content_start, content_end)
 			}
 			id := b.add_lang_node(.include, n.span, pre_ws, start, end, CstPayload{
-				name:      n.name
-				name_span: n.name_span
-				node_id:   node_id
+				name:       n.name
+				name_span:  n.name_span
+				node_id:    node_id
+				header_end: n.content_start.offset + 1
 			})
 			b.set_children(id, children)
 			return id
@@ -289,7 +300,7 @@ fn (mut b CstBuilder) add_lang_node(kind CstKind, span Span, pre_ws string, star
 
 fn (mut b CstBuilder) add_cst_payload(payload CstPayload) i32 {
 	if payload.name == '' && payload.name_span.offset == 0 && payload.names.len == 0
-		&& payload.node_id < 0 && !expr_present(payload.expr) {
+		&& payload.node_id < 0 && payload.header_end == 0 && !expr_present(payload.expr) {
 		return -1
 	}
 	if b.tree.cst_payloads == unsafe { nil } {

@@ -42,9 +42,9 @@ for diagnostics (and is rejected for file input), and `--` ends option parsing
 so a path may start with `-`.
 
 `fmt` normalizes line endings to LF, strips a UTF-8 BOM, guarantees a final
-newline and collapses consecutive blank lines to one. It normalizes separators
-in vcss statements; ordinary CSS keeps its internal spacing. An empty file stays
-empty, so `fmt --verify` succeeds on it.
+newline and formats from the lossless CST: canonical blocks and declarations,
+collapsed code whitespace, preserved strings/raw literals/comments. An empty
+file stays empty, so `fmt --verify` succeeds on it.
 
 `fmt` is syntax-only: it formats a syntactically valid document even when the
 compiler would later reject it for a semantic error. Use `vcss --check` or a

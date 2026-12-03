@@ -464,12 +464,12 @@ vcss lint <path>  # opt-in, not part of a build
 vcss lsp          # only when built with -d langserver
 ```
 
-`fmt` uses LF, strips a UTF-8 BOM, guarantees a final newline, collapses
-consecutive blank lines to one and leaves an empty file empty. It normalizes
-separators only in vcss statements; ordinary CSS spacing is preserved.
-Multiline block comments are preserved verbatim; single-line comments are
-re-indented like ordinary lines. `fmt --verify` exits 1 when those rules would
-change the file.
+`fmt` uses LF, strips a UTF-8 BOM, guarantees a final newline and leaves an
+empty file empty. It formats from the lossless CST: blocks and declarations are
+canonicalized, code whitespace is collapsed, and `: ` is used after a property
+name. Strings, raw literals, URLs and comment contents are preserved verbatim.
+Line comments stay on their own indented line. `fmt --verify` exits 1 when
+formatting would change the file.
 
 | option | meaning |
 |---|---|
@@ -633,5 +633,6 @@ Whitespace lives on nodes as `pre_ws`, so serialization stays byte-exact and the
 emitter can re-indent continuation lines. Rule bodies use canonical block
 layout, not the author's line breaks. Expression values that are CSS text use
 the same fragment representation. Selector splitting and `&` detection
-also run on the fragment tree. The formatter remains line-based because it
-deliberately preserves line contents.
+also run on the fragment tree. The formatter walks the CST: block structure and
+declaration boundaries come from CST nodes, so it does not re-scan lines or
+re-tokenize statements on its own.

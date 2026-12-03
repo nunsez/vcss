@@ -101,7 +101,7 @@ fn test_cli() {
 	os.write_file(fmt_src, '.a{\ncolor:red;\n}\n') or { panic(err.msg()) }
 	r12 := sh('"${bin}" fmt "${fmt_src}"')
 	assert r12.exit_code == 0
-	assert r12.output.contains('\tcolor:red;')
+	assert r12.output.contains('\tcolor: red;')
 	r13 := sh('"${bin}" fmt --verify "${fmt_src}"')
 	assert r13.exit_code == 1
 	formatted := os.join_path(dir, 'formatted.vcss')
@@ -120,7 +120,7 @@ fn test_cli() {
 	os.write_file(fmt_write, '.a{\ncolor:red;\n}\n') or { panic(err.msg()) }
 	r14w := sh('"${bin}" fmt -w "${fmt_write}"')
 	assert r14w.exit_code == 0
-	assert (os.read_file(fmt_write) or { '' }).contains('\tcolor:red;')
+	assert (os.read_file(fmt_write) or { '' }).contains('\tcolor: red;')
 	r14v := sh('"${bin}" fmt --verify "${fmt_write}"')
 	assert r14v.exit_code == 0
 

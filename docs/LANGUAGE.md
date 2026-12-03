@@ -362,17 +362,12 @@ vcss fmt --verify styles.vcss
 vcss fmt - < styles.vcss
 ```
 
-The formatter re-indents structural blocks, collapses consecutive blank lines
-to one and normalizes separators in vcss statements (`$name`, `@use`,
-`@forward`, `@mixin`, `@include`, `@content`, `@if`, `@else`, `@each`, `@warn`,
-`@error`): no whitespace before `;`, `,`, `)` or `]`, none after `(` or `[`, and
-none before the colon of a parameter or config key; the spaces around `:=` and
-`=` stay. Ordinary CSS keeps its internal spacing. Multiline block comments,
-strings and raw literals are preserved verbatim; single-line comments are
-re-indented like ordinary lines. Braces, brackets and parentheses open a
-continuation level, so multi-line maps, lists and wrapped arguments stay
-aligned. The CLI formatter always uses tabs; LSP formatting maps the client's
-`insertSpaces`/`tabSize` to the indent unit.
+The formatter walks the lossless CST. It canonicalizes block layout and
+declarations: one statement per line, `property: value;`, and one space before
+an opening `{`. Code whitespace is collapsed, while strings, raw literals, URLs
+and comment contents are preserved verbatim. Line comments stay on their own
+indented line. The CLI formatter always uses tabs; LSP formatting maps the
+client's `insertSpaces`/`tabSize` to the indent unit.
 
 
 ## Output formatting
