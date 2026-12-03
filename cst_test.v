@@ -91,3 +91,13 @@ fn test_cst_preserves_leading_trivia() {
 	assert var_node.text.starts_with('$x')
 	assert var_node.span.line == 3
 }
+
+fn test_cst_incremental_reparse_boundary() {
+	src := '.a { x: y; }\n.b { z: w; }\n'
+	cst := parse_cst(src, 'x.vcss')
+	offset := src.index('.b') or { -1 }
+	span := cst.top_level_span_at(offset) or { panic('no boundary') }
+	assert span.offset == offset
+	assert cst.reparse_end(offset) == src.len
+	assert cst.top_level_span_at(src.len + 1) == none
+}

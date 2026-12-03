@@ -442,3 +442,38 @@ fn node_end(n Node, fallback int) int {
 		ContentDir { fallback }
 	}
 }
+
+// top_level_span_at returns the span of the top-level statement that owns
+// offset. It is the incremental reparse boundary for a language server: a
+// change inside one statement never requires reparsing its siblings.
+pub fn (cst &Cst) top_level_span_at(offset int) ?Span {
+	root := cst_root_id(cst)
+	for child in cst.children_of(cst.node(root)) {
+		n := cst.node(child)
+		start := n.span.offset
+		end := start + n.text.len
+		if offset >= start && offset <= end {
+			return Span{
+				offset: start
+				line:   n.span.line
+				col:    n.span.col
+			}
+		}
+	}
+	return none
+}
+
+// reparse_end returns the exclusive byte end of the top-level statement that
+// owns offset, or -1 when the offset is in leading/trailing trivia.
+pub fn (cst &Cst) reparse_end(offset int) int {
+	root := cst_root_id(cst)
+	for child in cst.children_of(cst.node(root)) {
+		n := cst.node(child)
+		start := n.span.offset
+		end := start + n.text.len
+		if offset >= start && offset <= end {
+			return end
+		}
+	}
+	return -1
+}

@@ -348,7 +348,9 @@ source slice in `text`; CSS nodes keep their component-value kind. Children are
 `i32` ids in the same arena, so a tool can walk both layers without a second
 parse. `CstPayload` stores names, name spans and structured expressions for
 language nodes. `parse_cst` is on demand: the compile hot path does not build it
-until a tool asks for it.
+until a tool asks for it. `Cst.top_level_span_at(offset)` and
+`Cst.reparse_end(offset)` return the incremental reparse boundary for a cursor
+or edit position.
 
 ## Provider constructors
 
