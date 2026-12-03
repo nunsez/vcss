@@ -4113,6 +4113,40 @@ fn test_lsp_document_color_uses_utf16_columns() {
 	assert any_int(any_mget(end, 'character')) == 31
 }
 
+fn test_heavy_worker_handles_document_color_and_highlight() {
+	tasks := chan HeavyTask{cap: 4}
+	results := chan HeavyResult{cap: 4}
+	go heavy_worker(tasks, results)
+	uri := 'file:///tmp/vcss-heavy-color.vcss'
+	tasks <- HeavyTask{
+		kind:    .document_color
+		id_json: '1'
+		path:    uri_path(uri)
+		text:    '.a { color: #fff; }\n'
+		uri:     uri
+		version: 1
+	}
+	color_result := <-results
+	assert color_result.payload.contains('"red"'), color_result.payload
+	highlight_uri := 'file:///tmp/vcss-heavy-highlight.vcss'
+	highlight_text := '$x := 1;\n.a { color: $x; }\n'
+	tasks <- HeavyTask{
+		kind:      .document_highlight
+		id_json:   '2'
+		path:      uri_path(highlight_uri)
+		text:      highlight_text
+		uri:       highlight_uri
+		version:   1
+		line:      0
+		character: 1
+	}
+	highlight_result := <-results
+	highlights := json2.decode[[]json2.Any](highlight_result.payload) or {
+		panic('invalid highlight payload: ${highlight_result.payload}')
+	}
+	assert highlights.len == 2
+}
+
 fn test_lsp_declare_custom_property_inside_single_line_rule() {
 	dir := temp_test_dir('lint-custom-action-single-line')
 	defer {

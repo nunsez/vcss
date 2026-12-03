@@ -339,6 +339,8 @@ enum HeavyTaskKind {
 	prepare_rename
 	rename
 	format
+	document_color
+	document_highlight
 }
 
 // ServerConfig is the subset of client capabilities that changes the shape of
@@ -1109,10 +1111,14 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 				params := msg.params or { return false }
 				td := any_map(any_get(params, 'textDocument'))
 				uri := any_str(any_mget(td, 'uri'))
-				text := docs[uri] or { '' }
-				version := versions[uri] or { 0 }
-				doc := doc_cache.document(uri, text, version)
-				send_response(id, json2.Any(document_color_payload(doc)))
+				enqueue_heavy(heavy, HeavyTask{
+					kind:    .document_color
+					id_json: json2.encode(id)
+					path:    uri_path(uri)
+					text:    docs[uri] or { '' }
+					uri:     uri
+					version: versions[uri] or { 0 }
+				})
 			}
 		}
 		'textDocument/colorPresentation' {
@@ -1299,32 +1305,18 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			if id := msg.id {
 				params := msg.params or { return false }
 				td := any_map(any_get(params, 'textDocument'))
-				uri := any_str(any_mget(td, 'uri'))
-				text := docs[uri] or { '' }
-				path := uri_path(uri)
 				pos := any_map(any_get(params, 'position'))
-				line := any_int(any_mget(pos, 'line'))
-				character := any_int(any_mget(pos, 'character'))
-				lines := source_lines(text)
-				rune_col := utf16_to_rune_col_at(lines, line, character) + 1
-				version := versions[uri] or { 0 }
-				doc := doc_cache.document(uri, text, version)
-				spans := if _ := vcss.css_custom_property_name_at(path, text, line + 1,
-					rune_col) {
-					vcss.document_css_custom_property_highlights(doc.parsed.index, line + 1,
-						rune_col) or { []vcss.Span{} }
-				} else {
-					vcss.document_highlights_from_index(path, text, doc.parsed.index,
-						line + 1, rune_col) or { []vcss.Span{} }
-				}
-				mut out := []json2.Any{cap: spans.len}
-				for span in spans {
-					out << json2.Any(map[string]json2.Any{
-						'range': diagnostic_range(lines, span)
-						'kind':  1
-					})
-				}
-				send_response(id, json2.Any(out))
+				uri := any_str(any_mget(td, 'uri'))
+				enqueue_heavy(heavy, HeavyTask{
+					kind:      .document_highlight
+					id_json:   json2.encode(id)
+					path:      uri_path(uri)
+					text:      docs[uri] or { '' }
+					uri:       uri
+					version:   versions[uri] or { 0 }
+					line:      any_int(any_mget(pos, 'line'))
+					character: any_int(any_mget(pos, 'character'))
+				})
 			}
 		}
 		'workspace/symbol' {
@@ -1409,6 +1401,26 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 		}
 	}
 	return false
+}
+
+fn document_highlight_payload(path string, text string, line int, character int) []json2.Any {
+	doc := new_document(path_to_uri(path), text, 0, text.hash())
+	rune_col := utf16_to_rune_col_at(doc.runes, line, character) + 1
+	spans := if _ := vcss.css_custom_property_name_at(path, text, line + 1, rune_col) {
+		vcss.document_css_custom_property_highlights(doc.parsed.index, line + 1,
+			rune_col) or { []vcss.Span{} }
+	} else {
+		vcss.document_highlights_from_index(path, text, doc.parsed.index, line + 1,
+			rune_col) or { []vcss.Span{} }
+	}
+	mut out := []json2.Any{cap: spans.len}
+	for span in spans {
+		out << json2.Any(map[string]json2.Any{
+			'range': diagnostic_range(doc.runes, span)
+			'kind':  1
+		})
+	}
+	return out
 }
 
 fn heavy_worker(tasks chan HeavyTask, results chan HeavyResult) {
@@ -1498,6 +1510,15 @@ fn heavy_worker(tasks chan HeavyTask, results chan HeavyResult) {
 				} else {
 					results <- heavy_error(task, err.msg())
 				}
+			}
+			.document_color {
+				doc := new_document(task.uri, task.text, task.version, task.text.hash())
+				results <- heavy_ok(task, json2.encode(json2.Any(document_color_payload(doc))))
+			}
+			.document_highlight {
+				payload := document_highlight_payload(task.path, task.text, task.line,
+					task.character)
+				results <- heavy_ok(task, json2.encode(json2.Any(payload)))
 			}
 			.prepare_rename {
 				payload := lsp_prepare_rename(task.path, task.text, task.line, task.character,
