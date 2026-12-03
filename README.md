@@ -140,9 +140,10 @@ One entry file plus `@use`/`@forward` is the bundle:
 `vcss src/index.vcss -o dist/bundle.css`. See
 [Bundling](docs/CLI.md#bundling) and [examples/index.vcss](examples/index.vcss).
 
-Built-in modules are `vcss:list`, `vcss:map`, `vcss:string` and `vcss:math`.
-See [SPECIFICATION §7.7](SPECIFICATION.md#77-built-in-modules) for the complete
-function list and signatures.
+Built-in modules are `vcss:list`, `vcss:map` and `vcss:string`. See
+[SPECIFICATION §7.8](SPECIFICATION.md#78-built-in-modules) for the complete
+function list and signatures. Numeric CSS math belongs to CSS itself
+(`calc()`, `min()`, `max()`, `clamp()`, `round()`, `mod()`, `rem()`).
 
 ## Target browsers
 
@@ -200,7 +201,7 @@ v run scripts/bench_tooling.vsh important,unused-variable
 
 - Native CSS Nesting — nested rules and `&` are emitted as written.
 - Arithmetic `+ - * / %` in expressions with unit checks.
-- Built-in modules `vcss:list`, `vcss:map`, `vcss:string` and `vcss:math`.
+- Built-in modules `vcss:list`, `vcss:map` and `vcss:string`; CSS math stays in CSS.
 - `@mixin` / `@include` with positional arguments and default values.
 - List slices and negative indexes: `$list[2..4]`, `$list[-1]`.
 - `vcss fmt` — idempotent formatting; `-w` writes in place, `--verify` for CI.

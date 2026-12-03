@@ -329,9 +329,11 @@ the module or create a dedicated re-export module.
 `--root <dir>` restricts file modules. Builtin `vcss:*` modules do not read the
 disk.
 
-Builtin modules are `vcss:list`, `vcss:map`, `vcss:string` and `vcss:math`.
-See [SPECIFICATION §7.7](../SPECIFICATION.md#77-built-in-modules) for the
-complete function list and signatures.
+Builtin modules are `vcss:list`, `vcss:map` and `vcss:string`. See
+[SPECIFICATION §7.8](../SPECIFICATION.md#78-built-in-modules) for the complete
+function list and signatures. Numeric CSS math is plain CSS: use `calc()`,
+`min()`, `max()`, `clamp()`, `round()`, `mod()`, `rem()`, `abs()`, `sign()`,
+`pow()`, `sqrt()`, `hypot()` and trigonometry.
 
 `@import` is CSS passthrough and never reads the disk. `@charset`, `@import` and
 `@namespace` belong to the entry file, before `@use`/`@forward` and ordinary

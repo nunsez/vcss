@@ -121,10 +121,11 @@ The final `;` before `}` may be omitted.
 | type | example | note |
 |---|---|---|
 | number | `8px`, `1.5`, `50%` | the unit is stored separately |
-| text | `dark`, `"Helvetica Neue"` | direct substitution keeps quotes; `#{}` inserts text |
+| text | `dark`, `"Helvetica Neue"`, `#06c` | direct substitution keeps quotes; `#{}` inserts text |
 | list | `[sm, md, lg]` | comma only |
 | map | `(primary: #06c)` | number/text keys; `()` is empty |
-| hash | `#06c` | scalar |
+
+There is no separate hash/color type: `#06c` is text and CSS scalar.
 
 `$name` and `#{expr}` substitute only a scalar. A list or map is an error in
 either form; to serialize a list, use `list.to-text($list, $sep)`.
@@ -389,7 +390,6 @@ the CLI to stderr. `@error` stops compilation with a source position.
 @use "vcss:list";
 @use "vcss:map";
 @use "vcss:string";
-@use "vcss:math";
 ```
 
 - `vcss:list`: `length($list)`, `get($list, $index, $default)`,
@@ -400,9 +400,6 @@ the CLI to stderr. `@error` stops compilation with a source position.
 - `vcss:string`: `replace($text, $from, $to)`, `slice($text, $start, $end)`,
   `length($text)`, `encode-url($text)`, `to-upper($text)`, `to-lower($text)`,
   `split($text, $sep)`, `starts-with($text, $prefix)`, `ends-with($text, $suffix)`.
-- `vcss:math`: `round($n)`, `floor($n)`, `ceil($n)`, `abs($n)`, `min($a, $b)`,
-  `max($a, $b)`, `clamp($value, $min, $max)`, `pow($base, $exponent)`,
-  `percentage($n)`.
 - `get` requires a default; `to-text` requires a separator; an empty list or
   nested lists in `to-text` are an error.
 - `map.set` returns a new map; an existing key keeps its position, a new key is
@@ -425,9 +422,10 @@ the CLI to stderr. `@error` stops compilation with a source position.
   so they can be used in comparisons.
 - `list.index` returns a 1-based position or `0`; `list.contains` returns `1` or
   `0`. Elements are compared with the same equality as `==`.
-- `math.min`/`max`/`clamp` require compatible units and preserve them;
-  `math.pow` and `math.percentage` require unitless numbers. `percentage(0.5)`
-  is `50%`. All math results must be finite; `inf` and `nan` are errors, not CSS.
+- Arithmetic results must be finite; `inf` and `nan` are errors, not CSS.
+  Use CSS math for numeric CSS (`calc()`, `min()`, `max()`, `clamp()`,
+  `round()`, `mod()`, `rem()`, `abs()`, `sign()`, `pow()`, `sqrt()`,
+  `hypot()` and trigonometry); vcss does not ship a math module.
 - Built-in modules do not read the disk and emit no CSS.
 
 ---
@@ -556,7 +554,7 @@ Explicit errors, not silent passthrough:
 - mixin definitions outside the top level and duplicate mixin parameters;
 - `@warn`/`@error` with a non-string expression;
 - merging nested `@media` (left to lightningcss/cssnano);
-- `vcss:color`;
+- `vcss:color`; use `color-mix()`, relative colors, `light-dark()` and `oklch()` instead;
 - `_partial`, `index`, extension autocompletion, globs;
 - inclusive ranges `[1..=3]`.
 
