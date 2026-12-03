@@ -181,15 +181,23 @@ fn (ctx &EvalCtx) check_arity(name string, args []Value, want int, span Span) ! 
 	}
 }
 
-fn (mut ctx EvalCtx) check_collection_size(n int, span Span, what string) ! {
+fn (mut ctx EvalCtx) check_collection_limit(n int, span Span, what string) ! {
 	if n > max_collection_items {
 		return ctx.err(span, .limit, '${what} has too many items (max ${max_collection_items})')
 	}
+}
+
+fn (mut ctx EvalCtx) charge_collection(n int, span Span, what string) ! {
 	if ctx.registry.collection_items + n > max_total_collection_items {
 		return ctx.err(span, .limit,
 			'${what} exceeds the total collection limit (max ${max_total_collection_items} items)')
 	}
 	ctx.registry.collection_items += n
+}
+
+fn (mut ctx EvalCtx) check_collection_size(n int, span Span, what string) ! {
+	ctx.check_collection_limit(n, span, what)!
+	ctx.charge_collection(n, span, what)!
 }
 
 fn (ctx &EvalCtx) check_text_size(n int, span Span, what string) ! {
@@ -305,7 +313,8 @@ fn (mut ctx EvalCtx) call_list(name string, args []Value, span Span) !Value {
 					return ctx.err(span, .type_, 'list.append expects a list')
 				}
 			}
-			ctx.check_collection_size(list.items.len + 1, span, 'list.append result')!
+			ctx.check_collection_limit(list.items.len + 1, span, 'list.append result')!
+			ctx.charge_collection(1, span, 'list.append result')!
 			mut items := []Value{cap: list.items.len + 1}
 			items << list.items
 			items << args[1]
@@ -417,7 +426,8 @@ fn (mut ctx EvalCtx) call_map(name string, args []Value, span Span) !Value {
 			if _ := map_entry_index(m, args[1]) {
 				return Value(map_with_value(m, args[1], args[2]))
 			}
-			ctx.check_collection_size(m.entries.len + 1, span, 'map.set result')!
+			ctx.check_collection_limit(m.entries.len + 1, span, 'map.set result')!
+			ctx.charge_collection(1, span, 'map.set result')!
 			return Value(map_with_value(m, args[1], args[2]))
 		}
 		'merge' {

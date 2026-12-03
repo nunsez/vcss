@@ -374,6 +374,11 @@ fn test_global_accumulator() {
 	assert c2(src).contains('v: 1-2-3;')
 }
 
+fn test_global_accumulator_charges_incremental_updates() {
+	src := '@use "vcss:list";\n$acc := [];\n@each $i in [1..2000] { $acc = #{list.append($acc, $i)}; }\n.a { n: #{list.length($acc)}; }\n'
+	assert c2(src).contains('n: 2000;')
+}
+
 fn test_global_inside_mixin_writes_module_root() {
 	src := '@use "vcss:list";\n$acc := [];\n@mixin add($v) { $acc = #{list.append($acc, $v)}; }\n@include add(a);\n@include add(b);\n.a { v: #{list.to-text($acc, "-")}; }\n'
 	assert c2(src).contains('v: a-b;')

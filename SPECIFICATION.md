@@ -535,10 +535,9 @@ zero keeps the built-in default. The timeout covers evaluation and emission,
 not parsing, which is bounded by the input-size limit.
 
 `list.append` and `map.set` are immutable: each call produces a new collection.
-The total collection limit counts every produced value, so a loop that appends
-thousands of items can hit the limit before the final collection itself is
-large. Use literals for large collections and incremental append for small
-updates.
+The total collection limit charges one item for an append and for a new map
+key, not the size of the result, so a loop can build a collection up to the
+per-collection limit without quadratic accounting.
 
 ---
 
