@@ -54,29 +54,11 @@ fn apply_project_config(mut config ServerConfig, roots []string) []string {
 			config.lint_rules = cfg.lint.rules
 			config.lint_ignore = cfg.lint.ignore
 			config.lint_severity = parse_lint_severity_map_strings(cfg.lint.severity)
-			config.lint_config = lint_config_from_project(cfg.lint)
+			config.lint_config = lint.config_from_project(cfg.lint)
 			config.lint_config_dir = cfg.config_dir()
 		}
 	}
 	return errors
-}
-
-fn lint_config_from_project(project vcss.ProjectLint) lint.LintConfig {
-	mut overrides := []lint.LintOverride{cap: project.overrides.len}
-	for override in project.overrides {
-		overrides << lint.LintOverride{
-			files:    override.files
-			rules:    override.rules
-			ignore:   override.ignore
-			severity: override.severity.clone()
-		}
-	}
-	return lint.LintConfig{
-		rules:     project.rules
-		ignore:    project.ignore
-		severity:  project.severity.clone()
-		overrides: overrides
-	}
 }
 
 fn parse_lint_severity_map_strings(values map[string]string) map[string]lint.LintSeverity {
@@ -137,7 +119,7 @@ fn (config &ServerConfig) lint_settings_for_uri(roots []string, path string) Lin
 		lint_rules:         cfg.lint.rules.clone()
 		lint_ignore:        cfg.lint.ignore.clone()
 		lint_severity:      parse_lint_severity_map_strings(cfg.lint.severity)
-		lint_config:        lint_config_from_project(cfg.lint)
+		lint_config:        lint.config_from_project(cfg.lint)
 		lint_config_dir:    cfg.config_dir()
 		lint_baseline_path: config.lint_baseline_path
 	}
@@ -276,7 +258,7 @@ fn (config ServerConfig) lint_settings(roots []string) LintSettings {
 		for root in roots {
 			path := vcss.find_project_config(root) or { continue }
 			project := vcss.load_project_config(path) or { continue }
-			cfg = lint_config_from_project(project.lint)
+			cfg = lint.config_from_project(project.lint)
 			settings.config_dir = project.config_dir()
 			settings.enabled = project.lint.enabled
 			break
@@ -286,7 +268,7 @@ fn (config ServerConfig) lint_settings(roots []string) LintSettings {
 		project := vcss.load_project_config(config.lint_config_path) or {
 			vcss.ProjectConfig{}
 		}
-		cfg = lint_config_from_project(project.lint)
+		cfg = lint.config_from_project(project.lint)
 		settings.config_dir = project.config_dir()
 		settings.enabled = project.lint.enabled
 	}

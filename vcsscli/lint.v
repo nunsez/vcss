@@ -277,24 +277,6 @@ fn load_lint_project(o LintCliOptions) !LoadedLintProject {
 	}
 }
 
-fn lint_config_from_project(project vcss.ProjectLint) lint.LintConfig {
-	mut overrides := []lint.LintOverride{cap: project.overrides.len}
-	for override in project.overrides {
-		overrides << lint.LintOverride{
-			files:    override.files
-			rules:    override.rules
-			ignore:   override.ignore
-			severity: override.severity.clone()
-		}
-	}
-	return lint.LintConfig{
-		rules:     project.rules
-		ignore:    project.ignore
-		severity:  project.severity.clone()
-		overrides: overrides
-	}
-}
-
 fn validate_lint_config(cfg lint.LintConfig, path string) ! {
 	for rule in cfg.rules {
 		if rule != 'all' && !lint.is_known_rule(rule) {
@@ -350,7 +332,7 @@ fn resolve_lint_config(o LintCliOptions) !LintResolvedConfig {
 	mut project := vcss.ProjectConfig{}
 	if loaded.found {
 		project = loaded.cfg
-		resolved.config = lint_config_from_project(project.lint)
+		resolved.config = lint.config_from_project(project.lint)
 		resolved.config_dir = project.config_dir()
 		if resolved.max_warnings == none && project.lint.max_warnings >= 0 {
 			resolved.max_warnings = project.lint.max_warnings
@@ -413,10 +395,10 @@ fn lint_options_for_path(resolved LintResolvedConfig, path string, known []strin
 
 const lint_max_files = 20000
 
-fn collect_lint_files(dir string) ![]string {
+fn collect_files_with_extensions(dir string, extensions []string) ![]string {
 	result := vcss.collect_files(
 		roots:      [dir]
-		extensions: ['.vcss']
+		extensions: extensions
 		max_files:  lint_max_files
 	)
 	if result.truncated {
@@ -425,16 +407,12 @@ fn collect_lint_files(dir string) ![]string {
 	return result.paths
 }
 
+fn collect_lint_files(dir string) ![]string {
+	return collect_files_with_extensions(dir, ['.vcss'])
+}
+
 fn collect_custom_property_files(dir string) ![]string {
-	result := vcss.collect_files(
-		roots:      [dir]
-		extensions: ['.vcss', '.css']
-		max_files:  lint_max_files
-	)
-	if result.truncated {
-		return error('directory has more than ${lint_max_files} source files; lint a narrower path')
-	}
-	return result.paths
+	return collect_files_with_extensions(dir, ['.vcss', '.css'])
 }
 
 // collect_direct_custom_properties gathers custom properties from the @use

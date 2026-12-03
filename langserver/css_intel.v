@@ -2,6 +2,7 @@ module langserver
 
 import cssdata
 import json2
+import lint
 import vcss
 
 // css_humanize turns the token-like values used by mdn-data into readable
@@ -250,16 +251,7 @@ fn unknown_property_diagnostics(doc Document, severity UnknownPropertySeverity) 
 	level := if severity == .hint { 4 } else { 2 }
 	mut out := []json2.Any{}
 	for decl in doc.parsed.index.css_decls {
-		if decl.descriptor_context {
-			continue
-		}
-		property := decl.property.trim_space().to_lower()
-		if !vcss.css_property_is_static_name(property) {
-			continue
-		}
-		if cssdata.property(property) != none {
-			continue
-		}
+		property := lint.unknown_property_name(decl) or { continue }
 		out << json2.Any(map[string]json2.Any{
 			'range':    diagnostic_range(doc.runes, decl.span)
 			'severity': level

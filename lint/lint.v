@@ -199,19 +199,26 @@ fn apply_lint_suppressions(parsed vcss.ParsedSource, diags []LintDiagnostic) []L
 	return out
 }
 
+// unknown_property_name returns the normalized static property name when it
+// is absent from the MDN data, or none when it is known or dynamic.
+pub fn unknown_property_name(decl vcss.SourceCssDeclaration) ?string {
+	if decl.descriptor_context {
+		return none
+	}
+	property := decl.property.trim_space().to_lower()
+	if !vcss.css_property_is_static_name(property) {
+		return none
+	}
+	if cssdata.property(property) != none {
+		return none
+	}
+	return property
+}
+
 fn unknown_property_diagnostics(parsed vcss.ParsedSource) []LintDiagnostic {
 	mut out := []LintDiagnostic{}
 	for decl in parsed.index.css_decls {
-		if decl.descriptor_context {
-			continue
-		}
-		property := decl.property.trim_space().to_lower()
-		if !vcss.css_property_is_static_name(property) {
-			continue
-		}
-		if cssdata.property(property) != none {
-			continue
-		}
+		property := unknown_property_name(decl) or { continue }
 		out << LintDiagnostic{
 			rule:     'unknown-property'
 			severity: .warning
@@ -519,6 +526,25 @@ pub mut:
 	ignore    []string
 	severity  map[string]string
 	overrides []LintOverride
+}
+
+// config_from_project converts the project lint block into a LintConfig.
+pub fn config_from_project(project vcss.ProjectLint) LintConfig {
+	mut overrides := []LintOverride{cap: project.overrides.len}
+	for override in project.overrides {
+		overrides << LintOverride{
+			files:    override.files
+			rules:    override.rules
+			ignore:   override.ignore
+			severity: override.severity.clone()
+		}
+	}
+	return LintConfig{
+		rules:     project.rules
+		ignore:    project.ignore
+		severity:  project.severity.clone()
+		overrides: overrides
+	}
 }
 
 // LintBaselineEntry is one finding recorded in a baseline file.
