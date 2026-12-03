@@ -1,5 +1,7 @@
 module vcss
 
+import os
+
 fn test_parse_project_config_json5() {
 	cfg := parse_project_config('{
 		// root is relative to the config file
@@ -56,9 +58,10 @@ fn test_parse_project_config_rejects_bad_lint_override() {
 }
 
 fn test_project_config_resolve_path() {
+	base := os.join_path(os.temp_dir(), 'project')
 	cfg := ProjectConfig{
-		path: '/tmp/project/.vcss.json5'
+		path: os.join_path(base, '.vcss.json5')
 	}
-	assert cfg.resolve_project_path('src') == '/tmp/project/src'
+	assert cfg.resolve_project_path('src') == os.norm_path(os.join_path(base, 'src'))
 	assert cfg.resolve_project_path('/abs') == '/abs'
 }
