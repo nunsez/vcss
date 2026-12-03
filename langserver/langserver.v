@@ -347,9 +347,13 @@ mut:
 	dynamic_file_watchers  bool
 	unknown_properties     UnknownPropertySeverity = .warning
 	lint_enabled           bool
+	lint_enabled_set       bool
 	lint_rules             []string
+	lint_rules_set         bool
 	lint_ignore            []string
+	lint_ignore_set        bool
 	lint_severity          map[string]lint.LintSeverity
+	lint_severity_set      bool
 	lint_config            lint.LintConfig
 	lint_config_dir        string
 	lint_config_path       string

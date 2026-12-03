@@ -1822,9 +1822,13 @@ fn test_lsp_reads_project_config_lint_defaults() {
 	mut doc_cache := new_document_cache()
 	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config, mut doc_cache,
 		tasks, heavy, 'test')
-	assert config.lint_enabled
-	assert config.lint_rules == ['important']
-	assert config.lint_ignore == ['empty-rule']
+	project := config.project_for_uri(roots, os.join_path(dir, 'a.vcss'))
+	assert project.lint.rules == ['important']
+	assert project.lint.ignore == ['empty-rule']
+	settings := config.lint_settings_for_uri(roots, os.join_path(dir, 'a.vcss'))
+	assert settings.enabled
+	assert settings.rules == ['important']
+	assert settings.ignore == ['empty-rule']
 }
 
 fn test_lsp_snippet_support_is_negotiated() {
@@ -3056,14 +3060,16 @@ fn test_lsp_lint_settings_severity_and_config() {
 	defer {
 		remove_test_dir(dir)
 	}
-	os.write_file(os.join_path(dir, '.vcss.json5'), '{ lint: { rules: ["important"], ignore: ["empty-rule"], severity: { important: "error" } } }') or {
+	os.write_file(os.join_path(dir, '.vcss.json5'), '{ lint: { rules: ["empty-rule"], ignore: ["empty-rule"], severity: { important: "error" } } }') or {
 		panic(err.msg())
 	}
 	discovered := config.lint_settings([dir])
+	// Explicit client settings win over the project config.
 	assert discovered.rules == ['important']
-	assert 'empty-rule' in discovered.ignore
+	assert 'empty-rule' !in discovered.ignore
+	assert 'unused-variable' in discovered.ignore
 	if level := discovered.severity['important'] {
-		assert level == .error
+		assert level == .hint
 	} else {
 		assert false
 	}
@@ -3886,6 +3892,71 @@ fn test_lsp_lint_baseline_and_overrides() {
 	baseline_diags := lint_lsp_diagnostics(doc_for('a { color: red !important; }\n',
 		path_to_uri(baseline_main)), baseline_settings)
 	assert baseline_diags.len == 0
+}
+
+fn test_lsp_lint_client_config_path() {
+	config_dir := temp_test_dir('lint-client-config')
+	defer {
+		remove_test_dir(config_dir)
+	}
+	cfg := os.join_path(config_dir, '.vcss.json5')
+	os.write_file(cfg, '{ lint: { enabled: false, rules: ["important"] } }') or {
+		panic(err.msg())
+	}
+	workspace := temp_test_dir('lint-client-workspace')
+	defer {
+		remove_test_dir(workspace)
+	}
+	mut config := ServerConfig{}
+	settings := json2.decode[json2.Any]('{"vcss":{"lint":{"config":"${cfg}"}}}') or {
+		panic('invalid settings JSON')
+	}
+	apply_lsp_settings(mut config, settings)
+	main := os.join_path(workspace, 'main.vcss')
+	effective := config.lint_settings_for_uri([workspace], main)
+	assert effective.rules == ['important']
+	assert !effective.enabled
+	assert effective.config_dir == os.abs_path(config_dir)
+}
+
+fn test_lsp_lint_client_enabled_wins_over_project() {
+	dir := temp_test_dir('lint-client-enabled')
+	defer {
+		remove_test_dir(dir)
+	}
+	os.write_file(os.join_path(dir, '.vcss.json5'), '{ lint: { enabled: true, rules: ["important"] } }') or {
+		panic(err.msg())
+	}
+	mut config := ServerConfig{}
+	settings := json2.decode[json2.Any]('{"vcss":{"lint":{"enabled":false}}}') or {
+		panic('invalid settings JSON')
+	}
+	apply_lsp_settings(mut config, settings)
+	main := os.join_path(dir, 'main.vcss')
+	effective := config.lint_settings_for_uri([dir], main)
+	assert !effective.enabled
+	assert effective.rules == ['important']
+}
+
+fn test_lsp_lint_uses_project_baseline_path() {
+	dir := temp_test_dir('lint-project-baseline')
+	defer {
+		remove_test_dir(dir)
+	}
+	os.write_file(os.join_path(dir, '.vcss.json5'),
+		'{ lint: { rules: ["important"], baseline: "custom-baseline.json" } }') or {
+		panic(err.msg())
+	}
+	os.write_file(os.join_path(dir, 'custom-baseline.json'),
+		'{"version":1,"findings":[{"rule":"important","path":"main.vcss","message":"Avoid !important on \'color\'"}]}') or {
+		panic(err.msg())
+	}
+	main := os.join_path(dir, 'main.vcss')
+	config := ServerConfig{}
+	settings := config.lint_settings_for_uri([dir], main)
+	diags := lint_lsp_diagnostics(doc_for('a { color: red !important; }\n', path_to_uri(main)),
+		settings)
+	assert diags.len == 0, 'project baseline was not applied: ${diags}'
 }
 
 fn test_lsp_document_color_uses_utf16_columns() {
