@@ -2,6 +2,7 @@ module langserver
 
 import json2
 import lint
+import os
 import strconv
 import time
 import vcss
@@ -550,12 +551,12 @@ fn diagnostic_item(doc Document, span vcss.Span, severity int, category vcss.Err
 
 fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Compiler, unknown_properties UnknownPropertySeverity, lint_settings LintSettings) string {
 	mut out := []json2.Any{}
-	is_css := vcss.is_css_path(doc.parsed.filename)
-	check := if is_css {
-		vcss.CheckResult{}
-	} else {
-		comp.check_parsed(doc.parsed)
+	// The language server targets `.vcss` documents only. Raw `.css` modules
+	// remain data for `@use`, never a tooling target.
+	if os.file_ext(doc.parsed.filename).to_lower() != '.vcss' {
+		return diagnostics_json(uri, version, out)
 	}
+	check := comp.check_parsed(doc.parsed)
 	doc_path := doc.parsed.filename
 	for e in check.errors {
 		if e.path == doc_path || e.path == '' {

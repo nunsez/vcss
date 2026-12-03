@@ -5,7 +5,7 @@ import lint
 import os
 import vcss
 
-const lint_help_text = 'usage: vcss lint [options] [paths...]\n\narguments:\n  <paths...>             .vcss/.css files, directories, or - for stdin\n\noptions:\n  --rules <list>         comma-separated rules (default: unknown-property,\n                         duplicate-property,empty-rule); all selects every rule\n  --ignore <list>        comma-separated rules to suppress\n  --config <path>        explicit .vcss.json5 (discovers one from parent dirs)\n  --baseline <path>      suppress findings recorded in a baseline file\n  --write-baseline <path> write current findings as a baseline and exit 0\n  --format <format>      text (default) or json
+const lint_help_text = 'usage: vcss lint [options] [paths...]\n\narguments:\n  <paths...>             .vcss files, directories, or - for stdin\n\noptions:\n  --rules <list>         comma-separated rules (default: unknown-property,\n                         duplicate-property,empty-rule); all selects every rule\n  --ignore <list>        comma-separated rule names to suppress (all is not accepted)\n  --config <path>        explicit .vcss.json5 (discovers one from parent dirs)\n  --baseline <path>      suppress findings recorded in a baseline file\n  --write-baseline <path> write current findings as a baseline and exit 0\n  --format <format>      text (default) or json
   --json                 shorthand for --format json\n  --max-warnings <n>     exit 1 only when findings exceed <n>\n  --filename <path>      virtual filename for stdin diagnostics\n  -h, --help             show this help\n  --                     end of options; everything after is <path>\n\nrules: unknown-property, duplicate-property, empty-rule, important,\n       unused-variable, unknown-at-rule, undefined-custom-property,\n       unused-custom-property\n\nlint is opt-in: vcss build, --check and --warnings-as-errors never run it.\n'
 
 struct LintCliOptions {
@@ -68,14 +68,19 @@ fn lint_usage_error(msg string) IError {
 	}
 }
 
-fn parse_lint_rules(value string) ![]string {
+fn parse_lint_rules(value string, allow_all bool) ![]string {
 	mut out := []string{}
 	for part in value.split(',') {
 		rule := part.trim_space()
 		if rule == '' {
 			continue
 		}
-		if rule == 'all' || lint.is_known_rule(rule) {
+		if rule == 'all' {
+			if !allow_all {
+				return lint_usage_error('"all" is only valid for --rules; list rule names for --ignore')
+			}
+			out << rule
+		} else if lint.is_known_rule(rule) {
 			out << rule
 		} else {
 			return lint_usage_error('unknown lint rule "${rule}"')
@@ -112,12 +117,12 @@ fn parse_lint_args(args []string) !LintCliOptions {
 				if i + 1 >= args.len {
 					return lint_usage_error('option ${a} requires a value')
 				}
-				o.rules << parse_lint_rules(args[i + 1])!
+				o.rules << parse_lint_rules(args[i + 1], true)!
 				i += 2
 				continue
 			}
 			if a.starts_with('--rules=') {
-				o.rules << parse_lint_rules(a['--rules='.len..])!
+				o.rules << parse_lint_rules(a['--rules='.len..], true)!
 				i++
 				continue
 			}
@@ -125,12 +130,12 @@ fn parse_lint_args(args []string) !LintCliOptions {
 				if i + 1 >= args.len {
 					return lint_usage_error('option ${a} requires a value')
 				}
-				o.ignore << parse_lint_rules(args[i + 1])!
+				o.ignore << parse_lint_rules(args[i + 1], false)!
 				i += 2
 				continue
 			}
 			if a.starts_with('--ignore=') {
-				o.ignore << parse_lint_rules(a['--ignore='.len..])!
+				o.ignore << parse_lint_rules(a['--ignore='.len..], false)!
 				i++
 				continue
 			}
@@ -231,9 +236,8 @@ fn parse_lint_args(args []string) !LintCliOptions {
 		return lint_usage_error('--filename is only valid with a single stdin input (-)')
 	}
 	for input in o.inputs {
-		if input != '-' && !input.to_lower().ends_with('.vcss')
-			&& !input.to_lower().ends_with('.css') && !os.is_dir(input) {
-			return lint_usage_error('input must be a .vcss/.css file, a directory, or - for stdin')
+		if input != '-' && !input.to_lower().ends_with('.vcss') && !os.is_dir(input) {
+			return lint_usage_error('input must be a .vcss file, a directory, or - for stdin')
 		}
 	}
 	return o
@@ -298,12 +302,12 @@ fn validate_lint_config(cfg lint.LintConfig, path string) ! {
 		}
 	}
 	for rule in cfg.ignore {
-		if rule != 'all' && !lint.is_known_rule(rule) {
+		if !lint.is_known_rule(rule) {
 			return lint_usage_error('unknown lint rule "${rule}" in ${path}')
 		}
 	}
 	for rule, value in cfg.severity {
-		if rule != 'all' && !lint.is_known_rule(rule) {
+		if !lint.is_known_rule(rule) {
 			return lint_usage_error('unknown lint rule "${rule}" in ${path}')
 		}
 		if lint.parse_severity(value) == none {
@@ -320,12 +324,12 @@ fn validate_lint_config(cfg lint.LintConfig, path string) ! {
 			}
 		}
 		for rule in override.ignore {
-			if rule != 'all' && !lint.is_known_rule(rule) {
+			if !lint.is_known_rule(rule) {
 				return lint_usage_error('unknown lint rule "${rule}" in ${path}')
 			}
 		}
 		for rule, value in override.severity {
-			if rule != 'all' && !lint.is_known_rule(rule) {
+			if !lint.is_known_rule(rule) {
 				return lint_usage_error('unknown lint rule "${rule}" in ${path}')
 			}
 			if lint.parse_severity(value) == none {
@@ -412,7 +416,7 @@ const lint_max_files = 20000
 fn collect_lint_files(dir string) ![]string {
 	result := vcss.collect_files(
 		roots:      [dir]
-		extensions: ['.vcss', '.css']
+		extensions: ['.vcss']
 		max_files:  lint_max_files
 	)
 	if result.truncated {
@@ -434,8 +438,8 @@ fn collect_custom_property_files(dir string) ![]string {
 }
 
 // collect_direct_custom_properties gathers custom properties from the @use
-// graph of a single lint target. Raw .css modules are also lint targets, and
-// their declarations must be visible to the including .vcss file.
+// graph of a single lint target. Raw .css modules are data, not lint targets,
+// but their declarations must be visible to the including .vcss file.
 fn collect_direct_custom_properties(path string, source string, mut declarations map[string]bool, mut references map[string]bool) {
 	current := os.norm_path(os.abs_path(path))
 	for dep in vcss.collect_dependencies(source, path, vcss.CompileOptions{}) {

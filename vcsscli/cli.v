@@ -40,8 +40,8 @@ subcommands:
   build [options] <input> compile (the default)
   check [options] <input> validate only
   deps [options] <input>  print dependencies
-  fmt [options] <path> format a .vcss/.css file (stdout by default; -w writes)
-  lint [options] <path> lint .vcss/.css files (opt-in; not part of a build)
+  fmt [options] <path> format a .vcss file (stdout by default; -w writes)
+  lint [options] <path> lint .vcss files (opt-in; not part of a build)
   transform            JSON stdin/stdout embedding contract
   lsp                  language server (build with -d langserver)
 
@@ -312,7 +312,7 @@ fn collect_format_files(dir string) ![]string {
 			continue
 		}
 		ext := os.file_ext(path).to_lower()
-		if ext == '.vcss' || ext == '.css' {
+		if ext == '.vcss' {
 			out << path
 		}
 	}
@@ -433,6 +433,8 @@ fn run_fmt(args []string) !int {
 			files << input
 		} else if os.is_dir(input) {
 			files << collect_format_files(input)!
+		} else if os.file_ext(input).to_lower() != '.vcss' {
+			fail_fmt_usage('input must be a .vcss file or a directory: ${input}')!
 		} else {
 			files << input
 		}
@@ -446,8 +448,7 @@ fn run_fmt(args []string) !int {
 	return 0
 }
 
-const fmt_help_text = 'usage: vcss fmt [options] [paths...]\n\narguments:\n  [paths...]           .vcss/.css files, directories, or - for stdin\n\noptions:\n  --verify             exit 1 if the file is not formatted\n  -w, --write          write the formatted source back in place\n  --filename <path>    virtual filename for stdin diagnostics\n  -h, --help           show this help\n  --                   end of options; everything after is a path\n\nBy default one input is printed to stdout. Multiple inputs require -w or
---verify. Omitted inputs come from `input` in .vcss.json5.\n\nfmt validates syntax and formatting only; use `vcss --check` or a compile\nfor semantic errors.\n'
+const fmt_help_text = 'usage: vcss fmt [options] [paths...]\n\narguments:\n  [paths...]           .vcss files, directories, or - for stdin\n\noptions:\n  --verify             exit 1 if the file is not formatted\n  -w, --write          write the formatted source back in place\n  --filename <path>    virtual filename for stdin diagnostics\n  -h, --help           show this help\n  --                   end of options; everything after is a path\n\nBy default one input is printed to stdout. Multiple inputs require -w or\n--verify. fmt targets .vcss files only; raw .css modules are data for @use.\n\nfmt validates syntax and formatting only; use `vcss --check` or a compile\nfor semantic errors.\n'
 
 fn version_string() string {
 	return vcss.version()

@@ -252,9 +252,9 @@ v run scripts/bench_tooling.vsh important,unused-variable
   remove `!important`, suppress lint, declare an undefined custom property) and
   workspace-wide rename that follows the compiler's scope and `@forward` rules.
   Set `vcss.css.unknownProperties` to `off`, `hint` or `warning` (default).
-  `.css` documents are first-class tooling targets for hover, completion,
-  lint and formatting; `.css` modules also feed custom-property data and
-  `@use` completion inside `.vcss` files.
+  `.css` modules are raw `@use` data, not a tooling target: they feed
+  custom-property data and `@use` completion inside `.vcss` files, while
+  `fmt`, `lint` and the language server operate on `.vcss` documents.
   Lint diagnostics are opt-in with `vcss.lint.enabled`, `vcss.lint.rules`,
   `vcss.lint.ignore`, `vcss.lint.severity` and `vcss.lint.config`; project
   defaults come from the `lint` section of `.vcss.json5`. Use `vcss lsp`

@@ -129,13 +129,12 @@ fn collect_css_custom_locations(mut w Workspace, target CssCustomTarget, include
 // find_css_custom_property_references returns every declaration and `var()`
 // reference of the custom property at the cursor across the workspace.
 pub fn find_css_custom_property_references(path string, src string, line int, col int, opts ReferenceOptions) ![]ReferenceLocation {
-	mut w := new_workspace(RenameOptions{
-		roots:       opts.roots
-		overlay:     opts.overlay
-		max_files:   opts.max_files
-		include_css: true
-		cache:       opts.cache
-	}, path, true)
+	mut w := new_workspace_full(RenameOptions{
+		roots:     opts.roots
+		overlay:   opts.overlay
+		max_files: opts.max_files
+		cache:     opts.cache
+	}, path, true, true)
 	if w.truncated {
 		return error('workspace has more than ${opts.max_files} files; raise max_files to find references safely')
 	}
@@ -150,13 +149,12 @@ pub fn find_css_custom_property_references(path string, src string, line int, co
 // collecting edits.
 pub fn prepare_css_custom_property_rename(path string, src string, line int, col int, opts RenameOptions) ?RenameResult {
 	wopts := RenameOptions{
-		roots:       opts.roots
-		overlay:     opts.overlay
-		max_files:   opts.max_files
-		include_css: true
-		cache:       opts.cache
+		roots:     opts.roots
+		overlay:   opts.overlay
+		max_files: opts.max_files
+		cache:     opts.cache
 	}
-	mut w := new_workspace(wopts, path, false)
+	mut w := new_workspace_full(wopts, path, false, true)
 	w.set_current(path, src)
 	target := css_custom_target_at(path, line, col, mut w) or { return none }
 	return RenameResult{
@@ -184,13 +182,12 @@ pub fn rename_css_custom_property(path string, src string, line int, col int, ne
 		return error('invalid CSS custom property name "${new_name}"')
 	}
 	wopts := RenameOptions{
-		roots:       opts.roots
-		overlay:     opts.overlay
-		max_files:   opts.max_files
-		include_css: true
-		cache:       opts.cache
+		roots:     opts.roots
+		overlay:   opts.overlay
+		max_files: opts.max_files
+		cache:     opts.cache
 	}
-	mut w := new_workspace(wopts, path, true)
+	mut w := new_workspace_full(wopts, path, true, true)
 	if w.truncated {
 		return error('workspace has more than ${opts.max_files} files; raise max_files to rename safely')
 	}
@@ -267,13 +264,12 @@ pub:
 // declarations, @property registrations and references. Results are sorted and
 // deduplicated.
 pub fn collect_css_custom_property_workspace(opts CssCustomPropertyOptions) CssCustomPropertyWorkspace {
-	mut w := new_workspace(RenameOptions{
-		roots:       opts.roots
-		overlay:     opts.overlay
-		max_files:   opts.max_files
-		include_css: true
-		cache:       opts.cache
-	}, '', true)
+	mut w := new_workspace_full(RenameOptions{
+		roots:     opts.roots
+		overlay:   opts.overlay
+		max_files: opts.max_files
+		cache:     opts.cache
+	}, '', true, true)
 	mut declarations := map[string]bool{}
 	mut references := map[string]bool{}
 	for path in w.paths {

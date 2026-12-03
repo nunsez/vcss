@@ -38,15 +38,15 @@ pub:
 }
 
 // RenameOptions describes the workspace to search. `overlay` maps absolute
-// paths to unsaved buffer text.
+// paths to unsaved buffer text. Workspaces contain `.vcss` files only; raw
+// `.css` modules are reached through `@use` when they are needed as data.
 @[params]
 pub struct RenameOptions {
 pub:
-	roots       []string
-	overlay     map[string]string
-	max_files   int = 20000
-	include_css bool
-	cache       &WorkspaceCache = unsafe { nil }
+	roots     []string
+	overlay   map[string]string
+	max_files int             = 20000
+	cache     &WorkspaceCache = unsafe { nil }
 }
 
 // WorkspaceCache caches parsed source indexes between tooling requests. It is
@@ -113,6 +113,12 @@ pub fn root_for_path(roots []string, path string) string {
 }
 
 fn new_workspace(opts RenameOptions, current_path string, scan bool) &Workspace {
+	return new_workspace_full(opts, current_path, scan, false)
+}
+
+// new_workspace_full is the internal constructor. `include_css` is reserved
+// for custom-property tooling, which reads raw `.css` modules as data.
+fn new_workspace_full(opts RenameOptions, current_path string, scan bool, include_css bool) &Workspace {
 	mut overlay := new_overlay(new_disk_provider())
 	for path, text in opts.overlay {
 		overlay.set(os.norm_path(os.abs_path(path)), text)
@@ -129,7 +135,7 @@ fn new_workspace(opts RenameOptions, current_path string, scan bool) &Workspace 
 		if roots.len == 0 && current_path != '' {
 			roots << os.dir(current_path)
 		}
-		if opts.include_css {
+		if include_css {
 			paths, truncated = collect_workspace_files_with(roots, opts.overlay,
 				opts.max_files, true)
 		} else {

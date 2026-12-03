@@ -510,7 +510,7 @@ Workspace tooling walks directories through `vcss.collect_files`:
 ```v
 found := vcss.collect_files(
 	roots: ['.']
-	extensions: ['.vcss', '.css']
+	extensions: ['.vcss']
 	max_files: 20000
 )
 if found.truncated {
@@ -519,10 +519,9 @@ if found.truncated {
 ```
 
 The walker skips hidden entries and symlinks by default, deduplicates
-directories by real path, and bounds depth and file count. `RenameOptions`
-accepts `include_css: true` for tools that also need raw `.css` modules.
-Pure `.css` documents are LSP targets for diagnostics, hover, completion and
-formatting; they remain raw data for the compiler and `@use`.
+directories by real path, and bounds depth and file count. Workspace tooling
+targets `.vcss` files; raw `.css` modules are read as `@use` data for custom
+property and completion facts, never as standalone documents.
 
 ## CSS declaration facts (tooling)
 

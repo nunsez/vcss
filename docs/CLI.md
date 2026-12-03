@@ -102,11 +102,11 @@ file that only `@forward`s other modules still produces one stylesheet. Raw
 resolved. Use `--deps` to list the files a bundle pulls in and `--source-map`
 to map the result back to them.
 
-`.css` files are lint and format targets: `vcss lint file.css` and
-`vcss fmt file.css` work directly. A directory lint also reads `.css` modules
-to make custom properties from `@use "file.css"` visible to the `.vcss` files
-that include them. Build and check still reject `.css` as the entry file; raw
-CSS remains an `@use` input.
+`.css` modules are raw `@use` data, not lint or format targets: `vcss lint`
+and `vcss fmt` accept `.vcss` files and directories. A directory lint still
+reads `.css` modules to make custom properties from `@use "file.css"` visible
+to the `.vcss` files that include them. Build and check reject `.css` as the
+entry file; raw CSS remains an `@use` input.
 
 ## Lint
 
@@ -177,7 +177,8 @@ later overrides win:
 }
 ```
 
-`lint.rules` is optional; an empty list means the default three rules.
+`lint.rules` is optional; an empty list means the default three rules. `all`
+is only valid in `rules`; `ignore` and `severity` take explicit rule names.
 `lint.severity` accepts `off`, `hint`, `warning` or `error`; `off` suppresses
 the rule. Unknown rule names or severities are a config/usage error.
 `lint.maxWarnings` applies to lint findings; the compiler warning gate remains

@@ -305,7 +305,7 @@ fn find_module_candidates(roots []string, path string, ns string, docs map[strin
 	for dir in dirs {
 		result := vcss.collect_files(
 			roots:      [dir]
-			extensions: ['.vcss', '.css']
+			extensions: ['.vcss']
 			max_depth:  16
 			max_files:  2000
 		)
@@ -319,8 +319,7 @@ fn find_module_candidates(roots []string, path string, ns string, docs map[strin
 	}
 	for uri in docs.keys() {
 		p := uri_path(uri)
-		lower := p.to_lower()
-		if (lower.ends_with('.vcss') || lower.ends_with('.css')) && p !in seen {
+		if p.to_lower().ends_with('.vcss') && p !in seen {
 			seen[p] = true
 			files << p
 		}

@@ -70,18 +70,34 @@ pub fn parse_project_config(text string) !ProjectConfig {
 			return error('invalid .vcss.json5 lint override: "files" must not be empty')
 		}
 	}
+	for rule in cfg.lint.ignore {
+		if rule == 'all' {
+			return error('invalid .vcss.json5 lint ignore: "all" is only valid in "rules"')
+		}
+	}
 	for rule, value in cfg.lint.severity {
 		if rule == '' {
 			return error('invalid .vcss.json5 lint severity: rule name is empty')
+		}
+		if rule == 'all' {
+			return error('invalid .vcss.json5 lint severity: "all" is not supported')
 		}
 		if value !in ['off', 'hint', 'warning', 'error'] {
 			return error('invalid .vcss.json5 lint severity "${value}" for "${rule}"')
 		}
 	}
 	for override in cfg.lint.overrides {
+		for rule in override.ignore {
+			if rule == 'all' {
+				return error('invalid .vcss.json5 lint override ignore: "all" is only valid in "rules"')
+			}
+		}
 		for rule, value in override.severity {
 			if rule == '' {
 				return error('invalid .vcss.json5 lint override: rule name is empty')
+			}
+			if rule == 'all' {
+				return error('invalid .vcss.json5 lint override severity: "all" is not supported')
 			}
 			if value !in ['off', 'hint', 'warning', 'error'] {
 				return error('invalid .vcss.json5 lint override severity "${value}" for "${rule}"')

@@ -62,7 +62,8 @@ warnings.
 
 `lint.overrides` matches slash-separated globs (`*`, `?`, `**`); later
 overrides win. `lint.severity` accepts `off`, `hint`, `warning` or `error`.
-Unknown rules or severities are config errors.
+`all` is only valid in `rules`; `ignore` and `severity` take explicit rule
+names. Unknown rules or severities are config errors.
 
 `lint.baseline` defaults to `vcss-lint-baseline.json`; without an explicit
 value the CLI still discovers that filename next to the config or in the
