@@ -184,6 +184,20 @@ fn (mut e Emitter) write_declaration(decl Declaration, pad string) {
 	e.write(';')
 }
 
+// append_layered_entries rebases module source-map entries inside an @layer
+// block: every line is shifted right by the layer indentation.
+fn (mut e Emitter) append_layered_entries(entries []SourceMapEntry, base_line int, indent_len int) {
+	for ent in entries {
+		e.entries << SourceMapEntry{
+			gen_line: base_line + ent.gen_line
+			gen_col:  ent.gen_col + indent_len
+			source:   ent.source
+			src_line: ent.src_line
+			src_col:  ent.src_col
+		}
+	}
+}
+
 fn (mut e Emitter) mark(span Span, source string) {
 	if e.silent || !e.track_map {
 		return

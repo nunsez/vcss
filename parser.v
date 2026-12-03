@@ -930,9 +930,12 @@ fn (mut p Parser) parse_use(at Token) Node {
 	}
 	mut namespace := ''
 	mut namespace_span := Span{}
+	mut layer := ''
+	mut layer_span := Span{}
 	mut config := []ConfigEntry{}
 	mut seen_as := false
 	mut seen_with := false
+	mut seen_layer := false
 	for {
 		p.skip_comments()
 		nt := p.peek()
@@ -967,6 +970,17 @@ fn (mut p Parser) parse_use(at Token) Node {
 			config = p.parse_config_entries()
 			continue
 		}
+		if nt.kind == .ident && nt.text == 'layer' {
+			if seen_layer {
+				p.error(nt.span, 'duplicate "layer" clause in @use')
+			}
+			seen_layer = true
+			p.advance()
+			p.expect_punct('(')
+			layer, layer_span = p.parse_layer_name()
+			p.expect_punct(')')
+			continue
+		}
 		break
 	}
 	p.consume_semicolon()
@@ -978,8 +992,38 @@ fn (mut p Parser) parse_use(at Token) Node {
 		path_span:      t.span
 		namespace:      namespace
 		namespace_span: namespace_span
+		layer:          layer
+		layer_span:     layer_span
 		config:         config
 	}
+}
+
+fn (mut p Parser) parse_layer_name() (string, Span) {
+	mut name := ''
+	mut span := Span{}
+	mut first := true
+	for {
+		p.skip_comments()
+		t := p.peek()
+		if t.kind != .ident {
+			p.error(t.span, 'expected layer name')
+			break
+		}
+		if first {
+			span = t.span
+			first = false
+		} else {
+			name += '.'
+		}
+		name += p.advance().text
+		p.skip_comments()
+		if p.peek().kind == .punct && p.peek().text == '.' {
+			p.advance()
+			continue
+		}
+		break
+	}
+	return name, span
 }
 
 fn (mut p Parser) parse_forward(at Token) Node {

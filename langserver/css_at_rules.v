@@ -2,6 +2,7 @@ module langserver
 
 import cssdata
 import json2
+import vcss
 
 const media_features = ['width', 'min-width', 'max-width', 'height', 'min-height', 'max-height',
 	'aspect-ratio', 'min-aspect-ratio', 'max-aspect-ratio', 'orientation', 'resolution',
@@ -317,6 +318,11 @@ fn completion_container_items(doc Document, line int, character int, token_start
 
 fn completion_layer_items(doc Document, line int, character int, token_start int) []json2.Any {
 	mut names := map[string]bool{}
+	for u in doc.parsed.index.uses {
+		if u.layer != '' {
+			names[u.layer] = true
+		}
+	}
 	for st in doc.parsed.index.statements {
 		if st.kind != .at_rule || st.name.trim_space().to_lower() != 'layer' {
 			continue
@@ -378,4 +384,31 @@ fn at_rule_context_kind(doc Document, line int, character int) string {
 		return 'body:${name}'
 	}
 	return ''
+}
+
+// layer_name_at returns the cascade layer name under the cursor in an @layer
+// statement or an @use ... layer(...) clause.
+fn layer_name_at(doc Document, line int, character int) ?string {
+	if line < 0 || line >= doc.lines.len {
+		return none
+	}
+	line_text := doc.lines[line]
+	cursor := byte_index_for_rune_col(line_text, character)
+	mut start := cursor
+	for start > 0 && (vcss.is_css_ident_char(line_text[start - 1]) || line_text[start - 1] == `.`) {
+		start--
+	}
+	mut end := cursor
+	for end < line_text.len && (vcss.is_css_ident_char(line_text[end]) || line_text[end] == `.`) {
+		end++
+	}
+	name := line_text[start..end]
+	if name == '' || name == 'layer' {
+		return none
+	}
+	before := line_text[..start]
+	if before.contains('@layer') || before.contains('layer(') {
+		return name
+	}
+	return none
 }

@@ -101,6 +101,12 @@ fn load_dependency_text(fs SourceProvider, path string) string {
 	return fs.load(path) or { Source{} }.text
 }
 
+fn is_external_url(ref string) bool {
+	lower := ref.to_lower()
+	return lower.starts_with('http://') || lower.starts_with('https://') || ref.starts_with('//')
+		|| lower.starts_with('data:')
+}
+
 // collect_dependencies returns the dependency graph of a document without
 // compiling it. Paths are resolved like `@use`/`@forward`: built-in `vcss:*`
 // modules are skipped, missing files are kept so watch tools can wait for them,
@@ -151,6 +157,11 @@ pub fn collect_dependencies(src string, filename string, opts CompileOptions) []
 		}
 		for f in directives.forwards {
 			refs << f.path
+		}
+		for ref in directives.imports {
+			if !is_external_url(ref) {
+				refs << ref
+			}
 		}
 		for ref in refs {
 			if ref.starts_with('vcss:') {

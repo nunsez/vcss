@@ -192,7 +192,8 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 					UseDir, ForwardDir, CommentNode, VarDecl {}
 					AtRule {
 						name := n.name.to_lower()
-						if name != 'charset' && name != 'import' && name != 'namespace' {
+						if name != 'charset' && name != 'import' && name != 'namespace'
+							&& !(name == 'layer' && !n.has_body) {
 							ctx.uses_closed = true
 						}
 					}
@@ -269,7 +270,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 					return ctx.err(n.span, .name, 'invalid module namespace "${ns}"; use @use ... as <name>')
 				}
 				config := ctx.eval_config_map(n.config)!
-				mod := ctx.load_module(n.span, n.path, config, '@use')!
+				mod := ctx.load_module(n.span, n.path, config, '@use', n.layer)!
 				old := ctx.uses[ns] or { '' }
 				if old != '' && old != mod.key {
 					return ctx.err(n.span, .name, 'module namespace "${ns}" is already used')
@@ -289,7 +290,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				if ctx.uses_closed {
 					return ctx.err(n.span, .structure, '@forward must come before other rules')
 				}
-				mod := ctx.load_module(n.span, n.path, map[string]Value{}, '@forward')!
+				mod := ctx.load_module(n.span, n.path, map[string]Value{}, '@forward', '')!
 				if mod.key !in ctx.module_deps {
 					ctx.module_deps << mod.key
 				}

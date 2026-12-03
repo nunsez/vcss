@@ -601,16 +601,21 @@ fn test_collect_dependencies_uses_the_parser() {
 	dir := temp_root('collect-deps')
 	write(os.join_path(dir, 'tokens.vcss'), '$brand := #06c;\n')
 	write(os.join_path(dir, 'reset.css'), '.reset { x: y; }\n')
+	write(os.join_path(dir, 'theme.css'), '.theme { x: y; }\n')
+	write(os.join_path(dir, 'print.css'), '.print { x: y; }\n')
 	main := os.join_path(dir, 'main.vcss')
 	write(main,
-		'/* @use "commented.vcss"; */\n@use "tokens.vcss";\n@use\n  "reset.css";\n@use "missing.vcss";\n')
+		'/* @use "commented.vcss"; */\n@use "tokens.vcss";\n@use\n  "reset.css";\n@use "missing.vcss";\n@import url("theme.css") layer(base);\n@import "print.css";\n@import url("https://cdn.example/x.css");\n')
 	src := os.read_file(main) or { panic(err.msg()) }
 	deps := collect_dependencies(src, main)
 	assert deps[0] == main
 	assert os.join_path(dir, 'tokens.vcss') in deps
 	assert os.join_path(dir, 'reset.css') in deps
 	assert os.join_path(dir, 'missing.vcss') in deps
+	assert os.join_path(dir, 'theme.css') in deps
+	assert os.join_path(dir, 'print.css') in deps
 	assert os.join_path(dir, 'commented.vcss') !in deps
+	assert deps.any(!it.contains('cdn.example'))
 }
 
 fn test_collect_dependencies_transitive() {

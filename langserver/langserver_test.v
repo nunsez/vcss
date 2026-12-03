@@ -3614,6 +3614,18 @@ fn test_lsp_at_rule_contexts() {
 	assert 'components' in layer_labels
 }
 
+fn test_lsp_completion_and_hover_use_layer_names() {
+	uri := 'file:///tmp/vcss-layer-use.vcss'
+	doc := doc_for('@use "part.vcss" layer(components);\n@layer \n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	labels := completion_labels(doc, uri, 1, 7, mut comp, false)
+	assert 'components' in labels
+	text := '@use "part.vcss" layer(components);\n'
+	col := text.index('components') or { panic('no layer name') }
+	assert hover_at(text, uri, 0, col + 2, mut comp).contains('cascade layer')
+}
+
 fn test_lsp_css_colors_and_function_arguments() {
 	uri := 'file:///tmp/vcss-colors.vcss'
 	text := '.a {\n  --brand: #06c;\n  color: #06c;\n  background: rgb(255, 0, 0);\n  border-color: hsl(210, 50%, 40%);\n}\n'

@@ -291,6 +291,9 @@ fn hover_text(doc Document, uri string, line int, character int, mut comp vcss.C
 			return markdown
 		}
 	}
+	if layer := layer_name_at(doc, line, character) {
+		return 'CSS cascade layer `${layer}`'
+	}
 	if rule := at_rule_at(doc, line, character) {
 		if markdown := css_at_rule_markdown_by_name(rule) {
 			return markdown

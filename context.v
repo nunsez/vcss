@@ -221,6 +221,7 @@ mut:
 	order            []string
 	loading          []string
 	emitted          map[string]bool
+	layers           map[string]string
 	loaded_bytes     int
 }
 

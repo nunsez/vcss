@@ -319,6 +319,8 @@ pub:
 	path_span      Span
 	namespace      string
 	namespace_span Span
+	layer          string
+	layer_span     Span
 	config         []ConfigEntry
 }
 

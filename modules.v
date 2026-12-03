@@ -342,11 +342,32 @@ fn (mut ctx EvalCtx) lookup_cached_module(key string, config_sig string) ?&Modul
 	return none
 }
 
-fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value, what string) !&Module {
+fn (mut ctx EvalCtx) claim_layer(span Span, key string, layer string) ! {
+	if layer == '' {
+		return
+	}
+	if existing := ctx.registry.layers[key] {
+		if existing != layer {
+			return ctx.err(span, .structure,
+				'module "${key}" is already loaded in layer "${existing}", not "${layer}"')
+		}
+		return
+	}
+	if ctx.registry.emitted[key] {
+		return ctx.err(span, .structure,
+			'module "${key}" was already emitted without a layer')
+	}
+	ctx.registry.layers[key] = layer
+}
+
+fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value, what string, layer string) !&Module {
 	if ctx.deadline_expired() {
 		return ctx.timeout_error(span)
 	}
 	if path.starts_with('vcss:') {
+		if layer != '' {
+			return ctx.err(span, .structure, 'builtin module "${path}" cannot be layered')
+		}
 		if config.len > 0 {
 			return ctx.err(span, .structure, 'builtin module "${path}" cannot be configured')
 		}
@@ -369,6 +390,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 	key := canonical_path(resolved, ctx.virtual)
 	config_sig := config_signature(config)
 	if cached := ctx.registry.modules[key] {
+		ctx.claim_layer(span, key, layer)!
 		if cached.config_sig != config_sig {
 			return ctx.err(span, .structure,
 				'module "${resolved}" was already loaded with a different configuration')
@@ -379,6 +401,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		return ctx.err(span, .io, 'module cycle detected: "${resolved}"')
 	}
 	if cached := ctx.lookup_cached_module(key, config_sig) {
+		ctx.claim_layer(span, key, layer)!
 		ctx.register_cached(cached)!
 		return cached
 	}
@@ -434,6 +457,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 					'raw CSS module "${resolved}" contains a placement-sensitive at-rule; the CSS prelude belongs to the entry file')
 			}
 		}
+		ctx.claim_layer(span, key, layer)!
 		mod := &Module{
 			key:        key
 			path:       resolved
@@ -457,6 +481,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		}
 		return mod
 	}
+	ctx.claim_layer(span, key, layer)!
 	lines := doc.lines
 	mut items := []Node{}
 	for chunk_items in doc.chunks {
@@ -680,10 +705,25 @@ fn (mut e Emitter) emit_module_css(mut ctx EvalCtx, key string) ! {
 		e.emit_module_css(mut ctx, dep)!
 	}
 	if mod.own_css != '' {
-		base_line := e.pos.line
-		base_col := e.pos.col
-		e.append_rebased_entries(mod.map_entries, base_line, base_col, 0)
-		e.write(mod.own_css)
+		layer := ctx.registry.layers[key] or { '' }
+		if layer != '' {
+			e.write('@layer ${layer} {\n')
+			indent := e.indent_unit
+			e.append_layered_entries(mod.map_entries, e.pos.line, indent.len)
+			for line in mod.own_css.trim_right('\n').split('\n') {
+				if line == '' {
+					e.write('\n')
+				} else {
+					e.write(indent + line + '\n')
+				}
+			}
+			e.write('}\n')
+		} else {
+			base_line := e.pos.line
+			base_col := e.pos.col
+			e.append_rebased_entries(mod.map_entries, base_line, base_col, 0)
+			e.write(mod.own_css)
+		}
 	}
 }
 
@@ -746,6 +786,7 @@ fn inspect_module_with_provider(path string, cache &ModuleCache, fs SourceProvid
 		registry:          &ModuleRegistry{
 			modules: map[string]&Module{}
 			emitted: map[string]bool{}
+			layers:  map[string]string{}
 		}
 		uses:              map[string]string{}
 		forwarded_exports: map[string]ModuleExport{}
@@ -758,7 +799,7 @@ fn inspect_module_with_provider(path string, cache &ModuleCache, fs SourceProvid
 		virtual:           fs.is_virtual()
 		inspect_only:      true
 	}
-	mod := ctx.load_module(Span{}, resolved, map[string]Value{}, 'module')!
+	mod := ctx.load_module(Span{}, resolved, map[string]Value{}, 'module', '')!
 	mut variables := []string{}
 	mut mixins := []string{}
 	mut functions := []string{}

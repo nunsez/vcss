@@ -133,6 +133,7 @@ fn compile_parsed_internal(parsed ParsedSource, opts CompileOptions, root string
 		registry:          &ModuleRegistry{
 			modules: map[string]&Module{}
 			emitted: map[string]bool{}
+			layers:  map[string]string{}
 		}
 		uses:              map[string]string{}
 		forwarded_exports: map[string]ModuleExport{}
