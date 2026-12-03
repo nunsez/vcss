@@ -1,7 +1,7 @@
 # Project config
 
 `vcss.jsonc` is a small tooling config, not a build system. It is read by the
-CLI and is the same file the LSP is intended to consume. JSONC comments and a
+CLI and the LSP. JSONC comments and a
 trailing comma before `}` or `]` are accepted.
 
 ```jsonc

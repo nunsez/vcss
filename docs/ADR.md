@@ -65,7 +65,7 @@ non-fatal diagnostics.
 **Consequences.**
 
 - The module cache is always usable; a cache hit no longer skips diagnostics.
-- The LSP no longer discovers or watches config files.
+- The LSP does not watch config files; it reads `vcss.jsonc` once from workspace roots at initialize.
 - External linters can enforce naming and broader style policy.
 - ADR-008 later adds an opt-in `vcss lint` CLI. It does not restore lint facts
   or a lint pass in the compiler; builds remain lint-free.

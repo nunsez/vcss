@@ -3920,16 +3920,15 @@ fn test_lsp_property_registration_is_a_custom_property_target() {
 	assert any_int(any_mget(start, 'character')) == 10
 }
 
-fn test_lsp_ignores_pure_css_documents() {
+fn test_lsp_lints_pure_css_documents() {
 	uri := 'file:///tmp/vcss-pure.css'
 	text := '.a { colr: red; color: blue; }\n'
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
 	payload := diagnostics_payload(doc_for(text, uri), uri, 1, mut comp, .warning,
-		LintSettings{
-			enabled: true
-		})
-	assert diagnostic_codes(payload).len == 0
+		LintSettings{})
+	codes := diagnostic_codes(payload)
+	assert 'css-unknown-property' in codes
 }
 
 fn test_lsp_diagnostics_coalesce_per_uri() {

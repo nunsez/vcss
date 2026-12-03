@@ -480,11 +480,13 @@ fn diagnostic_item(doc Document, span vcss.Span, severity int, category vcss.Err
 }
 
 fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Compiler, unknown_properties UnknownPropertySeverity, lint_settings LintSettings) string {
-	if vcss.is_css_path(doc.parsed.filename) {
-		return diagnostics_json(uri, version, [])
-	}
 	mut out := []json2.Any{}
-	check := comp.check_parsed(doc.parsed)
+	is_css := vcss.is_css_path(doc.parsed.filename)
+	check := if is_css {
+		vcss.CheckResult{}
+	} else {
+		comp.check_parsed(doc.parsed)
+	}
 	doc_path := doc.parsed.filename
 	for e in check.errors {
 		if e.path == doc_path || e.path == '' {
@@ -747,17 +749,6 @@ fn lsp_text_document_uri(params json2.Any) string {
 
 fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut roots []string, mut cancelled map[string]bool, mut config ServerConfig, mut doc_cache DocumentCache, tasks chan LspTask, heavy chan HeavyTask, server_version string) bool {
 	method := msg.method or { '' }
-	if method.starts_with('textDocument/') {
-		if params := msg.params {
-			uri := lsp_text_document_uri(params)
-			if uri != '' && vcss.is_css_path(uri_path(uri)) {
-				if id := msg.id {
-					send_response(id, json2.Any(json2.Null{}))
-				}
-				return false
-			}
-		}
-	}
 	match method {
 		'initialize' {
 			if id := msg.id {
