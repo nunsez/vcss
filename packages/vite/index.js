@@ -193,6 +193,12 @@ export default function vcss(options = {}) {
           id: file,
         })
       }
+      for (const warning of response.warnings || []) {
+        this.warn({
+          message: formatDiagnostic(warning),
+          id: file,
+        })
+      }
       for (const dep of response.deps || []) {
         const resolved = path.isAbsolute(dep) ? dep : path.resolve(path.dirname(file), dep)
         this.addWatchFile(resolved)

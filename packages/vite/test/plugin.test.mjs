@@ -34,6 +34,37 @@ printf '%s' '{"version":1,"css":".a { color: red; }\\n","sourceMap":"{\\"version
   assert.deepEqual(watched, [])
 })
 
+test('load reports transform warnings through Vite', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'vcss-vite-warn-'))
+  const file = path.join(dir, 'warn.vcss')
+  const command = path.join(dir, 'fake-vcss')
+  await writeFile(file, '.a { color: red; }\n')
+  await writeFile(
+    command,
+    `#!/bin/sh
+cat >/dev/null
+printf '%s' '{"version":1,"css":".a { color: red; }\\n","sourceMap":"","deps":[],"warnings":[{"severity":"warning","path":"warn.vcss","line":1,"column":1,"message":"unused mixin"}],"errors":[]}'
+`,
+  )
+  await chmod(command, 0o755)
+  const plugin = vcss({ command })
+  const warnings = []
+  const context = {
+    addWatchFile() {},
+    error(error) {
+      throw new Error(error.message)
+    },
+    warn(warning) {
+      warnings.push(warning)
+    },
+  }
+  const result = await plugin.load.call(context, `\0vcss:${file}.css`)
+  assert.equal(result.code, '.a { color: red; }\n')
+  assert.equal(warnings.length, 1)
+  assert.equal(warnings[0].id, file)
+  assert.match(warnings[0].message, /unused mixin/)
+})
+
 test('load reports transform errors through Vite', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'vcss-vite-error-'))
   const file = path.join(dir, 'bad.vcss')
