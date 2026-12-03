@@ -1,17 +1,17 @@
 # CLI reference
 
 ```
-vcss [options] <input>
-vcss build [options] <input>   # compile (default)
-vcss check [options] <input>   # validate only
-vcss deps [options] <input>    # dependency graph
+vcss [options] [inputs...]
+vcss build [options] [inputs...]   # compile (default)
+vcss check [options] [inputs...]   # validate only
+vcss deps [options] [inputs...]    # dependency graph
 ```
 
 | option | meaning |
 |---|---|
 | `-o, --out <path>` | write output; `-` means stdout |
 | `--root <dir>` | restrict file modules to `<dir>` |
-| `--config <path>` | use an explicit `vcss.json5` |
+| `--config <path>` | use an explicit `.vcss.json5` |
 | `--check` | validate only (no CSS or source map); exit 1 on error |
 | `--max-warnings <n>` | exit 1 when there are more than `<n>` warnings; `0` means any warning fails |
 | `--warnings-as-errors` | print warnings with `error:` severity and exit 1 if any warning exists |
@@ -19,8 +19,8 @@ vcss deps [options] <input>    # dependency graph
 | `--json` | machine-readable output for build/check/deps (alias of the JSON mode) |
 | `--deps` | print a Make/Ninja depfile (no CSS is written; works on broken sources) |
 | `--deps=json` | print dependencies as JSON (no CSS is written; works on broken sources) |
-| `--watch` | recompile when a dependency changes; needs a file input, keeps an in-memory module cache, uses native inotify/FSEvents with a polling fallback, and watches missing modules too; not with `--deps` |
-| `--source-map` | write `<out>.map` (requires `-o` when CSS is written); raw CSS modules map 1:1 per line |
+| `--watch` | recompile all entries when a dependency changes; keeps an in-memory module cache, uses native inotify/FSEvents with a polling fallback, and watches missing modules too; not with `--deps` |
+| `--source-map` | write `<out>.map` for file output; raw CSS modules map 1:1 per line |
 | `--filename <path>` | virtual filename for stdin only |
 | `-h, --help` | help |
 | `-V, --version` | version |
@@ -78,6 +78,26 @@ missing modules. Add `--check` to validate as well.
 `--deps` keeps the entry path exactly as written on the command line; module
 paths are resolved and printed in the same relative or absolute form returned by
 `resolve_module_path`. `compile_result.deps` in the API follows the same rule.
+For a multi-entry build, `--deps` prints one depfile per entry; `--deps=json`
+prints a single deduplicated array. `[hash]` output names are unavailable
+because `--deps` does not emit CSS.
+
+## Multiple entries
+
+Inputs can come from the command line or from `input` in `.vcss.json5`:
+
+```sh
+vcss build src/main.vcss src/admin.vcss
+vcss build                 # uses input from .vcss.json5
+vcss build --config ci/.vcss.json5
+```
+
+One explicit CLI input without `-o` writes CSS to stdout. Multiple inputs, or
+inputs from the config, write files using `output.dir` and
+`output.fileNames`. `-o` requires exactly one input and cannot be combined with
+multiple entries or stdout. All entries share one module cache; if any entry
+fails, no files are written. See [Project config](CONFIG.md#inputs-and-output)
+for output templates, `[hash]`, and `output.clean` safeguards.
 
 ## Bundling
 
@@ -122,7 +142,7 @@ vcss lint src/                  # recursive; every .vcss file
 vcss lint --rules unknown-property,empty-rule src/app.vcss
 vcss lint --rules=all src/app.vcss
 vcss lint --ignore duplicate-property src/app.vcss
-vcss lint --config ci/vcss-lint.json src/
+vcss lint --config ci/.vcss.json5 src/
 vcss lint --baseline vcss-lint-baseline.json src/
 vcss lint --write-baseline vcss-lint-baseline.json src/
 vcss lint --format=json src/app.vcss
@@ -141,36 +161,39 @@ stable by path. `--filename` is valid only for stdin.
 
 ### Config
 
-`--config <path>` loads a JSON file. Without the flag, `vcss lint` searches the
-input file/directory and its parents for `vcss-lint.json`. Build/check also read
-`vcss.json5` (or `--config`) for `root`, warning gates and lint defaults; see
-[Project config](CONFIG.md). CLI `--rules`
-overrides config `rules`; CLI `--ignore` and config `ignore` are merged.
-`overrides` applies rules, ignores and severities to matching slash-separated
-globs (`*`, `?`, `**`); later overrides win:
+`--config <path>` loads an explicit `.vcss.json5`. Without the flag,
+`vcss lint` discovers `.vcss.json5` from the first input and its parents. The
+same file supplies `root`, aliases and warning defaults for build/check; see
+[Project config](CONFIG.md). CLI `--rules` overrides config `rules`; CLI
+`--ignore` and config `ignore` are merged. `lint.overrides` applies rules,
+ignores and severities to matching slash-separated globs (`*`, `?`, `**`);
+later overrides win:
 
-```json
+```json5
 {
-  "rules": ["unknown-property", "duplicate-property", "important"],
-  "ignore": ["empty-rule"],
-  "severity": {
-    "important": "error",
-    "unused-variable": "hint"
+  lint: {
+    rules: ["unknown-property", "duplicate-property", "important"],
+    ignore: ["empty-rule"],
+    severity: {
+      important: "error",
+      unused-variable: "hint",
+    },
+    overrides: [
+      {
+        files: ["src/legacy/**"],
+        ignore: ["important"],
+        severity: { unused-variable: "off" },
+      },
+    ],
   },
-  "overrides": [
-    {
-      "files": ["src/legacy/**"],
-      "ignore": ["important"],
-      "severity": { "unused-variable": "off" }
-    }
-  ]
 }
 ```
 
-`rules` is optional; an empty list means the default three rules. `severity`
-accepts `off`, `hint`, `warning` or `error`; `off` suppresses the rule. Unknown
-rule names or severities are a usage error. The config is deliberately small:
-it is not a general `vcss.config` and does not affect builds.
+`lint.rules` is optional; an empty list means the default three rules.
+`lint.severity` accepts `off`, `hint`, `warning` or `error`; `off` suppresses
+the rule. Unknown rule names or severities are a config/usage error.
+`lint.maxWarnings` applies to lint findings; the compiler warning gate remains
+CLI `--max-warnings`.
 
 Inline suppression comments apply to lint output and the LSP:
 
@@ -184,18 +207,19 @@ Inline suppression comments apply to lint output and the LSP:
 An empty rule list disables every rule on that line. Schema:
 [`schema/lint-config-v1.schema.json`](schema/lint-config-v1.schema.json).
 
-The LSP reads the same `vcss-lint.json` from workspace roots when lint is
-enabled. Its settings are `vcss.lint.enabled`, `vcss.lint.rules`,
-`vcss.lint.ignore`, `vcss.lint.severity`, `vcss.lint.config` and
-`vcss.lint.baseline`.
+The LSP reads the same `.vcss.json5` from workspace roots when lint is enabled.
+Its settings are `vcss.lint.enabled`, `vcss.lint.rules`, `vcss.lint.ignore`,
+`vcss.lint.severity`, `vcss.lint.config` and `vcss.lint.baseline`; explicit
+client settings win over project config.
 
 ### Baseline
 
 `--write-baseline <path>` records current findings and exits `0`. A baseline
 matches by rule, path and message, so moving a line does not invalidate it.
 `--baseline <path>` suppresses recorded findings; without the flag,
-`vcss-lint-baseline.json` next to the config (or in the current directory) is
-used when present. The LSP applies the same baseline. Schema:
+`lint.baseline` from `.vcss.json5` is used, or `vcss-lint-baseline.json` next to
+the config (or in the current directory) when present. The LSP applies the same
+baseline. Schema:
 [`schema/lint-baseline-v1.schema.json`](schema/lint-baseline-v1.schema.json).
 
 Directory runs collect custom properties from every `.vcss` file before linting,

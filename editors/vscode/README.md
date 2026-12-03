@@ -8,7 +8,7 @@ The extension contributes `vcss.css.unknownProperties`, `vcss.lint.enabled`,
 `vcss.lint.rules`, `vcss.lint.ignore`, `vcss.lint.severity`,
 `vcss.lint.config` and `vcss.lint.baseline`. They are sent to the language
 server as the `vcss` configuration section. The extension validates
-`vcss-lint.json` and `vcss-lint-baseline.json` against the schemas in
+`.vcss.json5` and `vcss-lint-baseline.json` against the schemas in
 `schema/`.
 
 ## Development

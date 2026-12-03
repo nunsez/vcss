@@ -209,8 +209,8 @@ v run scripts/bench_tooling.vsh important,unused-variable
 - `vcss lint` — opt-in CSS lint (`unknown-property`, `duplicate-property`,
   `empty-rule`, `important`, `unused-variable`, `unknown-at-rule`,
   `undefined-custom-property`, `unused-custom-property`) with text/JSON output,
-  rule selection, severities, inline suppressions, a small `vcss-lint.json`
-  config, glob overrides, baselines and recursive directory mode. It is
+  rule selection, severities, inline suppressions, the `lint` section of
+  `.vcss.json5`, glob overrides, baselines and recursive directory mode. It is
   separate from builds, `--check` and `--warnings-as-errors`. CSS metadata is
   generated from pinned `mdn-data`; `scripts/check_cssdata.vsh` verifies the
   committed table and runs in CI.
@@ -244,10 +244,12 @@ v run scripts/bench_tooling.vsh important,unused-variable
   remove `!important`, suppress lint, declare an undefined custom property) and
   workspace-wide rename that follows the compiler's scope and `@forward` rules.
   Set `vcss.css.unknownProperties` to `off`, `hint` or `warning` (default).
-  The server ignores pure `.css` documents; `.css` modules are still read as
-  data for custom properties and `@use` completion inside `.vcss` files.
+  `.css` documents are first-class tooling targets for hover, completion,
+  lint and formatting; `.css` modules also feed custom-property data and
+  `@use` completion inside `.vcss` files.
   Lint diagnostics are opt-in with `vcss.lint.enabled`, `vcss.lint.rules`,
-  `vcss.lint.ignore`, `vcss.lint.severity` and `vcss.lint.config`. Use `vcss lsp`
+  `vcss.lint.ignore`, `vcss.lint.severity` and `vcss.lint.config`; project
+  defaults come from the `lint` section of `.vcss.json5`. Use `vcss lsp`
   when `vcss` is built with `-d langserver`, or `vcss-lsp`.
 - Syntax highlighting for VS Code, Zed, and Helix in `editors/`.
 
@@ -260,10 +262,10 @@ vcss fmt --verify app.vcss
 
 ## What vcss deliberately does not do
 
-- No built-in lint in the build pipeline. `vcss.json5` is a small tooling
-  config (root, aliases, warning gates, lint defaults), not a build system.
-  `vcss lint` remains an opt-in CSS check with its own `vcss-lint.json`; use an external
-  linter for naming and broader style policy.
+- No built-in lint in the build pipeline. `.vcss.json5` is a small project
+  config (`input`, `root`, aliases, output templates, warning gates and lint
+  defaults), not a general build system. `vcss lint` remains an opt-in CSS
+  check; use an external linter for naming and broader style policy.
 - No CSS semantic validation; unknown CSS round-trips untouched. The LSP can
   optionally hint at unknown property names, but the compiler never rejects
   them.

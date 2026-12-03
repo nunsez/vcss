@@ -4,6 +4,7 @@ import vcss
 
 // JsonDiagnosticsReport is the machine-readable form of --diagnostics=json.
 struct JsonDiagnosticsReport {
+mut:
 	version       int
 	error_count   int @[json: 'error_count']
 	warning_count int @[json: 'warning_count']

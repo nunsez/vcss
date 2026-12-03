@@ -358,11 +358,11 @@ fn test_cli() {
 	r_sm_deps := sh('"${bin}" --deps --source-map "${inp}"')
 	assert r_sm_deps.exit_code == 0
 
-	// vcss.json5 is discovered from the input path and gates warnings
+	// .vcss.json5 is discovered from the input path and gates warnings
 	cfg_dir := os.join_path(dir, 'project')
 	cfg_src := os.join_path(cfg_dir, 'src')
 	os.mkdir_all(cfg_src, os.MkdirParams{}) or { panic(err.msg()) }
-	os.write_file(os.join_path(cfg_dir, 'vcss.json5'), '{
+	os.write_file(os.join_path(cfg_dir, '.vcss.json5'), '{
 		// JSON5 comments, unquoted keys and a trailing comma are accepted
 		"root": "src",
 		"aliases": { "tokens": "src/tokens" },
@@ -445,8 +445,8 @@ fn test_cli() {
 	assert r_lint_v2.output.contains('[important]')
 	assert r_lint_v2.output.contains('[unused-variable]')
 	assert r_lint_v2.output.contains('[unknown-at-rule]')
-	lint_cfg := os.join_path(dir, 'vcss-lint.json')
-	os.write_file(lint_cfg, '{"rules":["important"],"ignore":[]}') or { panic(err.msg()) }
+	lint_cfg := os.join_path(dir, '.vcss.json5')
+	os.write_file(lint_cfg, '{ lint: { rules: ["important"], ignore: [] } }') or { panic(err.msg()) }
 	r_lint_cfg := sh('"${bin}" lint --config "${lint_cfg}" "${lint_v2}"')
 	assert r_lint_cfg.exit_code == 1
 	assert r_lint_cfg.output.contains('[important]')
@@ -455,32 +455,32 @@ fn test_cli() {
 	assert r_lint_cfg_discover.exit_code == 1
 	assert r_lint_cfg_discover.output.contains('[important]')
 	assert !r_lint_cfg_discover.output.contains('[unknown-at-rule]')
-	lint_bad_cfg := os.join_path(dir, 'bad-config.json')
-	os.write_file(lint_bad_cfg, '{"rules":["nope"]}') or { panic(err.msg()) }
+	lint_bad_cfg := os.join_path(dir, 'bad-config.vcss.json5')
+	os.write_file(lint_bad_cfg, '{ lint: { rules: ["nope"] } }') or { panic(err.msg()) }
 	r_lint_bad_cfg := sh('"${bin}" lint --config "${lint_bad_cfg}" "${lint_v2}"')
 	assert r_lint_bad_cfg.exit_code == 2
-	lint_sev_cfg := os.join_path(dir, 'severity-config.json')
-	os.write_file(lint_sev_cfg, '{"rules":["important"],"severity":{"important":"error"}}') or {
+	lint_sev_cfg := os.join_path(dir, 'severity-config.vcss.json5')
+	os.write_file(lint_sev_cfg, '{ lint: { rules: ["important"], severity: { important: "error" } } }') or {
 		panic(err.msg())
 	}
 	r_lint_sev := sh('"${bin}" lint --config "${lint_sev_cfg}" "${lint_v2}"')
 	assert r_lint_sev.exit_code == 1
 	assert r_lint_sev.output.contains('error:')
-	lint_hint_cfg := os.join_path(dir, 'hint-config.json')
-	os.write_file(lint_hint_cfg, '{"rules":["important"],"severity":{"important":"hint"}}') or {
+	lint_hint_cfg := os.join_path(dir, 'hint-config.vcss.json5')
+	os.write_file(lint_hint_cfg, '{ lint: { rules: ["important"], severity: { important: "hint" } } }') or {
 		panic(err.msg())
 	}
 	r_lint_hint := sh('"${bin}" lint --config "${lint_hint_cfg}" "${lint_v2}"')
 	assert r_lint_hint.exit_code == 1
 	assert r_lint_hint.output.contains('hint:')
-	lint_off_cfg := os.join_path(dir, 'off-config.json')
-	os.write_file(lint_off_cfg, '{"rules":["important"],"severity":{"important":"off"}}') or {
+	lint_off_cfg := os.join_path(dir, 'off-config.vcss.json5')
+	os.write_file(lint_off_cfg, '{ lint: { rules: ["important"], severity: { important: "off" } } }') or {
 		panic(err.msg())
 	}
 	r_lint_off := sh('"${bin}" lint --config "${lint_off_cfg}" "${lint_v2}"')
 	assert r_lint_off.exit_code == 0
-	lint_bad_sev := os.join_path(dir, 'bad-severity.json')
-	os.write_file(lint_bad_sev, '{"rules":["important"],"severity":{"important":"nope"}}') or {
+	lint_bad_sev := os.join_path(dir, 'bad-severity.vcss.json5')
+	os.write_file(lint_bad_sev, '{ lint: { rules: ["important"], severity: { important: "nope" } } }') or {
 		panic(err.msg())
 	}
 	r_lint_bad_sev := sh('"${bin}" lint --config "${lint_bad_sev}" "${lint_v2}"')
@@ -507,7 +507,7 @@ fn test_cli() {
 	parent_dir := os.join_path(dir, 'parent-config')
 	child_dir := os.join_path(parent_dir, 'child')
 	os.mkdir_all(child_dir, os.MkdirParams{}) or { panic(err.msg()) }
-	os.write_file(os.join_path(parent_dir, 'vcss-lint.json'), '{"rules":["important"]}') or {
+	os.write_file(os.join_path(parent_dir, '.vcss.json5'), '{ lint: { rules: ["important"] } }') or {
 		panic(err.msg())
 	}
 	child_file := os.join_path(child_dir, 'child.vcss')
@@ -519,8 +519,8 @@ fn test_cli() {
 
 	override_file := os.join_path(dir, 'override.vcss')
 	os.write_file(override_file, 'a { colr: red !important; }\n') or { panic(err.msg()) }
-	override_cfg := os.join_path(dir, 'override-config.json')
-	os.write_file(override_cfg, '{"rules":["important"],"overrides":[{"files":["override.vcss"],"rules":["unknown-property"]}]}') or {
+	override_cfg := os.join_path(dir, 'override-config.vcss.json5')
+	os.write_file(override_cfg, '{ lint: { rules: ["important"], overrides: [{ files: ["override.vcss"], rules: ["unknown-property"] }] } }') or {
 		panic(err.msg())
 	}
 	r_override := sh('"${bin}" lint --config "${override_cfg}" "${override_file}"')
@@ -658,15 +658,54 @@ fn test_apply_project_config_aliases() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	os.write_file(os.join_path(dir, 'vcss.json5'), "{ aliases: { tokens: 'src/tokens' } }") or {
+	os.write_file(os.join_path(dir, '.vcss.json5'), "{ aliases: { tokens: 'src/tokens' } }") or {
 		panic(err.msg())
 	}
 	input := os.join_path(dir, 'src', 'a.vcss')
 	os.write_file(input, '.a { x: y; }') or { panic(err.msg()) }
 	mut opts := Options{
-		input:     input
-		has_input: true
+		inputs: [input]
 	}
 	apply_project_config(mut opts)!
 	assert opts.aliases['tokens'] == os.join_path(dir, 'src', 'tokens')
+}
+
+fn test_cli_multi_entry_build_output_templates() {
+	if skip_posix_tests() {
+		return
+	}
+	dir := os.join_path(os.temp_dir(), 'vcss-cli-multi-${os.getpid()}')
+	os.rmdir_all(dir) or {}
+	os.mkdir_all(os.join_path(dir, 'src'), os.MkdirParams{}) or { panic(err.msg()) }
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	bin := os.join_path(dir, 'vcss')
+	build := sh('${@VEXE} -o "${bin}" "${cli_src_dir()}"')
+	assert build.exit_code == 0, build.output
+	os.write_file(os.join_path(dir, 'src', 'a.vcss'), '.a { color: red; }\n') or {
+		panic(err.msg())
+	}
+	os.write_file(os.join_path(dir, 'src', 'b.vcss'), '.b { color: blue; }\n') or {
+		panic(err.msg())
+	}
+	os.write_file(os.join_path(dir, '.vcss.json5'), '{
+		input: ["src/a.vcss", "src/b.vcss"],
+		output: { dir: "dist", fileNames: "[dir]/[name]-[hash:6].css", clean: true },
+	}') or { panic(err.msg()) }
+	os.mkdir_all(os.join_path(dir, 'dist'), os.MkdirParams{}) or { panic(err.msg()) }
+	os.write_file(os.join_path(dir, 'dist', 'stale.css'), 'stale') or { panic(err.msg()) }
+	run := sh('cd "${dir}" && "${bin}" build')
+	assert run.exit_code == 0, run.output
+	assert !os.exists(os.join_path(dir, 'dist', 'stale.css'))
+	files := os.ls(os.join_path(dir, 'dist', 'src')) or { panic(err.msg()) }
+	assert files.len == 2
+	assert files.any(it.starts_with('a-') && it.ends_with('.css'))
+	assert files.any(it.starts_with('b-') && it.ends_with('.css'))
+	check := sh('cd "${dir}" && "${bin}" check')
+	assert check.exit_code == 0, check.output
+	deps_json := sh('cd "${dir}" && "${bin}" deps --deps=json')
+	assert deps_json.exit_code == 0, deps_json.output
+	assert deps_json.output.contains('src/a.vcss')
+	assert deps_json.output.contains('src/b.vcss')
 }

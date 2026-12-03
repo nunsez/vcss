@@ -11,19 +11,20 @@ $if langserver ? {
 	import langserver
 }
 
-const usage = 'usage: vcss [options] <input>'
+const usage = 'usage: vcss [options] [inputs...]'
 
 const help_text = 'vcss — CSS preprocessor (v1)
 
-usage: vcss [options] <input>
+usage: vcss [options] [inputs...]
 
 arguments:
-  <input>              path to a .vcss file, or - for stdin
+  [inputs...]          .vcss files, or - for stdin; omitted inputs come from
+                       `input` in .vcss.json5
 
 options:
-  -o, --out <path>     write output to <path>; - means stdout (default)
+  -o, --out <path>     write output to <path>; - means stdout
   --root <dir>         restrict @use/@forward to <dir>
-  --config <path>      use an explicit vcss.json5
+  --config <path>      use an explicit .vcss.json5
   --check              compile only; exit 1 on error
   --max-warnings <n>   exit 1 when more than <n> warnings; 0 = any warning
   --warnings-as-errors  treat warnings as errors
@@ -31,22 +32,24 @@ options:
   --json               machine-readable output for build/check/deps
   --deps               print a Make/Ninja depfile (no CSS is written)
   --deps=json          print the dependency graph as JSON (no CSS is written)
-  --watch              recompile when a dependency changes (file input only)
-  --source-map         write <out>.map (requires -o <path>)
+  --watch              recompile when a dependency changes
+  --source-map         write <out>.map for file output
   --filename <path>    virtual filename for stdin diagnostics/@use base
   -h, --help           show this help
   -V, --version        show version
-  --                   end of options; everything after is <input>
+  --                   end of options; everything after is an input
 
 subcommands:
-  build [options] <input> compile (the default)
-  check [options] <input> validate only
-  deps [options] <input>  print dependencies
-  fmt [options] <path> format a .vcss file (stdout by default; -w writes in place)
-  lint [options] <path> lint a .vcss file (opt-in; not part of a build)
+  build [options] [inputs...] compile (the default)
+  check [options] [inputs...] validate only
+  deps [options] [inputs...]  print dependencies
+  fmt [options] <path> format a .vcss/.css file (stdout by default; -w writes)
+  lint [options] <path> lint .vcss/.css files (opt-in; not part of a build)
   lsp                  language server (build with -d langserver)
 
 notes:
+  One input without -o prints CSS to stdout. Multiple inputs, or inputs from
+  .vcss.json5, write files using output.dir/output.fileNames.
   @import is CSS passthrough (it never reads the disk).
   To include a module use @use: a .vcss file is parsed, any other file is
   inserted verbatim.
@@ -68,8 +71,7 @@ fn (e CliError) code() int {
 
 struct Options {
 mut:
-	input              string
-	has_input          bool
+	inputs             []string
 	out                string
 	has_out            bool
 	root               string
@@ -88,6 +90,8 @@ mut:
 	watch              bool
 	source_map         bool
 	cache              ?&vcss.ModuleCache
+	project_config     vcss.ProjectConfig
+	has_project_config bool
 	help               bool
 	version            bool
 }
@@ -300,81 +304,33 @@ fn parse_args(args []string) !Options {
 				fail_usage('unknown option "${a}"')!
 			}
 		}
-		if o.has_input {
-			fail_usage('unexpected extra argument "${a}"')!
-		}
-		o.input = a
-		o.has_input = true
+		o.inputs << a
 		i++
 	}
 	return o
 }
 
-fn run_fmt(args []string) !int {
-	mut verify := false
-	mut write := false
-	mut input := ''
-	mut virtual_filename := ''
-	mut has_input := false
-	mut end_flags := false
-	mut i := 0
-	for i < args.len {
-		a := args[i]
-		if !end_flags {
-			if a == '--' {
-				end_flags = true
-				i++
-				continue
-			}
-			if a == '--verify' {
-				verify = true
-				i++
-				continue
-			}
-			if a == '-w' || a == '--write' {
-				write = true
-				i++
-				continue
-			}
-			if a == '--filename' {
-				if i + 1 >= args.len {
-					fail_fmt_usage('option --filename requires a value')!
-				}
-				virtual_filename = args[i + 1]
-				i += 2
-				continue
-			}
-			if a.starts_with('--filename=') {
-				virtual_filename = a['--filename='.len..]
-				i++
-				continue
-			}
-			if a == '-h' || a == '--help' {
-				print(fmt_help_text)
-				return 0
-			}
-			if a.len > 1 && a.starts_with('-') && a != '-' {
-				fail_fmt_usage('unknown fmt option "${a}"')!
-			}
+fn collect_format_files(dir string) ![]string {
+	mut out := []string{}
+	entries := os.ls(dir) or { return error('cannot read directory "${dir}": ${err.msg()}') }
+	for name in entries {
+		path := os.join_path(dir, name)
+		if os.is_dir(path) {
+			out << collect_format_files(path)!
+			continue
 		}
-		if has_input {
-			fail_fmt_usage('unexpected extra argument "${a}"')!
+		ext := os.file_ext(path).to_lower()
+		if ext == '.vcss' || ext == '.css' {
+			out << path
 		}
-		input = a
-		has_input = true
-		i++
 	}
-	if !has_input {
-		fail_fmt_usage('fmt requires <path> or -')!
-	}
-	if write && verify {
-		fail_fmt_usage('--write and --verify are mutually exclusive')!
-	}
+	out.sort()
+	return out
+}
+
+fn format_one(input string, verify bool, write bool, virtual_filename string) !int {
 	if write && input == '-' {
 		fail_fmt_usage('--write requires a file path')!
-	}
-	if virtual_filename != '' && input != '-' {
-		fail_fmt_usage('--filename is only valid with stdin (-)')!
 	}
 	src := if input == '-' {
 		read_stdin() or {
@@ -418,7 +374,95 @@ fn run_fmt(args []string) !int {
 	return 0
 }
 
-const fmt_help_text = 'usage: vcss fmt [options] <path>\n\narguments:\n  <path>               path to a .vcss or .css file, or - for stdin\n\noptions:\n  --verify             exit 1 if the file is not formatted\n  -w, --write          write the formatted source back to <path>\n  --filename <path>    virtual filename for stdin diagnostics\n  -h, --help           show this help\n  --                   end of options; everything after is <path>\n\nBy default the formatted source is printed to stdout.\n\nfmt validates syntax and formatting only; use `vcss --check` or a compile\nfor semantic errors.\n'
+fn run_fmt(args []string) !int {
+	mut verify := false
+	mut write := false
+	mut inputs := []string{}
+	mut virtual_filename := ''
+	mut end_flags := false
+	mut i := 0
+	for i < args.len {
+		a := args[i]
+		if !end_flags {
+			if a == '--' {
+				end_flags = true
+				i++
+				continue
+			}
+			if a == '--verify' {
+				verify = true
+				i++
+				continue
+			}
+			if a == '-w' || a == '--write' {
+				write = true
+				i++
+				continue
+			}
+			if a == '--filename' {
+				if i + 1 >= args.len {
+					fail_fmt_usage('option --filename requires a value')!
+				}
+				virtual_filename = args[i + 1]
+				i += 2
+				continue
+			}
+			if a.starts_with('--filename=') {
+				virtual_filename = a['--filename='.len..]
+				i++
+				continue
+			}
+			if a == '-h' || a == '--help' {
+				print(fmt_help_text)
+				return 0
+			}
+			if a.len > 1 && a.starts_with('-') && a != '-' {
+				fail_fmt_usage('unknown fmt option "${a}"')!
+			}
+		}
+		inputs << a
+		i++
+	}
+	if inputs.len == 0 {
+		if cfg := vcss.project_config_for(os.getwd()) {
+			for input in cfg.input {
+				inputs << cfg.resolve_project_path(input)
+			}
+		}
+	}
+	if inputs.len == 0 {
+		fail_fmt_usage('fmt requires <path>, - or a non-empty input in .vcss.json5')!
+	}
+	if write && verify {
+		fail_fmt_usage('--write and --verify are mutually exclusive')!
+	}
+	if virtual_filename != '' && !(inputs.len == 1 && inputs[0] == '-') {
+		fail_fmt_usage('--filename is only valid with a single stdin input (-)')!
+	}
+	if inputs.len > 1 && !write && !verify {
+		fail_fmt_usage('multiple fmt inputs require -w or --verify')!
+	}
+	mut files := []string{}
+	for input in inputs {
+		if input == '-' {
+			files << input
+		} else if os.is_dir(input) {
+			files << collect_format_files(input)!
+		} else {
+			files << input
+		}
+	}
+	for input in files {
+		code := format_one(input, verify, write, virtual_filename)!
+		if code != 0 {
+			return code
+		}
+	}
+	return 0
+}
+
+const fmt_help_text = 'usage: vcss fmt [options] [paths...]\n\narguments:\n  [paths...]           .vcss/.css files, directories, or - for stdin\n\noptions:\n  --verify             exit 1 if the file is not formatted\n  -w, --write          write the formatted source back in place\n  --filename <path>    virtual filename for stdin diagnostics\n  -h, --help           show this help\n  --                   end of options; everything after is a path\n\nBy default one input is printed to stdout. Multiple inputs require -w or
+--verify. Omitted inputs come from `input` in .vcss.json5.\n\nfmt validates syntax and formatting only; use `vcss --check` or a compile\nfor semantic errors.\n'
 
 fn version_string() string {
 	return vcss.version()
@@ -528,10 +572,13 @@ fn load_project_config_for(opts &Options) !LoadedProjectConfig {
 			cfg:   vcss.load_project_config(opts.config)!
 		}
 	}
-	if opts.input == '' || opts.input == '-' {
-		return LoadedProjectConfig{}
+	start := if opts.inputs.len == 0 || opts.inputs[0] == '-' {
+		os.getwd()
+	} else if os.is_dir(opts.inputs[0]) {
+		opts.inputs[0]
+	} else {
+		os.dir(os.abs_path(opts.inputs[0]))
 	}
-	start := if os.is_dir(opts.input) { opts.input } else { os.dir(os.abs_path(opts.input)) }
 	path := vcss.find_project_config(start) or { return LoadedProjectConfig{} }
 	return LoadedProjectConfig{
 		found: true
@@ -545,6 +592,8 @@ fn apply_project_config(mut opts Options) ! {
 		return
 	}
 	cfg := loaded.cfg
+	opts.project_config = cfg
+	opts.has_project_config = true
 	if !opts.has_root && cfg.root != '' {
 		opts.root = cfg.resolve_project_path(cfg.root)
 		opts.has_root = true
@@ -555,9 +604,6 @@ fn apply_project_config(mut opts Options) ! {
 	}
 	if cfg.warnings.as_errors {
 		opts.warnings_as_errors = true
-	}
-	if opts.max_warnings == none && cfg.lint.max_warnings >= 0 {
-		opts.max_warnings = cfg.lint.max_warnings
 	}
 }
 
@@ -603,23 +649,25 @@ fn run_inner(args []string) !int {
 		println(version_string())
 		return 0
 	}
-	if !opts.has_input {
-		fail_usage('missing <input>')!
-	}
 	apply_project_config(mut opts)!
-	if opts.filename != '' && opts.input != '-' {
-		fail_usage('--filename is only valid with stdin (-)')!
+	inputs, from_config := resolve_inputs(opts)!
+	plan := make_build_plan(opts, inputs, from_config)!
+	for input in inputs {
+		if input == '-' {
+			continue
+		}
+		if os.file_ext(input).to_lower() != '.vcss' {
+			fail_usage('input must be a .vcss file (or - for stdin); .css files are included via @use, not compiled')!
+		}
 	}
-	if opts.input != '-'
-		&& os.file_ext(opts.input).to_lower() != '.vcss' {
-		fail_usage('input must be a .vcss file (or - for stdin); .css files are included via @use, not compiled')!
+	if opts.filename != '' && !(inputs.len == 1 && inputs[0] == '-') {
+		fail_usage('--filename is only valid with stdin (-)')!
 	}
 	if opts.has_out && opts.out == '' {
 		fail_usage('option -o requires a non-empty path')!
 	}
-	if opts.source_map && !opts.check && !opts.deps && !opts.deps_json
-		&& (!opts.has_out || opts.out == '-') {
-		fail_usage('--source-map requires -o <path>')!
+	if opts.source_map && !opts.check && !opts.deps && !opts.deps_json && plan.stdout {
+		fail_usage('--source-map requires a file output')!
 	}
 	if opts.diagnostics_json {
 		if opts.has_out {
@@ -638,38 +686,40 @@ fn run_inner(args []string) !int {
 	if opts.has_root && opts.root == '' {
 		fail_usage('option --root requires a non-empty path')!
 	}
-	if opts.has_out && opts.out != '-' && opts.input != '-' {
-		if normalized(opts.out) == normalized(opts.input) {
-			fail_usage('-o must not be the same file as <input>')!
+	if opts.has_out && opts.out != '-' {
+		for input in inputs {
+			if input != '-' && normalized(opts.out) == normalized(input) {
+				fail_usage('-o must not be the same file as <input>')!
+			}
 		}
 	}
-	if opts.watch && opts.input == '-' {
+	if opts.watch && inputs.len == 1 && inputs[0] == '-' {
 		fail_usage('--watch requires a file input')!
 	}
 	if opts.watch && (opts.deps || opts.deps_json) {
 		fail_usage('--watch cannot be combined with --deps')!
 	}
 	if opts.diagnostics_json {
-		return run_diagnostics(opts)
+		return run_diagnostics(opts, inputs)
 	}
 	if opts.watch {
 		mut watch_opts := opts
 		watch_opts.cache = vcss.new_module_cache()
-		run_watch(watch_opts)
+		run_watch(watch_opts, plan, inputs)
 		return 0
 	}
 	if (opts.deps || opts.deps_json) && !opts.check {
-		run_deps(opts)!
+		run_deps(opts, plan)!
 		return 0
 	}
 	if opts.deps || opts.deps_json {
-		run_deps(opts)!
+		run_deps(opts, plan)!
 		mut check_opts := opts
 		check_opts.deps = false
 		check_opts.deps_json = false
-		return run_once(check_opts)!
+		return run_once(check_opts, plan, inputs)!
 	}
-	return run_once(opts)!
+	return run_once(opts, plan, inputs)!
 }
 
 fn read_source_file(path string) !string {
@@ -683,39 +733,41 @@ fn read_source_file(path string) !string {
 	return os.read_file(path) or { return error('cannot read "${path}": ${err.msg()}') }
 }
 
-fn input_source(opts Options) !(string, string) {
-	source := if opts.input == '-' {
+fn input_source(path string, virtual_filename string) !(string, string) {
+	source := if path == '-' {
 		read_stdin() or {
 			return error(err.msg())
 		}
 	} else {
-		read_source_file(opts.input) or {
+		read_source_file(path) or {
 			return error(err.msg())
 		}
 	}
-	filename := if opts.input == '-' && opts.filename != '' {
-		opts.filename
-	} else if opts.input == '-' {
+	filename := if path == '-' && virtual_filename != '' {
+		virtual_filename
+	} else if path == '-' {
 		'<stdin>'
 	} else {
-		opts.input
+		path
 	}
 	return source, filename
 }
 
-fn compile_input(opts Options) !vcss.CompileResult {
-	source, filename := input_source(opts)!
+fn compile_entry(opts Options, entry BuildEntry) !vcss.CompileResult {
+	source, filename := input_source(entry.input, opts.filename)!
 	tune_gc(source.len)
+	map_file := if entry.source_map && entry.output != '' { os.base(entry.output) } else { '' }
+	map_base := if entry.source_map && entry.output != '' {
+		os.abs_path(os.dir(entry.output))
+	} else {
+		''
+	}
 	return vcss.compile_result(source, filename,
 		root:            opts.root
 		aliases:         opts.aliases
-		source_map:      opts.source_map
-		source_map_file: if opts.has_out && opts.out != '-' { os.base(opts.out) } else { '' }
-		source_map_base: if opts.has_out && opts.out != '-' {
-			os.abs_path(os.dir(opts.out))
-		} else {
-			''
-		}
+		source_map:      entry.source_map
+		source_map_file: map_file
+		source_map_base: map_base
 		cache:           opts.cache
 	)
 }
@@ -737,163 +789,237 @@ fn depfile(out string, deps []string) string {
 	return '${target}: ${parts.join(' ')}'
 }
 
-fn run_deps(opts Options) ! {
+fn run_deps(opts Options, plan BuildPlan) ! {
 	if opts.root != '' && !os.is_dir(opts.root) {
 		return error('--root is not a directory: ${opts.root}')
 	}
-	source, filename := input_source(opts)!
-	tune_gc(source.len)
-	deps := vcss.collect_dependencies(source, filename, root: opts.root, aliases: opts.aliases)
+	mut all_deps := []string{}
+	mut seen := map[string]bool{}
+	for entry in plan.entries {
+		source, filename := input_source(entry.input, opts.filename)!
+		tune_gc(source.len)
+		deps := vcss.collect_dependencies(source, filename, root: opts.root, aliases: opts.aliases)
+		for dep in deps {
+			key := normalized(dep)
+			if key !in seen {
+				seen[key] = true
+				all_deps << dep
+			}
+		}
+		if opts.deps_json {
+			continue
+		}
+		target := if plan.stdout { '-' } else { planned_output(entry)! }
+		println(depfile(target, deps))
+	}
 	if opts.deps_json {
-		println(json2.encode(deps, escape_unicode: true, time_as_unix: true))
-	} else {
-		println(depfile(if opts.has_out { opts.out } else { '' }, deps))
+		println(json2.encode(all_deps, escape_unicode: true, time_as_unix: true))
 	}
 }
 
-fn emit_result(opts Options, result vcss.CompileResult) ! {
-	warning_count := result.warnings.len
-	for warning in result.warnings {
-		eprintln(if opts.warnings_as_errors { warning.error_msg() } else { warning.msg() })
+fn report_warnings(opts Options, results []vcss.CompileResult) ! {
+	mut total := 0
+	for result in results {
+		for warning in result.warnings {
+			eprintln(if opts.warnings_as_errors { warning.error_msg() } else { warning.msg() })
+		}
+		total += result.warnings.len
 	}
-	if opts.warnings_as_errors && warning_count > 0 {
-		return error('warnings treated as errors (${warning_count})')
+	if opts.warnings_as_errors && total > 0 {
+		return error('warnings treated as errors (${total})')
 	}
 	if max := opts.max_warnings {
-		if warning_count > max {
-			return error('too many warnings: ${warning_count} (max ${max})')
+		if total > max {
+			return error('too many warnings: ${total} (max ${max})')
 		}
 	}
-	if opts.has_out && opts.out != '-' {
-		out_norm := normalized(opts.out)
-		for dep in result.deps {
-			if out_norm == normalized(dep) {
-				fail_usage('-o must not overwrite a dependency: ${dep}')!
-			}
+}
+
+fn write_build_result(entry BuildEntry, result vcss.CompileResult) ! {
+	if entry.output == '' {
+		print(result.css)
+		return
+	}
+	out_norm := normalized(entry.output)
+	for dep in result.deps {
+		if out_norm == normalized(dep) {
+			fail_usage('-o must not overwrite a dependency: ${dep}')!
 		}
-		if opts.source_map && !opts.check && !opts.deps && !opts.deps_json {
-			map_norm := normalized(opts.out + '.map')
+	}
+	if entry.source_map {
+		map_path := entry.output + '.map'
+		if normalized(map_path) != '' {
 			for dep in result.deps {
-				if map_norm == normalized(dep) {
+				if normalized(map_path) == normalized(dep) {
 					fail_usage('source map must not overwrite a dependency: ${dep}')!
 				}
 			}
 		}
-	}
-	if opts.deps || opts.deps_json {
-		if opts.deps_json {
-			println(json2.encode(result.deps, escape_unicode: true, time_as_unix: true))
-		} else {
-			println(depfile(if opts.has_out { opts.out } else { '' }, result.deps))
+		mut map_backup := ''
+		if os.exists(map_path) {
+			map_backup = '${map_path}.vcss-bak-${rand.ulid()}'
+			os.rename(map_path, map_backup) or {
+				return error('cannot replace "${map_path}": ${err.msg()}')
+			}
 		}
-		return
-	}
-	if opts.check {
-		return
-	}
-	if opts.has_out && opts.out != '-' {
-		if opts.source_map {
-			map_path := opts.out + '.map'
-			mut map_backup := ''
-			if os.exists(map_path) {
-				map_backup = '${map_path}.vcss-bak-${rand.ulid()}'
-				os.rename(map_path, map_backup) or {
-					return error('cannot replace "${map_path}": ${err.msg()}')
-				}
-			}
-			write_output(map_path, result.source_map) or {
-				if map_backup != '' {
-					os.rename(map_backup, map_path) or {}
-				}
-				return err
-			}
-			css := result.css + '/*# sourceMappingURL=${os.base(map_path)} */\n'
-			write_output(opts.out, css) or {
-				os.rm(map_path) or {}
-				if map_backup != '' {
-					os.rename(map_backup, map_path) or {}
-				}
-				return err
-			}
+		write_output(map_path, result.source_map) or {
 			if map_backup != '' {
-				os.rm(map_backup) or {}
+				os.rename(map_backup, map_path) or {}
 			}
-		} else {
-			write_output(opts.out, result.css)!
+			return err
+		}
+		css := result.css + '/*# sourceMappingURL=${os.base(map_path)} */\n'
+		write_output(entry.output, css) or {
+			os.rm(map_path) or {}
+			if map_backup != '' {
+				os.rename(map_backup, map_path) or {}
+			}
+			return err
+		}
+		if map_backup != '' {
+			os.rm(map_backup) or {}
 		}
 	} else {
-		print(result.css)
+		write_output(entry.output, result.css)!
 	}
 }
 
-fn diagnostics_input_name(opts Options) string {
-	if opts.input == '-' {
-		return if opts.filename != '' { opts.filename } else { '<stdin>' }
+fn run_once(opts Options, plan BuildPlan, inputs []string) !int {
+	if opts.check {
+		return run_check(opts, inputs)
 	}
-	return opts.input
-}
-
-fn run_diagnostics(opts Options) int {
-	source, filename := input_source(opts) or {
-		report := diagnostics_report_io(diagnostics_input_name(opts), err.msg())
-		println(json2.encode(report, escape_unicode: true, time_as_unix: true))
+	mut results := []vcss.CompileResult{cap: plan.entries.len}
+	mut entries := plan.entries.clone()
+	mut had_error := false
+	for i, entry in entries {
+		mut current := entry
+		if current.output == '' && current.output_tmpl != '' {
+			first := compile_entry(opts, current) or {
+				report_error(err)
+				had_error = true
+				continue
+			}
+			finalize_build_entry(mut current, plan.cfg, first.css) or {
+				report_error(err)
+				had_error = true
+				continue
+			}
+			entries[i] = current
+			if current.source_map {
+				results << compile_entry(opts, current) or {
+					report_error(err)
+					had_error = true
+					continue
+				}
+			} else {
+				results << first
+			}
+		} else {
+			results << compile_entry(opts, current) or {
+				report_error(err)
+				had_error = true
+				continue
+			}
+		}
+	}
+	if had_error {
 		return 1
 	}
-	tune_gc(source.len)
-	result := vcss.check_source(source, filename,
-		root:    opts.root
-		aliases: opts.aliases
-	)
-	report := diagnostics_report(result, opts.warnings_as_errors)
-	println(json2.encode(report, escape_unicode: true, time_as_unix: true))
-	if report.error_count > 0 {
+	mut final_plan := plan
+	final_plan.entries = entries
+	check_build_collisions(&final_plan) or {
+		report_error(err)
 		return 1
 	}
-	if opts.warnings_as_errors && report.warning_count > 0 {
+	report_warnings(opts, results) or {
+		report_error(err)
 		return 1
 	}
-	if max := opts.max_warnings {
-		if report.warning_count > max {
+	clean_output_dir(&final_plan, inputs) or {
+		report_error(err)
+		return 1
+	}
+	for i, entry in final_plan.entries {
+		write_build_result(entry, results[i]) or {
+			if err is CliError {
+				report_error(err)
+				return err.code
+			}
+			report_error(err)
 			return 1
 		}
 	}
 	return 0
 }
 
-fn run_once(opts Options) !int {
-	if opts.check {
-		return run_check(opts)
+fn run_check(opts Options, inputs []string) !int {
+	mut total_warnings := 0
+	mut had_error := false
+	for input in inputs {
+		source, filename := input_source(input, opts.filename)!
+		tune_gc(source.len)
+		result := vcss.check_source(source, filename,
+			root:    opts.root
+			aliases: opts.aliases
+		)
+		for e in result.errors {
+			eprintln(e.msg())
+		}
+		for w in result.warnings {
+			eprintln(if opts.warnings_as_errors { w.error_msg() } else { w.msg() })
+		}
+		if result.errors.len > 0 {
+			had_error = true
+		}
+		total_warnings += result.warnings.len
 	}
-	result := compile_input(opts)!
-	emit_result(opts, result)!
-	return 0
-}
-
-// run_check validates a source without building CSS or a source map. It is the
-// cheap path behind --check and --check --deps.
-fn run_check(opts Options) !int {
-	source, filename := input_source(opts)!
-	tune_gc(source.len)
-	result := vcss.check_source(source, filename,
-		root:    opts.root
-		aliases: opts.aliases
-	)
-	for e in result.errors {
-		eprintln(e.msg())
-	}
-	for w in result.warnings {
-		eprintln(if opts.warnings_as_errors { w.error_msg() } else { w.msg() })
-	}
-	if result.errors.len > 0 {
+	if had_error {
 		return 1
 	}
-	if opts.warnings_as_errors && result.warnings.len > 0 {
-		eprintln('vcss: warnings treated as errors (${result.warnings.len})')
+	if opts.warnings_as_errors && total_warnings > 0 {
+		eprintln('vcss: warnings treated as errors (${total_warnings})')
 		return 1
 	}
 	if max := opts.max_warnings {
-		if result.warnings.len > max {
-			eprintln('vcss: too many warnings: ${result.warnings.len} (max ${max})')
+		if total_warnings > max {
+			eprintln('vcss: too many warnings: ${total_warnings} (max ${max})')
+			return 1
+		}
+	}
+	return 0
+}
+
+fn run_diagnostics(opts Options, inputs []string) int {
+	mut merged := JsonDiagnosticsReport{
+		version: 1
+	}
+	for input in inputs {
+		source, filename := input_source(input, opts.filename) or {
+			part := diagnostics_report_io(input, err.msg())
+			merged.error_count += part.error_count
+			merged.warning_count += part.warning_count
+			merged.diagnostics << part.diagnostics
+			continue
+		}
+		tune_gc(source.len)
+		result := vcss.check_source(source, filename,
+			root:    opts.root
+			aliases: opts.aliases
+		)
+		part := diagnostics_report(result, opts.warnings_as_errors)
+		merged.error_count += part.error_count
+		merged.warning_count += part.warning_count
+		merged.diagnostics << part.diagnostics
+	}
+	println(json2.encode(merged, escape_unicode: true, time_as_unix: true))
+	if merged.error_count > 0 {
+		return 1
+	}
+	if opts.warnings_as_errors && merged.warning_count > 0 {
+		return 1
+	}
+	if max := opts.max_warnings {
+		if merged.warning_count > max {
 			return 1
 		}
 	}
@@ -963,33 +1089,145 @@ fn wait_for_change(paths []string, last map[string]vcss.SourceSig) {
 	}
 }
 
-fn collect_watch_paths(opts Options) []string {
-	src := read_source_file(opts.input) or { return [opts.input] }
-	paths := vcss.collect_dependencies(src, opts.input, root: opts.root, aliases: opts.aliases)
+fn collect_watch_paths(opts Options, input string) []string {
+	if input == '-' {
+		return [input]
+	}
+	src := read_source_file(input) or { return [input] }
+	paths := vcss.collect_dependencies(src, input, root: opts.root, aliases: opts.aliases)
 	if paths.len == 0 {
-		return [opts.input]
+		return [input]
 	}
 	return paths
 }
 
-fn run_watch(opts Options) {
-	mut paths := [opts.input]
-	mut backend := watch_backend()
-	for {
-		result := compile_input(opts) or {
-			_ := report_error(err)
-			if opts.input != '-' {
-				paths = collect_watch_paths(opts)
+fn watch_paths_for_plan(opts Options, plan BuildPlan) []string {
+	mut out := []string{}
+	mut seen := map[string]bool{}
+	for entry in plan.entries {
+		for path in collect_watch_paths(opts, entry.input) {
+			key := normalized(path)
+			if key !in seen {
+				seen[key] = true
+				out << path
 			}
-			backend = wait_for_next_change(paths, backend)
-			continue
 		}
-		emit_result(opts, result) or { eprintln(err.msg()) }
-		paths = result.deps
+	}
+	return out
+}
+
+fn signature_snapshot(paths []string) map[string]vcss.SourceSig {
+	mut out := map[string]vcss.SourceSig{}
+	for path in paths {
+		out[path] = vcss.file_signature(path)
+	}
+	return out
+}
+
+fn changed_paths(previous map[string]vcss.SourceSig, paths []string) []string {
+	mut out := []string{}
+	for path in paths {
+		old := previous[path] or { vcss.missing_sig }
+		if vcss.file_signature(path) != old {
+			out << path
+		}
+	}
+	return out
+}
+
+fn run_watch(opts Options, plan BuildPlan, inputs []string) {
+	mut paths := watch_paths_for_plan(opts, plan)
+	mut backend := watch_backend()
+	mut first := true
+	mut changed := []string{}
+	mut signatures := map[string]vcss.SourceSig{}
+	for {
+		mut deps_by_input := map[string][]string{}
+		for entry in plan.entries {
+			deps_by_input[entry.input] = collect_watch_paths(opts, entry.input)
+		}
+		mut changed_set := map[string]bool{}
+		for path in changed {
+			changed_set[normalized(path)] = true
+		}
+		mut selected := []BuildEntry{}
+		for entry in plan.entries {
+			if first || changed.len == 0 {
+				selected << entry
+				continue
+			}
+			mut affected := changed_set[normalized(entry.input)]
+			if !affected {
+				for dep in deps_by_input[entry.input] {
+					if changed_set[normalized(dep)] {
+						affected = true
+						break
+					}
+				}
+			}
+			if affected {
+				selected << entry
+			}
+		}
+		mut entries := selected.clone()
+		mut results := []vcss.CompileResult{cap: entries.len}
+		mut failed := false
+		for i, entry in entries {
+			mut current := entry
+			if current.output == '' && current.output_tmpl != '' {
+				first_result := compile_entry(opts, current) or {
+					_ := report_error(err)
+					failed = true
+					continue
+				}
+				finalize_build_entry(mut current, plan.cfg, first_result.css) or {
+					_ := report_error(err)
+					failed = true
+					continue
+				}
+				entries[i] = current
+				if current.source_map {
+					results << compile_entry(opts, current) or {
+						_ := report_error(err)
+						failed = true
+						continue
+					}
+				} else {
+					results << first_result
+				}
+			} else {
+				results << compile_entry(opts, current) or {
+					_ := report_error(err)
+					failed = true
+					continue
+				}
+			}
+		}
+		if !failed {
+			mut final_plan := plan
+			final_plan.entries = entries
+			mut plan_error := ''
+			check_build_collisions(&final_plan) or { plan_error = err.msg() }
+			if plan_error == '' {
+				report_warnings(opts, results) or { plan_error = err.msg() }
+			}
+			if plan_error != '' {
+				eprintln(plan_error)
+			} else {
+				clean_output_dir(&final_plan, inputs) or { eprintln(err.msg()) }
+				for i, entry in final_plan.entries {
+					write_build_result(entry, results[i]) or { eprintln(err.msg()) }
+				}
+			}
+		}
+		paths = watch_paths_for_plan(opts, plan)
 		if paths.len == 0 {
-			paths = [opts.input]
+			paths = inputs.clone()
 		}
+		signatures = signature_snapshot(paths)
 		backend = wait_for_next_change(paths, backend)
+		changed = changed_paths(signatures, paths)
+		first = false
 	}
 }
 
