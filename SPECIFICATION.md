@@ -55,24 +55,24 @@ through untouched. The boundary is recorded in `docs/ADR.md`.
   backtick.
 - A non-raw string value is logical text: CSS escapes are decoded once when
   the literal is parsed, and string builtins, comparisons and map keys use the
-  decoded text. `string.length("a\62 c")` is `3`, not `6`. When the value is
-  emitted, it is serialized for its context: quoted strings escape `\`,
-  quotes and newlines; unquoted values escape `\` and control characters and
-  are checked for structural characters. A direct `$name`/`ns.$name`
-  substitution in a value position keeps a quoted string quoted; `#{...}`
-  always inserts unquoted logical text. Raw text keeps its escapes and is
-  emitted verbatim.
+  decoded text. `string.length("a\62 c")` is `3`, not `6`. The raw source
+  spelling is kept alongside the decoded value: emit uses the raw spelling for
+  a literal string with no interpolation, so `$s := "a\62 c"; a: $s` stays
+  `"a\62 c"`. Hover and rename use source spans, not the decoded value. A
+  direct `$name`/`ns.$name` substitution in a value position keeps a quoted
+  string quoted; `#{...}` always inserts unquoted decoded text. Raw text keeps
+  its escapes and is emitted verbatim.
 - A string cannot contain a raw newline: CSS rejects an unescaped newline
   inside a string. Use the `\a` escape for a newline in the value, or a raw
   literal for verbatim multi-line text.
 - String literals are never concatenated. `'a' 'b'`, `` `a``b` `` and
   `'a' \`b\`` are errors. Multi-line text is one raw literal with a newline
   inside.
-- Substitution in CSS text: a plain `$name` or a module-qualified `ns.$name`
-  in selectors, properties, values, and at-rule preludes; `#{expr}` in those
-  places plus strings and `url()`. A `$` not followed by an identifier is plain
-  text (`[href$=".pdf"]`). Interpolation is forbidden in `@use`/`@forward`
-  paths.
+- Strict interpolation: `#{expr}` is required in selectors, property names,
+  at-rule preludes and CSS text. A bare `$name` (or `ns.$name`) is allowed only
+  as a standalone value atom, e.g. `color: $name;`. A `$` not followed by an
+  identifier is plain text (`[href$=".pdf"]`). Interpolation is forbidden in
+  `@use`/`@forward` paths.
 - Numbers: integers/fractions, units (`px`, `%`, `rem`, ...).
 - Lists: `[a, b, c]`, strictly comma-separated. Empty list: `[]`.
 - Maps: `(key: value, ...)`; `()` is the empty map. Keys are numbers or text.
@@ -130,12 +130,13 @@ There is no separate hash/color type: `#06c` is text and CSS scalar.
 `$name` and `#{expr}` substitute only a scalar. A list or map is an error in
 either form; to serialize a list, use `list.to-text($list, $sep)`.
 
-In CSS text a plain `$name` and a module-qualified `ns.$name` substitute a
-scalar. Indexing is an expression form: write `#{$list[1]}` or
-`#{ns.$list[1]}`. A value-position `$name[attr]` / `$name [attr]` is parsed as
-an index and rejected with a hint to use `#{}`; use a string or raw literal
-when the brackets must be literal CSS. A name is taken as the whole identifier,
-so `$name-suffix` is one variable; write `#{$name}-suffix` for a boundary.
+In CSS text only `#{expr}` substitutes; a bare `$name` is an error. A bare
+`$name` is a standalone value atom. Indexing is an expression form: write
+`#{$list[1]}` or `#{ns.$list[1]}`. A value-position `$name[attr]` /
+`$name [attr]` is parsed as an index and rejected with a hint to use `#{}`;
+use a string or raw literal when the brackets must be literal CSS. A name is
+taken as the whole identifier, so `$name-suffix` is one variable; write
+`#{$name}-suffix` for a boundary.
 
 Arithmetic (`+ - * / %`) is allowed in expression positions, not in CSS text;
 write `#{...}` to compute a value.

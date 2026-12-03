@@ -15,9 +15,11 @@ pub:
 
 struct VText {
 pub:
-	text  string
-	raw   bool
-	quote u8 // 0 = unquoted, otherwise the literal quote byte
+	text        string
+	source      string // raw source spelling for tooling and literal emit
+	source_safe bool   // source has no interpolation and can be emitted as is
+	raw         bool
+	quote       u8 // 0 = unquoted, otherwise the literal quote byte
 }
 
 struct VList {

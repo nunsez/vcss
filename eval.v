@@ -3,6 +3,30 @@ module vcss
 import math
 import strings
 
+// string_lit_source reconstructs the raw source spelling of a string literal.
+// `source_safe` is false when the literal contains interpolation and therefore
+// cannot be emitted without evaluating it first.
+fn string_lit_source(segments []StringSeg, quote string) (string, bool) {
+	mut b := strings.Builder{}
+	b.write_string(quote)
+	mut safe := true
+	for seg in segments {
+		match seg {
+			StrText {
+				b.write_string(seg.text)
+			}
+			StrExpr {
+				safe = false
+				b.write_string('#{')
+				b.write_string(seg.source)
+				b.write_string('}')
+			}
+		}
+	}
+	b.write_string(quote)
+	return b.str(), safe
+}
+
 fn (ctx &EvalCtx) value_to_text(v Value, span Span) !string {
 	match v {
 		VNumber {
@@ -285,13 +309,18 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 		}
 		TextVal {
 			return Value(VText{
-				text: e.text
+				text:        e.text
+				source:      e.text
+				source_safe: true
 			})
 		}
 		StringLit {
+			source, source_safe := string_lit_source(e.segments, e.quote)
 			return Value(VText{
-				text:  segments_text(mut ctx, e.segments)!
-				quote: if e.quote.len > 0 { e.quote[0] } else { `"` }
+				text:        segments_text(mut ctx, e.segments)!
+				source:      source
+				source_safe: source_safe
+				quote:       if e.quote.len > 0 { e.quote[0] } else { `"` }
 			})
 		}
 		RawLit {
@@ -846,7 +875,7 @@ fn (mut ctx EvalCtx) resolve_string_token(t Token) !string {
 	for seg in segs {
 		match seg {
 			StrText {
-				b.write_string(serialize_css_text(decode_css_escapes(seg.text), .quoted, q))
+				b.write_string(seg.text)
 			}
 			StrExpr {
 				v := ctx.eval_expr(seg.expr)!
@@ -1011,6 +1040,9 @@ fn (ctx &EvalCtx) substitution_text(v Value, span Span, check_value bool, keep_q
 			return text
 		}
 		if keep_quotes && v.quote != 0 {
+			if v.source_safe && v.source != '' {
+				return v.source
+			}
 			q := '${v.quote:c}'
 			return q + serialize_css_text(text, .quoted, v.quote) + q
 		}

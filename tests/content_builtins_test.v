@@ -449,10 +449,23 @@ fn test_css_scientific_notation_is_a_number() {
 }
 
 fn test_css_text_preserves_plain_string_escapes_next_to_substitution() {
-	src := '$x := a;\n.a { v: "\\61" $x; w: "a\\\"b" $x; }\n'
+	src := '$x := a;\n.a { v: "\\61" #{$x}; w: "a\\\"b" #{$x}; }\n'
 	out := c2(src)
 	assert out.contains('v: "\\61" a;')
 	assert out.contains('w: "a\\\"b" a;')
+}
+
+fn test_source_preserving_string_substitution() {
+	src := '$s := "a\\62 c";\n.a { a: $s; b: #{$s}; }\n'
+	out := c2(src)
+	assert out.contains('a: "a\\62 c";')
+	assert out.contains('b: abc;')
+}
+
+fn test_map_keys_use_decoded_string_text() {
+	src := '$m := ("a\\62 c": 1);\n.a { v: #{$m[abc]}; }\n'
+	out := c2(src)
+	assert out.contains('v: 1;')
 }
 
 fn test_map_zero_units_are_canonical_keys() {

@@ -80,7 +80,8 @@ pub:
 
 struct StrExpr {
 pub:
-	expr Expr
+	expr   Expr
+	source string
 }
 
 // Expr is the expression grammar of §5.

@@ -41,19 +41,19 @@ association.
 
 ## Interpolation
 
-A plain variable is substituted with `$name` — no wrapper. It works in values,
-selectors, property names and at-rule preludes:
+A bare `$name` is a value atom only: `color: $name;` is valid. Everywhere else
+— selectors, property names, at-rule preludes and CSS text — use `#{}`:
 
 ```vcss
 $name := primary;
 $gap := 8px;
-.text-$name { color: $gap; }
-:root { --bs-$name: $gap; }
-@media (min-width: $gap) { .a { x: y; } }
+.text-#{$name} { color: $gap; }
+:root { --bs-#{$name}: $gap; }
+@media (min-width: #{$gap}) { .a { x: y; } }
+.card { padding: 0 #{$gap}; width: calc(100% - #{$gap}); }
 ```
 
-`#{expr}` substitutes an expression. It is required when the value is computed,
-indexed, or when the name needs an explicit boundary:
+`#{expr}` also substitutes a computed or indexed value:
 
 ```vcss
 .col-#{$i * 2} { width: #{$i * 8.333}%; }
@@ -62,12 +62,8 @@ indexed, or when the name needs an explicit boundary:
 :root { --bs-#{$name}-suffix: 1px; }
 ```
 
-A module-qualified variable works in CSS text without `#{}`:
-
-```vcss
-@use "tokens.vcss" as t;
-.a { color: t.$brand; }
-```
+A module-qualified variable follows the same rule: `color: t.$brand;` is a
+value atom, while selectors and CSS text need `#{t.$brand}`.
 
 Both spellings substitute only a scalar; a list or map is an error in either
 form. `$` takes the whole identifier, so `$name-suffix` is one variable — write
@@ -111,7 +107,7 @@ arithmetic are computed values: unwrapped in a value position they are errors,
 while in expression positions they stay bare. A bare parenthesized expression
 in a value position is also an error (SPEC §5).
 
-CSS text may contain `$name`, `ns.$name` and `#{}`:
+CSS text may contain `#{}` only; a bare `$name` is rejected:
 
 ```vcss
 $theme-derived := (
@@ -121,7 +117,7 @@ $theme-derived := (
 
 :root {
 	@each $name, $value in $theme-derived {
-		--bs-$name: $value;
+		--bs-#{$name}: #{$value};
 	}
 }
 
@@ -158,11 +154,12 @@ $font := `system-ui,
 Use `'...'` for text that contains `"` and `"..."` for text that contains `'`.
 A quoted string is logical text: escapes such as `\62` are decoded once, so
 `string.length("a\62 c")` is `3`, and builtins, comparisons and map keys see the
-decoded text. A direct `$name` substitution keeps the quotes
-(`font-family: $s` emits `font-family: "..."`); `#{...}` always inserts unquoted
-text. A quoted string cannot hold a raw newline; use `\a`. A raw literal is
-emitted verbatim, keeps its escapes and allows raw newlines. Escaping is
-normative in SPEC §3.
+decoded text. The raw source spelling is kept too: a direct `$name`
+substitution keeps the quotes and the original escapes (`$s := "a\62 c";
+a: $s` emits `a: "a\62 c"`), while `#{...}` inserts unquoted decoded text.
+Hover and rename use source spans, not decoded text. A quoted string cannot
+hold a raw newline; use `\a`. A raw literal is emitted verbatim, keeps its
+escapes and allows raw newlines. Escaping is normative in SPEC §3.
 
 ## Conditions and loops
 
