@@ -123,7 +123,9 @@ fn send_body(body string) {
 // explicit error instead of leaving the client waiting forever.
 fn enqueue_lsp(tasks chan LspTask, config &ServerConfig, task LspTask, docs map[string]string) {
 	mut next := task
-	next.docs = docs
+	// The worker reads this map while the main loop may still be applying
+	// didChange/didOpen/didClose updates to it, so it needs its own snapshot.
+	next.docs = docs.clone()
 	if next.uri != '' {
 		if next.kind == .diagnostics {
 			next.lint_settings = config.lint_settings_for_uri(next.roots, uri_path(next.uri))
@@ -613,7 +615,7 @@ fn diagnostics_payload(doc Document, uri string, version int, mut comp vcss.Comp
 			out << diagnostic_item_model(doc, d, span, '${w.path}: ${d.message}', comp.fs)
 		}
 	}
-	if !lint_owns_unknown_property(lint_settings) {
+	if !lint_owns_unknown_property(lint_settings, doc.parsed.filename) {
 		out << unknown_property_diagnostics(doc, unknown_properties)
 	}
 	out << lint_lsp_diagnostics(doc, lint_settings)
@@ -661,7 +663,8 @@ fn process_task_cached(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Ov
 		vcss.root_for_path(task.roots, uri_path(task.uri))
 	}
 	comp.options.aliases = task.project_aliases
-	for path, text in overlay_from_docs(task.docs) {
+	workspace_overlay := overlay_from_docs(task.docs)
+	for path, text in workspace_overlay {
 		overlay.set(path, text)
 	}
 	overlay.set(uri_path(task.uri), task.text)
@@ -672,7 +675,7 @@ fn process_task_cached(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Ov
 			if task.roots.len > 0 && lint_needs_custom_property_workspace(lint_settings) {
 				workspace := vcss.collect_css_custom_property_workspace(
 					roots:   task.roots
-					overlay: overlay_from_docs(task.docs)
+					overlay: workspace_overlay
 					cache:   cache
 				)
 				lint_settings.known_custom_properties = workspace.declarations
@@ -691,7 +694,7 @@ fn process_task_cached(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Ov
 		.completion {
 			character := utf16_to_rune_col_at(doc.runes, task.line, task.character)
 			payload := completion_payload_cached(doc, task.uri, task.line, character, mut comp,
-				mut export_cache, task.roots, task.snippets, cache)
+				mut export_cache, task.roots, task.snippets, cache, workspace_overlay)
 			results <- LspResult{
 				kind:    .completion
 				id_json: task.id_json

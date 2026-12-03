@@ -46,6 +46,13 @@ fn apply_project_config(mut config ServerConfig, roots []string) []string {
 			}
 			continue
 		}
+		lint.validate_config(lint.config_from_project(cfg.lint)) or {
+			if !config.reported_config_errors[path] {
+				config.reported_config_errors[path] = true
+				errors << 'vcss: ${path}: ${err.msg()}'
+			}
+			continue
+		}
 		key := project_root_key(root)
 		config.project_configs[key] = cfg
 		config.project_configs[os.norm_path(os.abs_path(root))] = cfg
@@ -296,17 +303,40 @@ fn (config ServerConfig) lint_settings_for_project(roots []string, project vcss.
 	return settings
 }
 
-fn lint_owns_unknown_property(settings LintSettings) bool {
+fn lint_owns_unknown_property(settings LintSettings, path string) bool {
 	if !settings.enabled {
 		return false
 	}
-	if level := settings.severity['unknown-property'] {
+	mut rules := settings.rules.clone()
+	mut ignore := settings.ignore.clone()
+	mut severity := settings.severity.clone()
+	if settings.config.overrides.len > 0 {
+		relative := os.path_rel(settings.config_dir, os.abs_path(path)) or { path }
+		effective := lint.config_for_path(settings.config, relative)
+		if !settings.rules_explicit {
+			rules = effective.rules
+		}
+		for rule in effective.ignore {
+			if rule !in ignore {
+				ignore << rule
+			}
+		}
+		for rule, value in effective.severity {
+			if level := lint.parse_severity(value) {
+				severity[rule] = level
+			}
+		}
+	}
+	if 'unknown-property' in ignore {
+		return false
+	}
+	if level := severity['unknown-property'] {
 		if level == .off {
 			return false
 		}
 	}
-	rules := if settings.rules.len == 0 { lint.default_lint_rules } else { settings.rules }
-	return 'unknown-property' in rules
+	effective_rules := if rules.len == 0 { lint.default_lint_rules } else { rules }
+	return 'unknown-property' in effective_rules
 }
 
 fn lint_rule_active(settings LintSettings, rule string) bool {

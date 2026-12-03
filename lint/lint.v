@@ -585,6 +585,52 @@ pub fn parse_config(src string) !LintConfig {
 	return json2.decode[LintConfig](src)
 }
 
+// validate_config rejects unknown rule names and malformed overrides. The CLI
+// and the LSP share it so both reject the same documents.
+pub fn validate_config(cfg LintConfig) ! {
+	for rule in cfg.rules {
+		if rule != 'all' && !is_known_rule(rule) {
+			return error('unknown lint rule "${rule}"')
+		}
+	}
+	for rule in cfg.ignore {
+		if !is_known_rule(rule) {
+			return error('unknown lint rule "${rule}"')
+		}
+	}
+	for rule, value in cfg.severity {
+		if !is_known_rule(rule) {
+			return error('unknown lint rule "${rule}"')
+		}
+		if parse_severity(value) == none {
+			return error('unknown severity "${value}" for "${rule}"')
+		}
+	}
+	for override in cfg.overrides {
+		if override.files.len == 0 {
+			return error('lint override needs a non-empty "files" list')
+		}
+		for rule in override.rules {
+			if rule != 'all' && !is_known_rule(rule) {
+				return error('unknown lint rule "${rule}"')
+			}
+		}
+		for rule in override.ignore {
+			if !is_known_rule(rule) {
+				return error('unknown lint rule "${rule}"')
+			}
+		}
+		for rule, value in override.severity {
+			if !is_known_rule(rule) {
+				return error('unknown lint rule "${rule}"')
+			}
+			if parse_severity(value) == none {
+				return error('unknown severity "${value}" for "${rule}"')
+			}
+		}
+	}
+}
+
 // find_baseline_file searches start_dir and its parents for the default lint
 // baseline name.
 pub fn find_baseline_file(start_dir string) ?string {

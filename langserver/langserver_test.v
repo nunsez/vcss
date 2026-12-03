@@ -1,6 +1,7 @@
 module langserver
 
 import json2
+import lint
 import os
 import time
 import vcss
@@ -4261,4 +4262,51 @@ fn test_lsp_project_config_roots_aliases_and_errors() {
 	bad_errors := apply_project_config(mut bad_config, [bad])
 	assert bad_errors.len == 1
 	assert bad_errors[0].contains('.vcss.json5')
+}
+
+fn test_lsp_custom_property_completion_uses_unsaved_overlay() {
+	dir := temp_test_dir('custom-overlay-completion')
+	defer {
+		remove_test_dir(dir)
+	}
+	main := os.join_path(dir, 'main.vcss')
+	uri := path_to_uri(main)
+	doc := doc_for('.a {\n  color: var(--);\n}\n', uri)
+	mut prov := vcss.new_disk_provider()
+	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
+	mut exports := map[string]LspExportEntry{}
+	overlay := {
+		os.join_path(dir, 'unsaved.vcss'): ':root { --unsaved: red; }\n'
+	}
+	payload := completion_payload_cached(doc, uri, 1, 15, mut comp, mut exports, [dir],
+		false, unsafe { nil }, overlay)
+	items := json2.decode[[]json2.Any](payload) or { panic('invalid completion JSON') }
+	mut labels := []string{}
+	for item in items {
+		labels << any_str(any_mget(any_map(item), 'label'))
+	}
+	assert '--unsaved' in labels
+}
+
+fn test_lsp_unknown_property_ownership_follows_overrides() {
+	dir := temp_test_dir('lint-ownership')
+	defer {
+		remove_test_dir(dir)
+	}
+	settings := LintSettings{
+		enabled:    true
+		rules:      ['important']
+		config:     lint.LintConfig{
+			rules:     ['important']
+			overrides: [
+				lint.LintOverride{
+					files: ['a.vcss']
+					rules: ['unknown-property']
+				},
+			]
+		}
+		config_dir: dir
+	}
+	assert lint_owns_unknown_property(settings, os.join_path(dir, 'a.vcss'))
+	assert !lint_owns_unknown_property(settings, os.join_path(dir, 'sub', 'a.vcss'))
 }

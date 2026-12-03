@@ -279,46 +279,8 @@ fn load_lint_project(o LintCliOptions) !LoadedLintProject {
 }
 
 fn validate_lint_config(cfg lint.LintConfig, path string) ! {
-	for rule in cfg.rules {
-		if rule != 'all' && !lint.is_known_rule(rule) {
-			return lint_usage_error('unknown lint rule "${rule}" in ${path}')
-		}
-	}
-	for rule in cfg.ignore {
-		if !lint.is_known_rule(rule) {
-			return lint_usage_error('unknown lint rule "${rule}" in ${path}')
-		}
-	}
-	for rule, value in cfg.severity {
-		if !lint.is_known_rule(rule) {
-			return lint_usage_error('unknown lint rule "${rule}" in ${path}')
-		}
-		if lint.parse_severity(value) == none {
-			return lint_usage_error('unknown severity "${value}" for "${rule}" in ${path}')
-		}
-	}
-	for override in cfg.overrides {
-		if override.files.len == 0 {
-			return lint_usage_error('lint override in ${path} needs a non-empty "files" list')
-		}
-		for rule in override.rules {
-			if rule != 'all' && !lint.is_known_rule(rule) {
-				return lint_usage_error('unknown lint rule "${rule}" in ${path}')
-			}
-		}
-		for rule in override.ignore {
-			if !lint.is_known_rule(rule) {
-				return lint_usage_error('unknown lint rule "${rule}" in ${path}')
-			}
-		}
-		for rule, value in override.severity {
-			if !lint.is_known_rule(rule) {
-				return lint_usage_error('unknown lint rule "${rule}" in ${path}')
-			}
-			if lint.parse_severity(value) == none {
-				return lint_usage_error('unknown severity "${value}" for "${rule}" in ${path}')
-			}
-		}
+	lint.validate_config(cfg) or {
+		return lint_usage_error('${err.msg()} in ${path}')
 	}
 }
 
