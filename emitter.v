@@ -77,8 +77,11 @@ fn reindent_ws(pre_ws string, base_pad string, indent_unit string, value_mode bo
 
 struct Emitter {
 mut:
-	b           strings.Builder
-	indent_unit string
+	out_css      CssTree
+	out_len      int
+	pending_span Span
+	pending_src  string
+	indent_unit  string
 	// silent evaluates nodes without building CSS or source maps. It is used
 	// by inspect_module, where only exports and diagnostics matter.
 	silent            bool
@@ -106,14 +109,33 @@ fn (mut e Emitter) write(text string) {
 	if e.silent || text == '' || e.overflow {
 		return
 	}
-	if e.b.len + text.len > e.limit_output_bytes() {
+	if e.out_len + text.len > e.limit_output_bytes() {
 		e.overflow = true
 		return
 	}
-	e.b.write_string(text)
+	id := e.out_css.add_node(CvNode{
+		kind:   .preserved_token
+		text:   text
+		span:   e.pending_span
+		source: e.pending_src
+		pos:    CssPos{
+			start: e.out_len
+			end:   e.out_len + text.len
+		}
+	})
+	e.out_css.children << id
+	e.out_css.root_count++
+	e.out_len += text.len
+	e.pending_span = Span{}
+	e.pending_src = ''
 	if e.track_map {
 		advance_pos(text, mut e.pos)
 	}
+}
+
+// output returns the emitted CSS from the output CST.
+fn (e &Emitter) output() string {
+	return e.out_css.serialize()
 }
 
 struct FragmentWriterState {
@@ -202,13 +224,71 @@ fn (mut e Emitter) mark(span Span, source string) {
 	if e.silent || !e.track_map {
 		return
 	}
-	e.entries << SourceMapEntry{
-		gen_line: e.pos.line
-		gen_col:  e.pos.col
-		source:   source
-		src_line: span.line - 1
-		src_col:  span.col - 1
+	e.pending_span = span
+	e.pending_src = source
+}
+
+// cst_entries derives token-level source-map entries from the output CST.
+// Every marked write becomes one node carrying its authored span.
+fn (e &Emitter) cst_entries() []SourceMapEntry {
+	mut out := []SourceMapEntry{}
+	if !e.track_map || e.out_css.nodes.len == 0 {
+		return out
 	}
+	text := e.out_css.serialize()
+	mut line_starts := []int{}
+	line_starts << 0
+	for i, c in text {
+		if c == `\n` {
+			line_starts << i + 1
+		}
+	}
+	for n in e.out_css.nodes {
+		if n.span.line <= 0 || n.source == '' {
+			continue
+		}
+		mut gen_line := 0
+		mut line_start := 0
+		for i, start in line_starts {
+			if start > n.pos.start {
+				break
+			}
+			gen_line = i
+			line_start = start
+		}
+		line_end := if gen_line + 1 < line_starts.len {
+			line_starts[gen_line + 1]
+		} else {
+			text.len
+		}
+		prefix := utf16_prefix(text[line_start..line_end])
+		runes := text[line_start..n.pos.start].runes().len
+		out << SourceMapEntry{
+			gen_line: gen_line
+			gen_col:  utf16_col_from_prefix(prefix, runes)
+			source:   n.source
+			src_line: n.span.line - 1
+			src_col:  n.span.col - 1
+		}
+	}
+	return out
+}
+
+// all_entries merges CST-derived entries with entries rebased from included
+// modules and sorts them by generated position.
+fn (e &Emitter) all_entries() []SourceMapEntry {
+	mut out := e.cst_entries()
+	out << e.entries
+	out.sort_with_compare(fn (a &SourceMapEntry, b &SourceMapEntry) int {
+		if a.gen_line != b.gen_line {
+			return if a.gen_line < b.gen_line { -1 } else { 1 }
+		}
+		if a.gen_col != b.gen_col {
+			return if a.gen_col < b.gen_col { -1 } else { 1 }
+		}
+		return 0
+	})
+	return out
 }
 
 // append_rebased_entries copies source-map entries collected in a temporary

@@ -174,14 +174,14 @@ fn compile_parsed_internal(parsed ParsedSource, opts CompileOptions, root string
 			return attach_warnings(err, failed_warnings)
 		}
 	}
-	css := emitter.b.str()
+	css := emitter.output()
 	if css.len > resolved.limit_output_bytes() {
 		return compile_error(filename, .limit,
 			'output is too large (max ${resolved.limit_output_bytes()} bytes)')
 	}
 	mut source_map := ''
 	if resolved.source_map && emit_css {
-		source_map = build_source_map_with_limit(emitter.entries, emitter.pos.line + 1,
+		source_map = build_source_map_with_limit(emitter.all_entries(), emitter.pos.line + 1,
 			resolved.source_map_file, resolved.source_map_base, filename, parsed.norm, fs,
 			resolved.limit_output_bytes()) or { return err }
 	}

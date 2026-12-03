@@ -104,12 +104,12 @@ value that a debugger or coverage tool is actually inspecting. Interpolated
 values are the important case: the generated text comes from `#{$x}`, and a map
 that points at the declaration start is misleading.
 
-**Decision.** The emitter records a mapping before every token that carries an
-authored source span. Resolved substitutions keep the source of the token that
-produced them (`$x` or `#{...}`), so the generated value maps back to the
-interpolation. Flat entries and rendered at-rules carry their nested entries and
-are rebased by the existing flat-emitter logic. Tokens without a source span
-are skipped. Comments are not mapped because they carry no executable position
+**Decision.** The emitter builds an output CST. Every marked write becomes a
+node with the authored source span, and source-map entries are derived from
+those nodes. Resolved substitutions keep the source of the token that produced
+them (`$x` or `#{...}`), so the generated value maps back to the interpolation.
+Module entries are rebased onto the parent output and merged with the
+CST-derived entries. Tokens without a source span are skipped. Comments are not mapped because they carry no executable position
 and would only add map noise. Raw CSS modules are inserted verbatim and never
 parsed, so mapping them would require a second parser and would claim structure
 vcss does not own; they stay intentionally unmapped.

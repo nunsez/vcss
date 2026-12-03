@@ -658,11 +658,11 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		uses:           child.uses
 		exports:        exports
 		deps:           child.module_deps
-		own_css:        emitter.b.str()
+		own_css:        emitter.output()
 		config_sig:     config_sig
 		cache_key:      cache_key
 		dep_cache_keys: dep_cache_keys
-		map_entries:    emitter.entries
+		map_entries:    emitter.all_entries()
 		warning_items:  child.warning_items.clone()
 		dep_sigs:       ctx.module_dep_sigs(cache_deps)
 		dep_order:      dep_order

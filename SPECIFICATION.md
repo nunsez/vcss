@@ -580,11 +580,12 @@ The compiler is a pipeline of small modules with one job each:
    in the same pass.
 4. **Evaluation** owns scopes, expressions, values and the module registry.
    `@use`/`@forward` load modules, apply configuration and cache results.
-5. **Emission** streams CSS through one emitter that handles indentation,
-   nesting, `@content` and source-map positions. Source-map
-   entries are recorded per token, so a property or value points at its own
-   authored span (interpolations point at the `#{...}` span), not only at the
-   declaration start.
+5. **Emission** builds an output CST through one emitter that handles
+   indentation, nesting and `@content`; CSS text is serialized from that tree.
+   Source-map entries are derived from the output CST nodes: every marked write
+   carries its authored span, so a property or value points at its own span
+   (interpolations point at the `#{...}` span), not only at the declaration
+   start.
 6. **Tooling** layers build on the same core: the public API, the long-lived
    `Compiler` (shared module and index caches), the CLI and the LSP. The core
    never depends on the CLI or the LSP. The source index records declarations
@@ -630,9 +631,11 @@ references, scopes and CSS declarations come from one structural pass over CST
 children, not from a second AST recursion. Substituted text is reparsed into component values before emit, so
 generated CSS is subject to the same structural rules as authored CSS.
 Whitespace lives on nodes as `pre_ws`, so serialization stays byte-exact and the
-emitter can re-indent continuation lines. Rule bodies use canonical block
-layout, not the author's line breaks. Expression values that are CSS text use
-the same fragment representation. Selector splitting and `&` detection
-also run on the fragment tree. The formatter walks the CST: block structure and
+emitter can re-indent continuation lines. The emitter writes into an output
+`CssTree`; its serialized form is the CSS result and its nodes carry the source
+spans used by source maps. Rule bodies use canonical block layout, not the
+author's line breaks. Expression values that are CSS text use the same fragment
+representation. Selector splitting and `&` detection also run on the fragment
+tree. The formatter walks the CST: block structure and
 declaration boundaries come from CST nodes, so it does not re-scan lines or
 re-tokenize statements on its own.
