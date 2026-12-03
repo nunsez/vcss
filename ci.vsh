@@ -20,6 +20,11 @@ fn main() {
 		flow: cmd('v', 'run', 'scripts/check_cssdata.vsh')
 	)
 	ctx.add_flow(
+		id:   'schemas'
+		help: 'check editor schema copies against docs/schema'
+		flow: cmd('v', 'run', 'scripts/check_schemas.vsh')
+	)
+	ctx.add_flow(
 		id:   'fmt'
 		help: 'fail if anything is unformatted'
 		flow: cmd('v', 'fmt', '-verify', '.')
@@ -64,6 +69,7 @@ fn main() {
 		pre:  [
 			imp.FlowDep{ id: 'versions' },
 			imp.FlowDep{ id: 'cssdata' },
+			imp.FlowDep{ id: 'schemas' },
 			imp.FlowDep{ id: 'fmt' },
 			imp.FlowDep{ id: 'fmt-vcss' },
 			imp.FlowDep{ id: 'vet' },
@@ -77,6 +83,7 @@ fn main() {
 		pre:  [
 			imp.FlowDep{ id: 'versions' },
 			imp.FlowDep{ id: 'cssdata' },
+			imp.FlowDep{ id: 'schemas' },
 			imp.FlowDep{ id: 'fmt' },
 			imp.FlowDep{ id: 'fmt-vcss' },
 			imp.FlowDep{ id: 'vet' },
