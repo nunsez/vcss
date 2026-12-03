@@ -356,6 +356,9 @@ fn (mut ctx EvalCtx) lookup_cached_module(key string, config_sig string) ?&Modul
 }
 
 fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value, what string) !&Module {
+	if ctx.deadline_expired() {
+		return ctx.timeout_error(span)
+	}
 	if path.starts_with('vcss:') {
 		if config.len > 0 {
 			return ctx.err(span, .structure, 'builtin module "${path}" cannot be configured')
@@ -403,8 +406,9 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 	}
 	src := source.text
 	ext := os.file_ext(resolved).to_lower()
-	if ctx.registry.loaded_bytes + src.len > max_loaded_bytes {
-		return ctx.err(span, .limit, 'total module size exceeds ${max_loaded_bytes} bytes')
+	if ctx.registry.loaded_bytes + src.len > ctx.limit_loaded_bytes() {
+		return ctx.err(span, .limit,
+			'total module size exceeds ${ctx.limit_loaded_bytes()} bytes')
 	}
 	doc := parse_document(src, resolved, if ext == '.vcss' { .module } else { .raw }, false, false)
 	if doc.errors.len > 0 {
@@ -530,15 +534,23 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		deps_seen:         map[string]bool{}
 		virtual:           ctx.virtual
 		warning_items:     pragma_warnings
+		max_eval_steps:    ctx.max_eval_steps
+		max_output_bytes:  ctx.max_output_bytes
+		max_loaded_bytes:  ctx.max_loaded_bytes
+		max_module_depth:  ctx.max_module_depth
+		deadline_ms:       ctx.deadline_ms
+		timeout_ms:        ctx.timeout_ms
 	}
 	mut emitter := Emitter{
-		indent_unit: child.indent_unit
-		flatten:     child.flatten
-		track_map:   child.track_source_map
-		silent:      child.inspect_only
+		indent_unit:      child.indent_unit
+		flatten:          child.flatten
+		track_map:        child.track_source_map
+		silent:           child.inspect_only
+		max_output_bytes: child.max_output_bytes
 	}
-	if ctx.registry.loading.len >= max_module_depth {
-		return ctx.err(span, .limit, 'module nesting exceeds ${max_module_depth}')
+	if ctx.registry.loading.len >= ctx.limit_module_depth() {
+		return ctx.err(span, .limit,
+			'module nesting exceeds ${ctx.limit_module_depth()}')
 	}
 	ctx.registry.loading << key
 	include_frame := IncludeFrame{

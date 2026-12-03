@@ -118,6 +118,8 @@ pub fn collect_dependencies(src string, filename string, opts CompileOptions) []
 	mut texts := map[string]string{}
 	mut queue := []string{}
 	mut loaded_bytes := 0
+	max_deps := opts.limit_dependency_files()
+	max_bytes := opts.limit_loaded_bytes()
 	root := if opts.root != '' { canonical_path(opts.root, virtual) } else { '' }
 	start := if filename == '' { '<stdin>' } else { filename }
 	if start != '<stdin>' {
@@ -129,7 +131,7 @@ pub fn collect_dependencies(src string, filename string, opts CompileOptions) []
 	texts[start] = src
 	mut i := 0
 	for i < queue.len {
-		if out.len >= max_dependency_files {
+		if out.len >= max_deps {
 			break
 		}
 		current := queue[i]
@@ -139,7 +141,7 @@ pub fn collect_dependencies(src string, filename string, opts CompileOptions) []
 			continue
 		}
 		loaded_bytes += text.len
-		if loaded_bytes > max_loaded_bytes {
+		if loaded_bytes > max_bytes {
 			break
 		}
 		directives := source_directives(text, current)
@@ -159,7 +161,7 @@ pub fn collect_dependencies(src string, filename string, opts CompileOptions) []
 				continue
 			}
 			if resolved !in seen {
-				if out.len >= max_dependency_files {
+				if out.len >= max_deps {
 					break
 				}
 				seen[resolved] = true

@@ -102,9 +102,10 @@ fn (mut e Emitter) emit_rule(mut ctx EvalCtx, n Rule, opts EvalOpts, pad string)
 		mut display_entries := []SourceMapEntry{}
 		if root {
 			mut temp := Emitter{
-				indent_unit: e.indent_unit
-				track_map:   e.track_map
-				silent:      e.silent
+				indent_unit:      e.indent_unit
+				track_map:        e.track_map
+				silent:           e.silent
+				max_output_bytes: e.max_output_bytes
 			}
 			temp.write_fragment_mapped(prelude, true, pad, false)
 			display = temp.b.str()
@@ -205,6 +206,7 @@ fn (mut e Emitter) emit_inline_body(mut ctx EvalCtx, n Rule, child EvalOpts, pad
 		inline_buffer:     true
 		collect_selectors: e.collect_selectors
 		selector_stack:    e.selector_stack.clone()
+		max_output_bytes:  e.max_output_bytes
 	}
 	temp.mark(n.span, source)
 	temp.write(pad)
@@ -232,7 +234,7 @@ fn (mut e Emitter) emit_inline_body(mut ctx EvalCtx, n Rule, child EvalOpts, pad
 	}
 	chunk := temp.b.str()
 	if !e.silent && chunk != '' {
-		if e.b.len + chunk.len > max_output_bytes {
+		if e.b.len + chunk.len > e.limit_output_bytes() {
 			e.overflow = true
 		} else {
 			e.b.write_string(chunk)
@@ -252,9 +254,10 @@ fn (mut e Emitter) emit_inline_body(mut ctx EvalCtx, n Rule, child EvalOpts, pad
 
 fn (mut e Emitter) render_atrule(mut ctx EvalCtx, n AtRule, opts EvalOpts, pad string) !RenderedAtRule {
 	mut temp := Emitter{
-		indent_unit: e.indent_unit
-		track_map:   e.track_map
-		silent:      e.silent
+		indent_unit:      e.indent_unit
+		track_map:        e.track_map
+		silent:           e.silent
+		max_output_bytes: e.max_output_bytes
 	}
 	temp.emit_atrule(mut ctx, n, opts, pad)!
 	return RenderedAtRule{
@@ -385,8 +388,12 @@ fn (mut e Emitter) check_atrule_placement(mut ctx EvalCtx, n AtRule, opts EvalOp
 }
 
 fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad string) ! {
+	step_limit := ctx.limit_eval_steps()
 	for n in items {
 		ctx.steps++
+		if ctx.steps % 4096 == 0 && ctx.deadline_expired() {
+			return ctx.timeout_error(node_span(n))
+		}
 		if opts.container == .root {
 			match n {
 				Rule, Declaration {
@@ -422,8 +429,9 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				else {}
 			}
 		}
-		if ctx.steps > max_eval_steps {
-			return ctx.err(node_span(n), .limit, 'evaluation step limit exceeded (max ${max_eval_steps})')
+		if ctx.steps > step_limit {
+			return ctx.err(node_span(n), .limit,
+				'evaluation step limit exceeded (max ${step_limit})')
 		}
 		match n {
 			VarDecl {
@@ -464,9 +472,10 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 					}
 				} else if e.flatten && e.frames.len > 0 {
 					mut temp := Emitter{
-						indent_unit: e.indent_unit
-						track_map:   e.track_map
-						silent:      e.silent
+						indent_unit:      e.indent_unit
+						track_map:        e.track_map
+						silent:           e.silent
+						max_output_bytes: e.max_output_bytes
 					}
 					temp.write(e.flat_entry_pad(pad))
 					temp.write_declaration(decl, pad)
@@ -696,6 +705,7 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 		}
 	}
 	if e.overflow {
-		return ctx.err(Span{}, .limit, 'output is too large (max ${max_output_bytes} bytes)')
+		return ctx.err(Span{}, .limit,
+			'output is too large (max ${ctx.limit_output_bytes()} bytes)')
 	}
 }

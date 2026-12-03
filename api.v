@@ -1,6 +1,7 @@
 module vcss
 
 import os
+import time
 
 // CompileOptions controls compile-time I/O and limits. Fields are mutable so
 // header directives can overlay them for a single document. The struct is
@@ -24,6 +25,19 @@ pub mut:
 	cache ?&ModuleCache
 	// fs supplies module files. When nil, a disk provider is used.
 	fs ?SourceProvider
+	// timeout_ms aborts evaluation and emission after this many milliseconds.
+	// 0 disables the deadline. Parsing is bounded by the input-size limit.
+	timeout_ms int
+	// max_eval_steps bounds evaluator steps for this compilation.
+	max_eval_steps int = 1_000_000
+	// max_output_bytes bounds generated CSS and source-map output.
+	max_output_bytes int = 64 * 1024 * 1024
+	// max_loaded_bytes bounds the total size of loaded modules.
+	max_loaded_bytes int = 64 * 1024 * 1024
+	// max_dependency_files bounds dependency scans.
+	max_dependency_files int = 20_000
+	// max_module_depth bounds nested @use/@forward loading.
+	max_module_depth int = 128
 }
 
 fn compile_error(filename string, cat ErrCategory, msg string) IError {
@@ -121,6 +135,11 @@ fn compile_parsed_internal(parsed ParsedSource, opts CompileOptions, root string
 		resolved.flatten = false
 	}
 	lines := parsed.lines
+	deadline_ms := if resolved.timeout_ms > 0 {
+		time.now().unix_milli() + resolved.timeout_ms
+	} else {
+		i64(0)
+	}
 	mut ctx := EvalCtx{
 		filename:          filename
 		lines:             lines
@@ -146,6 +165,12 @@ fn compile_parsed_internal(parsed ParsedSource, opts CompileOptions, root string
 		cache:             resolved.cache
 		fs:                fs
 		virtual:           fs.is_virtual()
+		max_eval_steps:    resolved.max_eval_steps
+		max_output_bytes:  resolved.max_output_bytes
+		max_loaded_bytes:  resolved.max_loaded_bytes
+		max_module_depth:  resolved.max_module_depth
+		deadline_ms:       deadline_ms
+		timeout_ms:        resolved.timeout_ms
 	}
 	ctx.add_dep(filename)
 	indent_unit := '  '
@@ -156,6 +181,7 @@ fn compile_parsed_internal(parsed ParsedSource, opts CompileOptions, root string
 		track_map:         resolved.source_map && emit_css
 		silent:            !emit_css
 		collect_selectors: collect_selectors
+		max_output_bytes:  resolved.max_output_bytes
 	}
 	for idx, items in parsed.chunks {
 		if idx > 0 && idx % gc_collect_every == 0 {
@@ -169,13 +195,15 @@ fn compile_parsed_internal(parsed ParsedSource, opts CompileOptions, root string
 		}
 	}
 	css := emitter.b.str()
-	if css.len > max_output_bytes {
-		return compile_error(filename, .limit, 'output is too large (max ${max_output_bytes} bytes)')
+	if css.len > resolved.limit_output_bytes() {
+		return compile_error(filename, .limit,
+			'output is too large (max ${resolved.limit_output_bytes()} bytes)')
 	}
 	mut source_map := ''
 	if resolved.source_map && emit_css {
-		source_map = build_source_map(emitter.entries, emitter.pos.line + 1, resolved.source_map_file,
-			resolved.source_map_base, filename, parsed.norm, fs) or { return err }
+		source_map = build_source_map_with_limit(emitter.entries, emitter.pos.line + 1,
+			resolved.source_map_file, resolved.source_map_base, filename, parsed.norm, fs,
+			resolved.limit_output_bytes()) or { return err }
 	}
 	mut warnings := ctx.all_warnings(parsed.warnings)
 	return CompileResult{

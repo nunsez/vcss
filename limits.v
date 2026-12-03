@@ -30,3 +30,27 @@ const max_errors = 1000
 const max_css_component_depth = 256
 const max_snippet_runes = 200
 const snippet_context_runes = 80
+
+fn (opts CompileOptions) limit_eval_steps() int {
+	return if opts.max_eval_steps > 0 { opts.max_eval_steps } else { max_eval_steps }
+}
+
+fn (opts CompileOptions) limit_output_bytes() int {
+	return if opts.max_output_bytes > 0 { opts.max_output_bytes } else { max_output_bytes }
+}
+
+fn (opts CompileOptions) limit_loaded_bytes() int {
+	return if opts.max_loaded_bytes > 0 { opts.max_loaded_bytes } else { max_loaded_bytes }
+}
+
+fn (opts CompileOptions) limit_dependency_files() int {
+	return if opts.max_dependency_files > 0 {
+		opts.max_dependency_files
+	} else {
+		max_dependency_files
+	}
+}
+
+fn (opts CompileOptions) limit_module_depth() int {
+	return if opts.max_module_depth > 0 { opts.max_module_depth } else { max_module_depth }
+}

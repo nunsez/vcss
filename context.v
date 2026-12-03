@@ -1,5 +1,7 @@
 module vcss
 
+import time
+
 // Value is a runtime value (§5). There are no booleans: comparisons only live
 // inside @if / @else if.
 type Value = VNumber | VText | VList | VMap
@@ -269,6 +271,12 @@ mut:
 	deps              []string
 	deps_seen         map[string]bool
 	steps             int
+	max_eval_steps    int
+	max_output_bytes  int
+	max_loaded_bytes  int
+	max_module_depth  int
+	deadline_ms       i64
+	timeout_ms        int
 }
 
 fn (mut ctx EvalCtx) add_dep(path string) {
@@ -281,6 +289,35 @@ fn (mut ctx EvalCtx) add_dep(path string) {
 	}
 	ctx.deps_seen[resolved] = true
 	ctx.deps << resolved
+}
+
+fn (ctx &EvalCtx) limit_eval_steps() int {
+	return if ctx.max_eval_steps > 0 { ctx.max_eval_steps } else { max_eval_steps }
+}
+
+fn (ctx &EvalCtx) limit_output_bytes() int {
+	return if ctx.max_output_bytes > 0 { ctx.max_output_bytes } else { max_output_bytes }
+}
+
+fn (ctx &EvalCtx) limit_loaded_bytes() int {
+	return if ctx.max_loaded_bytes > 0 { ctx.max_loaded_bytes } else { max_loaded_bytes }
+}
+
+fn (ctx &EvalCtx) limit_module_depth() int {
+	return if ctx.max_module_depth > 0 { ctx.max_module_depth } else { max_module_depth }
+}
+
+fn (ctx &EvalCtx) deadline_expired() bool {
+	return ctx.deadline_ms > 0 && time.now().unix_milli() > ctx.deadline_ms
+}
+
+fn (ctx &EvalCtx) timeout_error(span Span) IError {
+	msg := if ctx.timeout_ms > 0 {
+		'compilation timed out after ${ctx.timeout_ms} ms'
+	} else {
+		'compilation timed out'
+	}
+	return ctx.err(span, .limit, msg)
 }
 
 fn (ctx &EvalCtx) line_text(line int) string {

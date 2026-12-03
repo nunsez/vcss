@@ -235,8 +235,9 @@ fn (mut ctx EvalCtx) check_collection_size(n int, span Span, what string) ! {
 }
 
 fn (ctx &EvalCtx) check_text_size(n int, span Span, what string) ! {
-	if n > max_output_bytes {
-		return ctx.err(span, .limit, '${what} is too large (max ${max_output_bytes} bytes)')
+	if n > ctx.limit_output_bytes() {
+		return ctx.err(span, .limit,
+			'${what} is too large (max ${ctx.limit_output_bytes()} bytes)')
 	}
 }
 

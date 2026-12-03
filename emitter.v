@@ -129,23 +129,28 @@ mut:
 	// inline_buffer defers declarations while an inline-layout rule body is
 	// being resolved. If only declarations are produced, they are written on
 	// one line; otherwise they are flushed as a normal block.
-	inline_buffer  bool
-	buffered_decls []BufferedDecl
-	non_decl       bool
-	seen_css       bool
-	seen_style     bool
-	seen_use       bool
-	seen_charset   bool
-	seen_namespace bool
-	seen_other_at  bool
-	overflow       bool
+	inline_buffer    bool
+	buffered_decls   []BufferedDecl
+	non_decl         bool
+	seen_css         bool
+	seen_style       bool
+	seen_use         bool
+	seen_charset     bool
+	seen_namespace   bool
+	seen_other_at    bool
+	overflow         bool
+	max_output_bytes int
+}
+
+fn (e &Emitter) limit_output_bytes() int {
+	return if e.max_output_bytes > 0 { e.max_output_bytes } else { max_output_bytes }
 }
 
 fn (mut e Emitter) write(text string) {
 	if e.silent || text == '' || e.overflow {
 		return
 	}
-	if e.b.len + text.len > max_output_bytes {
+	if e.b.len + text.len > e.limit_output_bytes() {
 		e.overflow = true
 		return
 	}
