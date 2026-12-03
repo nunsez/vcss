@@ -162,10 +162,21 @@ fn (ctx &EvalCtx) module_export_mixin(ns string, name string, span Span) !MixinD
 	}
 }
 
-fn module_cache_key(ctx &EvalCtx, key string, config_sig string) string {
+fn alias_signature(aliases map[string]string) string {
+	mut keys := aliases.keys()
+	keys.sort()
 	mut out := strings.Builder{}
-	for part in [key, config_sig, ctx.root, ctx.indent_unit, '${ctx.track_source_map}',
-		'${ctx.inspect_only}'] {
+	for key in keys {
+		out.write_string(signature_part(key))
+		out.write_string(signature_part(aliases[key] or { '' }))
+	}
+	return out.str()
+}
+
+fn module_cache_key(ctx &EvalCtx, key string, config_sig string, layer string) string {
+	mut out := strings.Builder{}
+	for part in [key, config_sig, ctx.root, alias_signature(ctx.aliases), ctx.indent_unit,
+		'${ctx.track_source_map}', '${ctx.inspect_only}', layer] {
 		out.write_string(signature_part(part))
 	}
 	return out.str()
@@ -228,7 +239,12 @@ fn (mut ctx EvalCtx) cached_closure_compatible(mod &Module, mut seen map[string]
 	return true
 }
 
-fn (mut ctx EvalCtx) register_cached(mod &Module) ! {
+fn (mut ctx EvalCtx) register_cached(mod &Module, claim_self bool) ! {
+	if claim_self && mod.layer != '' {
+		// A cached dependency carries the layer it was loaded with. Replaying it
+		// keeps transitive @layer wrappers identical to a cold compile.
+		ctx.claim_layer(Span{}, mod.key, mod.layer)!
+	}
 	if mod.key in ctx.registry.modules {
 		return
 	}
@@ -248,7 +264,7 @@ fn (mut ctx EvalCtx) register_cached(mod &Module) ! {
 		cache_key := mod.dep_cache_keys[dep_key] or { continue }
 		if cache := ctx.cache {
 			if dep_mod := cache.get(cache_key, ctx.fs) {
-				ctx.register_cached(dep_mod)!
+				ctx.register_cached(dep_mod, true)!
 			}
 		}
 	}
@@ -322,9 +338,9 @@ fn export_module_key(exp ModuleExport) string {
 	}
 }
 
-fn (mut ctx EvalCtx) lookup_cached_module(key string, config_sig string) ?&Module {
+fn (mut ctx EvalCtx) lookup_cached_module(key string, config_sig string, layer string) ?&Module {
 	mut cache := ctx.cache or { return none }
-	cache_key := module_cache_key(ctx, key, config_sig)
+	cache_key := module_cache_key(ctx, key, config_sig, layer)
 	cached := cache.peek(cache_key, ctx.fs) or {
 		cache.misses++
 		return none
@@ -400,9 +416,9 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 	if key in ctx.registry.loading {
 		return ctx.err(span, .io, 'module cycle detected: "${resolved}"')
 	}
-	if cached := ctx.lookup_cached_module(key, config_sig) {
+	if cached := ctx.lookup_cached_module(key, config_sig, layer) {
 		ctx.claim_layer(span, key, layer)!
-		ctx.register_cached(cached)!
+		ctx.register_cached(cached, false)!
 		return cached
 	}
 	if size := ctx.fs.size(resolved) {
@@ -439,7 +455,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 	}
 	norm := doc.norm
 	doc_warnings := doc.warnings
-	cache_key := module_cache_key(ctx, key, config_sig)
+	cache_key := module_cache_key(ctx, key, config_sig, layer)
 	ctx.registry.loaded_bytes += src.len
 	ctx.add_dep(resolved)
 	if ext != '.vcss' {
@@ -474,6 +490,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 			}
 			dep_order:  [resolved]
 			cacheable:  true
+			layer:      layer
 		}
 		ctx.registry.modules[key] = mod
 		ctx.registry.order << key
@@ -669,6 +686,7 @@ fn (mut ctx EvalCtx) load_module(span Span, path string, config map[string]Value
 		dep_sigs:       ctx.module_dep_sigs(cache_deps)
 		dep_order:      dep_order
 		cacheable:      cacheable
+		layer:          layer
 	}
 	ctx.registry.modules[key] = mod
 	ctx.registry.order << key

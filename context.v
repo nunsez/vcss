@@ -144,6 +144,7 @@ pub:
 	dep_sigs       map[string]SourceSig
 	dep_order      []string
 	cacheable      bool
+	layer          string
 }
 
 // ModuleCache is an in-memory cache of evaluated modules. It is not
