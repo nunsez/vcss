@@ -745,8 +745,9 @@ formatted := vcss.format_source(src, 'app.vcss', '\t')!
 
 `format_source` formats from the lossless CST: block layout and declarations are
 canonicalized, code whitespace is collapsed, and `: ` follows a property name.
-Strings, raw literals, URLs and comment contents are preserved verbatim. The CLI
-and the LSP both use tabs.
+Strings, raw literals, URLs and comment contents are preserved verbatim. Blank
+lines between statements are kept (collapsed to at most one) and trailing line
+comments are preserved. The CLI and the LSP both use tabs.
 
 ## Version
 

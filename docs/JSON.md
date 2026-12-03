@@ -45,7 +45,6 @@ item has:
 | `rule` | lint rule name |
 | `severity` | `hint`, `warning` or `error` from config; `off` findings are omitted |
 | `path`, `line`, `column` | Source location, 1-based |
-| `end_line`, `end_column` | End of the range, 1-based; equal to the start when a token has no width |
 | `message` | Human-readable text |
 
 A baseline is the same finding identity without locations:

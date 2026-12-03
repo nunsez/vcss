@@ -27,9 +27,9 @@ vcss deps [options] <input>    # dependency graph
 Subcommands:
 
 ```sh
-vcss fmt <path>             # print formatted source to stdout
-vcss fmt -w <path>          # format the file in place
-vcss fmt --verify <path>    # exit 1 if the file is not formatted
+vcss fmt <path>...          # print formatted source to stdout
+vcss fmt -w <path>...       # format files in place
+vcss fmt --verify <path>... # exit 1 if a file is not formatted
 vcss fmt - < styles.vcss    # read from stdin
 vcss fmt --filename styles.vcss - < styles.vcss
 vcss lint <path>            # opt-in lint (not part of a build)
@@ -41,12 +41,15 @@ vcss lsp                    # only when built with -d langserver
 `fmt -w` and `fmt --verify` are mutually exclusive. `fmt -w -` is rejected
 because stdin has no file to rewrite. `--filename` gives stdin a virtual name
 for diagnostics (and is rejected for file input), and `--` ends option parsing
-so a path may start with `-`.
+so a path may start with `-`. By default a single input is printed to stdout;
+multiple inputs require `-w` or `--verify`.
 
 `fmt` normalizes line endings to LF, strips a UTF-8 BOM, guarantees a final
 newline and formats from the lossless CST: canonical blocks and declarations,
-collapsed code whitespace, preserved strings/raw literals/comments. An empty
-file stays empty, so `fmt --verify` succeeds on it.
+collapsed code whitespace, preserved strings/raw literals/comments. Blank
+lines between statements are kept (at most one in a row); trailing line
+comments are preserved. An empty file stays empty, so `fmt --verify` succeeds
+on it.
 
 `fmt` is syntax-only: it formats a syntactically valid document even when the
 compiler would later reject it for a semantic error. Use `vcss --check` or a

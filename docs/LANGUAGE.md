@@ -366,8 +366,10 @@ The formatter walks the lossless CST. It canonicalizes block layout and
 declarations: one statement per line, `property: value;`, and one space before
 an opening `{`. Code whitespace is collapsed, while strings, raw literals, URLs
 and comment contents are preserved verbatim. Line comments stay on their own
-indented line. The CLI formatter always uses tabs; LSP formatting maps the
-client's `insertSpaces`/`tabSize` to the indent unit.
+indented line. Blank lines between statements are kept and collapsed to at
+most one; blank lines at the start or end of a file or block are removed.
+Trailing line comments are preserved. The CLI formatter always uses tabs; LSP
+formatting maps the client's `insertSpaces`/`tabSize` to the indent unit.
 
 
 ## Output formatting

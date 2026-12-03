@@ -1,6 +1,6 @@
 # @vcss/vite
 
-Vite plugin for [vcss](https://github.com/vcss-lang/vcss). It compiles
+Vite plugin for [vcss](https://github.com/nunsez/vcss). It compiles
 `.vcss` files to CSS and leaves targets, minification and prefixes to Vite and
 Lightning CSS.
 
