@@ -135,7 +135,9 @@ stable by path. `--filename` is valid only for stdin.
 ### Config
 
 `--config <path>` loads a JSON file. Without the flag, `vcss lint` searches the
-input file/directory and its parents for `vcss-lint.json`. CLI `--rules`
+input file/directory and its parents for `vcss-lint.json`. Build/check also read
+`vcss.jsonc` (or `--config`) for `root`, warning gates and lint defaults; see
+[Project config](CONFIG.md). CLI `--rules`
 overrides config `rules`; CLI `--ignore` and config `ignore` are merged.
 `overrides` applies rules, ignores and severities to matching slash-separated
 globs (`*`, `?`, `**`); later overrides win:

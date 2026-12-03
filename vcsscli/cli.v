@@ -23,6 +23,7 @@ arguments:
 options:
   -o, --out <path>     write output to <path>; - means stdout (default)
   --root <dir>         restrict @use/@forward to <dir>
+  --config <path>      use an explicit vcss.jsonc
   --check              compile only; exit 1 on error
   --max-warnings <n>   exit 1 when more than <n> warnings; 0 = any warning
   --warnings-as-errors  treat warnings as errors
@@ -69,6 +70,8 @@ mut:
 	has_out            bool
 	root               string
 	has_root           bool
+	config             string
+	has_config         bool
 	filename           string
 	check              bool
 	max_warnings       ?int
@@ -195,6 +198,21 @@ fn parse_args(args []string) !Options {
 			if a.starts_with('--root=') {
 				o.root = a['--root='.len..]
 				o.has_root = true
+				i++
+				continue
+			}
+			if a == '--config' {
+				if i + 1 >= args.len {
+					fail_usage('option ${a} requires a value')!
+				}
+				o.config = args[i + 1]
+				o.has_config = true
+				i += 2
+				continue
+			}
+			if a.starts_with('--config=') {
+				o.config = a['--config='.len..]
+				o.has_config = true
 				i++
 				continue
 			}
@@ -493,6 +511,47 @@ pub fn run(args []string) int {
 	return run_inner(args) or { return report_error(err) }
 }
 
+struct LoadedProjectConfig {
+	found bool
+	cfg   vcss.ProjectConfig
+}
+
+fn load_project_config_for(opts &Options) !LoadedProjectConfig {
+	if opts.has_config {
+		return LoadedProjectConfig{
+			found: true
+			cfg:   vcss.load_project_config(opts.config)!
+		}
+	}
+	if opts.input == '' || opts.input == '-' {
+		return LoadedProjectConfig{}
+	}
+	start := if os.is_dir(opts.input) { opts.input } else { os.dir(os.abs_path(opts.input)) }
+	path := vcss.find_project_config(start) or { return LoadedProjectConfig{} }
+	return LoadedProjectConfig{
+		found: true
+		cfg:   vcss.load_project_config(path)!
+	}
+}
+
+fn apply_project_config(mut opts Options) ! {
+	loaded := load_project_config_for(opts)!
+	if !loaded.found {
+		return
+	}
+	cfg := loaded.cfg
+	if !opts.has_root && cfg.root != '' {
+		opts.root = cfg.resolve_project_path(cfg.root)
+		opts.has_root = true
+	}
+	if cfg.warnings.as_errors {
+		opts.warnings_as_errors = true
+	}
+	if opts.max_warnings == none && cfg.lint.max_warnings >= 0 {
+		opts.max_warnings = cfg.lint.max_warnings
+	}
+}
+
 fn run_inner(args []string) !int {
 	argv := if args.len > 0 { args[1..] } else { []string{} }
 	if argv.len > 0 && argv[0] == 'lsp' {
@@ -509,7 +568,7 @@ fn run_inner(args []string) !int {
 	if argv.len > 0 && argv[0] == 'lint' {
 		return run_lint(argv[1..])!
 	}
-	opts := parse_args(argv)!
+	mut opts := parse_args(argv)!
 	if opts.help {
 		print(help_text)
 		return 0
@@ -521,6 +580,7 @@ fn run_inner(args []string) !int {
 	if !opts.has_input {
 		fail_usage('missing <input>')!
 	}
+	apply_project_config(mut opts)!
 	if opts.filename != '' && opts.input != '-' {
 		fail_usage('--filename is only valid with stdin (-)')!
 	}

@@ -342,6 +342,23 @@ fn test_cli() {
 	r_sm_deps := sh('"${bin}" --deps --source-map "${inp}"')
 	assert r_sm_deps.exit_code == 0
 
+	// vcss.jsonc is discovered from the input path and gates warnings
+	cfg_dir := os.join_path(dir, 'project')
+	cfg_src := os.join_path(cfg_dir, 'src')
+	os.mkdir_all(cfg_src, os.MkdirParams{}) or { panic(err.msg()) }
+	os.write_file(os.join_path(cfg_dir, 'vcss.jsonc'), '{
+		// JSONC comments and a trailing comma are accepted
+		"root": "src",
+		"warnings": { "asErrors": true },
+	}') or { panic(err.msg()) }
+	cfg_app := os.join_path(cfg_src, 'app.vcss')
+	os.write_file(cfg_app, '@warn "config warning";\n.a { x: y; }\n') or {
+		panic(err.msg())
+	}
+	r_cfg := sh('"${bin}" --check "${cfg_app}"')
+	assert r_cfg.exit_code == 1
+	assert r_cfg.output.contains('config warning')
+
 	// root & is rejected
 	root_amp := os.join_path(dir, 'root-amp.vcss')
 	os.write_file(root_amp, '& { color: red; }\n') or { panic(err.msg()) }
