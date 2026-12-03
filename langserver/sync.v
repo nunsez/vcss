@@ -20,9 +20,8 @@ fn apply_lsp_change(text string, change map[string]json2.Any) string {
 		return new_text
 	}
 	r := any_map(range_)
-	lines := text.split_into_lines()
-	start := lsp_offset(text, lines, any_map(any_mget(r, 'start')))
-	end := lsp_offset(text, lines, any_map(any_mget(r, 'end')))
+	start := lsp_offset(text, any_map(any_mget(r, 'start')))
+	end := lsp_offset(text, any_map(any_mget(r, 'end')))
 	if start < 0 || end < start {
 		return new_text
 	}
@@ -30,24 +29,41 @@ fn apply_lsp_change(text string, change map[string]json2.Any) string {
 }
 
 // lsp_offset converts an LSP position (0-based line, UTF-16 character) into a
-// byte offset in text.
-fn lsp_offset(text string, lines []string, pos map[string]json2.Any) int {
+// byte offset in text. Line endings are scanned in the original text so CRLF
+// and lone CR lines keep their byte length.
+fn lsp_offset(text string, pos map[string]json2.Any) int {
 	line := any_int(any_mget(pos, 'line'))
 	character := any_int(any_mget(pos, 'character'))
 	if line < 0 || character < 0 {
 		return -1
 	}
-	if line >= lines.len {
-		// The position is the empty line after the final newline.
+	mut line_start := 0
+	mut current := 0
+	mut i := 0
+	for i < text.len && current < line {
+		if text[i] == `\r` {
+			i += if i + 1 < text.len && text[i + 1] == `\n` { 2 } else { 1 }
+			current++
+			line_start = i
+			continue
+		}
+		if text[i] == `\n` {
+			i++
+			current++
+			line_start = i
+			continue
+		}
+		i++
+	}
+	if current < line {
+		// The position is past the final line; clamp to the end of the text.
 		return text.len
 	}
-	mut offset := 0
-	for i := 0; i < line; i++ {
-		// `split_into_lines` keeps a trailing `\r` on CRLF input, so the line
-		// length already covers everything but the `\n`.
-		offset += lines[i].len + 1
+	mut line_end := line_start
+	for line_end < text.len && text[line_end] != `\n` && text[line_end] != `\r` {
+		line_end++
 	}
-	line_runes := [lines[line].runes()]
-	rune_col := utf16_to_rune_col_at(line_runes, 0, character)
-	return offset + byte_index_for_rune_col(lines[line], rune_col)
+	line_text := text[line_start..line_end]
+	rune_col := utf16_to_rune_col(line_text.runes(), character)
+	return line_start + byte_index_for_rune_col(line_text, rune_col)
 }

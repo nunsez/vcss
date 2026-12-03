@@ -148,6 +148,42 @@ fn test_lsp_incremental_change_spans_lines() {
 	assert apply_lsp_change(text, change) == '.a {\n  x: y;\n'
 }
 
+fn test_lsp_incremental_change_handles_crlf() {
+	text := '.a {\r\n  color: red;\r\n}\r\n'
+	change := map[string]json2.Any{
+		'range': map[string]json2.Any{
+			'start': map[string]json2.Any{
+				'line':      1
+				'character': 9
+			}
+			'end':   map[string]json2.Any{
+				'line':      1
+				'character': 12
+			}
+		}
+		'text':  'blue'
+	}
+	assert apply_lsp_change(text, change) == '.a {\r\n  color: blue;\r\n}\r\n'
+}
+
+fn test_lsp_incremental_change_handles_lone_cr() {
+	text := '.a {\r  color: red;\r}\r'
+	change := map[string]json2.Any{
+		'range': map[string]json2.Any{
+			'start': map[string]json2.Any{
+				'line':      1
+				'character': 9
+			}
+			'end':   map[string]json2.Any{
+				'line':      1
+				'character': 12
+			}
+		}
+		'text':  'blue'
+	}
+	assert apply_lsp_change(text, change) == '.a {\r  color: blue;\r}\r'
+}
+
 fn test_lsp_incremental_change_uses_utf16_columns() {
 	// The emoji is one rune but two UTF-16 code units, so the range in UTF-16
 	// columns must not slice it in half.
