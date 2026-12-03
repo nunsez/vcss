@@ -51,6 +51,55 @@ fn test_cli() {
 	assert r3_fmt_limit.exit_code == 1
 	assert r3_fmt_limit.output.contains('input is too large')
 
+	// transform --json is the embedding contract
+	transform_req := os.join_path(dir, 'transform.json')
+	os.write_file(transform_req, json2.encode(TransformRequest{
+		filename:   inp
+		source:     '$c := #06c;\n.a { color: #{$c}; }\n'
+		source_map: true
+	})) or { panic(err.msg()) }
+	tr := sh('"${bin}" transform --json < "${transform_req}"')
+	assert tr.exit_code == 0, tr.output
+	tr_resp := json2.decode[TransformResponse](tr.output) or { panic(err.msg()) }
+	assert tr_resp.css == '.a {\n  color: #06c;\n}\n'
+	assert tr_resp.source_map != ''
+	assert tr_resp.deps.len > 0
+	assert tr_resp.errors.len == 0
+	bad_req := os.join_path(dir, 'transform-bad.json')
+	os.write_file(bad_req, json2.encode(TransformRequest{
+		filename: inp
+		source:   '.a { color: ; }'
+	})) or { panic(err.msg()) }
+	tb := sh('"${bin}" transform --json < "${bad_req}"')
+	assert tb.exit_code == 1
+	tb_resp := json2.decode[TransformResponse](tb.output) or { panic(err.msg()) }
+	assert tb_resp.errors.len == 1
+	assert tb_resp.errors[0].message.contains('declaration value is empty')
+	ti := sh('printf \'{}\' | "${bin}" transform --json')
+	assert ti.exit_code == 2
+	ti_resp := json2.decode[TransformResponse](ti.output) or { panic(err.msg()) }
+	assert ti_resp.errors.len == 1
+
+	// transform discovers .vcss.json5 root/aliases from the filename
+	transform_cfg_dir := os.join_path(dir, 'transform-project')
+	os.mkdir_all(os.join_path(transform_cfg_dir, 'src', 'tokens'), os.MkdirParams{}) or {
+		panic(err.msg())
+	}
+	os.write_file(os.join_path(transform_cfg_dir, '.vcss.json5'),
+		"{ root: 'src', aliases: { tokens: 'src/tokens' } }") or { panic(err.msg()) }
+	os.write_file(os.join_path(transform_cfg_dir, 'src', 'tokens', 'colors.vcss'),
+		'$brand := #0b5fff;\n') or { panic(err.msg()) }
+	cfg_req := os.join_path(dir, 'transform-config.json')
+	os.write_file(cfg_req, json2.encode(TransformRequest{
+		filename: os.join_path(transform_cfg_dir, 'src', 'app.vcss')
+		source:   '@use "tokens:colors.vcss" as c;\n.a { color: c.$brand; }\n'
+	})) or { panic(err.msg()) }
+	tc := sh('"${bin}" transform --json < "${cfg_req}"')
+	assert tc.exit_code == 0, tc.output
+	tc_resp := json2.decode[TransformResponse](tc.output) or { panic(err.msg()) }
+	assert tc_resp.css.contains('#0b5fff')
+	assert tc_resp.deps.len == 2
+
 	// -o creates parent dirs
 	out := os.join_path(dir, 'sub', 'a.css')
 	r4 := sh('"${bin}" "${inp}" -o "${out}"')

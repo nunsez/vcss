@@ -34,6 +34,7 @@ vcss fmt - < styles.vcss    # read from stdin
 vcss fmt --filename styles.vcss - < styles.vcss
 vcss lint <path>            # opt-in lint (not part of a build)
 vcss lint --format=json <path>
+vcss transform --json       # JSON request on stdin, JSON response on stdout
 vcss lsp                    # only when built with -d langserver
 ```
 
@@ -65,6 +66,10 @@ v -prod -o vcss-lsp ./cmd/lsp
 ```
 
 `vcss-lsp` speaks LSP over stdio directly and does not need a subcommand.
+
+`vcss transform --json` is the embedding contract for Vite/Rollup: it reads one
+JSON request from stdin, writes CSS + source map + deps + diagnostics, and never
+touches the filesystem. See [Embedding](INTEGRATION.md#vcss-transform---json).
 
 Exit codes: `0` success, `1` compile/I/O error or a failed warning gate,
 `2` usage error. `--deps` and `--deps=json` build the graph with the parser

@@ -42,6 +42,7 @@ subcommands:
   deps [options] <input>  print dependencies
   fmt [options] <path> format a .vcss/.css file (stdout by default; -w writes)
   lint [options] <path> lint .vcss/.css files (opt-in; not part of a build)
+  transform            JSON stdin/stdout embedding contract
   lsp                  language server (build with -d langserver)
 
 notes:
@@ -615,6 +616,9 @@ fn run_inner(args []string) !int {
 	}
 	if argv.len > 0 && argv[0] == 'lint' {
 		return run_lint(argv[1..])!
+	}
+	if argv.len > 0 && argv[0] == 'transform' {
+		return run_transform(argv[1..])!
 	}
 	mut opts := parse_args(argv)!
 	if opts.json {
