@@ -233,7 +233,6 @@ struct ContentFrame {
 	uses                 map[string]string
 	module_key           string
 	has_content          bool
-	using                []string
 	parent_content_stack []ContentFrame
 }
 

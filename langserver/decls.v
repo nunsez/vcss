@@ -123,9 +123,6 @@ fn hover_markdown(decl vcss.SourceDeclaration, path string) string {
 		.loop_variable {
 			lines << 'vcss @each variable `\$${decl.name}`'
 		}
-		.content_parameter {
-			lines << 'vcss content parameter `\$${decl.name}`'
-		}
 		.mixin {
 			lines << 'vcss mixin `${decl.name}`'
 		}

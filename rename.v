@@ -435,7 +435,6 @@ fn same_source_declaration(a SourceDeclaration, b SourceDeclaration) bool {
 // name that completion and rename treat as `$name`.
 pub fn is_variable_kind(kind DeclarationKind) bool {
 	return kind == .variable || kind == .parameter || kind == .loop_variable
-		|| kind == .content_parameter
 }
 
 fn check_collision(mut w Workspace, target RenameTarget, new_name string) ?string {

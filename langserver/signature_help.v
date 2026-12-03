@@ -13,8 +13,7 @@ struct IncludeCall {
 // signature_help_payload implements textDocument/signatureHelp for @include and
 // for built-in function calls. It finds the innermost call around the cursor,
 // counts top-level commas to pick the active parameter, and renders the
-// signature from the tooling index or the builtin table. @content uses the
-// enclosing mixin's `using` list and is not resolved here.
+// signature from the tooling index or the builtin table.
 fn signature_help_payload(doc Document, uri string, line int, character int, mut comp vcss.Compiler) string {
 	if !position_is_code(doc, line, character) {
 		return 'null'

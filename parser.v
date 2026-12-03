@@ -488,8 +488,6 @@ fn (mut p Parser) record_statement(node Node, end int, closed bool) {
 				header_end:   end
 				args_start:   -1
 				args_end:     -1
-				using_start:  -1
-				using_end:    -1
 			})
 		}
 		VarDecl {
@@ -507,8 +505,6 @@ fn (mut p Parser) record_statement(node Node, end int, closed bool) {
 				name_end:     name_end
 				args_start:   -1
 				args_end:     -1
-				using_start:  -1
-				using_end:    -1
 				name:         node.name
 			})
 		}
@@ -529,8 +525,6 @@ fn (mut p Parser) record_statement(node Node, end int, closed bool) {
 				name_end:     -1
 				args_start:   -1
 				args_end:     -1
-				using_start:  -1
-				using_end:    -1
 				name:         fragment_text_strip_first(node.prelude)
 			})
 		}
@@ -550,8 +544,6 @@ fn (mut p Parser) record_statement(node Node, end int, closed bool) {
 				name_end:     -1
 				args_start:   -1
 				args_end:     -1
-				using_start:  -1
-				using_end:    -1
 			})
 		}
 		AtRule {
@@ -570,8 +562,6 @@ fn (mut p Parser) record_statement(node Node, end int, closed bool) {
 				name_end:     node.span.offset + 1 + node.name.len
 				args_start:   -1
 				args_end:     -1
-				using_start:  -1
-				using_end:    -1
 				name:         node.name
 			})
 		}
@@ -592,8 +582,6 @@ fn (mut p Parser) record_statement(node Node, end int, closed bool) {
 				name_end:     name_end
 				args_start:   name_end
 				args_end:     header_end
-				using_start:  -1
-				using_end:    -1
 				name:         node.name
 			})
 		}
@@ -601,8 +589,6 @@ fn (mut p Parser) record_statement(node Node, end int, closed bool) {
 			name_end := node.name_span.offset + node.name.len
 			body_start := if node.has_content { node.content_start.offset } else { 0 }
 			header_end := if node.has_content { node.content_start.offset } else { end }
-			using_start := if node.using_start.offset > 0 { node.using_start.offset } else { -1 }
-			using_end := if using_start >= 0 { header_end } else { -1 }
 			p.add_statement(SourceStatement{
 				kind:         .include
 				closed:       closed
@@ -616,8 +602,6 @@ fn (mut p Parser) record_statement(node Node, end int, closed bool) {
 				name_end:     name_end
 				args_start:   name_end
 				args_end:     header_end
-				using_start:  using_start
-				using_end:    using_end
 				name:         node.name
 			})
 		}
@@ -650,8 +634,6 @@ fn (mut p Parser) record_statement(node Node, end int, closed bool) {
 				name_end:     name_end
 				args_start:   source_start
 				args_end:     source_start
-				using_start:  -1
-				using_end:    -1
 			})
 		}
 		IfDir {
@@ -675,8 +657,6 @@ fn (mut p Parser) record_statement(node Node, end int, closed bool) {
 					name_end:     -1
 					args_start:   -1
 					args_end:     -1
-					using_start:  -1
-					using_end:    -1
 				})
 			}
 		}
@@ -694,8 +674,6 @@ fn (mut p Parser) record_statement(node Node, end int, closed bool) {
 				name_end:     node.span.offset + '@content'.len
 				args_start:   node.span.offset + '@content'.len
 				args_end:     end
-				using_start:  -1
-				using_end:    -1
 				name:         'content'
 			})
 		}
@@ -713,8 +691,6 @@ fn (mut p Parser) record_statement(node Node, end int, closed bool) {
 				name_end:     node.span.offset + '@warn'.len
 				args_start:   -1
 				args_end:     -1
-				using_start:  -1
-				using_end:    -1
 				name:         'warn'
 			})
 		}
@@ -732,8 +708,6 @@ fn (mut p Parser) record_statement(node Node, end int, closed bool) {
 				name_end:     node.span.offset + '@error'.len
 				args_start:   -1
 				args_end:     -1
-				using_start:  -1
-				using_end:    -1
 				name:         'error'
 			})
 		}
@@ -749,8 +723,6 @@ fn (mut p Parser) record_statement(node Node, end int, closed bool) {
 				name_end:     node.span.offset + 'use'.len + 1
 				args_start:   -1
 				args_end:     -1
-				using_start:  -1
-				using_end:    -1
 				name:         'use'
 			})
 		}
@@ -766,8 +738,6 @@ fn (mut p Parser) record_statement(node Node, end int, closed bool) {
 				name_end:     node.span.offset + 'forward'.len + 1
 				args_start:   -1
 				args_end:     -1
-				using_start:  -1
-				using_end:    -1
 				name:         'forward'
 			})
 		}
@@ -1469,19 +1439,6 @@ fn (mut p Parser) parse_include(at Token) Node {
 	}
 	parsed_args := p.parse_call_args('@include arguments', true, true)
 	p.skip_comments()
-	mut using := []string{}
-	mut using_start := Span{}
-	mut using_spans := []Span{}
-	mut using_dollar_spans := []Span{}
-	if p.peek().kind == .ident && p.peek().text == 'using' {
-		using_start = p.advance().span
-		p.skip_comments()
-		parsed_using := p.parse_using_list()
-		using = parsed_using.names
-		using_spans = parsed_using.name_spans
-		using_dollar_spans = parsed_using.dollar_spans
-	}
-	p.skip_comments()
 	mut content := []Node{}
 	mut has_content := false
 	mut content_start := Span{}
@@ -1493,40 +1450,29 @@ fn (mut p Parser) parse_include(at Token) Node {
 		content_end = block.close
 		has_content = true
 	} else {
-		if using.len > 0 {
-			p.error(p.peek().span, '@include using requires a content block')
-		}
 		p.consume_semicolon()
 	}
 	return IncludeDir{
-		span:               at.span
-		content_start:      content_start
-		content_end:        content_end
-		namespace:          namespace
-		namespace_span:     namespace_span
-		name:               name
-		name_span:          name_span
-		args:               parsed_args.values
-		arg_names:          parsed_args.names
-		arg_spans:          parsed_args.spans
-		content:            content
-		has_content:        has_content
-		using_start:        using_start
-		using:              using
-		using_spans:        using_spans
-		using_dollar_spans: using_dollar_spans
+		span:           at.span
+		content_start:  content_start
+		content_end:    content_end
+		namespace:      namespace
+		namespace_span: namespace_span
+		name:           name
+		name_span:      name_span
+		args:           parsed_args.values
+		arg_names:      parsed_args.names
+		arg_spans:      parsed_args.spans
+		content:        content
+		has_content:    has_content
 	}
 }
 
 fn (mut p Parser) parse_content(at Token) Node {
 	p.skip_comments()
-	parsed_args := p.parse_call_args('@content arguments', false, true)
 	p.consume_semicolon()
 	return ContentDir{
-		span:      at.span
-		args:      parsed_args.values
-		arg_names: parsed_args.names
-		arg_spans: parsed_args.spans
+		span: at.span
 	}
 }
 
@@ -1598,54 +1544,6 @@ fn (mut p Parser) parse_call_args(what string, value_args bool, allow_named bool
 		values: values
 		names:  names
 		spans:  spans
-	}
-}
-
-struct ParsedUsing {
-	names        []string
-	name_spans   []Span
-	dollar_spans []Span
-}
-
-fn (mut p Parser) parse_using_list() ParsedUsing {
-	mut names := []string{}
-	mut name_spans := []Span{}
-	mut dollar_spans := []Span{}
-	mut seen := map[string]bool{}
-	p.expect_punct('(')
-	for {
-		p.skip_comments()
-		if p.peek().kind == .punct && p.peek().text == ')' {
-			p.advance()
-			break
-		}
-		dollar_tok := p.peek()
-		p.expect_punct('$')
-		t := p.peek()
-		name := p.expect_ident()
-		if seen[name] {
-			p.error(t.span, 'duplicate content parameter "' + name + '"')
-		}
-		seen[name] = true
-		names << name
-		name_spans << t.span
-		dollar_spans << dollar_tok.span
-		p.skip_comments()
-		if p.peek().kind == .punct && p.peek().text == ',' {
-			p.advance()
-			continue
-		}
-		if p.peek().kind == .punct && p.peek().text == ')' {
-			p.advance()
-			break
-		}
-		p.error(p.peek().span, 'expected "," or ")" in content parameters')
-		break
-	}
-	return ParsedUsing{
-		names:        names
-		name_spans:   name_spans
-		dollar_spans: dollar_spans
 	}
 }
 

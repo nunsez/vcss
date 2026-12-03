@@ -378,13 +378,11 @@ module.exports = grammar(CSS, {
       '@include',
       $.qualified_identifier,
       optional(alias($._include_arguments, $.arguments)),
-      optional(seq('using', $.parameters)),
       choice($.block, ';'),
     ),
 
     content_statement: $ => seq(
       '@content',
-      optional(alias($._include_arguments, $.arguments)),
       ';',
     ),
 

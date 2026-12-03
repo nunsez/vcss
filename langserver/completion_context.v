@@ -26,7 +26,7 @@ enum CompletionContextKind {
 	// string is inside a quoted literal, where `#{}` is the only substitution.
 	string
 	// none is a position where the user defines a name: `@mixin name`,
-	// `@each $x`, `@include ... using (...)` or a mixin parameter name.
+	// `@each $x` or a mixin parameter name.
 	none
 }
 
@@ -181,14 +181,11 @@ fn completion_in_body(st vcss.SourceStatement, src string, offset int) bool {
 		&& offset < completion_body_end_exclusive(st, src)
 }
 
-// completion_include_context classifies `@include`: the name is a mixin, the
-// arguments are an expression and `using (...)` names are user-defined.
+// completion_include_context classifies `@include`: the name is a mixin and
+// the arguments are expressions.
 fn completion_include_context(st vcss.SourceStatement, offset int) CompletionContextKind {
 	if offset <= st.name_end {
 		return .include_name
-	}
-	if st.using_start >= 0 && offset >= st.using_start && offset <= st.using_end {
-		return .none
 	}
 	if st.args_end > st.args_start && offset > st.args_start && offset <= st.args_end {
 		return .value

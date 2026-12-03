@@ -756,50 +756,6 @@ fn test_oversized_document_skips_line_caches() {
 	assert doc.parsed.errors[0].message.contains('too large')
 }
 
-fn test_lsp_hover_and_definition_for_include_using() {
-	text := '@include m using ($x, $y) {\n  .a { v: #{$x}; w: #{$y}; }\n}\n.b { v: #{$x}; }\n'
-	uri := 'file:///tmp/vcss-lsp-using.vcss'
-	mut prov := vcss.new_disk_provider()
-	mut cache := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
-	lines := text.split_into_lines()
-	x_col := lines[1].index('$x') or { panic('no x usage') }
-	assert hover_at(text, uri, 1, x_col + 1, mut cache).contains('content parameter')
-	loc := definition_at(text, uri, 1, x_col + 1, mut cache) or {
-		panic('no content parameter definition')
-	}
-	range := any_map(any_mget(loc, 'range'))
-	start := any_map(any_mget(range, 'start'))
-	assert any_int(any_mget(start, 'line')) == 0
-	assert any_int(any_mget(start, 'character')) == lines[0].index('$x') or { -1 }
-	y_col := lines[1].index('$y') or { panic('no y usage') }
-	y_loc := definition_at(text, uri, 1, y_col + 1, mut cache) or {
-		panic('no second content parameter definition')
-	}
-	y_range := any_map(any_mget(y_loc, 'range'))
-	y_start := any_map(any_mget(y_range, 'start'))
-	assert any_int(any_mget(y_start, 'line')) == 0
-	assert any_int(any_mget(y_start, 'character')) == lines[0].index('$y') or { -1 }
-	outside_col := lines[3].index('$x') or { panic('no outside usage') }
-	assert definition_at(text, uri, 3, outside_col + 1, mut cache) == none
-}
-
-fn test_lsp_content_arguments_resolve_mixin_locals() {
-	text := '@mixin m($a: 1) {\n  @content($a);\n}\n@include m(2) using ($x) {\n  .a { v: #{$x}; }\n}\n'
-	uri := 'file:///tmp/vcss-lsp-content-args.vcss'
-	mut prov := vcss.new_disk_provider()
-	mut cache := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
-	lines := text.split_into_lines()
-	a_col := lines[1].index('$a') or { panic('no content argument') }
-	assert hover_at(text, uri, 1, a_col + 1, mut cache).contains('mixin parameter')
-	loc := definition_at(text, uri, 1, a_col + 1, mut cache) or {
-		panic('no mixin parameter definition')
-	}
-	range := any_map(any_mget(loc, 'range'))
-	start := any_map(any_mget(range, 'start'))
-	assert any_int(any_mget(start, 'line')) == 0
-	assert any_int(any_mget(start, 'character')) == lines[0].index('$a') or { -1 }
-}
-
 fn test_lsp_diagnostics_collect_all_syntax_errors() {
 	text := '$x := ;\n$y := ;\n'
 	uri := 'file:///tmp/vcss-lsp-all-errors.vcss'
@@ -3133,14 +3089,6 @@ fn test_lsp_completion_context_mixin_parameter_names_and_defaults() {
 	assert completion_labels(doc_param, uri, 0, 10, mut comp, false) == []
 	doc_each := doc_for('@each $\n', uri)
 	assert completion_labels(doc_each, uri, 0, 7, mut comp, false) == []
-}
-
-fn test_lsp_completion_context_include_using_names_are_user_defined() {
-	uri := 'file:///tmp/vcss-ctx-using.vcss'
-	doc := doc_for('$local := 1;\n@include m() using ($\n', uri)
-	mut prov := vcss.new_disk_provider()
-	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
-	assert completion_labels(doc, uri, 1, 21, mut comp, false) == []
 }
 
 fn test_lsp_completion_context_pseudo_selector_offers_pseudos() {

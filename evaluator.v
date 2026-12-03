@@ -637,49 +637,6 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 				}
 				frame := ctx.content_stack[ctx.content_stack.len - 1]
 				if frame.has_content {
-					mut values := []Value{}
-					mut present := []bool{}
-					for _ in frame.using {
-						values << Value(VText{ text: '' })
-						present << false
-					}
-					mut positional := 0
-					for i, arg in n.args {
-						name := if n.arg_names.len == n.args.len { n.arg_names[i] } else { '' }
-						if name == '' {
-							if positional >= frame.using.len {
-								return ctx.err(n.span, .type_,
-									'@content expects ${frame.using.len} argument(s), got ${n.args.len}')
-							}
-							values[positional] = ctx.eval_expr(arg)!
-							present[positional] = true
-							positional++
-							continue
-						}
-						mut found := -1
-						for j, using_name in frame.using {
-							if using_name == name {
-								found = j
-								break
-							}
-						}
-						span := if i < n.arg_spans.len { n.arg_spans[i] } else { n.span }
-						if found < 0 {
-							return ctx.err(span, .name,
-								'@content has no parameter named "$${name}"')
-						}
-						if present[found] {
-							return ctx.err(span, .name, 'duplicate argument for parameter "$${name}"')
-						}
-						values[found] = ctx.eval_expr(arg)!
-						present[found] = true
-					}
-					for i, name in frame.using {
-						if !present[i] {
-							return ctx.err(n.span, .type_,
-								'@content is missing required argument "$${name}"')
-						}
-					}
 					ctx.content_depth++
 					if ctx.content_depth > max_content_depth {
 						ctx.content_depth--
@@ -696,9 +653,6 @@ fn (mut e Emitter) emit_items(mut ctx EvalCtx, items []Node, opts EvalOpts, pad 
 					ctx.uses = frame.uses
 					ctx.module_key = frame.module_key
 					ctx.push_scope()
-					for i, name in frame.using {
-						ctx.declare(name, values[i])
-					}
 					ctx.filename = frame.filename
 					ctx.lines = frame.lines
 					old_content_stack := ctx.content_stack

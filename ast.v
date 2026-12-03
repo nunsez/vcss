@@ -424,28 +424,21 @@ pub mut:
 
 struct IncludeDir {
 pub:
-	span               Span
-	content_start      Span
-	content_end        Span
-	namespace          string
-	namespace_span     Span
-	name               string
-	name_span          Span
-	args               []Expr
-	arg_names          []string
-	arg_spans          []Span
-	content            []Node
-	has_content        bool
-	using_start        Span
-	using              []string
-	using_spans        []Span
-	using_dollar_spans []Span
+	span           Span
+	content_start  Span
+	content_end    Span
+	namespace      string
+	namespace_span Span
+	name           string
+	name_span      Span
+	args           []Expr
+	arg_names      []string
+	arg_spans      []Span
+	content        []Node
+	has_content    bool
 }
 
 struct ContentDir {
 pub:
-	span      Span
-	args      []Expr
-	arg_names []string
-	arg_spans []Span
+	span Span
 }

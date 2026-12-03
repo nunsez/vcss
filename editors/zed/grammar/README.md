@@ -12,8 +12,7 @@ This grammar is derived from
 - `//` line comments reuse the inherited `js_comment` node, so editors can
   highlight them without a custom rule;
 - `$name := value` / `$name = value`, `@use ... as` / `with`, `@forward`,
-  `@include ns.mixin` with named arguments, `@content(...)` with named
-  arguments, and `@include ... using (...)` are supported;
+  `@include ns.mixin` with named arguments and `@content` are supported;
 - unsupported SCSS directives are still parsed so editors can highlight them.
 
 Only the files needed by Zed are kept here:

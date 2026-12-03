@@ -9,7 +9,6 @@ pub enum DeclarationKind {
 	mixin
 	parameter
 	loop_variable
-	content_parameter
 }
 
 // SourceDeclaration is a navigable declaration together with its lexical
@@ -147,9 +146,6 @@ pub mut:
 	// @include/@mixin/@content.
 	args_start int
 	args_end   int
-	// using_start/using_end bound an `@include ... using (...)` list.
-	using_start int
-	using_end   int
 	// parent is the index of the enclosing statement in SourceIndex.statements,
 	// or -1 for a top-level statement.
 	parent int
@@ -907,12 +903,6 @@ fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines 
 						end:   scope_end(node.content_end, scope)
 						depth: scope.depth + 1
 					}
-					for i, name in node.using {
-						if i < node.using_dollar_spans.len && i < node.using_spans.len {
-							out.declarations << make_content_parameter(name, node.using_dollar_spans[i],
-								node.using_spans[i], content_scope)
-						}
-					}
 					collect_source_index(node.content, content_scope, filename, lines, offsets,
 						line_docs, descriptor_context, mut out)
 				} else {
@@ -920,11 +910,7 @@ fn collect_source_index(nodes []Node, scope SourceScope, filename string, lines 
 						line_docs, descriptor_context, mut out)
 				}
 			}
-			ContentDir {
-				for arg in node.args {
-					collect_expr_refs(arg, scope, mut out)
-				}
-			}
+			ContentDir {}
 			WarnDir {
 				collect_seg_refs(node.segments, scope, mut out)
 			}
@@ -1041,17 +1027,6 @@ fn make_parameter_declaration(param MixinParam, scope SourceScope, lines []strin
 fn make_loop_declaration(name string, dollar_span Span, name_span Span, scope SourceScope) SourceDeclaration {
 	return SourceDeclaration{
 		kind:      .loop_variable
-		name:      name
-		span:      dollar_span
-		name_span: name_span
-		signature: '$' + name
-		scope:     scope
-	}
-}
-
-fn make_content_parameter(name string, dollar_span Span, name_span Span, scope SourceScope) SourceDeclaration {
-	return SourceDeclaration{
-		kind:      .content_parameter
 		name:      name
 		span:      dollar_span
 		name_span: name_span
@@ -1337,14 +1312,13 @@ pub fn find_export_declaration(decls []SourceDeclaration, kind DeclarationKind, 
 	return none
 }
 
-// find_variable_at returns the variable, mixin parameter, @each variable or
-// content parameter visible at `at` (1-based line and column).
+// find_variable_at returns the variable, mixin parameter or @each variable
+// visible at `at` (1-based line and column).
 pub fn find_variable_at(decls []SourceDeclaration, name string, at Span) ?SourceDeclaration {
 	mut best := SourceDeclaration{}
 	mut found := false
 	for d in decls {
-		if d.kind != .variable && d.kind != .parameter && d.kind != .loop_variable
-			&& d.kind != .content_parameter {
+		if d.kind != .variable && d.kind != .parameter && d.kind != .loop_variable {
 			continue
 		}
 		if d.name != name {

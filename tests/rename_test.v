@@ -176,16 +176,6 @@ fn test_rename_loop_variable() {
 	assert edits.len == 2
 }
 
-fn test_rename_content_parameter() {
-	dir := rename_temp_dir('content')
-	defer {
-		os.rmdir_all(dir) or {}
-	}
-	src := '@mixin m { @content; }\n@include m using ($x) { width: $x; }\n'
-	edits := rename_edits(dir, 'main.vcss', src, 2, col_of(src, 2, 'x'), 'value')!
-	assert edits.len == 2
-}
-
 fn test_rename_mixin() {
 	dir := rename_temp_dir('mixin')
 	defer {

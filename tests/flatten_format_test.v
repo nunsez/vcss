@@ -356,10 +356,10 @@ fn test_streaming_matches_plain_emitter() {
 }
 
 fn test_format_modules_and_content() {
-	src := '@use "x";\n@forward "y" show $a;\n@mixin m($a) {\n@content($a);\n}\n@include m(1) using ($x) {\n.a { v: #{$x}; }\n}\n'
+	src := '@use "x";\n@forward "y" show $a;\n@mixin m($a) {\n@content;\n}\n@include m(1) {\n.a { v: 1; }\n}\n'
 	out := vcss.format_source(src, '<stdin>', '  ')!
-	assert out.contains('  @content($a);')
-	assert out.contains('  .a { v: #{$x}; }')
+	assert out.contains('  @content;')
+	assert out.contains('  .a { v: 1; }')
 }
 
 fn test_flatten_parent_ref_depth_limit() {

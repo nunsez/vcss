@@ -413,24 +413,16 @@ fn test_content_outside_mixin() {
 	expect_err('@content;\n', 'only allowed inside a mixin')
 }
 
-fn test_content_arity_too_few() {
-	expect_err('@mixin m { @content(1); }\n.a { @include m { color: red; } }\n', 'expects 0 argument(s), got 1')
-}
-
-fn test_content_arity_too_many() {
-	expect_err('@mixin m { @content; }\n.a { @include m using ($x) { color: red; } }\n', 'is missing required argument "$x"')
-}
-
 fn test_content_not_accepted() {
 	expect_err('@mixin m { color: red; }\n.a { @include m { color: blue; } }\n', 'does not accept a content block')
 }
 
-fn test_using_requires_content_block() {
-	expect_err('@mixin m { @content; }\n.a { @include m using ($x); }\n', 'requires a content block')
+fn test_content_arguments_removed() {
+	assert cerr('@mixin m { @content(1); }\n.a { @include m; }\n') != ''
 }
 
-fn test_duplicate_using_param() {
-	expect_err('@mixin m { @content; }\n.a { @include m using ($x, $x) { color: red; } }\n', 'duplicate content parameter')
+fn test_include_using_removed() {
+	assert cerr('@mixin m { @content; }\n.a { @include m using ($x) { color: red; } }\n') != ''
 }
 
 fn test_load_removed() {

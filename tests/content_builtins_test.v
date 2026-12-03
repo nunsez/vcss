@@ -245,16 +245,6 @@ fn test_content_without_args() {
 	assert out.contains('color: red;')
 }
 
-fn test_content_args() {
-	src := '$bps := ( sm: 640px, md: 768px );\n@mixin respond {\n  @each $name, $bp in $bps {\n    @media (min-width: #{$bp}) {\n      @content($name, $bp);\n    }\n  }\n}\n@include respond using ($name, $bp) {\n  .col-#{$name} { width: #{$bp}; }\n}\n'
-	out := c2(src)
-	assert out.contains('.col-sm {')
-	assert out.contains('width: 640px;')
-	assert out.contains('.col-md {')
-	assert out.contains('width: 768px;')
-	assert out.contains('@media (min-width: 640px) {')
-}
-
 fn test_content_sees_caller_scope_not_mixin_locals() {
 	src := '@mixin m($local) { @content; }\n.a {$x := red; @include m(blue) { color: #{$x}; } }\n'
 	out := c2(src)
@@ -427,12 +417,6 @@ fn test_content_forwarding_through_nested_include() {
 	assert out.contains('.c { z: w; }')
 }
 
-fn test_content_forwarding_with_using() {
-	src := '@mixin inner { @content(1); }\n@mixin outer { @include inner using ($v) { @content($v); } }\n.a { @include outer using ($w) { .c { z: $w; } } }\n'
-	out := vcss.compile(src, '<stdin>') or { panic(err.msg()) }
-	assert out.contains('.c { z: 1; }')
-}
-
 fn test_content_forwarding_without_content_is_noop() {
 	src := '@mixin inner { @content; }\n@mixin outer { @include inner { @content; } }\n.a { @include outer; }\n'
 	out := vcss.compile(src, '<stdin>') or { panic(err.msg()) }
@@ -535,13 +519,6 @@ fn test_named_mixin_arguments() {
 	out := c2(src)
 	assert out.contains('x: 1;')
 	assert out.contains('y: 9;')
-}
-
-fn test_named_content_arguments() {
-	src := '@mixin m { @content($x: 5, $y: 6); }\n.a { @include m using ($y, $x) { x: $x; y: $y; } }\n'
-	out := c2(src)
-	assert out.contains('x: 5;')
-	assert out.contains('y: 6;')
 }
 
 fn test_named_argument_errors() {

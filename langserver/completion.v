@@ -249,8 +249,7 @@ fn completion_payload_cached(doc Document, uri string, line int, character int, 
 }
 
 // completion_local_variable_items lists the variable-like declarations visible
-// at the cursor: variables, mixin parameters, `@each` variables and
-// `@include ... using` parameters.
+// at the cursor: variables, mixin parameters and `@each` variables.
 fn completion_local_variable_items(doc Document, line int, character int, token_start int) []json2.Any {
 	at := vcss.Span{
 		line: line + 1

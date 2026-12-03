@@ -225,48 +225,6 @@ fn test_find_variable_at_each_source_does_not_see_loop_variable() {
 	assert body.kind == .loop_variable
 }
 
-fn test_find_variable_at_include_using_scope() {
-	src := '@include m using ($x, $y) {\n  .a { v: #{$x}; w: #{$y}; }\n}\n.b { v: #{$x}; }\n'
-	decls := source_declarations(src, 'test.vcss')
-	lines := src.split_into_lines()
-	inside_x := find_variable_at(decls, 'x', Span{
-		line: 2
-		col:  lines[1].index('$x') or { 0 } + 1
-	}) or { panic('no content parameter x') }
-	assert inside_x.kind == .content_parameter
-	assert inside_x.signature == '$x'
-	inside_y := find_variable_at(decls, 'y', Span{
-		line: 2
-		col:  lines[1].index('$y') or { 0 } + 1
-	}) or { panic('no content parameter y') }
-	assert inside_y.kind == .content_parameter
-	header_x := find_variable_at(decls, 'x', Span{
-		line: 1
-		col:  lines[0].index('$x') or { 0 } + 1
-	}) or { panic('no header content parameter') }
-	assert header_x.kind == .content_parameter
-	assert find_variable_at(decls, 'x', Span{
-		line: 4
-		col:  lines[3].index('$x') or { 0 } + 1
-	}) == none
-}
-
-fn test_include_using_shadows_outer_variable() {
-	src := '$x := red;\n@include m using ($x) {\n  .a { v: #{$x}; }\n}\n.b { v: #{$x}; }\n'
-	decls := source_declarations(src, 'test.vcss')
-	lines := src.split_into_lines()
-	inside := find_variable_at(decls, 'x', Span{
-		line: 3
-		col:  lines[2].index('$x') or { 0 } + 1
-	}) or { panic('no content parameter') }
-	assert inside.kind == .content_parameter
-	outside := find_variable_at(decls, 'x', Span{
-		line: 5
-		col:  lines[4].index('$x') or { 0 } + 1
-	}) or { panic('no outer variable') }
-	assert outside.kind == .variable
-}
-
 fn test_use_namespace_matches_compiler() {
 	assert use_namespace('tokens.vcss', '') == 'tokens'
 	assert use_namespace('vcss:list', '') == 'list'
@@ -346,11 +304,6 @@ fn test_source_references_loop_vars() {
 	assert names == ['items', 'i']
 }
 
-fn test_source_references_content_parameters() {
-	names := reference_names('@mixin m { @content; }\n@include m using ($x) { width: $x; }\n')
-	assert names == ['m', 'x']
-}
-
 fn test_source_index_css_declarations() {
 	index := source_index('.a {\n\tcolor: #06c 4px;\n}\n', 'test.vcss')
 	assert index.css_decls.len == 1
@@ -409,7 +362,7 @@ fn test_source_index_statements_incomplete() {
 	assert 13 <= mixin.args_end
 }
 
-fn test_source_index_if_branches_and_using() {
+fn test_source_index_if_branches() {
 	src := '@if $x { .a { } } @else if $y { .b { } } @else { .c { } }'
 	index := source_index(src, 'test.vcss')
 	mut branches := []SourceStatement{}
@@ -425,8 +378,4 @@ fn test_source_index_if_branches_and_using() {
 	st := index.statement_at(cond) or { panic('no statement') }
 	assert st.kind == .if_branch
 	assert cond < st.header_end
-	include := source_index('@include m() using ($x) {', 'test.vcss').statements[0]
-	assert include.kind == .include
-	assert include.using_start > 0
-	assert include.using_end > include.using_start
 }

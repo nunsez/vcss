@@ -102,8 +102,8 @@ forward      = "@forward" string [ "as" ident "-*" ]
                [ "show" names | "hide" names ] [ "with" "(" config ")" ] ";" ;
 mixin        = "@mixin" ident [ "(" params ")" ] block ;
 include      = "@include" [ ident "." ] ident [ "(" [ args ] ")" ]
-               [ "using" "(" params ")" ] [ block ] ";" ;
-content      = "@content" [ "(" [ args ] ")" ] ";" ;
+               [ block ] ";" ;
+content      = "@content" ";" ;
 warn-dir     = "@warn" string ";" ;
 error-dir    = "@error" string ";" ;
 
@@ -324,13 +324,7 @@ $gap = 16px;      /* assignment to the nearest visible binding */
   errors. Builtin functions are positional-only.
 - Arguments are evaluated in the call scope; defaults in the definition scope.
 - The mixin body runs in the definition module root; `@content` runs in the
-  caller's scope and file.
-- `@content(args)` + `@include ... using ($a, $b) { ... }`:
-  - `@content` arguments are evaluated in the mixin scope;
-  - positional and named `@content($name: value)` arguments are supported;
-  - `using` parameters are bound by position or name;
-  - the `@content` body runs in the caller's scope;
-  - arity must match; `using` without a block is an error.
+  caller's scope and file. `@content` does not take arguments.
 - A `@content` block passed to a mixin without `@content` is an error.
 - A content block may forward `@content` to another `@include`; the forwarded
   `@content` resolves lexically to the enclosing mixin's caller.

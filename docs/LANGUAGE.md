@@ -226,26 +226,22 @@ Positional and named arguments are supported. Positional arguments come first;
 named arguments use `$name: value`, may appear in any order, and bind by
 parameter name. Duplicate, unknown or missing required arguments are errors.
 Builtin functions are positional-only. Mixin bodies get their own scope and do
-not see caller-local variables. Named arguments of `@content(...)` are compiled
-and evaluated normally, but the language server does not yet rename or find
-references for those argument names: `using (...)` parameters belong to the
-caller, not to the mixin definition.
-`@content` and `@content(args)` with `using (...)` are supported. A content
+not see caller-local variables. `@content` does not take arguments. A content
 block may forward `@content` through another `@include`; it resolves lexically
 to the enclosing mixin's caller. Return values, dynamic names and nested mixin
 definitions are rejected.
 
 ```vcss
 @mixin respond {
-	@each $name, $bp in $breakpoints {
+	@each $bp in $breakpoints {
 		@media (min-width: $bp) {
-			@content($name);
+			@content;
 		}
 	}
 }
 
-@include respond using ($name) {
-	.col-$name { width: 100%; }
+@include respond {
+	.col { width: 100%; }
 }
 ```
 

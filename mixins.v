@@ -146,7 +146,6 @@ fn (mut e Emitter) emit_mixin(mut ctx EvalCtx, n IncludeDir, opts EvalOpts, pad 
 		uses:                 old_uses
 		module_key:           old_module_key
 		has_content:          n.has_content
-		using:                n.using
 		parent_content_stack: parent_content_stack
 	}
 	if def.module_key != '' {

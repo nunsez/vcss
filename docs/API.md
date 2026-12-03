@@ -383,8 +383,8 @@ wrappers for callers that only need one side. `SourceForward.show` and
 `SourceForward.hide` contain `SourceForwardName{name, is_var}`, so tooling can
 distinguish `$brand` from `brand`.
 
-Declarations cover variables, mixins, mixin parameters, `@each` variables and
-`@include ... using (...)` content parameters, with their immediate `//` doc
+Declarations cover variables, mixins, mixin parameters and `@each` variables,
+with their immediate `//` doc
 comments, declaration spans, name spans and lexical `SourceScope`. `/* ... */`
 is a plain CSS comment: it is emitted to the output and is never documentation.
 `SourceScope` contains `start`, `end` and `depth`; depth 0 means top level.
@@ -520,9 +520,7 @@ tooling. `SourceUse` carries the `@use` directive span in addition to the path
 and namespace spans, so a tool can add an explicit `as <ns>`.
 
 Named mixin arguments (`@include m($x: 1)`) participate in rename and
-find-references. Named `@content` arguments (`@content($x: 1)`) are evaluated
-but are not indexed for rename: their `using (...)` parameters are declared by
-the caller, so the link is not lexical in the mixin definition.
+find-references.
 
 ## Statement ranges (tooling)
 
