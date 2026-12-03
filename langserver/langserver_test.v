@@ -3917,7 +3917,8 @@ fn test_lsp_lint_client_config_path() {
 		remove_test_dir(workspace)
 	}
 	mut config := ServerConfig{}
-	settings := json2.decode[json2.Any]('{"vcss":{"lint":{"config":"${cfg}"}}}') or {
+	cfg_json := json2.encode(cfg)
+	settings := json2.decode[json2.Any]('{"vcss":{"lint":{"config":${cfg_json}}}}') or {
 		panic('invalid settings JSON')
 	}
 	apply_lsp_settings(mut config, settings)
