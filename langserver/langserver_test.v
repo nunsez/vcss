@@ -1458,7 +1458,7 @@ fn test_lsp_completion_use_path_filters_builtin_modules_by_prefix() {
 			}
 		}
 		if text.starts_with('@use "vcss:m') {
-			assert builtin_labels == ['vcss:map', 'vcss:math']
+			assert builtin_labels == ['vcss:map']
 		} else {
 			assert builtin_labels.len == 0
 		}
@@ -2670,11 +2670,11 @@ fn test_lsp_signature_help_for_builtin_functions() {
 
 fn test_lsp_signature_help_for_builtin_function_without_arguments() {
 	uri := 'file:///tmp/vcss-sig-builtin-empty.vcss'
-	text := '@use "vcss:math";\n.a { x: #{math.abs(}; }\n'
+	text := '@use "vcss:list";\n.a { x: #{list.length(}; }\n'
 	doc := doc_for(text, uri)
 	mut prov := vcss.new_disk_provider()
 	mut comp := vcss.new_compiler(vcss.CompileOptions{ fs: vcss.SourceProvider(prov) })
-	col := text.split_into_lines()[1].index('math.abs(') or { panic('no call') } + 'math.abs('.len
+	col := text.split_into_lines()[1].index('list.length(') or { panic('no call') } + 'list.length('.len
 	payload := signature_help_payload(doc, uri, 1, col, mut comp)
 	assert payload != 'null'
 	root := any_map(json2.decode[json2.Any](payload) or { panic('invalid signature JSON') })

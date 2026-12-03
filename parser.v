@@ -2181,7 +2181,7 @@ fn (mut p Parser) parse_primary() Expr {
 		}
 		.hash {
 			p.advance()
-			return HashVal{
+			return TextVal{
 				text: t.text
 				span: t.span
 			}
@@ -2661,7 +2661,7 @@ fn (mut p Parser) parse_map_key() Expr {
 		}
 		.hash {
 			p.advance()
-			return HashVal{
+			return TextVal{
 				text: t.text
 				span: t.span
 			}
@@ -2880,7 +2880,6 @@ fn expr_span(e Expr) Span {
 	return match e {
 		NumberVal { e.span }
 		TextVal { e.span }
-		HashVal { e.span }
 		StringLit { e.span }
 		RawLit { e.span }
 		ListVal { e.span }

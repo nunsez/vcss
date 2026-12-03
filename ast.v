@@ -86,7 +86,6 @@ pub:
 // Expr is the expression grammar of §5.
 type Expr = NumberVal
 	| TextVal
-	| HashVal
 	| StringLit
 	| RawLit
 	| ListVal
@@ -107,12 +106,6 @@ pub:
 }
 
 struct TextVal {
-pub:
-	text string
-	span Span
-}
-
-struct HashVal {
 pub:
 	text string
 	span Span

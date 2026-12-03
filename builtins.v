@@ -1,6 +1,5 @@
 module vcss
 
-import math
 import strings
 
 struct BuiltinFunction {
@@ -112,47 +111,6 @@ const builtin_defs = [
 			BuiltinFunction{
 				name:      'ends-with'
 				signature: 'ends-with($text, $suffix)'
-			},
-		]
-	},
-	BuiltinModuleDef{
-		path:      'vcss:math'
-		functions: [
-			BuiltinFunction{
-				name:      'round'
-				signature: 'round($n)'
-			},
-			BuiltinFunction{
-				name:      'floor'
-				signature: 'floor($n)'
-			},
-			BuiltinFunction{
-				name:      'ceil'
-				signature: 'ceil($n)'
-			},
-			BuiltinFunction{
-				name:      'abs'
-				signature: 'abs($n)'
-			},
-			BuiltinFunction{
-				name:      'min'
-				signature: 'min($a, $b)'
-			},
-			BuiltinFunction{
-				name:      'max'
-				signature: 'max($a, $b)'
-			},
-			BuiltinFunction{
-				name:      'clamp'
-				signature: 'clamp($value, $min, $max)'
-			},
-			BuiltinFunction{
-				name:      'pow'
-				signature: 'pow($base, $exponent)'
-			},
-			BuiltinFunction{
-				name:      'percentage'
-				signature: 'percentage($n)'
 			},
 		]
 	},
@@ -274,9 +232,6 @@ fn (mut ctx EvalCtx) call_builtin(ns string, name string, args []Value, span Spa
 	}
 	if fn_key == 'vcss:string' {
 		return ctx.call_string(fn_name, args, span)
-	}
-	if fn_key == 'vcss:math' {
-		return ctx.call_math(fn_name, args, span)
 	}
 	return ctx.err(span, .name, 'function "${ns}.${name}" is not callable')
 }
@@ -745,105 +700,4 @@ fn (ctx &EvalCtx) common_unit(a VNumber, b VNumber, span Span) !string {
 			'numbers must have compatible units: "${a.unit}" and "${b.unit}"')
 	}
 	return if a.unit != '' { a.unit } else { b.unit }
-}
-
-fn (ctx &EvalCtx) math_number(value f64, unit string, span Span, what string) !Value {
-	if !math.is_finite(value) {
-		return ctx.err(span, .type_, '${what} result is not finite')
-	}
-	return number_value(value, unit)
-}
-
-fn (mut ctx EvalCtx) call_math(name string, args []Value, span Span) !Value {
-	match name {
-		'round', 'floor', 'ceil', 'abs' {
-			ctx.check_arity('math.${name}', args, 1, span)!
-			n := value_as_number(args[0]) or {
-				return ctx.err(span, .type_, 'math.${name} expects a number')
-			}
-			value := match name {
-				'round' { math.round(n.value) }
-				'floor' { math.floor(n.value) }
-				'ceil' { math.ceil(n.value) }
-				else { math.abs(n.value) }
-			}
-			return ctx.math_number(value, n.unit, span, 'math.${name}')
-		}
-		'min', 'max' {
-			ctx.check_arity('math.${name}', args, 2, span)!
-			a := value_as_number(args[0]) or {
-				return ctx.err(span, .type_, 'math.${name} expects numbers')
-			}
-			b := value_as_number(args[1]) or {
-				return ctx.err(span, .type_, 'math.${name} expects numbers')
-			}
-			unit := ctx.common_unit(a, b, span)!
-			value := if name == 'min' {
-				if a.value < b.value { a.value } else { b.value }
-			} else {
-				if a.value > b.value { a.value } else { b.value }
-			}
-			return ctx.math_number(value, unit, span, 'math.${name}')
-		}
-		'clamp' {
-			ctx.check_arity('math.clamp', args, 3, span)!
-			v := value_as_number(args[0]) or {
-				return ctx.err(span, .type_, 'math.clamp expects numbers')
-			}
-			lo := value_as_number(args[1]) or {
-				return ctx.err(span, .type_, 'math.clamp expects numbers')
-			}
-			hi := value_as_number(args[2]) or {
-				return ctx.err(span, .type_, 'math.clamp expects numbers')
-			}
-			if !units_compatible(v.unit, v.value, lo.unit, lo.value)
-				|| !units_compatible(v.unit, v.value, hi.unit, hi.value) {
-				return ctx.err(span, .type_, 'math.clamp expects compatible units')
-			}
-			if lo.value > hi.value {
-				return ctx.err(span, .type_, 'math.clamp minimum must not exceed maximum')
-			}
-			unit := if v.unit != '' {
-				v.unit
-			} else if lo.unit != '' {
-				lo.unit
-			} else {
-				hi.unit
-			}
-			value := if v.value < lo.value {
-				lo.value
-			} else if v.value > hi.value {
-				hi.value
-			} else {
-				v.value
-			}
-			return ctx.math_number(value, unit, span, 'math.clamp')
-		}
-		'pow' {
-			ctx.check_arity('math.pow', args, 2, span)!
-			base := value_as_number(args[0]) or {
-				return ctx.err(span, .type_, 'math.pow expects numbers')
-			}
-			exponent := value_as_number(args[1]) or {
-				return ctx.err(span, .type_, 'math.pow expects numbers')
-			}
-			if base.unit != '' || exponent.unit != '' {
-				return ctx.err(span, .type_, 'math.pow expects unitless numbers')
-			}
-			return ctx.math_number(math.pow(base.value, exponent.value), '', span, 'math.pow')
-		}
-		'percentage' {
-			ctx.check_arity('math.percentage', args, 1, span)!
-			n := value_as_number(args[0]) or {
-				return ctx.err(span, .type_, 'math.percentage expects a number')
-			}
-			if n.unit != '' {
-				return ctx.err(span, .type_, 'math.percentage expects a unitless number')
-			}
-			return ctx.math_number(n.value * 100, '%', span, 'math.percentage')
-		}
-		else {
-			return ctx.err(span, .name, 'unknown function "math.${name}"')
-		}
-	}
 }

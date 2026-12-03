@@ -288,11 +288,6 @@ fn (mut ctx EvalCtx) eval_expr(e Expr) !Value {
 				text: e.text
 			})
 		}
-		HashVal {
-			return Value(VText{
-				text: e.text
-			})
-		}
 		StringLit {
 			return Value(VText{
 				text:  segments_text(mut ctx, e.segments)!

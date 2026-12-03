@@ -257,19 +257,6 @@ fn test_quoted_string_interpolation_is_unquoted() {
 	assert out.contains('content: Helvetica Neue;')
 }
 
-fn test_math_pow_non_finite_rejected() {
-	expect_err('@use "vcss:math";\n.a { x: #{math.pow(10, 1000)}; }\n', 'not finite')
-	expect_err('@use "vcss:math";\n.a { x: #{math.pow(-1, 0.5)}; }\n', 'not finite')
-}
-
-fn test_math_round_non_finite_rejected() {
-	expect_err('@use "vcss:math";\n.a { x: #{math.round(1e999)}; }\n', 'not finite')
-}
-
-fn test_math_percentage_rejects_units() {
-	expect_err('@use "vcss:math";\n.a { x: #{math.percentage(50%)}; }\n', 'unitless')
-}
-
 fn test_map_missing_comma_rejected() {
 	expect_err('$m := (a: 1 b: 2);\n', 'expected "," or ")" in map')
 }
@@ -283,7 +270,7 @@ fn test_parenthesized_list_is_rejected() {
 }
 
 fn test_use_config_rejects_default_flag() {
-	expect_err('@use "vcss:math" with ($x: 1 !default);\n', 'language flags were removed')
+	expect_err('@use "vcss:list" with ($x: 1 !default);\n', 'language flags were removed')
 }
 
 fn test_value_position_space_index_rejected() {
@@ -483,10 +470,6 @@ fn test_builtin_append_nested_list() {
 
 fn test_builtin_join_requires_lists() {
 	expect_err('@use "vcss:list";\n.a { x: #{list.length(list.join([a], b))}; }\n', 'expects lists')
-}
-
-fn test_builtin_math_requires_number() {
-	expect_err('@use "vcss:math";\n.a { x: #{math.round(a)}; }\n', 'expects a number')
 }
 
 fn test_builtin_unknown_function() {
