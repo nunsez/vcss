@@ -291,10 +291,15 @@ pub fn cached_provider(base SourceProvider) &CachedProvider {
 	return new_cached_provider(base, new_sig_cache())
 }
 
-// refresh_locked clears the cache when the base provider's revision changed.
-// The caller must hold p.state.mutex.
-fn (p &CachedProvider) refresh_locked() {
-	p.state.refresh(p.base.revision(), p.cache)
+// refresh clears the cache when the base provider's revision changed. It does
+// not hold the state mutex while the base provider does I/O.
+fn (p &CachedProvider) refresh() {
+	rev := p.base.revision()
+	p.state.mutex.lock()
+	defer {
+		p.state.mutex.unlock()
+	}
+	p.state.refresh(rev, p.cache)
 }
 
 // key normalises path into the key handed to the base provider and the
@@ -309,11 +314,7 @@ fn (p &CachedProvider) key(path string) string {
 
 // load reads through the base provider and refreshes the cached signature.
 pub fn (p &CachedProvider) load(path string) ?Source {
-	p.state.mutex.lock()
-	defer {
-		p.state.mutex.unlock()
-	}
-	p.refresh_locked()
+	p.refresh()
 	key := p.key(path)
 	src := p.base.load(key) or { return none }
 	p.cache.put(key, src.sig)
@@ -322,11 +323,7 @@ pub fn (p &CachedProvider) load(path string) ?Source {
 
 // sig returns the memoised signature or hashes the base provider on a miss.
 pub fn (p &CachedProvider) sig(path string) SourceSig {
-	p.state.mutex.lock()
-	defer {
-		p.state.mutex.unlock()
-	}
-	p.refresh_locked()
+	p.refresh()
 	key := p.key(path)
 	if sig := p.cache.get(key) {
 		return sig
@@ -343,25 +340,27 @@ pub fn (p &CachedProvider) size(path string) ?i64 {
 
 // clear drops every memoised signature and clears the base provider.
 pub fn (p &CachedProvider) clear() {
+	p.cache.clear()
+	p.base.clear()
+	rev := p.base.revision()
 	p.state.mutex.lock()
 	defer {
 		p.state.mutex.unlock()
 	}
-	p.cache.clear()
-	p.base.clear()
-	p.state.set_revision(p.base.revision())
+	p.state.set_revision(rev)
 }
 
 // invalidate drops the cached signature and forwards to the base provider.
 pub fn (p &CachedProvider) invalidate(path string) {
+	key := p.key(path)
+	p.cache.invalidate(key)
+	p.base.invalidate(key)
+	rev := p.base.revision()
 	p.state.mutex.lock()
 	defer {
 		p.state.mutex.unlock()
 	}
-	key := p.key(path)
-	p.cache.invalidate(key)
-	p.base.invalidate(key)
-	p.state.set_revision(p.base.revision())
+	p.state.set_revision(rev)
 }
 
 // is_virtual delegates to the base provider.
