@@ -298,6 +298,26 @@ fn test_cached_provider_invalidates_on_overlay_revision() {
 	assert first.hash != second.hash
 }
 
+fn test_cached_provider_invalidates_only_changed_overlay_path() {
+	mut base := &MapProvider{
+		files: {
+			'/virtual/a.vcss': '$a := 1;\n'
+			'/virtual/b.vcss': '$b := 1;\n'
+		}
+	}
+	mut overlay := new_overlay(base)
+	mut cached := cached_provider(overlay)
+	first_a := cached.sig('/virtual/a.vcss')
+	first_b := cached.sig('/virtual/b.vcss')
+	overlay.set('/virtual/a.vcss', '$a := 2;\n')
+	second_a := cached.sig('/virtual/a.vcss')
+	assert second_a.hash != first_a.hash
+	cached_b := cached.cache.get('/virtual/b.vcss') or {
+		panic('unchanged path must stay in the signature cache')
+	}
+	assert cached_b.hash == first_b.hash
+}
+
 fn test_compiler_invalidate_keeps_overlay_buffer() {
 	dir := prov_temp_dir('invalidate-overlay')
 	defer {

@@ -90,6 +90,28 @@ pub interface SourceProvider {
 	revision() int
 }
 
+// ProviderChanges describes the paths a provider changed since the last call.
+// `all` is set by a full clear, where per-path invalidation is not enough.
+pub struct ProviderChanges {
+pub:
+	paths []string
+	all   bool
+}
+
+// ChangeTrackingProvider is implemented by providers that can report which
+// paths changed, so CachedProvider can invalidate selectively instead of
+// dropping the whole signature cache on every edit.
+pub interface ChangeTrackingProvider {
+	take_changes() ProviderChanges
+}
+
+fn provider_changes(base SourceProvider) ProviderChanges {
+	if base is ChangeTrackingProvider {
+		return base.take_changes()
+	}
+	return ProviderChanges{}
+}
+
 // DiskProvider reads files from disk. It holds no state, so it can be shared
 // freely; wrap it in CachedProvider to memoise signatures for a session.
 pub struct DiskProvider {}
@@ -253,13 +275,6 @@ mut:
 	mutex         sync.Mutex
 }
 
-fn (mut s CachedState) refresh(base_revision int, cache &SigCache) {
-	if base_revision != s.last_revision {
-		cache.clear()
-		s.last_revision = base_revision
-	}
-}
-
 fn (mut s CachedState) set_revision(revision int) {
 	s.last_revision = revision
 }
@@ -299,7 +314,18 @@ fn (p &CachedProvider) refresh() {
 	defer {
 		p.state.mutex.unlock()
 	}
-	p.state.refresh(rev, p.cache)
+	if rev == p.state.last_revision {
+		return
+	}
+	changes := provider_changes(p.base)
+	if changes.all || changes.paths.len == 0 {
+		p.cache.clear()
+	} else {
+		for path in changes.paths {
+			p.cache.invalidate(p.key(path))
+		}
+	}
+	p.state.set_revision(rev)
 }
 
 // key normalises path into the key handed to the base provider and the
@@ -309,7 +335,7 @@ fn (p &CachedProvider) key(path string) string {
 	if p.base.is_virtual() {
 		return norm_virtual_path(path)
 	}
-	return os.norm_path(path)
+	return canonical_path(path, false)
 }
 
 // load reads through the base provider and refreshes the cached signature.
@@ -373,10 +399,17 @@ pub fn (p &CachedProvider) revision() int {
 	return p.base.revision()
 }
 
+// take_changes delegates to the base provider when it supports change tracking.
+pub fn (p &CachedProvider) take_changes() ProviderChanges {
+	return provider_changes(p.base)
+}
+
 @[heap]
 struct OverlayState {
 mut:
 	files    map[string]Source
+	changes  map[string]bool
+	all      bool
 	mutex    sync.Mutex
 	revision int
 }
@@ -403,6 +436,7 @@ fn (mut s OverlayState) put(key string, src Source) {
 		}
 	}
 	s.files[key] = src
+	s.changes[key] = true
 	s.revision++
 }
 
@@ -412,6 +446,7 @@ fn (mut s OverlayState) remove(key string) {
 		s.mutex.unlock()
 	}
 	s.files.delete(key)
+	s.changes[key] = true
 	s.revision++
 }
 
@@ -421,7 +456,27 @@ fn (mut s OverlayState) clear_all() {
 		s.mutex.unlock()
 	}
 	s.files.clear()
+	s.changes.clear()
+	s.all = true
 	s.revision++
+}
+
+fn (mut s OverlayState) take_changes() ProviderChanges {
+	s.mutex.lock()
+	defer {
+		s.mutex.unlock()
+	}
+	mut paths := []string{cap: s.changes.len}
+	for path, _ in s.changes {
+		paths << path
+	}
+	changes := ProviderChanges{
+		paths: paths
+		all:   s.all
+	}
+	s.changes.clear()
+	s.all = false
+	return changes
 }
 
 fn (mut s OverlayState) current_revision() int {
@@ -446,7 +501,8 @@ pub fn new_overlay(base SourceProvider) &Overlay {
 	return &Overlay{
 		base:  base
 		state: &OverlayState{
-			files: map[string]Source{}
+			files:   map[string]Source{}
+			changes: map[string]bool{}
 		}
 	}
 }
@@ -537,6 +593,11 @@ pub fn (o &Overlay) is_virtual() bool {
 // revision changes whenever an overlay buffer is added, removed or cleared.
 pub fn (o &Overlay) revision() int {
 	return o.state.current_revision()
+}
+
+// take_changes returns and clears the paths changed since the last call.
+pub fn (o &Overlay) take_changes() ProviderChanges {
+	return o.state.take_changes()
 }
 
 fn provider_or_disk(fs ?SourceProvider) SourceProvider {
