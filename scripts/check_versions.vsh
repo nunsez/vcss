@@ -35,6 +35,7 @@ fn main() {
 		'editors/zed/extension.toml',
 		'editors/zed/Cargo.toml',
 		'editors/zed/grammar/tree-sitter.json',
+		'packages/vite/package.json',
 	]
 	for path in checks {
 		text := read(path)
