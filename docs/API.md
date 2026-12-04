@@ -735,8 +735,9 @@ explicit project config.
 
 `LintBaseline` is the baseline document (`version`, `findings`).
 `parse_baseline`/`load_baseline` decode it, and `apply_baseline` removes
-matching findings by rule, normalized path and message. `--write-baseline`
-writes the same shape from the CLI.
+matching findings by rule, normalized path and message. Relative baseline
+paths are resolved against `BaselineOptions.base_dir` (the baseline file's
+directory). `--write-baseline` writes the same shape from the CLI.
 
 `parse_config` decodes a lint-config object from a string. The module does not
 read files or discover project config itself; the CLI and LSP own `.vcss.json5`

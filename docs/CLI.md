@@ -203,14 +203,19 @@ An empty rule list disables every rule on that line. Schema:
 
 The LSP reads the same `.vcss.json5` from workspace roots when lint is enabled.
 Its settings are `vcss.lint.enabled`, `vcss.lint.rules`, `vcss.lint.ignore`,
-`vcss.lint.severity`, `vcss.lint.config` and `vcss.lint.baseline`; explicit
-client settings win over project config.
+`vcss.lint.severity`, `vcss.lint.config` and `vcss.lint.baseline`. Settings
+that the client does not send fall back to `.vcss.json5`; an explicit client
+setting wins. `vcss.lint.enabled` is tri-state: omitted means "use the project
+config", while `true`/`false` explicitly enables or disables lint.
 
 ### Baseline
 
 `--write-baseline <path>` records current findings and exits `0`. A baseline
 matches by rule, path and message, so moving a line does not invalidate it.
-`--baseline <path>` suppresses recorded findings; without the flag,
+Entry paths are relative to the baseline file's directory; the same base is
+used when applying the baseline, including absolute lint targets and a
+baseline stored outside the project. `--baseline <path>` suppresses recorded
+findings; without the flag,
 `lint.baseline` from `.vcss.json5` is used, or `vcss-lint-baseline.json` next to
 the config (or in the current directory) when present. The LSP applies the same
 baseline. Schema:

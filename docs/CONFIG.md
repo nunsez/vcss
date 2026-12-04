@@ -58,10 +58,13 @@ compiler warning limit remains the CLI `--max-warnings` flag.
 `lint.ignore`, `lint.severity`, `lint.overrides`, `lint.maxWarnings` and
 `lint.baseline`; CLI flags override or merge as documented in
 [CLI](CLI.md#lint). `lint.maxWarnings` applies to lint findings, not compiler
-warnings.
+warnings. In the LSP, a client that does not send `vcss.lint.enabled` or
+`vcss.lint.rules` falls back to these project values.
 
 `lint.overrides` matches slash-separated globs (`*`, `?`, `**`); later
-overrides win. `lint.severity` accepts `off`, `hint`, `warning` or `error`.
+overrides win for `rules` and `severity`, while `ignore` entries are merged
+with the base ignore list. `lint.severity` accepts `off`, `hint`, `warning` or
+`error`.
 `all` is only valid in `rules`; `ignore` and `severity` take explicit rule
 names. Unknown rules or severities are config errors.
 

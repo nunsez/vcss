@@ -65,7 +65,7 @@ non-fatal diagnostics.
 **Consequences.**
 
 - The module cache is always usable; a cache hit no longer skips diagnostics.
-- The LSP does not watch config files; it reads `.vcss.json5` once from workspace roots at initialize.
+- The LSP reloads `.vcss.json5` and lint baselines on watched-file changes; it still does not poll them.
 - External linters can enforce naming and broader style policy.
 - ADR-008 later adds an opt-in `vcss lint` CLI. It does not restore lint facts
   or a lint pass in the compiler; builds remain lint-free.
@@ -258,8 +258,9 @@ from declaration values, never validated by the compiler.
   selection is `vcss.lint.rules`, with `ignore` and per-rule `severity` from
   settings or the discovered `.vcss.json5`. `unknown-property` is suppressed
   from the old `vcss.css.unknownProperties` path when the lint rule owns it.
-- The selector map is bounded per file and by a file-count limit, and is cached
-  per document version by the LSP compiler.
+- The selector map is bounded per file and by a file-count limit. It is cached
+  per document version and invalidated whenever a module changes, because a
+  map for the root document depends on every module it uses.
 - Custom-property references and rename reuse the bounded workspace scan; the
   fallback argument of `var()` is not treated as a property name. Workspace
   declaration/reference sets also feed lint and `var()` completion.
