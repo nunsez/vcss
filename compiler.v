@@ -122,11 +122,10 @@ fn (mut c Compiler) source_index_file(path string) !SourceIndex {
 pub fn (mut c Compiler) invalidate(path string) {
 	c.cache.invalidate(path, virtual: c.fs.is_virtual())
 	c.indexes.remove_with(path, c.fs)
-	c.selector_maps.delete(path)
-	idx := c.selector_map_order.index(path)
-	if idx >= 0 {
-		c.selector_map_order.delete(idx)
-	}
+	// Selector maps are keyed by the root document but depend on every module
+	// it uses. Drop all of them rather than trying to track reverse edges.
+	c.selector_maps.clear()
+	c.selector_map_order.clear()
 	c.fs.invalidate(path)
 }
 
