@@ -97,6 +97,13 @@
       {
         "fileMatch": "vcss-lint-baseline.json",
         "url": "./schema/lint-baseline-v1.schema.json"
+      },
+      {
+        "fileMatch": [
+          "**/.vcss.json5",
+          ".vcss.json5"
+        ],
+        "url": "./schema/lint-config-v1.schema.json"
       }
     ]
   },
