@@ -31,7 +31,7 @@ fn norm_virtual_path(path string) string {
 // the module cache and `@use` resolution. Disk mode resolves symlinks so the
 // same file always maps to one key; virtual mode never touches the filesystem
 // and keeps a platform-independent slash form.
-fn canonical_path(path string, virtual bool) string {
+pub fn canonical_path(path string, virtual bool) string {
 	if virtual {
 		return norm_virtual_path(path)
 	}

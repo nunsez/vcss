@@ -435,7 +435,7 @@ fn run_fmt(args []string) !int {
 		}
 		if os.is_dir(input) {
 			for path in collect_format_files(input)! {
-				key := normalized(path)
+				key := vcss.canonical_path(path, false)
 				if key in seen {
 					continue
 				}
@@ -447,7 +447,7 @@ fn run_fmt(args []string) !int {
 		if os.file_ext(input).to_lower() != '.vcss' {
 			fail_fmt_usage('input must be a .vcss file or a directory: ${input}')!
 		}
-		key := normalized(input)
+		key := vcss.canonical_path(input, false)
 		if key in seen {
 			continue
 		}
@@ -491,13 +491,6 @@ fn read_stdin() !string {
 		out << buf[..n]
 	}
 	return out.bytestr()
-}
-
-fn normalized(path string) string {
-	if os.exists(path) {
-		return os.real_path(path)
-	}
-	return os.norm_path(os.abs_path(path))
 }
 
 fn target_mode(path string) int {
@@ -689,7 +682,7 @@ fn run_inner(args []string) !int {
 	if opts.has_root && opts.root == '' {
 		fail_usage('option --root requires a non-empty path')!
 	}
-	if output != '' && input != '-' && normalized(output) == normalized(input) {
+	if output != '' && input != '-' && vcss.canonical_path(output, false) == vcss.canonical_path(input, false) {
 		fail_usage('-o must not be the same file as <input>')!
 	}
 	if opts.diagnostics_json {
@@ -808,16 +801,16 @@ fn write_build_result(output string, source_map bool, result vcss.CompileResult)
 		print(result.css)
 		return
 	}
-	out_norm := normalized(output)
+	out_norm := vcss.canonical_path(output, false)
 	for dep in result.deps {
-		if out_norm == normalized(dep) {
+		if out_norm == vcss.canonical_path(dep, false) {
 			fail_usage('-o must not overwrite a dependency: ${dep}')!
 		}
 	}
 	if source_map {
 		map_path := output + '.map'
 		for dep in result.deps {
-			if normalized(map_path) == normalized(dep) {
+			if vcss.canonical_path(map_path, false) == vcss.canonical_path(dep, false) {
 				fail_usage('source map must not overwrite a dependency: ${dep}')!
 			}
 		}

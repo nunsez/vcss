@@ -58,17 +58,7 @@
         "vcss.lint.rules": {
           "type": "array",
           "items": {
-            "type": "string",
-            "enum": [
-              "unknown-property",
-              "duplicate-property",
-              "empty-rule",
-              "important",
-              "unused-variable",
-              "unknown-at-rule",
-              "undefined-custom-property",
-              "unused-custom-property"
-            ]
+            "type": "string"
           },
           "default": [],
           "description": "Lint rules when vcss.lint.enabled is true; empty means the default rules."
@@ -76,17 +66,7 @@
         "vcss.lint.ignore": {
           "type": "array",
           "items": {
-            "type": "string",
-            "enum": [
-              "unknown-property",
-              "duplicate-property",
-              "empty-rule",
-              "important",
-              "unused-variable",
-              "unknown-at-rule",
-              "undefined-custom-property",
-              "unused-custom-property"
-            ]
+            "type": "string"
           },
           "default": [],
           "description": "Lint rules to suppress."

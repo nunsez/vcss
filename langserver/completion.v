@@ -1357,7 +1357,7 @@ fn in_use_with(prefix string) bool {
 // module key used by `@use` resolution: symlinks are resolved when the target
 // exists.
 fn use_path_key(path string) string {
-	return if os.exists(path) { os.real_path(path) } else { os.norm_path(os.abs_path(path)) }
+	return vcss.canonical_path(path, false)
 }
 
 // use_path_walks_up reports whether a typed path prefix leaves the document

@@ -181,6 +181,9 @@ A map needs two loop variables (`$key, $value`); iterating a map with one
 variable is an error. A list accepts one variable (the value) or two (1-based
 index and value). Two loop variables with the same name are an error.
 
+`@for` is intentionally absent. Use `@each $i in [1..n]` for numeric loops;
+the range is materialized and capped by the collection limits.
+
 ## Arithmetic
 
 Arithmetic is allowed only in expression positions: conditions, indexes,

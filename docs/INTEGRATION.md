@@ -36,6 +36,10 @@ Only `filename` and `source` are required. `config` selects an explicit
 `.vcss.json5`; otherwise it is discovered from `filename`. Explicit `root` and
 `aliases` override the config.
 
+`filename`, `root`, `aliases` and `config` are local-tool inputs. The transform
+protocol trusts the caller and may read files reachable from those paths; do not
+expose it as a network service without an explicit sandbox.
+
 Response:
 
 ```json

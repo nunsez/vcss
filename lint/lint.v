@@ -409,6 +409,13 @@ fn scope_contains(outer vcss.SourceScope, inner vcss.SourceScope) bool {
 
 fn unused_variable_diagnostics(parsed vcss.ParsedSource) []LintDiagnostic {
 	mut out := []LintDiagnostic{}
+	mut references_by_name := map[string][]vcss.SourceReference{}
+	for reference in parsed.index.references {
+		if reference.kind != .variable && reference.kind != .parameter {
+			continue
+		}
+		references_by_name[reference.name] << reference
+	}
 	for decl in parsed.index.declarations {
 		if decl.kind != .variable && decl.kind != .loop_variable {
 			continue
@@ -420,16 +427,12 @@ fn unused_variable_diagnostics(parsed vcss.ParsedSource) []LintDiagnostic {
 			continue
 		}
 		mut used := false
-		for reference in parsed.index.references {
-			if reference.name != decl.name {
-				continue
-			}
-			if reference.kind != .variable && reference.kind != .parameter {
-				continue
-			}
-			if scope_contains(decl.scope, reference.scope) {
-				used = true
-				break
+		if references := references_by_name[decl.name] {
+			for reference in references {
+				if scope_contains(decl.scope, reference.scope) {
+					used = true
+					break
+				}
 			}
 		}
 		if used {
@@ -827,4 +830,52 @@ pub fn diagnostics_from_lint(findings []LintDiagnostic) []vcss.Diagnostic {
 		}
 	}
 	return out
+}
+
+// EffectiveLint is the per-path rule set after project overrides are applied.
+pub struct EffectiveLint {
+pub:
+	rules    []string
+	ignore   []string
+	severity map[string]LintSeverity
+}
+
+// parse_severity_map decodes config severity strings, dropping invalid values.
+pub fn parse_severity_map(values map[string]string) map[string]LintSeverity {
+	mut out := map[string]LintSeverity{}
+	for rule, value in values {
+		if level := parse_severity(value) {
+			out[rule] = level
+		}
+	}
+	return out
+}
+
+// effective_config applies config overrides for path to the caller's base
+// settings. CLI flags and LSP settings both use this so their precedence
+// cannot drift.
+pub fn effective_config(cfg LintConfig, path string, base_rules []string, base_ignore []string, base_severity map[string]LintSeverity, rules_explicit bool) EffectiveLint {
+	effective := config_for_path(cfg, path)
+	rules := if rules_explicit || (cfg.rules.len == 0 && cfg.overrides.len == 0) {
+		base_rules
+	} else {
+		effective.rules
+	}
+	mut ignore := base_ignore.clone()
+	for rule in effective.ignore {
+		if rule !in ignore {
+			ignore << rule
+		}
+	}
+	mut severity := base_severity.clone()
+	for rule, value in effective.severity {
+		if level := parse_severity(value) {
+			severity[rule] = level
+		}
+	}
+	return EffectiveLint{
+		rules:    rules
+		ignore:   ignore
+		severity: severity
+	}
 }

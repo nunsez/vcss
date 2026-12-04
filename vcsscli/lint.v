@@ -338,30 +338,14 @@ fn resolve_lint_config(o LintCliOptions) !LintResolvedConfig {
 	return resolved
 }
 
-fn severity_map(values map[string]string) map[string]lint.LintSeverity {
-	mut out := map[string]lint.LintSeverity{}
-	for rule, value in values {
-		if level := lint.parse_severity(value) {
-			out[rule] = level
-		}
-	}
-	return out
-}
-
 fn lint_options_for_path(resolved LintResolvedConfig, path string, known []string, used []string) lint.LintOptions {
 	relative := os.path_rel(resolved.config_dir, os.abs_path(path)) or { path }
-	effective := lint.config_for_path(resolved.config, relative)
-	rules := if resolved.cli_rules.len > 0 { resolved.cli_rules } else { effective.rules }
-	mut ignore := resolved.cli_ignore.clone()
-	for rule in effective.ignore {
-		if rule !in ignore {
-			ignore << rule
-		}
-	}
+	effective := lint.effective_config(resolved.config, relative, resolved.cli_rules,
+		resolved.cli_ignore, map[string]lint.LintSeverity{}, resolved.cli_rules.len > 0)
 	return lint.LintOptions{
-		rules:                   rules
-		ignore:                  ignore
-		severity:                severity_map(effective.severity)
+		rules:                   effective.rules
+		ignore:                  effective.ignore
+		severity:                effective.severity
 		known_custom_properties: known
 		used_custom_properties:  used
 	}
