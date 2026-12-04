@@ -15,10 +15,10 @@ fn document_links_payload(doc Document, uri string) []json2.Any {
 	for forward in doc.parsed.index.forwards {
 		// `SourceForward` does not carry the path span, so the path is the first
 		// quoted literal after the directive keyword.
-		if forward.span.line < 1 || forward.span.line > doc.runes.len {
+		if forward.span.line < 1 || forward.span.line > doc.lines.len {
 			continue
 		}
-		runes := doc.runes[forward.span.line - 1]
+		runes := doc.rune_line(forward.span.line - 1)
 		if quote := quoted_start_after(runes, forward.span.col - 1) {
 			if link := module_link(doc, uri, forward.path, forward.span.line, quote) {
 				out << link
@@ -38,10 +38,10 @@ fn module_link(doc Document, uri string, path string, line int, quote_col int) ?
 	if resolved == '' {
 		return none
 	}
-	if line < 1 || line > doc.runes.len {
+	if line < 1 || line > doc.lines.len {
 		return none
 	}
-	runes := doc.runes[line - 1]
+	runes := doc.rune_line(line - 1)
 	if quote_col < 0 || quote_col >= runes.len {
 		return none
 	}

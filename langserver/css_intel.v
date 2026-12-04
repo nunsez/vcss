@@ -253,7 +253,7 @@ fn unknown_property_diagnostics(doc Document, severity UnknownPropertySeverity) 
 	for decl in doc.parsed.index.css_decls {
 		property := lint.unknown_property_name(decl) or { continue }
 		out << json2.Any(map[string]json2.Any{
-			'range':    diagnostic_range(doc.runes, decl.span)
+			'range':    diagnostic_range_lines(doc.lines, decl.span)
 			'severity': level
 			'source':   'vcss'
 			'code':     'css-unknown-property'
@@ -267,10 +267,10 @@ fn unknown_property_diagnostics(doc Document, severity UnknownPropertySeverity) 
 // cursor must be inside the property token, not just on the same line, so a
 // value that happens to use the same word is not mistaken for the property.
 fn css_property_at(doc Document, line int, character int) ?string {
-	if line < 0 || line >= doc.runes.len {
+	if line < 0 || line >= doc.lines.len {
 		return none
 	}
-	runes := doc.runes[line]
+	runes := doc.rune_line(line)
 	for decl in doc.parsed.index.css_decls {
 		if decl.span.line != line + 1 {
 			continue
@@ -297,10 +297,10 @@ fn css_property_at(doc Document, line int, character int) ?string {
 // at_rule_at returns the CSS at-rule name under the cursor, with or without
 // the `@` sigil.
 fn at_rule_at(doc Document, line int, character int) ?string {
-	if line < 0 || line >= doc.runes.len {
+	if line < 0 || line >= doc.lines.len {
 		return none
 	}
-	runes := doc.runes[line]
+	runes := doc.rune_line(line)
 	bounds := word_bounds_at(doc, line, character)
 	mut name := bounds.word
 	mut sigil := -1
@@ -326,10 +326,10 @@ fn at_rule_at(doc Document, line int, character int) ?string {
 // css_function_at returns a known CSS function when the cursor is on its name
 // and the next non-space character is `(`.
 fn css_function_at(doc Document, line int, character int) ?string {
-	if line < 0 || line >= doc.runes.len {
+	if line < 0 || line >= doc.lines.len {
 		return none
 	}
-	runes := doc.runes[line]
+	runes := doc.rune_line(line)
 	bounds := word_bounds_at(doc, line, character)
 	if bounds.word == '' {
 		return none
@@ -528,10 +528,10 @@ fn completion_css_unit_items(doc Document, line int, character int, context Unit
 }
 
 fn css_pseudo_at(doc Document, line int, character int) ?string {
-	if line < 0 || line >= doc.runes.len {
+	if line < 0 || line >= doc.lines.len {
 		return none
 	}
-	runes := doc.runes[line]
+	runes := doc.rune_line(line)
 	if character < 0 || character > runes.len {
 		return none
 	}
@@ -587,10 +587,10 @@ fn css_pseudo_at(doc Document, line int, character int) ?string {
 
 fn css_unit_at(doc Document, line int, character int) ?string {
 	bounds := word_bounds_at(doc, line, character)
-	if bounds.word == '' || line < 0 || line >= doc.runes.len {
+	if bounds.word == '' || line < 0 || line >= doc.lines.len {
 		return none
 	}
-	runes := doc.runes[line]
+	runes := doc.rune_line(line)
 	mut start := bounds.start
 	if start < bounds.end && (runes[start] == `-` || runes[start] == `+`) {
 		start++

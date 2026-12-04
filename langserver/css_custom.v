@@ -138,8 +138,8 @@ fn css_custom_property_registration_location(doc Document, uri string, registrat
 fn css_custom_location(doc Document, uri string, span vcss.Span, width int) map[string]json2.Any {
 	line := if span.line > 0 { span.line - 1 } else { 0 }
 	mut start := if span.col > 0 { span.col - 1 } else { 0 }
-	if line >= 0 && line < doc.runes.len {
-		start = rune_to_utf16_col(doc.runes[line], start)
+	if line >= 0 && line < doc.lines.len {
+		start = rune_to_utf16_col(doc.rune_line(line), start)
 	}
 	return map[string]json2.Any{
 		'uri':   uri

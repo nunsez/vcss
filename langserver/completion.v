@@ -1660,10 +1660,10 @@ struct LspQualified {
 }
 
 fn qualified_at(doc Document, line int, character int) LspQualified {
-	if line < 0 || line >= doc.runes.len {
+	if line < 0 || line >= doc.lines.len {
 		return LspQualified{}
 	}
-	runes := doc.runes[line]
+	runes := doc.rune_line(line)
 	if character < 0 || character > runes.len {
 		return LspQualified{}
 	}

@@ -228,7 +228,7 @@ fn completion_property_value_items(doc Document, line int, character int, token_
 }
 
 fn css_value_hover_at(doc Document, line int, character int) ?(string, string) {
-	if line < 0 || line >= doc.runes.len {
+	if line < 0 || line >= doc.lines.len {
 		return none
 	}
 	bounds := word_bounds_at(doc, line, character)
@@ -381,10 +381,10 @@ fn syntax_allows_percentage(syntax string, depth int, mut visited map[string]boo
 }
 
 fn css_type_hover_at(doc Document, line int, character int) ?string {
-	if line < 0 || line >= doc.runes.len {
+	if line < 0 || line >= doc.lines.len {
 		return none
 	}
-	runes := doc.runes[line]
+	runes := doc.rune_line(line)
 	bounds := word_bounds_at(doc, line, character)
 	if bounds.word == '' {
 		return none

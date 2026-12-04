@@ -763,7 +763,7 @@ fn test_oversized_document_skips_line_caches() {
 	text := 'a'.repeat(vcss.max_source_bytes + 1)
 	doc := new_document(uri, text, 1, text.hash())
 	assert doc.lines.len == 0
-	assert doc.runes.len == 0
+	assert doc.lines.len == 0
 	assert doc.code_mask.len == 0
 	assert doc.parsed.errors.len == 1
 	assert doc.parsed.errors[0].category == .limit
@@ -988,7 +988,7 @@ fn test_lsp_utf16_positions() {
 	assert utf16_to_rune_col(line, 14) == 13
 	assert utf16_to_rune_col_at([line], 0, 14) == 13
 	doc := doc_for('.a😀 { color: $missing; }\n', 'file:///tmp/vcss-lsp-utf16.vcss')
-	range := diagnostic_range(doc.runes, vcss.Span{ line: 1, col: 14 })
+	range := diagnostic_range_lines(doc.lines, vcss.Span{ line: 1, col: 14 })
 	start := any_map(any_mget(range, 'start'))
 	assert any_int(any_mget(start, 'character')) == 14
 	end := any_map(any_mget(whole_document('a😀\n'), 'end'))
@@ -3027,7 +3027,7 @@ fn test_lsp_unknown_property_setting() {
 		panic('invalid settings JSON')
 	}
 	apply_lsp_settings(mut config, lint_settings)
-	assert config.lint_enabled
+	assert config.lint_enabled or { false }
 	assert config.lint_rules == ['duplicate-property', 'empty-rule']
 	all_rules := json2.decode[json2.Any]('{"vcss":{"lint":{"rules":"all"}}}') or {
 		panic('invalid settings JSON')
@@ -3040,8 +3040,41 @@ fn test_lsp_unknown_property_setting() {
 	}
 	apply_lsp_settings(mut config, flat)
 	assert config.unknown_properties == .hint
-	assert config.lint_enabled
+	assert config.lint_enabled or { false }
 	assert config.lint_rules == ['important']
+}
+
+fn test_lsp_lint_project_config_without_client_settings() {
+	dir := temp_test_dir('lint-project-defaults')
+	defer {
+		remove_test_dir(dir)
+	}
+	cfg := os.join_path(dir, '.vcss.json5')
+	os.write_file(cfg, '{ lint: { enabled: true, rules: ["important"] } }') or {
+		panic(err.msg())
+	}
+	mut config := ServerConfig{
+		lint_config_path: cfg
+	}
+	enabled := json2.decode[json2.Any]('{"vcss":{"lint":{"enabled":true}}}') or {
+		panic('invalid settings JSON')
+	}
+	apply_lsp_settings(mut config, enabled)
+	assert config.lint_enabled or { false }
+	empty := json2.decode[json2.Any]('{"vcss":{"lint":{}}}') or {
+		panic('invalid settings JSON')
+	}
+	apply_lsp_settings(mut config, empty)
+	assert config.lint_enabled == none
+	settings := config.lint_settings([dir])
+	assert settings.enabled
+	assert settings.rules == ['important']
+
+	mut disabled := ServerConfig{
+		lint_config_path: cfg
+		lint_enabled:     false
+	}
+	assert !disabled.lint_settings([dir]).enabled
 }
 
 fn diagnostic_codes(payload string) []string {
@@ -3063,7 +3096,7 @@ fn test_lsp_lint_settings_severity_and_config() {
 		panic('invalid settings JSON')
 	}
 	apply_lsp_settings(mut config, settings)
-	assert config.lint_enabled
+	assert config.lint_enabled or { false }
 	assert config.lint_rules == ['important']
 	assert config.lint_ignore == ['unused-variable']
 	if level := config.lint_severity['important'] {

@@ -119,6 +119,18 @@ fn (config &ServerConfig) lint_settings_for_uri(roots []string, path string) Lin
 
 fn apply_lsp_settings(mut config ServerConfig, settings json2.Any) {
 	config.lint_settings_cache = map[string]LintSettings{}
+	// Each settings payload is authoritative for the lint overrides: a key
+	// that is absent falls back to the project config instead of keeping a
+	// stale value from a previous workspace/editor configuration.
+	config.lint_enabled = none
+	config.lint_rules = []
+	config.lint_rules_set = false
+	config.lint_ignore = []
+	config.lint_ignore_set = false
+	config.lint_severity = map[string]lint.LintSeverity{}
+	config.lint_severity_set = false
+	config.lint_baseline_path = ''
+	config.lint_config_path = ''
 	root := any_map(settings)
 	vcss_settings := if 'vcss' in root { any_get(settings, 'vcss') } else { settings }
 	css := any_get(vcss_settings, 'css')
@@ -129,7 +141,6 @@ fn apply_lsp_settings(mut config ServerConfig, settings json2.Any) {
 	enabled := any_get(lint_settings, 'enabled')
 	if enabled is bool {
 		config.lint_enabled = enabled
-		config.lint_enabled_set = true
 	}
 	rules := any_get(lint_settings, 'rules')
 	if rules is []json2.Any || rules is string {
@@ -302,14 +313,14 @@ fn (config ServerConfig) lint_settings_for_project(roots []string, project vcss.
 		cfg = vcss.load_project_config(config.lint_config_path) or { project }
 	}
 	mut settings := LintSettings{
-		enabled:        config.lint_enabled
+		enabled:        config.lint_enabled or { false }
 		rules:          config.lint_rules.clone()
 		ignore:         config.lint_ignore.clone()
 		severity:       config.lint_severity.clone()
 		rules_explicit: config.lint_rules_set
 	}
 	if cfg.path != '' {
-		if !config.lint_enabled_set {
+		if config.lint_enabled == none {
 			settings.enabled = cfg.lint.enabled
 		}
 		if !config.lint_rules_set {
@@ -434,7 +445,7 @@ fn lint_lsp_diagnostics(doc Document, settings LintSettings) []json2.Any {
 			continue
 		}
 		out << json2.Any(map[string]json2.Any{
-			'range':    diagnostic_range(doc.runes, d.span)
+			'range':    diagnostic_range_lines(doc.lines, d.span)
 			'severity': severity
 			'source':   'vcss'
 			'code':     'lint/${d.rule}'
@@ -443,7 +454,7 @@ fn lint_lsp_diagnostics(doc Document, settings LintSettings) []json2.Any {
 	}
 	if settings.workspace_truncated {
 		out << json2.Any(map[string]json2.Any{
-			'range':    diagnostic_range(doc.runes, vcss.Span{ line: 1, col: 1 })
+			'range':    diagnostic_range_lines(doc.lines, vcss.Span{ line: 1, col: 1 })
 			'severity': 2
 			'source':   'vcss'
 			'code':     'lint/workspace-truncated'

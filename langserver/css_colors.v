@@ -558,11 +558,11 @@ fn css_color_range(doc Document, color CssColorLiteral) map[string]json2.Any {
 	end_line := if color.end_span.line > 0 { color.end_span.line - 1 } else { start_line }
 	mut start := if color.start_span.col > 0 { color.start_span.col - 1 } else { 0 }
 	mut end := if color.end_span.col > 0 { color.end_span.col - 1 } else { 0 }
-	if start_line >= 0 && start_line < doc.runes.len {
-		start = rune_to_utf16_col(doc.runes[start_line], start)
+	if start_line >= 0 && start_line < doc.lines.len {
+		start = rune_to_utf16_col(doc.rune_line(start_line), start)
 	}
-	if end_line >= 0 && end_line < doc.runes.len {
-		end = rune_to_utf16_col(doc.runes[end_line], end)
+	if end_line >= 0 && end_line < doc.lines.len {
+		end = rune_to_utf16_col(doc.rune_line(end_line), end)
 	}
 	return lsp_range_map(start_line, start, end_line, end)
 }

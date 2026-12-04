@@ -361,8 +361,7 @@ mut:
 	snippets               bool
 	dynamic_file_watchers  bool
 	unknown_properties     UnknownPropertySeverity = .warning
-	lint_enabled           bool
-	lint_enabled_set       bool
+	lint_enabled           ?bool
 	lint_rules             []string
 	lint_rules_set         bool
 	lint_ignore            []string
@@ -509,7 +508,7 @@ fn diagnostic_item_model(doc Document, d vcss.Diagnostic, span vcss.Span, messag
 		.hint { 4 }
 	}
 	mut item := map[string]json2.Any{
-		'range':    diagnostic_range(doc.runes, span)
+		'range':    diagnostic_range_lines(doc.lines, span)
 		'severity': severity
 		'source':   d.source
 		'code':     d.code
@@ -708,7 +707,7 @@ fn process_task_cached(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Ov
 			}
 		}
 		.completion {
-			character := utf16_to_rune_col_at(doc.runes, task.line, task.character)
+			character := utf16_to_rune_col_at_lines(doc.lines, task.line, task.character)
 			payload := completion_payload_cached(doc, task.uri, task.line, character, mut comp,
 				mut export_cache, task.roots, task.snippets, cache, workspace_overlay)
 			results <- LspResult{
@@ -720,7 +719,7 @@ fn process_task_cached(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Ov
 			}
 		}
 		.signature_help {
-			character := utf16_to_rune_col_at(doc.runes, task.line, task.character)
+			character := utf16_to_rune_col_at_lines(doc.lines, task.line, task.character)
 			payload := signature_help_payload(doc, task.uri, task.line, character, mut comp)
 			results <- LspResult{
 				kind:    .signature_help
@@ -731,7 +730,7 @@ fn process_task_cached(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Ov
 			}
 		}
 		.hover {
-			character := utf16_to_rune_col_at(doc.runes, task.line, task.character)
+			character := utf16_to_rune_col_at_lines(doc.lines, task.line, task.character)
 			hover := hover_text(doc, task.uri, task.line, character, mut comp)
 			payload := if hover != '' {
 				json2.encode(map[string]json2.Any{
@@ -752,7 +751,7 @@ fn process_task_cached(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Ov
 			}
 		}
 		.definition {
-			character := utf16_to_rune_col_at(doc.runes, task.line, task.character)
+			character := utf16_to_rune_col_at_lines(doc.lines, task.line, task.character)
 			payload := if loc := definition_result(doc, task.uri, task.line, character, mut comp) {
 				json2.encode(loc)
 			} else {
@@ -1515,7 +1514,7 @@ fn (mut s LspServer) handle_request(msg RpcIn, method string) {
 
 fn document_highlight_payload(path string, text string, line int, character int) []json2.Any {
 	doc := new_document(path_to_uri(path), text, 0, text.hash())
-	rune_col := utf16_to_rune_col_at(doc.runes, line, character) + 1
+	rune_col := utf16_to_rune_col_at_lines(doc.lines, line, character) + 1
 	spans := if _ := vcss.css_custom_property_name_at(path, text, line + 1, rune_col) {
 		vcss.document_css_custom_property_highlights(doc.parsed.index, line + 1,
 			rune_col) or { []vcss.Span{} }
@@ -1526,7 +1525,7 @@ fn document_highlight_payload(path string, text string, line int, character int)
 	mut out := []json2.Any{cap: spans.len}
 	for span in spans {
 		out << json2.Any(map[string]json2.Any{
-			'range': diagnostic_range(doc.runes, span)
+			'range': diagnostic_range_lines(doc.lines, span)
 			'kind':  1
 		})
 	}

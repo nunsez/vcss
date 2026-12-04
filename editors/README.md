@@ -49,10 +49,10 @@ The same settings work in every editor. VS Code exposes them under
 | setting | values | default | meaning |
 |---|---|---|---|
 | `vcss.css.unknownProperties` | `off`, `hint`, `warning` | `warning` | unknown CSS property diagnostics |
-| `vcss.lint.enabled` | boolean | `false` | publish opt-in lint findings |
-| `vcss.lint.rules` | array of rule names | `[]` (default rules) | rules used when lint is enabled |
-| `vcss.lint.ignore` | array of rule names | `[]` | rules to suppress |
-| `vcss.lint.severity` | object: rule -> `off`/`hint`/`warning`/`error` | `{}` | per-rule severity |
+| `vcss.lint.enabled` | boolean | unset (project config) | publish opt-in lint findings |
+| `vcss.lint.rules` | array of rule names | unset (project config) | rules used when lint is enabled; `[]` means the default rules |
+| `vcss.lint.ignore` | array of rule names | unset (project config) | rules to suppress |
+| `vcss.lint.severity` | object: rule -> `off`/`hint`/`warning`/`error` | unset (project config) | per-rule severity |
 | `vcss.lint.config` | path | `""` (discover) | explicit `.vcss.json5`; empty searches workspace roots and parents |
 | `vcss.lint.baseline` | path | `""` (discover) | explicit baseline; empty discovers `vcss-lint-baseline.json` next to the config |
 

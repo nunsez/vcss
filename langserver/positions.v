@@ -88,25 +88,39 @@ fn utf16_to_rune_col_at(runes [][]rune, line int, utf16_col int) int {
 	return utf16_to_rune_col(runes[line], utf16_col)
 }
 
-fn diagnostic_range(runes [][]rune, span vcss.Span) map[string]json2.Any {
-	line := if span.line > 0 { span.line - 1 } else { 0 }
+fn utf16_to_rune_col_at_lines(lines []string, line int, utf16_col int) int {
+	if line < 0 || line >= lines.len {
+		return utf16_col
+	}
+	return utf16_to_rune_col(lines[line].runes(), utf16_col)
+}
+
+fn diagnostic_range_from_runes(line int, line_runes []rune, span vcss.Span) map[string]json2.Any {
 	mut col := if span.col > 0 { span.col - 1 } else { 0 }
 	mut width := 1
-	mut line_runes := []rune{}
-	if line >= 0 && line < runes.len {
-		line_runes = runes[line]
-		if line_runes.len == 0 {
-			col = 0
-		} else {
-			if col >= line_runes.len {
-				col = line_runes.len - 1
-			}
-			width = diagnostic_token_width(line_runes, col)
+	if line_runes.len == 0 {
+		col = 0
+	} else {
+		if col >= line_runes.len {
+			col = line_runes.len - 1
 		}
+		width = diagnostic_token_width(line_runes, col)
 	}
 	start := rune_to_utf16_col(line_runes, col)
 	end := rune_to_utf16_col(line_runes, col + width)
 	return lsp_range_width(line, start, end - start)
+}
+
+fn diagnostic_range(runes [][]rune, span vcss.Span) map[string]json2.Any {
+	line := if span.line > 0 { span.line - 1 } else { 0 }
+	line_runes := if line >= 0 && line < runes.len { runes[line] } else { []rune{} }
+	return diagnostic_range_from_runes(line, line_runes, span)
+}
+
+fn diagnostic_range_lines(lines []string, span vcss.Span) map[string]json2.Any {
+	line := if span.line > 0 { span.line - 1 } else { 0 }
+	line_runes := if line >= 0 && line < lines.len { lines[line].runes() } else { []rune{} }
+	return diagnostic_range_from_runes(line, line_runes, span)
 }
 
 fn lsp_source_text(path string, fs ?vcss.SourceProvider) string {

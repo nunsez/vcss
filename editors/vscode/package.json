@@ -52,24 +52,21 @@
         },
         "vcss.lint.enabled": {
           "type": "boolean",
-          "default": false,
-          "description": "Publish opt-in vcss lint findings as LSP diagnostics."
+          "description": "Publish opt-in vcss lint findings as LSP diagnostics; unset uses .vcss.json5."
         },
         "vcss.lint.rules": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "default": [],
-          "description": "Lint rules when vcss.lint.enabled is true; empty means the default rules."
+          "description": "Lint rules when vcss.lint.enabled is true; unset uses .vcss.json5, empty means the default rules."
         },
         "vcss.lint.ignore": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "default": [],
-          "description": "Lint rules to suppress."
+          "description": "Lint rules to suppress; unset uses .vcss.json5."
         },
         "vcss.lint.severity": {
           "type": "object",
@@ -82,8 +79,7 @@
               "error"
             ]
           },
-          "default": {},
-          "description": "Per-rule lint severity; off suppresses a rule."
+          "description": "Per-rule lint severity; off suppresses a rule; unset uses .vcss.json5."
         },
         "vcss.lint.config": {
           "type": "string",

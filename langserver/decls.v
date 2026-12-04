@@ -44,10 +44,10 @@ struct WordBounds {
 }
 
 fn word_bounds_at(doc Document, line int, character int) WordBounds {
-	if line < 0 || line >= doc.runes.len {
+	if line < 0 || line >= doc.lines.len {
 		return WordBounds{}
 	}
-	runes := doc.runes[line]
+	runes := doc.rune_line(line)
 	if character < 0 || character > runes.len {
 		return WordBounds{}
 	}
@@ -71,10 +71,10 @@ fn mixin_ref_at(doc Document, line int, character int) ?MixinRef {
 	if bounds.word == '' {
 		return none
 	}
-	if line < 0 || line >= doc.runes.len {
+	if line < 0 || line >= doc.lines.len {
 		return none
 	}
-	runes := doc.runes[line]
+	runes := doc.rune_line(line)
 	if bounds.end < runes.len && runes[bounds.end] == `.` {
 		return none
 	}
@@ -206,10 +206,10 @@ fn cursor_on_namespace(doc Document, line int, character int, q LspQualified) bo
 	if bounds.word == '' {
 		return false
 	}
-	if line < 0 || line >= doc.runes.len {
+	if line < 0 || line >= doc.lines.len {
 		return false
 	}
-	runes := doc.runes[line]
+	runes := doc.rune_line(line)
 	return bounds.word == q.ns && bounds.end < runes.len && runes[bounds.end] == `.`
 }
 
@@ -332,10 +332,10 @@ fn module_location(path string) ?map[string]json2.Any {
 // use_path_at returns the module path when the cursor sits inside the quoted
 // path of an `@use` or `@forward` statement.
 fn use_path_at(doc Document, line int, character int) ?string {
-	if line < 0 || line >= doc.runes.len {
+	if line < 0 || line >= doc.lines.len {
 		return none
 	}
-	runes := doc.runes[line]
+	runes := doc.rune_line(line)
 	for use in doc.parsed.index.uses {
 		if use.path_span.line != line + 1 {
 			continue

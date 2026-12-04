@@ -80,7 +80,6 @@ mut:
 	overlay    &Overlay
 	provider   &CachedProvider
 	paths      []string
-	texts      map[string]string
 	indexes    map[string]SourceIndex
 	cache      &WorkspaceCache = unsafe { nil }
 	path_cache &PathCache      = unsafe { nil }
@@ -175,7 +174,6 @@ fn new_workspace_full(opts RenameOptions, current_path string, scan bool, includ
 		overlay:    overlay
 		provider:   provider
 		paths:      canonical_paths
-		texts:      map[string]string{}
 		indexes:    map[string]SourceIndex{}
 		cache:      opts.cache
 		path_cache: opts.path_cache
@@ -247,7 +245,6 @@ fn (mut w Workspace) set_current(path string, src string) {
 
 fn (mut w Workspace) set_current_index(path string, src string, index SourceIndex) {
 	key := w.canonical(path)
-	w.texts[key] = src
 	w.indexes[key] = index
 	w.overlay.set(key, src)
 	if key !in w.paths {
@@ -258,18 +255,12 @@ fn (mut w Workspace) set_current_index(path string, src string, index SourceInde
 
 fn (mut w Workspace) load(path string) ?SourceIndex {
 	key := w.canonical(path)
-	if size := w.provider.size_key(key) {
-		if size > max_source_bytes {
-			return none
-		}
-	}
 	if index := w.indexes[key] {
 		return index
 	}
 	if src := w.overlay.file_by_key(key) {
 		index := source_index(src.text, key)
 		w.indexes[key] = index
-		w.texts[key] = src.text
 		if w.cache != unsafe { nil } {
 			w.cache.put(key, CachedWorkspaceIndex{
 				sig:   src.sig
@@ -288,10 +279,14 @@ fn (mut w Workspace) load(path string) ?SourceIndex {
 			}
 		}
 	}
+	if size := w.provider.size_key(key) {
+		if size > max_source_bytes {
+			return none
+		}
+	}
 	src := w.provider.load_key(key) or { return none }
 	index := source_index(src.text, key)
 	w.indexes[key] = index
-	w.texts[key] = src.text
 	if w.cache != unsafe { nil } {
 		w.cache.put(key, CachedWorkspaceIndex{
 			sig:   src.sig

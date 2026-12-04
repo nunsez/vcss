@@ -23,9 +23,6 @@ command = "vcss-lsp"
 unknownProperties = "warning"
 
 [language-server.vcss-lsp.config.vcss.lint]
-enabled = false
-rules = []
-ignore = []
 baseline = ""
 
 [language-server.vcss-lsp.config.vcss.lint.severity]
