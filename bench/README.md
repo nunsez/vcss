@@ -185,3 +185,17 @@ emitting top-level chunks. Measured on a 60k-rule generated file (M1 Pro,
 
 The default is 2048: most of the collection overhead is gone without the memory
 jump seen at larger intervals. Re-measure before changing it.
+
+## Tooling RSS
+
+```sh
+./bench/rss.sh ./vcss
+```
+
+Generates flat files with 1k/5k/20k rules and reports peak RSS for `--check`
+and `fmt`. The script uses `/usr/bin/time -l` on macOS and `-v` on Linux. It is
+a regression guard for the formatter's memory profile, not a CI benchmark.
+
+The formatter keeps the parsed AST and the lossless CST alive while building
+the output. On a 1.9 MB flat file this peaks around 1.3 GB RSS; the check path
+peaks around 550 MB. A chunked formatter is the long-term fix.
