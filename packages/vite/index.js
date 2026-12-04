@@ -52,6 +52,9 @@ function parseSourceMap(sourceMap) {
   }
 }
 
+// One transform process per module keeps the protocol stateless. Vite load
+// hooks can run in parallel, so a long-lived server would need request
+// multiplexing and cancellation. Measure before changing this.
 function runVcss(options, request) {
   const command = options.command || process.env.VCSS_BIN || 'vcss'
   const args = ['transform', '--json']
