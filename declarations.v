@@ -409,7 +409,7 @@ fn parse_source_impl(src string, filename string, build_index bool) ParsedSource
 	doc := parse_document(src, filename, .root, keep_line_comments, build_index)
 	mut out := SourceIndex{}
 	if build_index {
-		cst := cst_from_document(doc)
+		cst := cst_from_document(doc, true)
 		out = source_index_from_cst(&cst, &doc, filename)
 	}
 	return ParsedSource{

@@ -195,9 +195,10 @@ fn scan_advance_pos(src string, start int, end int, line int, col int) (int, int
 	return l, c
 }
 
-// quoted_code_at reports whether offset is inside an interpolation expression
-// of a quoted literal. Everything else inside the literal is not code.
-fn quoted_code_at(src string, start int, quote u8, offset int) bool {
+// literal_code_at reports whether offset is inside an interpolation expression
+// of a quoted or raw literal. Nested literals and comments inside that
+// interpolation are not code.
+fn literal_code_at(src string, start int, quote u8, offset int) bool {
 	mut i := start + 1
 	for i < src.len {
 		c := src[i]
@@ -208,7 +209,7 @@ fn quoted_code_at(src string, start int, quote u8, offset int) bool {
 		if c == `#` && i + 1 < src.len && src[i + 1] == `{` {
 			r := scan_interpolation(src, i + 2)
 			if offset >= i + 1 && offset <= r.end {
-				return true
+				return interpolation_code_at(src, i + 2, r.end, offset)
 			}
 			i = r.end
 			continue
@@ -224,10 +225,105 @@ fn quoted_code_at(src string, start int, quote u8, offset int) bool {
 	return false
 }
 
+// quoted_code_at reports whether offset is inside an interpolation expression
+// of a quoted literal.
+fn quoted_code_at(src string, start int, quote u8, offset int) bool {
+	return literal_code_at(src, start, quote, offset)
+}
+
 // raw_code_at is quoted_code_at for backtick literals.
 fn raw_code_at(src string, start int, offset int) bool {
-	mut i := start + 1
+	return literal_code_at(src, start, 96, offset)
+}
+
+// interpolation_code_at reports whether offset is code inside an interpolation
+// expression. Nested strings, raw literals and comments are not code; their own
+// interpolations are.
+fn interpolation_code_at(src string, start int, end int, offset int) bool {
+	mut i := start
+	for i < end && i < src.len {
+		c := src[i]
+		if c == `\\` {
+			i = scan_escape(src, i)
+			continue
+		}
+		if c == `/` && i + 1 < src.len && src[i + 1] == `*` {
+			next := scan_comment(src, i)
+			if offset >= i && offset < next {
+				return false
+			}
+			i = next
+			continue
+		}
+		if c == `/` && i + 1 < src.len && src[i + 1] == `/` {
+			next := scan_line_comment(src, i)
+			if offset >= i && offset < next {
+				return false
+			}
+			i = next
+			continue
+		}
+		if c == `"` || c == `'` {
+			q := scan_quoted(src, i + 1, c, false)
+			if offset >= i && offset < q.end {
+				return literal_code_at(src, i, c, offset)
+			}
+			i = q.end
+			continue
+		}
+		if c == rune(96) {
+			r := scan_raw(src, i + 1)
+			if offset >= i && offset < r.end {
+				return literal_code_at(src, i, 96, offset)
+			}
+			i = r.end
+			continue
+		}
+		i++
+	}
+	return true
+}
+
+// scan_url scans an unquoted or quoted url() body. `start` points after `(`.
+fn scan_url(src string, start int) ScanRange {
+	mut i := start
 	for i < src.len {
+		c := src[i]
+		if c == `\\` {
+			i = scan_escape(src, i)
+			continue
+		}
+		if c == `"` || c == `'` {
+			q := scan_quoted(src, i + 1, c, false)
+			i = q.end
+			continue
+		}
+		if c == `#` && i + 1 < src.len && src[i + 1] == `{` {
+			r := scan_interpolation(src, i + 2)
+			i = r.end
+			continue
+		}
+		if c == `)` {
+			return ScanRange{ end: i + 1, closed: true }
+		}
+		i++
+	}
+	return ScanRange{ end: src.len, closed: false }
+}
+
+fn url_start_at(src string, i int) bool {
+	if i + 4 > src.len || (src[i] != `u` && src[i] != `U`) {
+		return false
+	}
+	if i > 0 && is_css_ident_char(src[i - 1]) {
+		return false
+	}
+	return src[i..i + 4].to_lower() == 'url('
+}
+
+fn url_code_at(src string, start int, end int, offset int) bool {
+	mut i := start
+	for i < end && i < src.len {
 		c := src[i]
 		if c == `\\` {
 			i = scan_escape(src, i)
@@ -236,16 +332,10 @@ fn raw_code_at(src string, start int, offset int) bool {
 		if c == `#` && i + 1 < src.len && src[i + 1] == `{` {
 			r := scan_interpolation(src, i + 2)
 			if offset >= i + 1 && offset <= r.end {
-				return true
+				return interpolation_code_at(src, i + 2, r.end, offset)
 			}
 			i = r.end
 			continue
-		}
-		if c == rune(96) {
-			return false
-		}
-		if i >= offset {
-			return false
 		}
 		i++
 	}
@@ -284,16 +374,20 @@ pub fn build_code_mask(src string) []bool {
 		}
 		if c == `"` || c == `'` {
 			end := scan_quoted(src, i + 1, c, false).end
-			mark_range(mut mask, i, end, false)
-			mark_literal_interpolations(src, i, end, mut mask)
+			mark_literal_body(src, i, end, mut mask)
 			i = end
 			continue
 		}
 		if c == rune(96) {
 			end := scan_raw(src, i + 1).end
-			mark_range(mut mask, i, end, false)
-			mark_literal_interpolations(src, i, end, mut mask)
+			mark_literal_body(src, i, end, mut mask)
 			i = end
+			continue
+		}
+		if url_start_at(src, i) {
+			r := scan_url(src, i + 4)
+			mark_literal_body(src, i, r.end, mut mask)
+			i = r.end
 			continue
 		}
 		i++
@@ -309,7 +403,11 @@ fn mark_range(mut mask []bool, start int, end int, value bool) {
 	}
 }
 
-fn mark_literal_interpolations(src string, start int, end int, mut mask []bool) {
+// mark_literal_body marks a literal (or url() body) as non-code, then marks
+// its interpolation expressions as code while recursively masking any nested
+// literals and comments inside them.
+fn mark_literal_body(src string, start int, end int, mut mask []bool) {
+	mark_range(mut mask, start, end, false)
 	mut i := start + 1
 	for i < end && i < src.len {
 		c := src[i]
@@ -320,6 +418,43 @@ fn mark_literal_interpolations(src string, start int, end int, mut mask []bool) 
 		if c == `#` && i + 1 < src.len && src[i + 1] == `{` {
 			r := scan_interpolation(src, i + 2)
 			mark_range(mut mask, i + 1, r.end, true)
+			mark_interpolation_literals(src, i + 2, r.end, mut mask)
+			i = r.end
+			continue
+		}
+		i++
+	}
+}
+
+fn mark_interpolation_literals(src string, start int, end int, mut mask []bool) {
+	mut i := start
+	for i < end && i < src.len {
+		c := src[i]
+		if c == `\\` {
+			i = scan_escape(src, i)
+			continue
+		}
+		if c == `/` && i + 1 < src.len && src[i + 1] == `*` {
+			next := scan_comment(src, i)
+			mark_range(mut mask, i, next, false)
+			i = next
+			continue
+		}
+		if c == `/` && i + 1 < src.len && src[i + 1] == `/` {
+			next := scan_line_comment(src, i)
+			mark_range(mut mask, i, next, false)
+			i = next
+			continue
+		}
+		if c == `"` || c == `'` {
+			q := scan_quoted(src, i + 1, c, false)
+			mark_literal_body(src, i, q.end, mut mask)
+			i = q.end
+			continue
+		}
+		if c == rune(96) {
+			r := scan_raw(src, i + 1)
+			mark_literal_body(src, i, r.end, mut mask)
 			i = r.end
 			continue
 		}
@@ -392,6 +527,14 @@ pub fn source_region_at(src string, offset int) SourceRegion {
 			i = r.end
 			continue
 		}
+		if url_start_at(src, i) {
+			r := scan_url(src, i + 4)
+			if end > i && end < r.end {
+				return if url_code_at(src, i + 4, r.end, end) { .interpolation } else { .raw }
+			}
+			i = r.end
+			continue
+		}
 		i++
 	}
 	return .code
@@ -440,6 +583,14 @@ pub fn is_code_offset(src string, offset int) bool {
 			r := scan_raw(src, i + 1)
 			if end <= r.end {
 				return raw_code_at(src, i, end)
+			}
+			i = r.end
+			continue
+		}
+		if url_start_at(src, i) {
+			r := scan_url(src, i + 4)
+			if end <= r.end {
+				return url_code_at(src, i + 4, r.end, end)
 			}
 			i = r.end
 			continue

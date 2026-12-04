@@ -191,12 +191,9 @@ fn collect_source_cst(cst &Cst, id i32, scope SourceScope, filename string, line
 					}
 				}
 			}
-			children := cst_language_children(cst, id)
-			body := if node.args.len < children.len {
-				children[node.args.len..]
-			} else {
-				[]i32{}
-			}
+			// cst_language_children already drops the argument expressions;
+			// everything it returns belongs to the @content body.
+			body := cst_language_children(cst, id)
 			if node.has_content && node.content_start.line > 0 {
 				content_scope := SourceScope{
 					start: node.content_start

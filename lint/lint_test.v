@@ -240,3 +240,21 @@ fn test_lint_diagnostics_envelope() {
 	assert diags[0].category == 'lint'
 	assert diags[0].severity == vcss.DiagnosticSeverity.warning
 }
+
+fn test_include_content_body_is_linted() {
+	src := '@mixin box($x) { @content; }\n.a { @include box(1) { colr: red; } }\n'
+	unknown := lint_source(src, 'test.vcss', rules: ['unknown-property'])
+	assert unknown.len == 1
+	assert unknown[0].rule == 'unknown-property'
+	duplicate := lint_source('@mixin box($x) { @content; }\n.a { @include box(1) { color: red; color: blue; } }\n',
+		'test.vcss',
+		rules: ['duplicate-property']
+	)
+	assert duplicate.len == 1
+}
+
+fn test_unused_variable_sees_reference_in_include_content() {
+	src := '@mixin box($x) { @content; }\n.a { $color := red; @include box(1) { color: $color; } }\n'
+	diags := lint_source(src, 'test.vcss', rules: ['unused-variable'])
+	assert diags.len == 0
+}

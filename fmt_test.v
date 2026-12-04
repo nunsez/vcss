@@ -59,3 +59,40 @@ fn test_fmt_cst_preserves_line_comments_between_declarations() {
 fn test_fmt_cst_comment_only_file() {
 	assert format_source('// only comment\n', '<stdin>', '\t')! == '// only comment\n'
 }
+
+fn test_fmt_preserves_nested_strings_inside_interpolation() {
+	src := '.a { content: "x #{string.replace("a  b", "c  d")} y"; }\n'
+	out := format_source(src, '<stdin>', '\t')!
+	assert out.contains('"a  b"')
+	assert out.contains('"c  d"')
+}
+
+fn test_fmt_preserves_unquoted_url_whitespace() {
+	src := '.a { background: url(foo  bar); }\n'
+	out := format_source(src, '<stdin>', '\t')!
+	assert out.contains('url(foo  bar)')
+}
+
+fn test_fmt_preserves_comments_between_if_branches() {
+	src := '@if true { .a { color: red; } }\n// between\n@else { .b { color: blue; } }\n'
+	out := format_source(src, '<stdin>', '\t')!
+	assert out.contains('// between\n@else')
+	assert format_source(out, '<stdin>', '\t')! == out
+	block := '@if true { .a { color: red; } }\n/* between */\n@else { .b { color: blue; } }\n'
+	block_out := format_source(block, '<stdin>', '\t')!
+	assert block_out.contains('/* between */\n@else')
+	assert block_out.count('/* between */') == 1
+	assert format_source(block_out, '<stdin>', '\t')! == block_out
+}
+
+fn test_fmt_preserves_block_comment_indentation() {
+	src := '.a {\n\t/* first\n\t   second\n\t     third */\n\tcolor: red;\n}\n'
+	out := format_source(src, '<stdin>', '\t')!
+	assert out == src
+}
+
+fn test_fmt_depth_ignores_braces_in_nested_literals() {
+	deep := '{'.repeat(300)
+	src := '.a { content: "#{string.replace("${deep}", "x", "y")}"; }\n'
+	format_source(src, '<stdin>', '\t')!
+}

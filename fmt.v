@@ -79,6 +79,7 @@ fn (mut f CstFormatter) line(text string) ! {
 
 struct TriviaLine {
 	blank bool
+	block bool
 	text  string
 }
 
@@ -96,15 +97,38 @@ fn parse_trivia(text string) []TriviaLine {
 		lines << line
 	}
 	mut out := []TriviaLine{}
-	for line in lines {
-		t := line.trim_space()
+	mut i := 0
+	for i < lines.len {
+		mut line := lines[i]
+		mut t := line.trim_space()
 		if t == '' {
 			if out.len == 0 || !out.last().blank {
 				out << TriviaLine{ blank: true }
 			}
-		} else if t.starts_with('//') {
-			out << TriviaLine{ text: t }
+			i++
+			continue
 		}
+		if t.starts_with('//') {
+			out << TriviaLine{ text: t }
+			i++
+			continue
+		}
+		if t.starts_with('/*') {
+			mut comment_lines := [line]
+			for !t.contains('*/') && i + 1 < lines.len {
+				i++
+				line = lines[i]
+				t = line.trim_space()
+				comment_lines << line
+			}
+			out << TriviaLine{
+				block: true
+				text:  comment_lines.join('\n')
+			}
+			i++
+			continue
+		}
+		i++
 	}
 	return out
 }
@@ -119,6 +143,8 @@ fn (mut f CstFormatter) pre_ws(text string) ! {
 					continue
 				}
 				f.write('\n')!
+			} else if line.block {
+				f.comment(line.text, '')!
 			} else {
 				f.line(line.text)!
 			}
@@ -145,6 +171,8 @@ fn (mut f CstFormatter) trailing(text string, has_children bool) ! {
 				continue
 			}
 			f.write('\n')!
+		} else if line.block {
+			f.comment(line.text, '')!
 		} else {
 			f.line(line.text)!
 		}
@@ -152,14 +180,43 @@ fn (mut f CstFormatter) trailing(text string, has_children bool) ! {
 	}
 }
 
-fn (mut f CstFormatter) comment(text string) ! {
-	lines := text.trim_space().split_into_lines()
+fn source_line_indent(src string, offset int) string {
+	mut start := if offset < src.len { offset } else { src.len }
+	for start > 0 && src[start - 1] != `\n` && src[start - 1] != `\r` {
+		start--
+	}
+	mut end := start
+	for end < offset && end < src.len && (src[end] == ` ` || src[end] == `\t`) {
+		end++
+	}
+	return src[start..end]
+}
+
+fn strip_indent(line string, indent string) string {
+	if indent == '' {
+		return line
+	}
+	if line.starts_with(indent) {
+		return line[indent.len..]
+	}
+	mut i := 0
+	for i < line.len && (line[i] == ` ` || line[i] == `\t`) {
+		i++
+	}
+	return line[i..]
+}
+
+// comment emits a block comment, preserving the relative indentation of its
+// continuation lines. `base` is the source indentation of the comment's first
+// line; it is empty for trivia parsed from a gap between statements.
+fn (mut f CstFormatter) comment(text string, base string) ! {
+	lines := text.split_into_lines()
 	if lines.len == 0 {
 		return
 	}
 	f.line(lines[0].trim_space())!
 	for line in lines[1..] {
-		f.line(line.trim_space())!
+		f.line(strip_indent(line, base).trim_right(' \t\r'))!
 	}
 }
 
@@ -227,7 +284,7 @@ fn (mut f CstFormatter) node(cst &Cst, id i32) ! {
 	f.pre_ws(n.pre_ws)!
 	match n.cst_kind {
 		.comment {
-			f.comment(n.text)!
+			f.comment(n.text, source_line_indent(f.src, n.span.offset))!
 		}
 		.declaration {
 			f.declaration(cst, id)!
@@ -347,7 +404,7 @@ pub fn format_source(src string, filename string, indent string) !string {
 			errors: lexical
 		})
 	}
-	cst := cst_from_document(doc)
+	cst := cst_from_document(doc, false)
 	root := cst_root_id(&cst)
 	mut f := CstFormatter{
 		src:       norm

@@ -131,7 +131,11 @@ fn test_is_code_offset_line_comment() {
 	url := '.a { background: url(http://x); }\n'
 	uidx := url.index('http') or { -1 }
 	assert uidx > 0
-	assert is_code_offset(url, uidx)
+	assert !is_code_offset(url, uidx)
+	interp_url := '.a { background: url(#{$x}); }\n'
+	iidx := interp_url.index('$x') or { -1 }
+	assert iidx > 0
+	assert is_code_offset(interp_url, iidx)
 }
 
 fn test_fmt_preserves_raw_literal_trailing_space() {
@@ -222,4 +226,34 @@ fn test_use_css_module_is_inserted_verbatim() {
 	assert result.css.contains('--brand: #06c;')
 	assert result.css.contains('.base { color: var(--brand); }')
 	assert result.deps.any(it.ends_with('tokens.css'))
+}
+
+fn test_build_code_mask_recurses_into_nested_interpolation_literals() {
+	src := '.a { content: "x #{string.replace("a  b", "c  d")} y"; }\n'
+	mask := build_code_mask(src)
+	nested := src.index('a  b') or { -1 }
+	assert nested > 0
+	assert !mask[nested]
+	outer_interp := src.index('string.replace') or { -1 }
+	assert outer_interp > 0
+	assert mask[outer_interp]
+	url := '.a { background: url(foo  bar); }\n'
+	umask := build_code_mask(url)
+	body := url.index('foo') or { -1 }
+	assert body > 0
+	assert !umask[body]
+}
+
+fn test_source_region_at_inside_nested_interpolation_literal() {
+	src := '.a { content: "x #{string.replace("a  b", "c  d")} y"; }\n'
+	nested := src.index('a  b') or { -1 }
+	assert nested > 0
+	assert source_region_at(src, nested) == .string
+	interp := src.index('string.replace') or { -1 }
+	assert interp > 0
+	assert source_region_at(src, interp) == .interpolation
+	url := '.a { background: url(foo  bar); }\n'
+	body := url.index('foo') or { -1 }
+	assert body > 0
+	assert source_region_at(url, body) == .raw
 }

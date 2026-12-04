@@ -11,10 +11,10 @@ pub type Cst = CssTree
 // language nodes and merges each CSS fragment into one arena.
 pub fn parse_cst(src string, filename string) Cst {
 	doc := parse_document(src, filename, .root, true, false)
-	return cst_from_document(doc)
+	return cst_from_document(doc, true)
 }
 
-fn cst_from_document(doc ParsedDocument) Cst {
+fn cst_from_document(doc ParsedDocument, keep_source_nodes bool) Cst {
 	mut b := new_cst_builder(doc.norm)
 	mut items := []Node{}
 	for chunk in doc.chunks {
@@ -26,7 +26,9 @@ fn cst_from_document(doc ParsedDocument) Cst {
 	b.tree.root_start = i32(b.tree.children.len)
 	b.tree.children << 0
 	b.tree.root_count = 1
-	b.tree.source_nodes = b.nodes
+	if keep_source_nodes {
+		b.tree.source_nodes = b.nodes
+	}
 	return b.tree
 }
 
@@ -175,7 +177,8 @@ fn (mut b CstBuilder) add_node(n Node, node_id int, pre_ws string, start int, en
 		}
 		IfDir {
 			mut children := []i32{}
-			for branch in n.branches {
+			mut prev_end := start
+			for i, branch in n.branches {
 				branch_start := if branch.span.offset > 0 { branch.span.offset } else { start }
 				branch_end := if branch.end_span.offset > 0 {
 					branch.end_span.offset + 1
@@ -192,14 +195,35 @@ fn (mut b CstBuilder) add_node(n Node, node_id int, pre_ws string, start int, en
 				} else {
 					branch_end
 				}
-				body, body_trailing := b.add_nodes(branch.body, body_start, body_end)
-				bid := b.add_lang_node(.if_branch, branch.span, '', branch_start, branch_end,
-					CstPayload{
+				mut branch_pre_ws := ''
+				if i > 0 {
+					ws_end := if branch.span.offset > 0 {
+						branch.span.offset - 1
+					} else {
+						branch_start
+					}
+					if ws_end > prev_end {
+						branch_pre_ws = b.src[prev_end..ws_end]
+					}
+				}
+				mut skip := 0
+				for skip < branch.body.len {
+					if branch.body[skip] is CommentNode && node_start(branch.body[skip]) < branch_start {
+						skip++
+						continue
+					}
+					break
+				}
+				body_items := if skip > 0 { branch.body[skip..] } else { branch.body }
+				body, body_trailing := b.add_nodes(body_items, body_start, body_end)
+				bid := b.add_lang_node(.if_branch, branch.span, branch_pre_ws, branch_start,
+					branch_end, CstPayload{
 						header_end: header_end_of(branch.body_start)
 					})
 				b.set_trailing(bid, body_trailing)
 				b.set_children(bid, body)
 				children << bid
+				prev_end = branch_end
 			}
 			id := b.add_lang_node(.if_chain, n.span, pre_ws, start, end, CstPayload{ node_id: node_id })
 			b.set_children(id, children)
