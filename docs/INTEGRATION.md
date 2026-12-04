@@ -23,6 +23,7 @@ Request:
 
 ```json
 {
+  "version": 1,
   "filename": "src/app.vcss",
   "source": ".a { color: red; }",
   "root": "src",
@@ -32,7 +33,9 @@ Request:
 }
 ```
 
-Only `filename` and `source` are required. `config` selects an explicit
+Only `filename` and `source` are required. `version` is optional and defaults
+to `1`; any other value is rejected. Unknown request fields are rejected so
+typos do not silently change the result. `config` selects an explicit
 `.vcss.json5`; otherwise it is discovered from `filename`. Explicit `root` and
 `aliases` override the config.
 

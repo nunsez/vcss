@@ -86,6 +86,24 @@ fn test_cli() {
 	}
 	assert missing_source_resp.errors.len == 1
 	assert missing_source_resp.errors[0].message.contains('source')
+	unknown_req := os.join_path(dir, 'transform-unknown.json')
+	os.write_file(unknown_req, '{"filename":"x.vcss","source":"","sorce":"typo"}') or {
+		panic(err.msg())
+	}
+	unknown := sh('"${bin}" transform --json < "${unknown_req}"')
+	assert unknown.exit_code == 2
+	unknown_resp := json2.decode[TransformResponse](unknown.output) or { panic(err.msg()) }
+	assert unknown_resp.errors.len == 1
+	assert unknown_resp.errors[0].message.contains('unknown transform request field')
+	version_req := os.join_path(dir, 'transform-version.json')
+	os.write_file(version_req, '{"version":2,"filename":"x.vcss","source":""}') or {
+		panic(err.msg())
+	}
+	version := sh('"${bin}" transform --json < "${version_req}"')
+	assert version.exit_code == 2
+	version_resp := json2.decode[TransformResponse](version.output) or { panic(err.msg()) }
+	assert version_resp.errors.len == 1
+	assert version_resp.errors[0].message.contains('version')
 
 	// transform discovers .vcss.json5 root/aliases from the filename
 	transform_cfg_dir := os.join_path(dir, 'transform-project')
@@ -405,9 +423,10 @@ fn test_cli() {
 	assert r_lint_json_alias.exit_code == 0
 	assert r_lint_json_alias.output.contains('"diagnostic_count"')
 
-	// source maps are optional when no CSS is written
+	// source maps require a written CSS file
 	r_sm_check := sh('"${bin}" --check --source-map "${inp}"')
-	assert r_sm_check.exit_code == 0
+	assert r_sm_check.exit_code == 2
+	assert r_sm_check.output.contains('cannot be combined')
 	r_sm_deps := sh('"${bin}" --deps --source-map "${inp}"')
 	assert r_sm_deps.exit_code == 0
 
@@ -614,6 +633,11 @@ fn test_cli() {
 	r_nested_baseline := sh('"${bin}" lint --rules=all --baseline "${nested_baseline}" "${lint_v2}"')
 	assert r_nested_baseline.exit_code == 0
 	assert r_nested_baseline.output.trim_space() == ''
+	json_baseline := os.join_path(baseline_dir, 'lint-baseline-json.json')
+	r_json_baseline := sh('"${bin}" lint --rules=all --format=json --write-baseline "${json_baseline}" "${lint_v2}"')
+	assert r_json_baseline.exit_code == 0
+	assert r_json_baseline.output.contains(json_baseline)
+	assert r_json_baseline.output.contains('"findings"')
 
 	workspace_dir := os.join_path(dir, 'workspace-custom')
 	os.mkdir_all(workspace_dir, os.MkdirParams{}) or { panic(err.msg()) }

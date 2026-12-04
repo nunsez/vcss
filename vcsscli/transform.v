@@ -3,10 +3,14 @@ module vcsscli
 import json2
 import vcss
 
-const transform_help_text = 'usage: vcss transform [options] < request.json\n\nReads one JSON request from stdin and writes one JSON response to stdout.\n\noptions:\n  --config <path>      explicit .vcss.json5; otherwise discovered from filename\n  --json               accepted for symmetry; output is always JSON\n  -h, --help           show this help\n\nrequest:\n  { filename, source, root?, aliases?, sourceMap?, config? }\n\nresponse:\n  { version, css, sourceMap, deps, warnings, errors }\n\nNo files are written. This is the embedding contract for Vite/Rollup and\nother tools.\n'
+const transform_help_text = 'usage: vcss transform [options] < request.json\n\nReads one JSON request from stdin and writes one JSON response to stdout.\n\noptions:\n  --config <path>      explicit .vcss.json5; otherwise discovered from filename\n  --json               accepted for symmetry; output is always JSON\n  -h, --help           show this help\n\nrequest:\n  { version?, filename, source, root?, aliases?, sourceMap?, config? }\n\nresponse:\n  { version, css, sourceMap, deps, warnings, errors }\n\nNo files are written. This is the embedding contract for Vite/Rollup and\nother tools.\n'
+
+const transform_request_fields = ['version', 'filename', 'source', 'root', 'aliases', 'sourceMap',
+	'config']
 
 struct TransformRequest {
 mut:
+	version    int = 1
 	filename   string
 	source     ?string
 	root       string
@@ -104,8 +108,22 @@ fn run_transform(args []string) !int {
 		transform_print(transform_error(err.msg()))
 		return 2
 	}
+	object := json2.decode[map[string]json2.Any](raw) or {
+		transform_print(transform_error('invalid transform request: ${err.msg()}'))
+		return 2
+	}
+	for field, _ in object {
+		if field !in transform_request_fields {
+			transform_print(transform_error('unknown transform request field "${field}"'))
+			return 2
+		}
+	}
 	request := json2.decode[TransformRequest](raw) or {
 		transform_print(transform_error('invalid transform request: ${err.msg()}'))
+		return 2
+	}
+	if request.version != 1 {
+		transform_print(transform_error('unsupported transform request version ${request.version}; expected 1'))
 		return 2
 	}
 	if request.filename == '' {

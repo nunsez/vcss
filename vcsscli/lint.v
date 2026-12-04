@@ -8,6 +8,13 @@ import vcss
 const lint_help_text = 'usage: vcss lint [options] [paths...]\n\narguments:\n  <paths...>             .vcss files, directories, or - for stdin\n\noptions:\n  --rules <list>         comma-separated rules (default: unknown-property,\n                         duplicate-property,empty-rule); all selects every rule\n  --ignore <list>        comma-separated rule names to suppress (all is not accepted)\n  --config <path>        explicit .vcss.json5 (discovers one from parent dirs)\n  --baseline <path>      suppress findings recorded in a baseline file\n  --write-baseline <path> write current findings as a baseline and exit 0\n  --format <format>      text (default) or json
   --json                 shorthand for --format json\n  --max-warnings <n>     exit 1 only when findings exceed <n>\n  --filename <path>      virtual filename for stdin diagnostics\n  -h, --help             show this help\n  --                     end of options; everything after is <path>\n\nrules: unknown-property, duplicate-property, empty-rule, important,\n       unused-variable, unknown-at-rule, undefined-custom-property,\n       unused-custom-property\n\nlint is opt-in: vcss build, --check and --warnings-as-errors never run it.\n'
 
+// LintBaselineWriteReport is the JSON result of --write-baseline --format=json.
+struct LintBaselineWriteReport {
+	version  int
+	path     string
+	findings int
+}
+
 struct LintCliOptions {
 mut:
 	inputs         []string
@@ -576,7 +583,15 @@ fn run_lint(args []string) !int {
 			return 1
 		}
 		write_lint_baseline(o.write_baseline, acc.findings)!
-		println('wrote lint baseline ${o.write_baseline}')
+		if o.format == 'json' {
+			println(json2.encode(LintBaselineWriteReport{
+				version:  1
+				path:     o.write_baseline
+				findings: acc.findings.len
+			}))
+		} else {
+			println('wrote lint baseline ${o.write_baseline}')
+		}
 		return 0
 	}
 	if resolved.baseline_path != '' && resolved.baseline.findings.len > 0 {

@@ -665,6 +665,9 @@ fn run_inner(args []string) !int {
 	}
 	output := if opts.has_out && opts.out != '-' { opts.out } else { '' }
 	source_map := opts.source_map && output != ''
+	if opts.check && opts.source_map {
+		fail_usage('--check cannot be combined with --source-map')!
+	}
 	if opts.source_map && !opts.check && !opts.deps && !opts.deps_json && output == '' {
 		fail_usage('--source-map requires -o <path>')!
 	}

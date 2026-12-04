@@ -19,7 +19,7 @@ vcss deps [options] <input>    # dependency graph
 | `--json` | machine-readable output for build/check/deps (alias of the JSON mode) |
 | `--deps` | print a Make/Ninja depfile (no CSS is written; works on broken sources) |
 | `--deps=json` | print dependencies as JSON (no CSS is written; works on broken sources) |
-| `--source-map` | write `<out>.map`; requires `-o <path>`; raw CSS modules map 1:1 per line |
+| `--source-map` | write `<out>.map`; requires `-o <path>`; cannot be combined with `--check`; raw CSS modules map 1:1 per line |
 | `--filename <path>` | virtual filename for stdin only |
 | `-h, --help` | help |
 | `-V, --version` | version |
@@ -214,7 +214,9 @@ config", while `true`/`false` explicitly enables or disables lint.
 matches by rule, path and message, so moving a line does not invalidate it.
 Entry paths are relative to the baseline file's directory; the same base is
 used when applying the baseline, including absolute lint targets and a
-baseline stored outside the project. `--baseline <path>` suppresses recorded
+baseline stored outside the project. With `--format=json`, `--write-baseline`
+prints `{version, path, findings}` instead of a text confirmation.
+`--baseline <path>` suppresses recorded
 findings; without the flag,
 `lint.baseline` from `.vcss.json5` is used, or `vcss-lint-baseline.json` next to
 the config (or in the current directory) when present. The LSP applies the same
