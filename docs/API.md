@@ -405,8 +405,8 @@ for u in index.uses {
 `source_index` parses the source once and returns declarations, `@forward` and
 `@use` directives. The index is built from the lossless CST: scope and child
 traversal use CST nodes, while language payloads provide names and expressions.
-`source_declarations` and `source_forwards` are thin wrappers for callers that
-only need one side. `SourceForward` contains only the directive span and path.
+`source_declarations` is a thin wrapper for callers that only need
+declarations. `SourceForward` contains only the directive span and path.
 
 Declarations cover variables, mixins, mixin parameters and `@each` variables,
 with their immediate `//` doc
@@ -438,10 +438,11 @@ for r in index.references {
 }
 ```
 
-`ReferenceKind` is `variable`, `mixin` or `config_key`.
-Variable and mixin references carry an optional namespace and the namespace
-token span. Config keys (`@use ... with`) carry the directive's module path, so
-they resolve through `@forward` chains.
+`ReferenceKind` is `variable`, `mixin`, `parameter` or `config_key`.
+Variable, mixin and parameter references carry an optional namespace and the
+namespace token span; parameter references also carry the mixin owner. Config
+keys (`@use ... with`) carry the directive's module path, so they resolve
+through `@forward` chains.
 
 ```v
 res := vcss.resolve_module_member('lib.vcss', 'p-brand', .variable, mut comp) or {
