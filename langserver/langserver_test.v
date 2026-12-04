@@ -1931,7 +1931,15 @@ fn test_lsp_file_watcher_registration_is_valid_json() {
 		watchers := any_mget(options, 'watchers')
 		assert watchers is []json2.Any
 		if watchers is []json2.Any {
-			assert watchers.len == 2
+			assert watchers.len == 4
+			mut globs := []string{}
+			for watcher in watchers {
+				globs << any_str(any_mget(any_map(watcher), 'globPattern'))
+			}
+			assert '**/*.vcss' in globs
+			assert '**/*.css' in globs
+			assert '**/.vcss.json5' in globs
+			assert '**/vcss-lint-baseline.json' in globs
 		}
 	}
 }
@@ -4310,4 +4318,61 @@ fn test_lsp_unknown_property_ownership_follows_overrides() {
 	}
 	assert lint_owns_unknown_property(settings, os.join_path(dir, 'a.vcss'))
 	assert !lint_owns_unknown_property(settings, os.join_path(dir, 'sub', 'a.vcss'))
+}
+
+fn test_lsp_remove_important_uses_diagnostic_occurrence() {
+	main := '/tmp/vcss-second-important.vcss'
+	src := 'a { color: red !important; background: blue !important; }\n'
+	index := vcss.source_index(src, main)
+	context := json2.Any(map[string]json2.Any{
+		'diagnostics': json2.Any([
+			json2.Any(map[string]json2.Any{
+				'code':  'lint/important'
+				'range': lsp_range_map(0, 39, 0, 43)
+			}),
+		])
+	})
+	actions := code_actions_payload(main, src, json2.Any(lsp_range_map(0, 39, 0, 43)), index,
+		context, []string{}, map[string]string{})
+	titles := action_titles(actions)
+	for i, title in titles {
+		if title.contains('Remove !important') {
+			edits := action_edits(actions, i, path_to_uri(main))
+			assert edits.len == 1
+			r := any_map(any_mget(any_map(edits[0]), 'range'))
+			start := any_map(any_mget(r, 'start'))
+			end := any_map(any_mget(r, 'end'))
+			assert any_int(any_mget(start, 'character')) == 44
+			assert any_int(any_mget(end, 'character')) == 54
+			return
+		}
+	}
+	assert false
+}
+
+fn test_lsp_did_save_uses_included_text() {
+	uri := 'file:///tmp/vcss-did-save-text.vcss'
+	mut docs := map[string]string{}
+	docs[uri] = '.a { x: y; }\n'
+	mut versions := map[string]int{}
+	versions[uri] = 4
+	mut roots := []string{}
+	mut cancelled := map[string]bool{}
+	mut config := ServerConfig{}
+	tasks := chan LspTask{cap: 1}
+	heavy := chan HeavyTask{cap: 1}
+	msg := RpcIn{
+		method: 'textDocument/didSave'
+		params: json2.Any(map[string]json2.Any{
+			'textDocument': map[string]json2.Any{
+				'uri': uri
+			}
+			'text':         '.b { z: w; }\n'
+		})
+	}
+	assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled, mut config,
+		tasks, heavy, vcss.new_sig_cache(), vcss.new_path_cache(), 'test')
+	task := <-tasks
+	assert task.text == '.b { z: w; }\n'
+	assert docs[uri] == '.b { z: w; }\n'
 }

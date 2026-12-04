@@ -29,11 +29,12 @@ fn parse_unknown_property_severity(v json2.Any) ?UnknownPropertySeverity {
 // apply_project_config loads `.vcss.json5` for every workspace root. It returns
 // read/parse errors so initialize can report them without failing the server.
 fn project_root_key(path string) string {
-	return os.real_path(path)
+	return vcss.canonical_path(path, false)
 }
 
 fn apply_project_config(mut config ServerConfig, roots []string) []string {
 	mut errors := []string{}
+	config.lint_settings_cache = map[string]LintSettings{}
 	if config.project_configs.len == 0 {
 		config.project_configs = map[string]vcss.ProjectConfig{}
 	}
@@ -117,6 +118,7 @@ fn (config &ServerConfig) lint_settings_for_uri(roots []string, path string) Lin
 }
 
 fn apply_lsp_settings(mut config ServerConfig, settings json2.Any) {
+	config.lint_settings_cache = map[string]LintSettings{}
 	root := any_map(settings)
 	vcss_settings := if 'vcss' in root { any_get(settings, 'vcss') } else { settings }
 	css := any_get(vcss_settings, 'css')
@@ -248,6 +250,36 @@ fn load_lsp_baseline(mut settings LintSettings, config ServerConfig, roots []str
 	settings.baseline_dir = if base_dir == '' { settings.config_dir } else { os.abs_path(base_dir) }
 }
 
+fn (mut config ServerConfig) cached_lint_settings(roots []string) LintSettings {
+	key := 'roots|' + roots.join('\x1f') + '|' + config.lint_config_path
+	if settings := config.lint_settings_cache[key] {
+		return settings
+	}
+	settings := config.lint_settings(roots)
+	if config.lint_settings_cache.len == 0 {
+		config.lint_settings_cache = map[string]LintSettings{}
+	}
+	config.lint_settings_cache[key] = settings
+	return settings
+}
+
+fn (mut config ServerConfig) cached_lint_settings_for_uri(roots []string, path string) LintSettings {
+	cfg := config.project_for_uri(roots, path)
+	if cfg.path == '' {
+		return config.cached_lint_settings(roots)
+	}
+	key := 'uri|' + cfg.path + '|' + roots.join('\x1f') + '|' + config.lint_config_path
+	if settings := config.lint_settings_cache[key] {
+		return settings
+	}
+	settings := config.lint_settings_for_project(roots, cfg)
+	if config.lint_settings_cache.len == 0 {
+		config.lint_settings_cache = map[string]LintSettings{}
+	}
+	config.lint_settings_cache[key] = settings
+	return settings
+}
+
 fn (config ServerConfig) lint_settings(roots []string) LintSettings {
 	mut cfg := vcss.ProjectConfig{}
 	if config.lint_config_path != '' {
@@ -307,36 +339,19 @@ fn lint_owns_unknown_property(settings LintSettings, path string) bool {
 	if !settings.enabled {
 		return false
 	}
-	mut rules := settings.rules.clone()
-	mut ignore := settings.ignore.clone()
-	mut severity := settings.severity.clone()
-	if settings.config.overrides.len > 0 {
-		relative := os.path_rel(settings.config_dir, os.abs_path(path)) or { path }
-		effective := lint.config_for_path(settings.config, relative)
-		if !settings.rules_explicit {
-			rules = effective.rules
-		}
-		for rule in effective.ignore {
-			if rule !in ignore {
-				ignore << rule
-			}
-		}
-		for rule, value in effective.severity {
-			if level := lint.parse_severity(value) {
-				severity[rule] = level
-			}
-		}
-	}
-	if 'unknown-property' in ignore {
+	relative := os.path_rel(settings.config_dir, os.abs_path(path)) or { path }
+	effective := lint.effective_config(settings.config, relative, settings.rules,
+		settings.ignore, settings.severity, settings.rules_explicit)
+	if 'unknown-property' in effective.ignore {
 		return false
 	}
-	if level := severity['unknown-property'] {
+	if level := effective.severity['unknown-property'] {
 		if level == .off {
 			return false
 		}
 	}
-	effective_rules := if rules.len == 0 { lint.default_lint_rules } else { rules }
-	return 'unknown-property' in effective_rules
+	rules := if effective.rules.len == 0 { lint.default_lint_rules } else { effective.rules }
+	return 'unknown-property' in rules
 }
 
 fn lint_rule_active(settings LintSettings, rule string) bool {
@@ -394,31 +409,15 @@ fn lint_lsp_diagnostics(doc Document, settings LintSettings) []json2.Any {
 	if !settings.enabled {
 		return []
 	}
-	mut rules := settings.rules.clone()
-	mut ignore := settings.ignore.clone()
-	mut severity_levels := settings.severity.clone()
-	if settings.config.overrides.len > 0 {
-		relative := os.path_rel(settings.config_dir, os.abs_path(doc.parsed.filename)) or {
-			doc.parsed.filename
-		}
-		effective := lint.config_for_path(settings.config, relative)
-		if !settings.rules_explicit {
-			rules = effective.rules
-		}
-		for rule in effective.ignore {
-			if rule !in ignore {
-				ignore << rule
-			}
-		}
-		for rule, value in effective.severity {
-			if level := lint.parse_severity(value) {
-				severity_levels[rule] = level
-			}
-		}
+	relative := os.path_rel(settings.config_dir, os.abs_path(doc.parsed.filename)) or {
+		doc.parsed.filename
 	}
+	effective := lint.effective_config(settings.config, relative, settings.rules,
+		settings.ignore, settings.severity, settings.rules_explicit)
 	mut diags := lint.lint_parsed(doc.parsed,
-		rules:                   rules
-		severity:                severity_levels
+		rules:                   effective.rules
+		ignore:                  effective.ignore
+		severity:                effective.severity
 		known_custom_properties: settings.known_custom_properties
 		used_custom_properties:  settings.used_custom_properties
 	)
@@ -427,7 +426,7 @@ fn lint_lsp_diagnostics(doc Document, settings LintSettings) []json2.Any {
 	}
 	mut out := []json2.Any{}
 	for d in diags {
-		if d.rule in ignore {
+		if d.rule in effective.ignore {
 			continue
 		}
 		severity := lsp_lint_severity(d.severity)

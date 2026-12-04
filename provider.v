@@ -551,6 +551,11 @@ fn (o &Overlay) file_by_key(key string) ?Source {
 	return o.state.get(key)
 }
 
+// contains reports whether path has an unsaved buffer.
+pub fn (o &Overlay) contains(path string) bool {
+	return o.file_by_key(o.key(path)) != none
+}
+
 // set stores an unsaved buffer for path.
 pub fn (mut o Overlay) set(path string, text string) {
 	key := o.key(path)

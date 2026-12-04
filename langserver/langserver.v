@@ -121,14 +121,14 @@ fn send_body(body string) {
 // full worker queue. A worker that is waiting for the result channel can no
 // longer deadlock the server: the enqueue times out, and request tasks get an
 // explicit error instead of leaving the client waiting forever.
-fn enqueue_lsp(tasks chan LspTask, config &ServerConfig, task LspTask, docs map[string]string) {
+fn enqueue_lsp(tasks chan LspTask, mut config ServerConfig, task LspTask, docs map[string]string) {
 	mut next := task
 	// The worker reads this map while the main loop may still be applying
 	// didChange/didOpen/didClose updates to it, so it needs its own snapshot.
 	next.docs = docs.clone()
 	if next.uri != '' {
 		if next.kind == .diagnostics {
-			next.lint_settings = config.lint_settings_for_uri(next.roots, uri_path(next.uri))
+			next.lint_settings = config.cached_lint_settings_for_uri(next.roots, uri_path(next.uri))
 		}
 		cfg := config.project_for_uri(next.roots, uri_path(next.uri))
 		if cfg.root != '' {
@@ -375,6 +375,7 @@ mut:
 	lint_baseline_path     string
 	project_configs        map[string]vcss.ProjectConfig
 	reported_config_errors map[string]bool
+	lint_settings_cache    map[string]LintSettings
 }
 
 struct HeavyTask {
@@ -489,7 +490,7 @@ fn lsp_format_indent(options map[string]json2.Any) string {
 // file_watcher_registration_params is the client/registerCapability payload
 // for dynamic workspace/didChangeWatchedFiles registration.
 fn file_watcher_registration_params() string {
-	return '{"registrations":[{"id":"vcss-file-watch","method":"workspace/didChangeWatchedFiles","registerOptions":{"watchers":[{"globPattern":"**/*.vcss"},{"globPattern":"**/*.css"}]}}]}'
+	return '{"registrations":[{"id":"vcss-file-watch","method":"workspace/didChangeWatchedFiles","registerOptions":{"watchers":[{"globPattern":"**/*.vcss"},{"globPattern":"**/*.css"},{"globPattern":"**/.vcss.json5"},{"globPattern":"**/vcss-lint-baseline.json"}]}}]}'
 }
 
 fn diagnostics_json(uri string, version int, diagnostics []json2.Any) string {
@@ -674,8 +675,13 @@ fn process_task_cached(task LspTask, mut comp vcss.Compiler, mut overlay vcss.Ov
 	}
 	comp.options.aliases = task.project_aliases
 	workspace_overlay := overlay_from_docs(task.docs)
+	// Every document is synced by its own didOpen/didChange task. Only seed
+	// paths that are not in the overlay yet, so a keystroke does not re-hash
+	// every open document.
 	for path, text in workspace_overlay {
-		overlay.set(path, text)
+		if !overlay.contains(path) {
+			overlay.set(path, text)
+		}
 	}
 	overlay.set(uri_path(task.uri), task.text)
 	doc := doc_cache.document(task.uri, task.text, task.version)
@@ -847,92 +853,59 @@ fn lsp_reader(input chan string) {
 	}
 }
 
-fn lsp_text_document_uri(params json2.Any) string {
-	td := any_map(any_get(params, 'textDocument'))
-	return any_str(any_mget(td, 'uri'))
+// LspServer owns the mutable state of one language-server session.
+struct LspServer {
+mut:
+	docs           map[string]string
+	versions       map[string]int
+	roots          []string
+	cancelled      map[string]bool
+	config         ServerConfig
+	tasks          chan LspTask
+	heavy          chan HeavyTask
+	sig_cache      &vcss.SigCache
+	path_cache     &vcss.PathCache
+	server_version string
 }
 
+// handle_lsp_message adapts the session state to the old call shape used by
+// tests and the main loop.
 fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[string]int, mut roots []string, mut cancelled map[string]bool, mut config ServerConfig, tasks chan LspTask, heavy chan HeavyTask, sig_cache &vcss.SigCache, path_cache &vcss.PathCache, server_version string) bool {
+	mut server := LspServer{
+		docs:           docs
+		versions:       versions
+		roots:          roots
+		cancelled:      cancelled
+		config:         config
+		tasks:          tasks
+		heavy:          heavy
+		sig_cache:      sig_cache
+		path_cache:     path_cache
+		server_version: server_version
+	}
+	result := server.handle(msg)
+	docs = server.docs
+	versions = server.versions
+	roots = server.roots
+	cancelled = server.cancelled
+	config = server.config
+	return result
+}
+
+fn (mut s LspServer) handle(msg RpcIn) bool {
 	method := msg.method or { '' }
 	match method {
 		'initialize' {
-			if id := msg.id {
-				params := msg.params or { json2.Any(json2.Null{}) }
-				completion_caps := any_map(any_get(any_get(any_get(params, 'capabilities'), 'textDocument'),
-					'completion'))
-				item_caps := any_map(any_mget(completion_caps, 'completionItem'))
-				config.snippets = any_bool(any_mget(item_caps, 'snippetSupport'))
-				watchers := any_map(any_get(any_get(any_get(params, 'capabilities'), 'workspace'),
-					'didChangeWatchedFiles'))
-				config.dynamic_file_watchers = any_bool(any_mget(watchers, 'dynamicRegistration'))
-				apply_lsp_settings(mut config, any_mget(any_map(params), 'initializationOptions'))
-				root_uri := any_str(any_mget(any_map(params), 'rootUri'))
-				if root_uri != '' {
-					roots << uri_path(root_uri)
-				}
-				folders := any_get(params, 'workspaceFolders')
-				if folders is []json2.Any {
-					for folder in folders {
-						uri := any_str(any_mget(any_map(folder), 'uri'))
-						if uri != '' {
-							roots << uri_path(uri)
-						}
-					}
-				}
-				config_errors := apply_project_config(mut config, roots)
-				send_response(id, map[string]json2.Any{
-					'capabilities': map[string]json2.Any{
-						// Positions are converted to and from UTF-16 code units.
-						'positionEncoding':           'utf-16'
-						'textDocumentSync':           map[string]json2.Any{
-							'openClose': true
-							// 2 = incremental: the client sends ranges instead of the
-							// whole buffer on every keystroke.
-							'change':    2
-							'save':      true
-						}
-						'hoverProvider':              true
-						'colorProvider':              true
-						'definitionProvider':         true
-						'documentFormattingProvider': true
-						'documentSymbolProvider':     true
-						'foldingRangeProvider':       true
-						'documentLinkProvider':       map[string]json2.Any{
-							'resolveProvider': false
-						}
-						'renameProvider':             map[string]json2.Any{
-							'prepareProvider': true
-						}
-						'referencesProvider':         true
-						'documentHighlightProvider':  true
-						'workspaceSymbolProvider':    true
-						'codeActionProvider':         map[string]json2.Any{
-							'codeActionKinds': ['quickfix']
-						}
-						'completionProvider':         map[string]json2.Any{
-							'triggerCharacters': lsp_completion_triggers()
-							'resolveProvider':   true
-						}
-						'signatureHelpProvider':      map[string]json2.Any{
-							'triggerCharacters': ['(', ',']
-						}
-					}
-					'serverInfo':   map[string]json2.Any{
-						'name':    'vcss'
-						'version': server_version
-					}
-				})
-				report_config_errors(config_errors)
-			}
+			s.initialize(msg)
 		}
 		'$/cancelRequest' {
 			params := msg.params or { return false }
 			key := request_key(any_get(params, 'id'))
 			if key != 'null' {
-				if cancelled.len >= 512 {
-					cancelled.clear()
+				if s.cancelled.len >= 512 {
+					s.cancelled.clear()
 				}
-				cancelled[key] = true
+				s.cancelled[key] = true
 			}
 		}
 		'shutdown' {
@@ -944,14 +917,102 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			return true
 		}
 		'initialized' {
-			if !config.dynamic_file_watchers {
+			if !s.config.dynamic_file_watchers {
 				return false
 			}
 			send_raw_request('"vcss-file-watch"', 'client/registerCapability',
 				file_watcher_registration_params())
 		}
+		'workspace/didChangeWorkspaceFolders', 'workspace/didChangeConfiguration',
+		'workspace/didChangeWatchedFiles' {
+			s.workspace_notification(msg, method)
+		}
+		'textDocument/didOpen', 'textDocument/didChange', 'textDocument/didSave',
+		'textDocument/didClose' {
+			s.document_sync(msg, method)
+		}
+		else {
+			s.handle_request(msg, method)
+		}
+	}
+	return false
+}
+
+fn (mut s LspServer) initialize(msg RpcIn) {
+	if id := msg.id {
+		params := msg.params or { json2.Any(json2.Null{}) }
+		completion_caps := any_map(any_get(any_get(any_get(params, 'capabilities'), 'textDocument'),
+			'completion'))
+		item_caps := any_map(any_mget(completion_caps, 'completionItem'))
+		s.config.snippets = any_bool(any_mget(item_caps, 'snippetSupport'))
+		watchers := any_map(any_get(any_get(any_get(params, 'capabilities'), 'workspace'),
+			'didChangeWatchedFiles'))
+		s.config.dynamic_file_watchers = any_bool(any_mget(watchers, 'dynamicRegistration'))
+		apply_lsp_settings(mut s.config, any_mget(any_map(params), 'initializationOptions'))
+		root_uri := any_str(any_mget(any_map(params), 'rootUri'))
+		if root_uri != '' {
+			s.roots << uri_path(root_uri)
+		}
+		folders := any_get(params, 'workspaceFolders')
+		if folders is []json2.Any {
+			for folder in folders {
+				uri := any_str(any_mget(any_map(folder), 'uri'))
+				if uri != '' {
+					s.roots << uri_path(uri)
+				}
+			}
+		}
+		config_errors := apply_project_config(mut s.config, s.roots)
+		send_response(id, map[string]json2.Any{
+			'capabilities': map[string]json2.Any{
+				// Positions are converted to and from UTF-16 code units.
+				'positionEncoding':           'utf-16'
+				'textDocumentSync':           map[string]json2.Any{
+					'openClose': true
+					// 2 = incremental: the client sends ranges instead of the
+					// whole buffer on every keystroke.
+					'change':    2
+					'save':      true
+				}
+				'hoverProvider':              true
+				'colorProvider':              true
+				'definitionProvider':         true
+				'documentFormattingProvider': true
+				'documentSymbolProvider':     true
+				'foldingRangeProvider':       true
+				'documentLinkProvider':       map[string]json2.Any{
+					'resolveProvider': false
+				}
+				'renameProvider':             map[string]json2.Any{
+					'prepareProvider': true
+				}
+				'referencesProvider':         true
+				'documentHighlightProvider':  true
+				'workspaceSymbolProvider':    true
+				'codeActionProvider':         map[string]json2.Any{
+					'codeActionKinds': ['quickfix']
+				}
+				'completionProvider':         map[string]json2.Any{
+					'triggerCharacters': lsp_completion_triggers()
+					'resolveProvider':   true
+				}
+				'signatureHelpProvider':      map[string]json2.Any{
+					'triggerCharacters': ['(', ',']
+				}
+			}
+			'serverInfo':   map[string]json2.Any{
+				'name':    'vcss'
+				'version': s.server_version
+			}
+		})
+		report_config_errors(config_errors)
+	}
+}
+
+fn (mut s LspServer) workspace_notification(msg RpcIn, method string) {
+	match method {
 		'workspace/didChangeWorkspaceFolders' {
-			params := msg.params or { return false }
+			params := msg.params or { return }
 			event := any_map(any_get(params, 'event'))
 			added := any_get(event, 'added')
 			if added is []json2.Any {
@@ -959,8 +1020,8 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					uri := any_str(any_mget(any_map(folder), 'uri'))
 					if uri != '' {
 						path := uri_path(uri)
-						if path !in roots {
-							roots << path
+						if path !in s.roots {
+							s.roots << path
 						}
 					}
 				}
@@ -971,43 +1032,43 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 					uri := any_str(any_mget(any_map(folder), 'uri'))
 					if uri != '' {
 						path := uri_path(uri)
-						roots = roots.filter(it != path)
+						s.roots = s.roots.filter(it != path)
 					}
 				}
 			}
-			mut config_errors := apply_project_config(mut config, roots)
+			mut config_errors := apply_project_config(mut s.config, s.roots)
 			report_config_errors(config_errors)
-			for uri, text in docs {
-				version := versions[uri] or { 0 }
-				enqueue_lsp(tasks, config, LspTask{
+			for uri, text in s.docs {
+				version := s.versions[uri] or { 0 }
+				enqueue_lsp(s.tasks, mut s.config, LspTask{
 					kind:               .diagnostics
-					unknown_properties: config.unknown_properties
-					lint_settings:      config.lint_settings(roots)
+					unknown_properties: s.config.unknown_properties
+					lint_settings:      s.config.cached_lint_settings(s.roots)
 					uri:                uri
 					version:            version
 					text:               text
-					roots:              roots
-				}, docs)
+					roots:              s.roots
+				}, s.docs)
 			}
 		}
 		'workspace/didChangeConfiguration' {
-			params := msg.params or { return false }
-			apply_lsp_settings(mut config, any_mget(any_map(params), 'settings'))
-			for uri, text in docs {
-				version := versions[uri] or { 0 }
-				enqueue_lsp(tasks, config, LspTask{
+			params := msg.params or { return }
+			apply_lsp_settings(mut s.config, any_mget(any_map(params), 'settings'))
+			for uri, text in s.docs {
+				version := s.versions[uri] or { 0 }
+				enqueue_lsp(s.tasks, mut s.config, LspTask{
 					kind:               .diagnostics
-					unknown_properties: config.unknown_properties
-					lint_settings:      config.lint_settings(roots)
+					unknown_properties: s.config.unknown_properties
+					lint_settings:      s.config.cached_lint_settings(s.roots)
 					uri:                uri
 					version:            version
 					text:               text
-					roots:              roots
-				}, docs)
+					roots:              s.roots
+				}, s.docs)
 			}
 		}
 		'workspace/didChangeWatchedFiles' {
-			params := msg.params or { return false }
+			params := msg.params or { return }
 			mut changed := []string{}
 			changes := any_get(params, 'changes')
 			if changes is []json2.Any {
@@ -1021,297 +1082,326 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			if changed.len > 0 {
 				// Workspace caches validate entries against this signature cache.
 				// Clearing it forces a re-read and reparse on the next request.
-				sig_cache.clear()
-				path_cache.clear()
-				enqueue_lsp(tasks, config, LspTask{
+				s.sig_cache.clear()
+				s.path_cache.clear()
+				mut config_changed := false
+				for path in changed {
+					name := os.file_name(path)
+					if name == '.vcss.json5' || name == 'vcss-lint-baseline.json' {
+						config_changed = true
+					}
+				}
+				if config_changed {
+					report_config_errors(apply_project_config(mut s.config, s.roots))
+				}
+				enqueue_lsp(s.tasks, mut s.config, LspTask{
 					kind:  .invalidate
 					paths: changed
-				}, docs)
+				}, s.docs)
 			}
-			for uri, text in docs {
-				version := versions[uri] or { 0 }
-				enqueue_lsp(tasks, config, LspTask{
+			for uri, text in s.docs {
+				version := s.versions[uri] or { 0 }
+				enqueue_lsp(s.tasks, mut s.config, LspTask{
 					kind:               .diagnostics
-					unknown_properties: config.unknown_properties
-					lint_settings:      config.lint_settings(roots)
+					unknown_properties: s.config.unknown_properties
+					lint_settings:      s.config.cached_lint_settings(s.roots)
 					uri:                uri
 					version:            version
 					text:               text
-					roots:              roots
-				}, docs)
+					roots:              s.roots
+				}, s.docs)
 			}
 		}
+	}
+}
+
+fn (mut s LspServer) document_sync(msg RpcIn, method string) {
+	match method {
 		'textDocument/didOpen' {
-			params := msg.params or { return false }
+			params := msg.params or { return }
 			td := any_map(any_get(params, 'textDocument'))
 			uri := any_str(any_mget(td, 'uri'))
 			text := any_str(any_mget(td, 'text'))
 			if text.len > vcss.max_source_bytes {
 				notify_document_too_large(uri)
-				return false
+				return
 			}
-			docs[uri] = text
+			s.docs[uri] = text
 			version := any_int(any_mget(td, 'version'))
-			versions[uri] = version
-			enqueue_lsp(tasks, config, LspTask{
+			s.versions[uri] = version
+			enqueue_lsp(s.tasks, mut s.config, LspTask{
 				kind:               .diagnostics
-				unknown_properties: config.unknown_properties
-				lint_settings:      config.lint_settings(roots)
+				unknown_properties: s.config.unknown_properties
+				lint_settings:      s.config.cached_lint_settings(s.roots)
 				uri:                uri
 				version:            version
 				text:               text
-				roots:              roots
-			}, docs)
+				roots:              s.roots
+			}, s.docs)
 		}
 		'textDocument/didChange' {
-			params := msg.params or { return false }
+			params := msg.params or { return }
 			td := any_map(any_get(params, 'textDocument'))
 			uri := any_str(any_mget(td, 'uri'))
 			changes := any_get(params, 'contentChanges')
 			if changes is []json2.Any && changes.len > 0 {
-				new_text := apply_lsp_changes(docs[uri] or { '' }, changes)
+				new_text := apply_lsp_changes(s.docs[uri] or { '' }, changes)
 				if new_text.len > vcss.max_source_bytes {
 					notify_document_too_large(uri)
-					return false
+					return
 				}
-				docs[uri] = new_text
+				s.docs[uri] = new_text
 			}
 			mut version := any_int(any_mget(td, 'version'))
 			if version == 0 {
-				version = (versions[uri] or { 0 }) + 1
+				version = (s.versions[uri] or { 0 }) + 1
 			}
-			versions[uri] = version
-			text := docs[uri] or { '' }
-			enqueue_lsp(tasks, config, LspTask{
+			s.versions[uri] = version
+			text := s.docs[uri] or { '' }
+			enqueue_lsp(s.tasks, mut s.config, LspTask{
 				kind:               .diagnostics
-				unknown_properties: config.unknown_properties
-				lint_settings:      config.lint_settings(roots)
+				unknown_properties: s.config.unknown_properties
+				lint_settings:      s.config.cached_lint_settings(s.roots)
 				uri:                uri
 				version:            version
 				debounce:           true
 				text:               text
-				roots:              roots
-			}, docs)
+				roots:              s.roots
+			}, s.docs)
 		}
 		'textDocument/didSave' {
-			params := msg.params or { return false }
+			params := msg.params or { return }
+			params_map := any_map(params)
 			td := any_map(any_get(params, 'textDocument'))
 			uri := any_str(any_mget(td, 'uri'))
-			version := versions[uri] or { 0 }
-			enqueue_lsp(tasks, config, LspTask{
+			if 'text' in params_map {
+				saved := any_str(any_mget(params_map, 'text'))
+				if saved.len > vcss.max_source_bytes {
+					notify_document_too_large(uri)
+					return
+				}
+				s.docs[uri] = saved
+			}
+			version := s.versions[uri] or { 0 }
+			enqueue_lsp(s.tasks, mut s.config, LspTask{
 				kind:               .diagnostics
-				unknown_properties: config.unknown_properties
-				lint_settings:      config.lint_settings(roots)
+				unknown_properties: s.config.unknown_properties
+				lint_settings:      s.config.cached_lint_settings(s.roots)
 				uri:                uri
 				version:            version
-				text:               docs[uri] or { '' }
-				roots:              roots
-			}, docs)
+				text:               s.docs[uri] or { '' }
+				roots:              s.roots
+			}, s.docs)
 		}
 		'textDocument/didClose' {
-			params := msg.params or { return false }
+			params := msg.params or { return }
 			td := any_map(any_get(params, 'textDocument'))
 			uri := any_str(any_mget(td, 'uri'))
-			docs.delete(uri)
-			versions.delete(uri)
-			enqueue_lsp(tasks, config, LspTask{
+			s.docs.delete(uri)
+			s.versions.delete(uri)
+			enqueue_lsp(s.tasks, mut s.config, LspTask{
 				kind:               .diagnostics
-				unknown_properties: config.unknown_properties
-				lint_settings:      config.lint_settings(roots)
+				unknown_properties: s.config.unknown_properties
+				lint_settings:      s.config.cached_lint_settings(s.roots)
 				uri:                uri
 				closed:             true
-			}, docs)
+			}, s.docs)
 		}
+	}
+}
+
+fn (mut s LspServer) handle_request(msg RpcIn, method string) {
+	match method {
 		'textDocument/documentColor' {
 			if id := msg.id {
-				params := msg.params or { return false }
+				params := msg.params or { return }
 				td := any_map(any_get(params, 'textDocument'))
 				uri := any_str(any_mget(td, 'uri'))
-				enqueue_heavy(heavy, HeavyTask{
+				enqueue_heavy(s.heavy, HeavyTask{
 					kind:    .document_color
 					id_json: json2.encode(id)
 					path:    uri_path(uri)
-					text:    docs[uri] or { '' }
+					text:    s.docs[uri] or { '' }
 					uri:     uri
-					version: versions[uri] or { 0 }
+					version: s.versions[uri] or { 0 }
 				})
 			}
 		}
 		'textDocument/colorPresentation' {
 			if id := msg.id {
-				params := msg.params or { return false }
+				params := msg.params or { return }
 				send_response(id, json2.Any(color_presentations_payload(params)))
 			}
 		}
 		'textDocument/hover' {
 			if id := msg.id {
-				params := msg.params or { return false }
+				params := msg.params or { return }
 				td := any_map(any_get(params, 'textDocument'))
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
-				version := versions[uri] or { 0 }
-				enqueue_lsp(tasks, config, LspTask{
+				version := s.versions[uri] or { 0 }
+				enqueue_lsp(s.tasks, mut s.config, LspTask{
 					kind:      .hover
 					id_json:   json2.encode(id)
 					uri:       uri
 					version:   version
 					line:      any_int(any_mget(pos, 'line'))
 					character: any_int(any_mget(pos, 'character'))
-					text:      docs[uri] or { '' }
-					roots:     roots
-				}, docs)
+					text:      s.docs[uri] or { '' }
+					roots:     s.roots
+				}, s.docs)
 			}
 		}
 		'textDocument/definition' {
 			if id := msg.id {
-				params := msg.params or { return false }
+				params := msg.params or { return }
 				td := any_map(any_get(params, 'textDocument'))
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
-				version := versions[uri] or { 0 }
-				enqueue_lsp(tasks, config, LspTask{
+				version := s.versions[uri] or { 0 }
+				enqueue_lsp(s.tasks, mut s.config, LspTask{
 					kind:      .definition
 					id_json:   json2.encode(id)
 					uri:       uri
 					version:   version
 					line:      any_int(any_mget(pos, 'line'))
 					character: any_int(any_mget(pos, 'character'))
-					text:      docs[uri] or { '' }
-					roots:     roots
-				}, docs)
+					text:      s.docs[uri] or { '' }
+					roots:     s.roots
+				}, s.docs)
 			}
 		}
 		'textDocument/completion' {
 			if id := msg.id {
-				params := msg.params or { return false }
+				params := msg.params or { return }
 				td := any_map(any_get(params, 'textDocument'))
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
-				version := versions[uri] or { 0 }
-				enqueue_lsp(tasks, config, LspTask{
+				version := s.versions[uri] or { 0 }
+				enqueue_lsp(s.tasks, mut s.config, LspTask{
 					kind:      .completion
 					id_json:   json2.encode(id)
 					uri:       uri
 					version:   version
 					line:      any_int(any_mget(pos, 'line'))
 					character: any_int(any_mget(pos, 'character'))
-					text:      docs[uri] or { '' }
-					roots:     roots
-					snippets:  config.snippets
-				}, docs)
+					text:      s.docs[uri] or { '' }
+					roots:     s.roots
+					snippets:  s.config.snippets
+				}, s.docs)
 			}
 		}
 		'textDocument/signatureHelp' {
 			if id := msg.id {
-				params := msg.params or { return false }
+				params := msg.params or { return }
 				td := any_map(any_get(params, 'textDocument'))
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
-				version := versions[uri] or { 0 }
-				enqueue_lsp(tasks, config, LspTask{
+				version := s.versions[uri] or { 0 }
+				enqueue_lsp(s.tasks, mut s.config, LspTask{
 					kind:      .signature_help
 					id_json:   json2.encode(id)
 					uri:       uri
 					version:   version
 					line:      any_int(any_mget(pos, 'line'))
 					character: any_int(any_mget(pos, 'character'))
-					text:      docs[uri] or { '' }
-					roots:     roots
-				}, docs)
+					text:      s.docs[uri] or { '' }
+					roots:     s.roots
+				}, s.docs)
 			}
 		}
 		'textDocument/formatting' {
 			if id := msg.id {
-				params := msg.params or { return false }
+				params := msg.params or { return }
 				td := any_map(any_get(params, 'textDocument'))
 				uri := any_str(any_mget(td, 'uri'))
 				options := any_map(any_get(params, 'options'))
-				enqueue_heavy(heavy, HeavyTask{
+				enqueue_heavy(s.heavy, HeavyTask{
 					kind:    .format
 					id_json: json2.encode(id)
 					path:    uri_path(uri)
-					text:    docs[uri] or { '' }
+					text:    s.docs[uri] or { '' }
 					uri:     uri
-					version: versions[uri] or { 0 }
+					version: s.versions[uri] or { 0 }
 					indent:  lsp_format_indent(options)
 				})
 			}
 		}
 		'textDocument/documentSymbol' {
 			if id := msg.id {
-				params := msg.params or { return false }
+				params := msg.params or { return }
 				td := any_map(any_get(params, 'textDocument'))
 				uri := any_str(any_mget(td, 'uri'))
-				version := versions[uri] or { 0 }
-				enqueue_lsp(tasks, config, LspTask{
+				version := s.versions[uri] or { 0 }
+				enqueue_lsp(s.tasks, mut s.config, LspTask{
 					kind:    .document_symbol
 					id_json: json2.encode(id)
 					uri:     uri
 					version: version
-					text:    docs[uri] or { '' }
-					roots:   roots
-				}, docs)
+					text:    s.docs[uri] or { '' }
+					roots:   s.roots
+				}, s.docs)
 			}
 		}
 		'completionItem/resolve' {
 			if id := msg.id {
-				enqueue_lsp(tasks, config, LspTask{
+				enqueue_lsp(s.tasks, mut s.config, LspTask{
 					kind:    .completion_resolve
 					id_json: json2.encode(id)
 					item:    json2.encode(msg.params or { json2.Any(json2.Null{}) })
-				}, docs)
+				}, s.docs)
 			}
 		}
 		'textDocument/foldingRange' {
 			if id := msg.id {
-				params := msg.params or { return false }
+				params := msg.params or { return }
 				td := any_map(any_get(params, 'textDocument'))
 				uri := any_str(any_mget(td, 'uri'))
-				version := versions[uri] or { 0 }
-				enqueue_lsp(tasks, config, LspTask{
+				version := s.versions[uri] or { 0 }
+				enqueue_lsp(s.tasks, mut s.config, LspTask{
 					kind:    .folding_range
 					id_json: json2.encode(id)
 					uri:     uri
 					version: version
-					text:    docs[uri] or { '' }
-					roots:   roots
-				}, docs)
+					text:    s.docs[uri] or { '' }
+					roots:   s.roots
+				}, s.docs)
 			}
 		}
 		'textDocument/documentLink' {
 			if id := msg.id {
-				params := msg.params or { return false }
+				params := msg.params or { return }
 				td := any_map(any_get(params, 'textDocument'))
 				uri := any_str(any_mget(td, 'uri'))
-				version := versions[uri] or { 0 }
-				enqueue_lsp(tasks, config, LspTask{
+				version := s.versions[uri] or { 0 }
+				enqueue_lsp(s.tasks, mut s.config, LspTask{
 					kind:    .document_link
 					id_json: json2.encode(id)
 					uri:     uri
 					version: version
-					text:    docs[uri] or { '' }
-					roots:   roots
-				}, docs)
+					text:    s.docs[uri] or { '' }
+					roots:   s.roots
+				}, s.docs)
 			}
 		}
 		'textDocument/references' {
 			if id := msg.id {
-				params := msg.params or { return false }
+				params := msg.params or { return }
 				td := any_map(any_get(params, 'textDocument'))
 				uri := any_str(any_mget(td, 'uri'))
-				text := docs[uri] or { '' }
+				text := s.docs[uri] or { '' }
 				pos := any_map(any_get(params, 'position'))
 				context := any_map(any_get(params, 'context'))
-				enqueue_heavy(heavy, HeavyTask{
+				enqueue_heavy(s.heavy, HeavyTask{
 					kind:            .references
 					id_json:         json2.encode(id)
 					path:            uri_path(uri)
 					text:            text
-					docs:            docs.clone()
-					roots:           roots.clone()
-					project_aliases: project_aliases_for(config, roots, uri_path(uri))
+					docs:            s.docs.clone()
+					roots:           s.roots.clone()
+					project_aliases: project_aliases_for(s.config, s.roots, uri_path(uri))
 					uri:             uri
-					version:         versions[uri] or { 0 }
+					version:         s.versions[uri] or { 0 }
 					line:            any_int(any_mget(pos, 'line'))
 					character:       any_int(any_mget(pos, 'character'))
 					include:         any_bool(any_mget(context, 'includeDeclaration'))
@@ -1320,17 +1410,17 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 		}
 		'textDocument/documentHighlight' {
 			if id := msg.id {
-				params := msg.params or { return false }
+				params := msg.params or { return }
 				td := any_map(any_get(params, 'textDocument'))
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
-				enqueue_heavy(heavy, HeavyTask{
+				enqueue_heavy(s.heavy, HeavyTask{
 					kind:      .document_highlight
 					id_json:   json2.encode(id)
 					path:      uri_path(uri)
-					text:      docs[uri] or { '' }
+					text:      s.docs[uri] or { '' }
 					uri:       uri
-					version:   versions[uri] or { 0 }
+					version:   s.versions[uri] or { 0 }
 					line:      any_int(any_mget(pos, 'line'))
 					character: any_int(any_mget(pos, 'character'))
 				})
@@ -1338,53 +1428,53 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 		}
 		'workspace/symbol' {
 			if id := msg.id {
-				params := msg.params or { return false }
-				enqueue_heavy(heavy, HeavyTask{
+				params := msg.params or { return }
+				enqueue_heavy(s.heavy, HeavyTask{
 					kind:            .workspace_symbol
 					id_json:         json2.encode(id)
 					query:           any_str(any_mget(any_map(params), 'query'))
-					docs:            docs.clone()
-					roots:           roots.clone()
-					project_aliases: project_aliases_for(config, roots, '')
+					docs:            s.docs.clone()
+					roots:           s.roots.clone()
+					project_aliases: project_aliases_for(s.config, s.roots, '')
 				})
 			}
 		}
 		'textDocument/codeAction' {
 			if id := msg.id {
-				params := msg.params or { return false }
+				params := msg.params or { return }
 				td := any_map(any_get(params, 'textDocument'))
 				uri := any_str(any_mget(td, 'uri'))
-				enqueue_heavy(heavy, HeavyTask{
+				enqueue_heavy(s.heavy, HeavyTask{
 					kind:            .code_action
 					id_json:         json2.encode(id)
 					path:            uri_path(uri)
-					text:            docs[uri] or { '' }
+					text:            s.docs[uri] or { '' }
 					uri:             uri
-					version:         versions[uri] or { 0 }
+					version:         s.versions[uri] or { 0 }
 					range:           any_get(params, 'range')
 					context:         any_get(params, 'context')
-					roots:           roots.clone()
-					docs:            docs.clone()
-					project_aliases: project_aliases_for(config, roots, uri_path(uri))
+					roots:           s.roots.clone()
+					docs:            s.docs.clone()
+					project_aliases: project_aliases_for(s.config, s.roots, uri_path(uri))
 				})
 			}
 		}
 		'textDocument/prepareRename' {
 			if id := msg.id {
-				params := msg.params or { return false }
+				params := msg.params or { return }
 				td := any_map(any_get(params, 'textDocument'))
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
-				enqueue_heavy(heavy, HeavyTask{
+				enqueue_heavy(s.heavy, HeavyTask{
 					kind:            .prepare_rename
 					id_json:         json2.encode(id)
 					path:            uri_path(uri)
-					text:            docs[uri] or { '' }
-					docs:            docs.clone()
-					roots:           roots.clone()
-					project_aliases: project_aliases_for(config, roots, uri_path(uri))
+					text:            s.docs[uri] or { '' }
+					docs:            s.docs.clone()
+					roots:           s.roots.clone()
+					project_aliases: project_aliases_for(s.config, s.roots, uri_path(uri))
 					uri:             uri
-					version:         versions[uri] or { 0 }
+					version:         s.versions[uri] or { 0 }
 					line:            any_int(any_mget(pos, 'line'))
 					character:       any_int(any_mget(pos, 'character'))
 				})
@@ -1392,20 +1482,20 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 		}
 		'textDocument/rename' {
 			if id := msg.id {
-				params := msg.params or { return false }
+				params := msg.params or { return }
 				td := any_map(any_get(params, 'textDocument'))
 				pos := any_map(any_get(params, 'position'))
 				uri := any_str(any_mget(td, 'uri'))
-				enqueue_heavy(heavy, HeavyTask{
+				enqueue_heavy(s.heavy, HeavyTask{
 					kind:            .rename
 					id_json:         json2.encode(id)
 					path:            uri_path(uri)
-					text:            docs[uri] or { '' }
-					docs:            docs.clone()
-					roots:           roots.clone()
-					project_aliases: project_aliases_for(config, roots, uri_path(uri))
+					text:            s.docs[uri] or { '' }
+					docs:            s.docs.clone()
+					roots:           s.roots.clone()
+					project_aliases: project_aliases_for(s.config, s.roots, uri_path(uri))
 					uri:             uri
-					version:         versions[uri] or { 0 }
+					version:         s.versions[uri] or { 0 }
 					line:            any_int(any_mget(pos, 'line'))
 					character:       any_int(any_mget(pos, 'character'))
 					new_name:        any_str(any_get(params, 'newName'))
@@ -1421,7 +1511,6 @@ fn handle_lsp_message(msg RpcIn, mut docs map[string]string, mut versions map[st
 			}
 		}
 	}
-	return false
 }
 
 fn document_highlight_payload(path string, text string, line int, character int) []json2.Any {

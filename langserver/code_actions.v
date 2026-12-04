@@ -384,7 +384,10 @@ fn remove_important_edit(path string, lines [][]rune, rr RuneRange) ?CodeEdit {
 	text := line.string()
 	mask := vcss.build_code_mask(text)
 	mut idx := -1
-	mut pos := 0
+	mut pos := if rr.start_col > 0 { byte_index_for_rune_col(text, rr.start_col) } else { 0 }
+	if pos < 0 {
+		pos = 0
+	}
 	for pos + 10 <= text.len {
 		if text[pos] == `!` && text[pos..pos + 10].to_lower() == '!important' {
 			mut code := true
