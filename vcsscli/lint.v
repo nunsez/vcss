@@ -426,12 +426,7 @@ fn lint_parsed_into(mut acc LintAccumulator, parsed vcss.ParsedSource, opts lint
 	}
 }
 
-fn lint_path_into(mut acc LintAccumulator, path string, opts lint.LintOptions) {
-	source := read_source_file(path) or {
-		eprintln('vcss: ${err.msg()}')
-		acc.had_error = true
-		return
-	}
+fn lint_source_into(mut acc LintAccumulator, path string, source string, opts lint.LintOptions) {
 	tune_gc(source.len)
 	parsed := vcss.parse_source(source, path)
 	if parsed.errors.len > 0 {
@@ -471,13 +466,14 @@ fn print_lint_findings(findings []lint.LintDiagnostic, format string) {
 	}
 }
 
-fn write_lint_baseline(path string, findings []lint.LintDiagnostic, config_dir string) ! {
+fn write_lint_baseline(path string, findings []lint.LintDiagnostic) ! {
+	base_dir := os.abs_path(os.dir(path))
 	mut entries := []lint.LintBaselineEntry{cap: findings.len}
 	for d in findings {
-		diag_path := if os.is_abs_path(d.path) {
-			os.path_rel(config_dir, d.path) or { d.path }
-		} else {
+		diag_path := if d.path == '<stdin>' {
 			d.path
+		} else {
+			os.path_rel(base_dir, os.abs_path(d.path)) or { os.abs_path(d.path) }
 		}
 		entries << lint.LintBaselineEntry{
 			rule:    d.rule
@@ -560,7 +556,7 @@ fn lint_target_into(mut acc LintAccumulator, resolved LintResolvedConfig, target
 	collect_direct_custom_properties(target, source, mut declarations, mut references,
 		resolved.project_root, resolved.project_aliases)
 	opts := lint_options_for_path(resolved, target, declarations.keys(), references.keys())
-	lint_path_into(mut acc, target, opts)
+	lint_source_into(mut acc, target, source, opts)
 }
 
 fn run_lint(args []string) !int {
@@ -579,14 +575,14 @@ fn run_lint(args []string) !int {
 			print_lint_findings(acc.findings, o.format)
 			return 1
 		}
-		write_lint_baseline(o.write_baseline, acc.findings, resolved.config_dir)!
+		write_lint_baseline(o.write_baseline, acc.findings)!
 		println('wrote lint baseline ${o.write_baseline}')
 		return 0
 	}
 	if resolved.baseline_path != '' && resolved.baseline.findings.len > 0 {
-		base_dir := os.dir(resolved.baseline_path)
+		base_dir := os.abs_path(os.dir(resolved.baseline_path))
 		acc.findings = lint.apply_baseline(acc.findings, resolved.baseline,
-			base_dir: if base_dir == '' { resolved.config_dir } else { base_dir }
+			base_dir: base_dir
 		)
 	}
 	print_lint_findings(acc.findings, o.format)

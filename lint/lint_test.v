@@ -196,6 +196,33 @@ fn test_lint_baseline() {
 	assert other.len == 1
 }
 
+fn test_lint_baseline_normalizes_relative_paths() {
+	diags := [
+		LintDiagnostic{
+			rule:     'important'
+			severity: .warning
+			path:     '/tmp/src/a.vcss'
+			span:     vcss.Span{
+				line: 1
+				col:  1
+			}
+			message:  'Avoid !important'
+		},
+	]
+	baseline := LintBaseline{
+		version:  1
+		findings: [
+			LintBaselineEntry{
+				rule:    'important'
+				path:    'a.vcss'
+				message: 'Avoid !important'
+			},
+		]
+	}
+	kept := apply_baseline(diags, baseline, base_dir: '/tmp/src')
+	assert kept.len == 0
+}
+
 fn test_unknown_property_skips_at_rule_descriptors() {
 	src := '@property --x {\n  syntax: "<color>";\n  inherits: false;\n  initial-value: red;\n}\n@font-face {\n  font-family: X;\n  src: url(x.woff2);\n  font-display: swap;\n}\n@page {\n  size: A4;\n  margin: 1cm;\n}\n.a { color: red; }\n'
 	diags := lint_source(src, 'test.vcss', rules: ['unknown-property'])

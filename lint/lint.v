@@ -566,6 +566,8 @@ pub:
 }
 
 // BaselineOptions controls path normalization when applying a baseline.
+// `base_dir` is the absolute directory that contains the baseline file;
+// relative entry paths are resolved against it.
 @[params]
 pub struct BaselineOptions {
 pub:
@@ -665,12 +667,22 @@ pub fn load_baseline(path string) !LintBaseline {
 	}
 }
 
-fn baseline_path(path string, base_dir string) string {
+fn baseline_entry_path(path string, base_dir string) string {
+	if path == '<stdin>' {
+		return path
+	}
 	if os.is_abs_path(path) {
-		return os.norm_path(path)
+		return os.norm_path(os.abs_path(path))
 	}
 	if base_dir != '' {
-		return os.norm_path(os.join_path(base_dir, path))
+		return os.norm_path(os.abs_path(os.join_path(base_dir, path)))
+	}
+	return os.norm_path(os.abs_path(path))
+}
+
+fn baseline_diag_path(path string) string {
+	if path == '<stdin>' {
+		return path
 	}
 	return os.norm_path(os.abs_path(path))
 }
@@ -687,13 +699,13 @@ pub fn apply_baseline(diags []LintDiagnostic, baseline LintBaseline, opts Baseli
 	}
 	mut counts := map[string]int{}
 	for entry in baseline.findings {
-		key := baseline_key(entry.rule, baseline_path(entry.path, opts.base_dir),
+		key := baseline_key(entry.rule, baseline_entry_path(entry.path, opts.base_dir),
 			entry.message)
 		counts[key] = (counts[key] or { 0 }) + 1
 	}
 	mut out := []LintDiagnostic{cap: diags.len}
 	for d in diags {
-		key := baseline_key(d.rule, baseline_path(d.path, opts.base_dir), d.message)
+		key := baseline_key(d.rule, baseline_diag_path(d.path), d.message)
 		count := counts[key] or { 0 }
 		if count > 0 {
 			counts[key] = count - 1

@@ -8,7 +8,7 @@ const transform_help_text = 'usage: vcss transform [options] < request.json\n\nR
 struct TransformRequest {
 mut:
 	filename   string
-	source     string
+	source     ?string
 	root       string
 	aliases    map[string]string
 	source_map bool @[json: 'sourceMap']
@@ -112,6 +112,10 @@ fn run_transform(args []string) !int {
 		transform_print(transform_error('transform request requires "filename"'))
 		return 2
 	}
+	source := request.source or {
+		transform_print(transform_error('transform request requires "source"'))
+		return 2
+	}
 	mut project := vcss.ProjectConfig{}
 	if config_path != '' {
 		project = vcss.load_project_config(config_path) or {
@@ -137,12 +141,12 @@ fn run_transform(args []string) !int {
 	for key, target in request.aliases {
 		aliases[key] = target
 	}
-	result := vcss.compile_result(request.source, request.filename,
+	result := vcss.compile_result(source, request.filename,
 		root:       root
 		aliases:    aliases
 		source_map: request.source_map
 	) or {
-		graph := vcss.collect_dependency_graph(request.source, request.filename,
+		graph := vcss.collect_dependency_graph(source, request.filename,
 			root:    root
 			aliases: aliases
 		)

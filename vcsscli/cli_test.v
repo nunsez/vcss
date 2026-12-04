@@ -79,6 +79,13 @@ fn test_cli() {
 	assert ti.exit_code == 2
 	ti_resp := json2.decode[TransformResponse](ti.output) or { panic(err.msg()) }
 	assert ti_resp.errors.len == 1
+	missing_source := sh('printf \'{"filename":"x.vcss"}\' | "${bin}" transform --json')
+	assert missing_source.exit_code == 2
+	missing_source_resp := json2.decode[TransformResponse](missing_source.output) or {
+		panic(err.msg())
+	}
+	assert missing_source_resp.errors.len == 1
+	assert missing_source_resp.errors[0].message.contains('source')
 
 	// transform discovers .vcss.json5 root/aliases from the filename
 	transform_cfg_dir := os.join_path(dir, 'transform-project')
@@ -598,6 +605,15 @@ fn test_cli() {
 	r_baseline := sh('"${bin}" lint --rules=all --baseline "${baseline}" "${lint_v2}"')
 	assert r_baseline.exit_code == 0
 	assert r_baseline.output.trim_space() == ''
+
+	baseline_dir := os.join_path(dir, 'baselines')
+	os.mkdir_all(baseline_dir, os.MkdirParams{}) or { panic(err.msg()) }
+	nested_baseline := os.join_path(baseline_dir, 'lint-baseline.json')
+	r_write_nested := sh('"${bin}" lint --rules=all --write-baseline "${nested_baseline}" "${lint_v2}"')
+	assert r_write_nested.exit_code == 0
+	r_nested_baseline := sh('"${bin}" lint --rules=all --baseline "${nested_baseline}" "${lint_v2}"')
+	assert r_nested_baseline.exit_code == 0
+	assert r_nested_baseline.output.trim_space() == ''
 
 	workspace_dir := os.join_path(dir, 'workspace-custom')
 	os.mkdir_all(workspace_dir, os.MkdirParams{}) or { panic(err.msg()) }
