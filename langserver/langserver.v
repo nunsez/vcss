@@ -901,8 +901,13 @@ fn (mut s LspServer) handle(msg RpcIn) bool {
 			params := msg.params or { return false }
 			key := request_key(any_get(params, 'id'))
 			if key != 'null' {
-				if s.cancelled.len >= 512 {
-					s.cancelled.clear()
+				if key !in s.cancelled && s.cancelled.len >= 512 {
+					// Keep the newest cancellations instead of dropping every
+					// pending request when the client floods this map.
+					for old, _ in s.cancelled {
+						s.cancelled.delete(old)
+						break
+					}
 				}
 				s.cancelled[key] = true
 			}

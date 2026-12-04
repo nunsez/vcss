@@ -301,6 +301,29 @@ fn test_lsp_cancel_request_records_id() {
 	assert cancelled['7']
 }
 
+fn test_lsp_cancel_map_keeps_newest_ids() {
+	mut docs := map[string]string{}
+	mut versions := map[string]int{}
+	mut roots := []string{}
+	mut cancelled := map[string]bool{}
+	tasks := chan LspTask{cap: 1}
+	heavy := chan HeavyTask{cap: 1}
+	mut config := ServerConfig{}
+	for i in 0 .. 513 {
+		msg := RpcIn{
+			id:     json2.Any(i)
+			method: '$/cancelRequest'
+			params: json2.Any(map[string]json2.Any{
+				'id': i
+			})
+		}
+		assert !handle_lsp_message(msg, mut docs, mut versions, mut roots, mut cancelled,
+			mut config, tasks, heavy, vcss.new_sig_cache(), vcss.new_path_cache(), 'test')
+	}
+	assert cancelled.len == 512
+	assert cancelled['512']
+}
+
 fn test_completion_directory_listing_is_bounded() {
 	dir := temp_test_dir('completion-dir-limit')
 	defer {
