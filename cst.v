@@ -3,7 +3,7 @@ module vcss
 // Cst is the lossless concrete syntax tree. It reuses the component-value
 // arena so language nodes, CSS component values, comments and trivia live in
 // one flat tree with byte spans. `text` on a language node is an exact source
-// slice; children expose structure without duplicating the spelling.
+// slice; child ids expose structure and preserve the original trivia.
 pub type Cst = CssTree
 
 // parse_cst parses a document into the lossless CST. The parser and AST remain
@@ -34,9 +34,11 @@ fn cst_from_document(doc ParsedDocument, keep_source_nodes bool) Cst {
 
 struct CstBuilder {
 mut:
-	tree              CssTree
-	src               string
-	nodes             []Node
+	tree  CssTree
+	src   string
+	nodes []Node
+	// keep_source_nodes mirrors AST nodes into CssTree.source_nodes for
+	// tooling. Formatting passes false to avoid retaining a second copy.
 	keep_source_nodes bool
 }
 
