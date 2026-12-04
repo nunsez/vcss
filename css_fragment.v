@@ -390,24 +390,6 @@ fn fragment_has_substitution(f CssFragment) bool {
 	return false
 }
 
-fn fragment_first_span(f CssFragment) ?Span {
-	mut best := Span{}
-	mut found := false
-	for n in f.tree.nodes {
-		if n.span.line <= 0 {
-			continue
-		}
-		if !found || n.span.offset < best.offset {
-			best = n.span
-			found = true
-		}
-	}
-	if !found {
-		return none
-	}
-	return best
-}
-
 fn fragment_last_end_offset(f CssFragment) int {
 	mut best := 0
 	for n in f.tree.nodes {

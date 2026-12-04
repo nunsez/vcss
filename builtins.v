@@ -703,11 +703,3 @@ fn encode_url(s string) string {
 	}
 	return b.str()
 }
-
-fn (ctx &EvalCtx) common_unit(a VNumber, b VNumber, span Span) !string {
-	if !units_compatible(a.unit, a.value, b.unit, b.value) {
-		return ctx.err(span, .type_,
-			'numbers must have compatible units: "${a.unit}" and "${b.unit}"')
-	}
-	return if a.unit != '' { a.unit } else { b.unit }
-}

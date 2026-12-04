@@ -265,10 +265,6 @@ fn scan_selector_fragment(f CssFragment) SelectorScan {
 	}
 }
 
-fn split_selector_fragment(f CssFragment) []string {
-	return scan_selector_fragment(f).parts
-}
-
 // max_selector_map_expansions bounds tooling-only selector expansion. Native
 // nesting keeps `&` in the output; this limit only protects hover/index maps
 // from combinatorial selectors.
