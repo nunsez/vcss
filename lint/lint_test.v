@@ -167,6 +167,21 @@ fn test_glob_and_config_overrides() {
 	assert base.rules == ['important']
 }
 
+fn test_override_ignore_is_merged_with_base() {
+	cfg := LintConfig{
+		ignore:    ['important']
+		overrides: [
+			LintOverride{
+				files:  ['src/**']
+				rules:  ['important']
+				ignore: []
+			},
+		]
+	}
+	out := config_for_path(cfg, 'src/a.vcss')
+	assert 'important' in out.ignore
+}
+
 fn test_lint_baseline() {
 	diags := [
 		LintDiagnostic{
@@ -194,6 +209,14 @@ fn test_lint_baseline() {
 	assert kept.len == 0
 	other := apply_baseline(diags, baseline, base_dir: '/other')
 	assert other.len == 1
+}
+
+fn test_lint_baseline_rejects_unknown_version() {
+	if _ := parse_baseline('{"version":2,"findings":[]}') {
+		assert false
+	} else {
+		assert err.msg().contains('expected 1')
+	}
 }
 
 fn test_lint_baseline_normalizes_relative_paths() {
@@ -240,6 +263,14 @@ fn test_important_ignores_strings_and_comments() {
 	diags := lint_source(src, 'test.vcss', rules: ['important'])
 	assert diags.len == 1
 	assert diags[0].span.line == 3
+}
+
+fn test_important_accepts_whitespace_and_comments() {
+	src := '.a { color: red ! important; }\n.b { color: red !/* comment */important; }\n.c { color: red ! "important"; }\n'
+	diags := lint_source(src, 'test.vcss', rules: ['important'])
+	assert diags.len == 2
+	assert diags[0].span.line == 1
+	assert diags[1].span.line == 2
 }
 
 fn test_suppression_ignores_strings_and_block_comments() {

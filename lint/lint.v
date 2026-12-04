@@ -51,6 +51,8 @@ pub const default_lint_rules = ['unknown-property', 'duplicate-property', 'empty
 pub const all_lint_rules = ['unknown-property', 'duplicate-property', 'empty-rule', 'important',
 	'unused-variable', 'unknown-at-rule', 'undefined-custom-property', 'unused-custom-property']
 
+const max_baseline_findings = 100_000
+
 // is_known_rule reports whether name is a rule implemented by lint.
 pub fn is_known_rule(name string) bool {
 	return name in all_lint_rules
@@ -318,19 +320,48 @@ fn empty_rule_diagnostics(parsed vcss.ParsedSource) []LintDiagnostic {
 	return out
 }
 
+fn is_css_space(c u8) bool {
+	return c == ` ` || c == `\t` || c == `\n` || c == `\r` || c == 0x0c
+}
+
+fn skip_css_ws_comments(text string, start int) int {
+	mut i := start
+	for i < text.len {
+		if is_css_space(text[i]) {
+			i++
+			continue
+		}
+		if i + 1 < text.len && text[i] == `/` && text[i + 1] == `*` {
+			i += 2
+			for i + 1 < text.len && !(text[i] == `*` && text[i + 1] == `/`) {
+				i++
+			}
+			i = if i + 1 < text.len { i + 2 } else { text.len }
+			continue
+		}
+		break
+	}
+	return i
+}
+
 fn contains_code_important(text string) bool {
 	mask := vcss.build_code_mask(text)
 	mut pos := 0
-	for pos + 10 <= text.len {
-		if text[pos] == `!` && text[pos..pos + 10].to_lower() == '!important' {
+	for pos < text.len {
+		if text[pos] != `!` || pos >= mask.len || !mask[pos] {
+			pos++
+			continue
+		}
+		i := skip_css_ws_comments(text, pos + 1)
+		if i + 9 <= text.len && text[i..i + 9].to_lower() == 'important' {
 			mut code := true
-			for i in pos .. pos + 10 {
-				if i >= mask.len || !mask[i] {
+			for j in i .. i + 9 {
+				if j >= mask.len || !mask[j] {
 					code = false
 					break
 				}
 			}
-			if code {
+			if code && (i + 9 == text.len || !vcss.is_css_ident_char(text[i + 9])) {
 				return true
 			}
 		}
@@ -654,9 +685,18 @@ pub fn find_baseline_file(start_dir string) ?string {
 	return none
 }
 
-// parse_baseline decodes a baseline document.
+// parse_baseline decodes a baseline document and validates its version.
 pub fn parse_baseline(src string) !LintBaseline {
-	return json2.decode[LintBaseline](src)
+	baseline := json2.decode[LintBaseline](src) or {
+		return error('invalid lint baseline: ${err.msg()}')
+	}
+	if baseline.version != 1 {
+		return error('unsupported lint baseline version ${baseline.version}; expected 1')
+	}
+	if baseline.findings.len > max_baseline_findings {
+		return error('lint baseline has too many findings (${baseline.findings.len}, max ${max_baseline_findings})')
+	}
+	return baseline
 }
 
 // load_baseline reads and decodes a baseline file.
