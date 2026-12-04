@@ -197,5 +197,5 @@ and `fmt`. The script uses `/usr/bin/time -l` on macOS and `-v` on Linux. It is
 a regression guard for the formatter's memory profile, not a CI benchmark.
 
 The formatter keeps the parsed AST and the lossless CST alive while building
-the output. On a 1.9 MB flat file this peaks around 1.3 GB RSS; the check path
+the output. On a 1.9 MB flat file this peaks around 1.2 GB RSS; the check path
 peaks around 550 MB. A chunked formatter is the long-term fix.

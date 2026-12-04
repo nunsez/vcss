@@ -15,7 +15,7 @@ pub fn parse_cst(src string, filename string) Cst {
 }
 
 fn cst_from_document(doc ParsedDocument, keep_source_nodes bool) Cst {
-	mut b := new_cst_builder(doc.norm)
+	mut b := new_cst_builder(doc.norm, keep_source_nodes)
 	mut items := []Node{}
 	for chunk in doc.chunks {
 		items << chunk
@@ -34,15 +34,17 @@ fn cst_from_document(doc ParsedDocument, keep_source_nodes bool) Cst {
 
 struct CstBuilder {
 mut:
-	tree  CssTree
-	src   string
-	nodes []Node
+	tree              CssTree
+	src               string
+	nodes             []Node
+	keep_source_nodes bool
 }
 
-fn new_cst_builder(src string) CstBuilder {
+fn new_cst_builder(src string, keep_source_nodes bool) CstBuilder {
 	mut b := CstBuilder{
-		src:  src
-		tree: CssTree{
+		src:               src
+		keep_source_nodes: keep_source_nodes
+		tree:              CssTree{
 			src: src
 		}
 	}
@@ -79,8 +81,10 @@ fn (mut b CstBuilder) add_nodes(items []Node, parent_start int, parent_end int) 
 			prev = start
 		}
 		pre_ws := if start > prev { b.src[prev..start] } else { '' }
-		node_id := b.nodes.len
-		b.nodes << n
+		node_id := if b.keep_source_nodes { b.nodes.len } else { -1 }
+		if b.keep_source_nodes {
+			b.nodes << n
+		}
 		out << b.add_node(n, node_id, pre_ws, start, end)
 		prev = end
 	}
